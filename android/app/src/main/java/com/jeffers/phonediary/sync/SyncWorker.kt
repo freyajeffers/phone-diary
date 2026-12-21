@@ -312,6 +312,8 @@ private suspend fun uploadInventory(
         val lastSent = prefs.getLong("sent_at", 0L)
         val stale = System.currentTimeMillis() - lastSent > INVENTORY_REFRESH_MS
         if (apps.isNotEmpty() && (prefs.getString("fingerprint", null) != fingerprint || stale)) {
+            val enrollment = DeviceStore(context).load()
+            val proof = enrollment?.let { inventoryProof(it, apps) }
             val reported =
                 api.rpc(
                     "rpc_report_apps_v1",
@@ -330,6 +332,7 @@ private suspend fun uploadInventory(
                                 },
                             ),
                         )
+                        if (proof != null) put("p_proof", proof)
                     },
                 )
             if ("installed" in reported) {

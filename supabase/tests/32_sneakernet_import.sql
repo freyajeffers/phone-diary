@@ -320,7 +320,7 @@ select extensions.throws_ok(
       'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
       (select jsonb_agg(jsonb_build_object('event_id', gen_random_uuid(), 'event_type', 'SCREEN_ON', 'observed_at', now(), 'payload', '{}'::jsonb))
          from generate_series(1, 501)),
-      '{"device_key_fingerprint":"fp-a","event_count":501}'::jsonb)$$,
+      '{"device_key_fingerprint":"fp-a","event_count":501,"signature":"proof-signature-ceiling-001"}'::jsonb)$$,
   'PT413',
   null,
   'a bundle over the batch ceiling is refused');

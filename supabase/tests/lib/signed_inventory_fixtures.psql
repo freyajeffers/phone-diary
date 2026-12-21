@@ -1,0 +1,178 @@
+-- pgTAP fixture support: device-signed inventory and capture-block rows.
+--
+-- The guards from 20261221010000 accept a device_apps row only when it names a
+-- batch proof whose signature is the registered device key's and whose signed
+-- payload digest covers the row. A test that wants an inventory row must
+-- therefore build the same material a real report does. This file is sourced
+-- (psql \i) inside each suite's transaction, so every helper lives in pg_temp and
+-- disappears with the rollback.
+--
+-- The signature is a fixture string, not cryptography: PostgreSQL has no
+-- Ed25519/ECDSA verifier, so the database checks shape, key binding and payload
+-- coverage, and the device checks the signature itself. A fixture that repeats a
+-- 64+ character token is exactly what the database half can be held to.
+
+-- A device batch proof carrying a signature. Returns the proof id.
+create or replace function pg_temp.signed_batch(
+  p_family uuid,
+  p_device uuid,
+  p_apps jsonb,
+  p_signature text default repeat('s', 64)
+) returns uuid
+language plpgsql
+as $$
+declare
+  v_id uuid;
+begin
+  v_id := public.pd_record_device_batch_proof(
+    p_family, p_device, p_apps,
+    jsonb_build_object(
+      'proof_signature', p_signature,
+      'device_key_fingerprint',
+        (select d.key_fingerprint from public.devices d where d.id = p_device),
+      'signed_payload_sha256',
+        public.canonical_device_app_batch_sha256(p_device, p_apps),
+      'signed_row_count', jsonb_array_length(p_apps)));
+  return v_id;
+end;
+$$;
+
+-- One device_apps row as rpc_report_apps_v1 would write it: signed by the batch
+-- proof, with the row digest and the quarantine state in the signed payload.
+create or replace function pg_temp.insert_signed_app(
+  p_family uuid,
+  p_device uuid,
+  p_package text,
+  p_label text,
+  p_proof uuid
+) returns void
+language plpgsql
+as $$
+declare
+  v_proof public.device_sync_proofs;
+  v_app jsonb;
+begin
+  select * into v_proof from public.device_sync_proofs where id = p_proof;
+  v_app := jsonb_build_array(jsonb_build_object(
+    'package', p_package, 'label', p_label, 'quarantined', false));
+  insert into public.device_apps
+    (device_id, package_name, label, sync_proof_id,
+     signature, signature_scheme, signature_key_fingerprint, signed_payload_sha256)
+  values
+    (p_device, p_package, p_label, p_proof,
+     v_proof.proof_signature,
+     coalesce((select d.device_key_algorithm from public.devices d where d.id = p_device),
+              'Ed25519'),
+     v_proof.key_fingerprint,
+     encode(extensions.digest(
+       public.canonical_device_app_row(
+         p_device, p_package, p_label, '', false, false), 'sha256'), 'hex'));
+end;
+$$;
+
+-- A capture block as rpc_apply_capture_blocks_v1 would write it: bound to the
+-- policy revision that blocks the package, carrying that revision's signature.
+create or replace function pg_temp.insert_policy_block(
+  p_device uuid,
+  p_package text,
+  p_blocked_by uuid
+) returns void
+language plpgsql
+as $$
+declare
+  v_revision public.policy_revisions;
+  v_row_sha text;
+begin
+  v_revision := public.pd_latest_signed_policy(p_device);
+  if v_revision.id is null then
+    -- No signed policy: the legacy window, where the provenance trigger
+    -- already defines what a row may be.
+    insert into public.app_capture_blocks (device_id, package_name, blocked_by)
+    values (p_device, p_package, p_blocked_by);
+    return;
+  end if;
+  v_row_sha := encode(extensions.digest(
+    public.canonical_app_capture_block_payload(p_device, p_package, p_blocked_by, now()),
+    'sha256'), 'hex');
+  insert into public.app_capture_blocks
+    (device_id, package_name, blocked_by, policy_revision, policy_revision_id,
+     policy_sha256, signature, signature_scheme, signature_key_fingerprint,
+     signed_payload_sha256)
+  values
+    (p_device, p_package, p_blocked_by, v_revision.revision, v_revision.id,
+     v_revision.body_sha256, v_revision.signature,
+     coalesce((select d.device_key_algorithm from public.devices d where d.id = p_device),
+              'Ed25519'),
+     v_revision.signing_key_id, v_row_sha);
+end;
+$$;
+
+-- The proof object a phone sends with an inventory report.
+create or replace function pg_temp.inventory_proof(
+  p_device uuid,
+  p_fingerprint text,
+  p_apps jsonb,
+  p_signature text default repeat('s', 64)
+) returns jsonb
+language sql
+as $$
+  select jsonb_build_object(
+    'proof_signature', p_signature,
+    'device_key_fingerprint', p_fingerprint,
+    'signed_payload_sha256', public.canonical_device_app_batch_sha256(p_device, p_apps),
+    'signed_row_count', jsonb_array_length(p_apps));
+$$;
+
+-- rpc_report_apps_v1 as a signed phone calls it. The device and its registered
+-- fingerprint are resolved from the request claims, exactly as the RPC does, so a
+-- call never has to restate what the database already knows. SECURITY DEFINER only
+-- so the fixture may reach the service-role canonical digest helper.
+create or replace function pg_temp.report_signed(
+  p_apps jsonb,
+  p_signature text default repeat('s', 64)
+) returns jsonb
+language plpgsql
+security definer
+as $$
+declare
+  v_device uuid := public.current_device_id();
+  v_fingerprint text;
+begin
+  select d.key_fingerprint into v_fingerprint from public.devices d where d.id = v_device;
+  return public.rpc_report_apps_v1(
+    p_apps,
+    jsonb_build_object(
+      'proof_signature', p_signature,
+      'device_key_fingerprint', v_fingerprint,
+      'signed_payload_sha256', public.canonical_device_app_batch_sha256(v_device, p_apps),
+      'signed_row_count', jsonb_array_length(p_apps)));
+end;
+$$;
+
+-- A label change that arrives with a new signed batch, writing the batch's
+-- signature material on the row exactly as the phone would.
+create or replace function pg_temp.rename_signed_app(
+  p_device uuid,
+  p_package text,
+  p_label text,
+  p_proof uuid
+) returns void
+language plpgsql
+as $$
+declare
+  v_proof public.device_sync_proofs;
+begin
+  select * into v_proof from public.device_sync_proofs where id = p_proof;
+  update public.device_apps a
+     set label = p_label,
+         sync_proof_id = p_proof,
+         signature = v_proof.proof_signature,
+         signature_scheme = coalesce((select d.device_key_algorithm from public.devices d where d.id = p_device), 'Ed25519'),
+         signature_key_fingerprint = v_proof.key_fingerprint,
+         signed_payload_sha256 = encode(extensions.digest(
+           public.canonical_device_app_row(
+             p_device, a.package_name, p_label, a.version_name, a.is_system,
+             a.quarantined_at is not null), 'sha256'), 'hex')
+   where a.device_id = p_device and a.package_name = p_package;
+end;
+$$;

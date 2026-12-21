@@ -203,12 +203,16 @@ select extensions.is(
                  where id = 'b3000000-0000-0000-0000-000000000001')),
   'recomputing an unchanged day does not bump the invalidation sequence');
 
--- The same figure arriving again (the GREATEST upsert in ingest) is a no-op.
-update public.usage_buckets
-   set foreground_seconds = greatest(foreground_seconds, 1200)
- where device_id = 'b3000000-0000-0000-0000-000000000001'
-   and package_name = 'com.example.chat'
-   and local_date = (select d from budget_day);
+-- A retried upload changes nothing. usage_buckets is append-only evidence
+-- (20261220020100 makes even an owner UPDATE raise APPEND_ONLY), so a retry is
+-- expressed as what it is on the wire: the same bucket reported again is
+-- refused by the unique key and the snapshot does not move.
+insert into public.usage_buckets
+  (family_id, device_id, local_date, package_name, foreground_seconds)
+values
+  ('b2000000-0000-0000-0000-000000000001', 'b3000000-0000-0000-0000-000000000001',
+   (select d from budget_day), 'com.example.chat', 1200)
+on conflict do nothing;
 
 select extensions.is(
   (select used_seconds from public.shared_budget_snapshots
@@ -218,11 +222,12 @@ select extensions.is(
   2700,
   'a retried batch leaves the shared total where it was');
 
-update public.usage_buckets
-   set foreground_seconds = 1300
- where device_id = 'b3000000-0000-0000-0000-000000000001'
-   and package_name = 'com.example.chat'
-   and local_date = (select d from budget_day);
+-- A real change is a new observation, not a rewrite of the old one.
+insert into public.usage_buckets
+  (family_id, device_id, local_date, package_name, foreground_seconds, source)
+values
+  ('b2000000-0000-0000-0000-000000000001', 'b3000000-0000-0000-0000-000000000001',
+   (select d from budget_day), 'com.example.chat', 100, 'device_report');
 
 select extensions.is(
   (select used_seconds from public.shared_budget_snapshots

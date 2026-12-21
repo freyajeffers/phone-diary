@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(16);
+select extensions.plan(19);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -34,6 +34,10 @@ grant usage on schema extensions to authenticated;
 -- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
 -- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
+-- A report is signed evidence: the phone signs the canonical digest of the list
+-- it sends, so the fixture calls the RPC the same way a phone does.
+\i lib/signed_inventory_fixtures.psql
+
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
 
@@ -41,17 +45,17 @@ set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","r
 -- the device reports
 -- ---------------------------------------------------------------------------
 select extensions.is(
-  (public.rpc_report_apps_v1('[
-     {"package":"com.example.chat","label":"Chat","version_name":"1.2","is_system":false},
-     {"package":"com.example.game","label":"Game","version_name":"3.0","is_system":false}
-   ]'::jsonb)) ->> 'installed',
+  (pg_temp.report_signed(
+     '[
+        {"package":"com.example.chat","label":"Chat","version_name":"1.2","is_system":false},
+        {"package":"com.example.game","label":"Game","version_name":"3.0","is_system":false}
+      ]'::jsonb)) ->> 'installed',
   '2',
   'two apps are reported');
 
 select extensions.is(
-  (public.rpc_report_apps_v1('[
-     {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false}
-   ]'::jsonb)) ->> 'removed',
+  (pg_temp.report_signed(
+     '[{"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false}]'::jsonb)) ->> 'removed',
   '1',
   'an app missing from the next report is marked removed');
 
@@ -71,10 +75,11 @@ set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","r
 
 
 select extensions.is(
-  (public.rpc_report_apps_v1('[
-     {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
-     {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false}
-   ]'::jsonb)) ->> 'installed',
+  (pg_temp.report_signed(
+     '[
+        {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
+        {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false}
+      ]'::jsonb)) ->> 'installed',
   '2',
   'a reinstalled app is present again');
 
@@ -112,11 +117,12 @@ select extensions.is(
 set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
 
 select extensions.is(
-  (public.rpc_report_apps_v1('[
-     {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
-     {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false},
-     {"package":"com.example.new","label":"New","version_name":"0.1","is_system":false,"quarantined":true}
-   ]'::jsonb)) ->> 'installed',
+  (pg_temp.report_signed(
+     '[
+        {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
+        {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false},
+        {"package":"com.example.new","label":"New","version_name":"0.1","is_system":false,"quarantined":true}
+      ]'::jsonb)) ->> 'installed',
   '3',
   'a quarantined app is still part of the inventory');
 
@@ -151,11 +157,12 @@ select extensions.isnt(
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
 
-select public.rpc_report_apps_v1('[
-   {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
-   {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false},
-   {"package":"com.example.new","label":"New","version_name":"0.1","is_system":false,"quarantined":true}
- ]'::jsonb);
+select pg_temp.report_signed(
+   '[
+      {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
+      {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false},
+      {"package":"com.example.new","label":"New","version_name":"0.1","is_system":false,"quarantined":true}
+    ]'::jsonb);
 
 reset role;
 
@@ -172,11 +179,12 @@ set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","r
 
 -- Approval is the phone's next report saying so; it is also what an older client that
 -- never heard of the column sends, which is why an absent flag clears the state.
-select public.rpc_report_apps_v1('[
-   {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
-   {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false},
-   {"package":"com.example.new","label":"New","version_name":"0.1","is_system":false}
- ]'::jsonb);
+select pg_temp.report_signed(
+   '[
+      {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
+      {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false},
+      {"package":"com.example.new","label":"New","version_name":"0.1","is_system":false}
+    ]'::jsonb);
 
 reset role;
 
@@ -225,6 +233,45 @@ select extensions.throws_ok(
   'PT404',
   null,
   'another family cannot enumerate this phone');
+
+-- ---------------------------------------------------------------------------
+-- the signature is what admits a row: the guard is not bypassed by omitting it
+-- ---------------------------------------------------------------------------
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+reset role;
+
+-- A direct write with no batch proof: the older state-machine guard refuses it.
+select extensions.throws_ok(
+  $$insert into public.device_apps (device_id, package_name, label)
+    values ('dddddddd-0000-0000-0000-000000000091', 'com.example.unsigned', 'Unsigned')$$,
+  'PT403', 'DEVICE_SIGNED_ONLY',
+  'an inventory row cannot be written without naming a device batch');
+
+-- A direct write that names a proof but carries no signature material.
+select extensions.throws_ok(
+  $$insert into public.device_apps (device_id, package_name, label, sync_proof_id)
+    values ('dddddddd-0000-0000-0000-000000000091', 'com.example.unsigned', 'Unsigned',
+            (select id from public.device_sync_proofs
+              where device_id = 'dddddddd-0000-0000-0000-000000000091'
+              order by received_at desc limit 1))$$,
+  'PT422', 'INVALID_RECORD_SIGNATURE',
+  'and naming a batch without its signature is refused too');
+
+-- A report whose proof digest does not cover the list it sent: the server
+-- recomputes the digest, so a signature over a different list cannot be replayed.
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+
+select extensions.throws_ok(
+  $$select public.rpc_report_apps_v1(
+      '[{"package":"com.example.replay","label":"Replay","version_name":"1.0","is_system":false}]'::jsonb,
+      jsonb_build_object(
+        'proof_signature', repeat('s', 64),
+        'device_key_fingerprint', (select key_fingerprint from public.devices where id = 'dddddddd-0000-0000-0000-000000000091'),
+        'signed_payload_sha256', repeat('0', 64),
+        'signed_row_count', 1))$$,
+  'PT400', 'PROOF_MISMATCH',
+  'a proof that does not cover the batch is refused before a row is written');
 
 select * from extensions.finish();
 

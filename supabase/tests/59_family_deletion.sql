@@ -388,6 +388,17 @@ select extensions.is(
 -- ---------------------------------------------------------------------------
 -- The purge
 -- ---------------------------------------------------------------------------
+-- The second approval arrives after the notice was shortened, so it falls
+-- outside the window and the job would run with one counted approval
+-- (APPROVAL_REQUIRED). A fixture that wants the purge to happen approves
+-- inside the window, as a parent can only do in reality.
+update public.deletion_approvals a
+   set approved_at = now() - interval '2 minutes'
+  from public.deletion_jobs j
+ where j.id = a.job_id
+   and j.family_id = 'c2000000-0000-0000-0000-000000000001'
+   and j.state = 'queued';
+
 select public.job_process_deletions_v1() as job_result \gset
 
 select extensions.is(
@@ -496,14 +507,17 @@ select extensions.ok(
 -- still completes and reports it as absent rather than as zero rows. Second family, so the
 -- first one's receipt stays a clean fixture.
 insert into auth.users (id, email) values
-  ('c1000000-0000-0000-0000-000000000006', 'second-owner@example.test');
+  ('c1000000-0000-0000-0000-000000000006', 'second-owner@example.test'),
+  ('c1000000-0000-0000-0000-000000000007', 'second-parent@example.test');
 insert into public.users (id, display_name) values
-  ('c1000000-0000-0000-0000-000000000006', 'Second Owner');
+  ('c1000000-0000-0000-0000-000000000006', 'Second Owner'),
+  ('c1000000-0000-0000-0000-000000000007', 'Second Parent');
 insert into public.families (id, name, created_by) values
   ('c2000000-0000-0000-0000-000000000003', 'Second household',
    'c1000000-0000-0000-0000-000000000006');
 insert into public.family_memberships (family_id, user_id, role, status) values
-  ('c2000000-0000-0000-0000-000000000003', 'c1000000-0000-0000-0000-000000000006', 'owner', 'active');
+  ('c2000000-0000-0000-0000-000000000003', 'c1000000-0000-0000-0000-000000000006', 'owner', 'active'),
+  ('c2000000-0000-0000-0000-000000000003', 'c1000000-0000-0000-0000-000000000007', 'parent', 'active');
 insert into public.devices (
   id, family_id, nickname, public_key_pem, key_fingerprint, enrollment_state
 ) values ('c3000000-0000-0000-0000-000000000003', 'c2000000-0000-0000-0000-000000000003',
@@ -519,10 +533,26 @@ select public.rpc_request_family_deletion_v1(
   'c2000000-0000-0000-0000-000000000003', 'Second household') as second_request \gset
 reset role;
 
+-- The 2-of-2 contract needs the second parent's confirmation too.
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000007","role":"authenticated"}';
+select public.rpc_approve_family_deletion_v1('c2000000-0000-0000-0000-000000000003');
+reset role;
+
 update public.deletion_jobs
    set execute_after = now() - interval '1 minute'
  where family_id = 'c2000000-0000-0000-0000-000000000003'
    and state = 'queued';
+
+-- Same window rule as the first purge: the owner's own request approval has to
+-- be inside the notice that was just shortened, or the job runs short of its
+-- required signatures.
+update public.deletion_approvals a
+   set approved_at = now() - interval '2 minutes'
+  from public.deletion_jobs j
+ where j.id = a.job_id
+   and j.family_id = 'c2000000-0000-0000-0000-000000000003'
+   and j.state = 'queued';
 
 -- A counted table that does not exist. The purge has to complete anyway.
 alter table public.push_endpoints rename to push_endpoints_missing;

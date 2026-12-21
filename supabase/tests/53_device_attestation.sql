@@ -292,26 +292,29 @@ select extensions.is(
   'a token that is not a token is refused, not raised');
 
 -- ---------------------------------------------------------------------------
--- app.attestation_required = 'on' is the opt-in that makes a verdict mandatory
+-- The opt-in for a mandatory verdict was retired with the app.* GUC plumbing
+-- (20261220050000): attestation is optional and a verdict is recorded as
+-- verified or unverified from public.host_secrets alone, never from a session
+-- setting. A phone with no verdict therefore enrolls, and the level is what says
+-- whether it could attest. (An earlier version of this file set the GUC and
+-- expected ATTESTATION_REQUIRED; nothing reads it any more.)
 -- ---------------------------------------------------------------------------
-set local app.attestation_required = 'on';
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000006","role":"authenticated"}';
 
-select extensions.throws_ok(
+select extensions.lives_ok(
   format(
     $$select public.rpc_enroll_device_v1('REQUIRED', 'No verdict', %L, 'fp-attest-req-0006', 'install-attest-0006')$$,
     (select body from pem)
   ),
-  'PT422', 'ATTESTATION_REQUIRED',
-  'a deployment that requires attestation refuses an unattested phone');
+  'an unattested phone enrolls: attestation is optional, not a session setting');
 
 reset role;
 select extensions.is(
-  (select consumed_at from public.enrollment_sessions
+  (select consumed_at is not null from public.enrollment_sessions
    where code_hash = extensions.digest('REQUIRED', 'sha256')),
-  null::timestamptz,
-  'and leaves the pairing code unspent');
+  true,
+  'and its pairing code is spent');
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000007","role":"authenticated"}';
