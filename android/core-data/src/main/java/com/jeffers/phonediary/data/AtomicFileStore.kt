@@ -4,10 +4,13 @@ import com.jeffers.phonediary.db.SecureErase
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -18,6 +21,14 @@ import kotlin.concurrent.withLock
  * A read-modify-write must hold the same lock for its whole duration. Each new
  * value is written to a sibling temporary file, flushed to disk, and atomically
  * renamed over the old value so readers see either complete JSON document.
+ *
+ * "The same lock" is both a [ReentrantLock] and an advisory OS lock on a sibling
+ * `.<name>.lock` file: the first orders threads, the second orders processes. A
+ * second process of this app (a component with `android:process`, a WorkManager
+ * worker running elsewhere, a debug tool) would otherwise read the same
+ * enrollment, modify its own copy, and rename it over the newer one, losing a
+ * rotated token or a newer enrollment. The OS releases the file lock when the
+ * process dies, so a crash cannot leave the store permanently locked.
  */
 object AtomicFileStore {
     private val locks = ConcurrentHashMap<String, ReentrantLock>()
@@ -25,7 +36,12 @@ object AtomicFileStore {
     fun <T> withLock(
         file: File,
         action: () -> T,
-    ): T = lockFor(file).withLock(action)
+    ): T {
+        val key = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+        return locks.computeIfAbsent(key) { ReentrantLock() }.withLock {
+            lockAcrossProcesses(file, action)
+        }
+    }
 
     fun readText(file: File): String? = withLock(file) { readTextLocked(file) }
 
@@ -135,8 +151,44 @@ object AtomicFileStore {
         }
     }
 
-    private fun lockFor(file: File): ReentrantLock {
-        val key = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
-        return locks.computeIfAbsent(key) { ReentrantLock() }
+    /**
+     * The cross-process half of [withLock]: an exclusive OS lock on `.<name>.lock`
+     * beside [file], held for the duration of [action].
+     *
+     * Blocking rather than try-lock, because every holder is a short
+     * read-modify-write; if the lock cannot be taken at all (an unwritable
+     * directory, a filesystem without advisory locks) the caller runs anyway:
+     * a store that refuses to work because its lock file failed would be worse
+     * than the lost-update window it is closing, and the atomic rename still
+     * guarantees a reader never sees a torn document.
+     */
+    private fun <T> lockAcrossProcesses(
+        file: File,
+        action: () -> T,
+    ): T {
+        val lockFile = File(file.parentFile, ".${file.name}.lock")
+        val channel =
+            runCatching {
+                lockFile.parentFile?.mkdirs()
+                FileChannel.open(
+                    lockFile.toPath(),
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                )
+            }.getOrNull() ?: return action()
+        try {
+            // The lock is released by closing the channel in the finally block, so the
+            // handle itself is not kept: one holder, one short critical section.
+            runCatching { channel.lock() }
+                // A second lock on the same file from this JVM is an exception, not a
+                // wait. The ReentrantLock above already orders this process's threads,
+                // so it can only happen for a *different* path spelling of one file.
+                .onFailure { error ->
+                    if (error !is OverlappingFileLockException) throw error
+                }
+            return action()
+        } finally {
+            runCatching { channel.close() }
+        }
     }
 }

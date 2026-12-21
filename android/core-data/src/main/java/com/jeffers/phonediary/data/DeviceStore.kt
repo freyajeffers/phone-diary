@@ -77,6 +77,18 @@ data class Enrollment(
      * promise to an eighteen-year-old. Blank means the family never set one.
      */
     val graduationAt: String = "",
+    /**
+     * Which write produced this document, counted by [DeviceStore].
+     *
+     * A save is a read-modify-write: load, change one field, write the whole
+     * document back. Two callers that load the same generation and each change a
+     * different field would otherwise overwrite each other, keeping only the last
+     * one's change. Every mutation re-reads inside the lock and refuses to write
+     * over a generation newer than the one it based its value on; that is what
+     * makes a stale concurrent save a no-op instead of a lost update. Zero for a
+     * record written before this field existed.
+     */
+    val generation: Long = 0,
 ) {
     fun toSession(): Session =
         Session(
@@ -85,9 +97,51 @@ data class Enrollment(
             userId = "",
             expiresAtEpochSeconds = expiresAtEpochSeconds,
         )
+
+    /**
+     * The parts of this record that cannot be re-derived: which device, which
+     * family, and the key it signs with.
+     *
+     * Used to decide whether two documents are the same phone at all, so a
+     * recovery never hands a caller a backup of a *different* enrollment.
+     */
+    internal fun sameIdentityAs(other: Enrollment): Boolean =
+        deviceId == other.deviceId &&
+            familyId == other.familyId &&
+            keyFingerprint == other.keyFingerprint
+
+    /**
+     * This record with the in-memory session fields blanked: the shape a document has
+     * once it has been sealed. What a copy of it is allowed to be, and what a
+     * read-modify-write compares against.
+     */
+    internal fun withoutSession(): Enrollment = copy(accessToken = "", refreshToken = null)
+
+    /**
+     * True when this is the on-disk shape: no secret left in the clear.
+     *
+     * A document that still carries a plaintext key or an unwrapped token is not a
+     * copy worth keeping, and writing it into one would spread the plaintext.
+     */
+    internal fun isSealed(): Boolean {
+        val carriesPlaintextKey = privateKeyPkcs8Base64 != null
+        return !carriesPlaintextKey && accessToken.isBlank() && refreshToken.isNullOrBlank()
+    }
 }
 
 private const val DEVICE_STORE_TAG = "PD_DEVICE_STORE"
+
+/**
+ * A stored document, decoded, or null when it is not one.
+ *
+ * File-private rather than a member: the recovery copies are read as text, and this is the
+ * one rule that decides whether what was read is an enrollment at all, shared by the loader
+ * and the generation probe so both agree on what "readable" means.
+ */
+private fun decodeEnrollment(
+    json: Json,
+    text: String,
+): Enrollment? = runCatching { json.decodeFromString(Enrollment.serializer(), text) }.getOrNull()
 
 /** Domain labels: one per slot, so a ciphertext only opens where it was written. */
 internal object DeviceStoreDomains {
@@ -107,34 +161,100 @@ class DeviceStore(
 ) {
     private val file = File(context.noBackupFilesDir, "device.json")
     private val backupFile = File(context.noBackupFilesDir, "device.json.bak")
+
+    // A third line of defence behind the primary and .bak: the oldest copy, written
+    // only when both of those are unreadable, and erased by clear() like the others.
+    private val recoveryFile = File(context.noBackupFilesDir, "device.json.recovery")
     private val json =
         Json {
             ignoreUnknownKeys = true
             prettyPrint = false
         }
 
+    /**
+     * The record this store currently serves, as of the last read or write.
+     *
+     * Kept so a caller can tell whether what it loaded is still current, and updated
+     * inside the store's lock so it is never a partial value.
+     */
+    @Volatile
+    private var currentIdentity: Enrollment? = null
+
     fun load(): Enrollment? = AtomicFileStore.withLock(file) { loadLocked() }
 
     private fun loadLocked(): Enrollment? {
-        val raw =
-            listOf(file, backupFile)
-                .asSequence()
-                .mapNotNull(AtomicFileStore::readTextLocked)
-                .firstNotNullOfOrNull { candidate ->
-                    runCatching { json.decodeFromString(Enrollment.serializer(), candidate) }.getOrNull()
-                } ?: return null
-        return runCatching {
-            val stored = raw
-            val migrated = migrate(stored)
-            if (migrated !== stored || needsSealing(stored)) {
-                runCatching { saveLocked(migrated) }.onFailure {
-                    Log.e(DEVICE_STORE_TAG, "Could not persist the migrated enrollment", it)
-                }
+        val copies = listOf(file, backupFile, recoveryFile)
+        val documents =
+            copies.map { copy ->
+                Copy(
+                    file = copy,
+                    text = AtomicFileStore.readTextLocked(copy),
+                )
             }
-            migrated
+        val readable = documents.mapNotNull { copy -> copy.parse(json)?.let { copy to it } }
+        val (source, stored) =
+            readable.maxByOrNull { (_, enrollment) -> enrollment.generation } ?: run {
+                reportUnreadable(documents)
+                return null
+            }
+        if (source.file != file) {
+            Log.w(DEVICE_STORE_TAG, "device.json is unreadable; recovered the enrollment from ${source.file.name}")
+        }
+        currentIdentity = stored
+        // Mirror the newest usable copy onto the primary, so a recovery is durable: the
+        // next process must not have to find the same torn file again. The migration
+        // write-back is the same kind of write, so both are one step.
+        return runCatching {
+            val migrated = migrate(stored)
+            val needsWrite = source.file != file || needsSealing(stored)
+            val written = if (needsWrite) persist(migrated, stored) else null
+            // A refused write (a newer generation appeared meanwhile) is not a reason to hand
+            // back a value the caller would treat as current: the disk is newer than this read.
+            if (needsWrite && written == null) {
+                Log.w(DEVICE_STORE_TAG, "the enrollment changed while it was being read; the next read wins")
+            }
+            migrated.copy(generation = written ?: migrated.generation)
         }.onFailure {
             Log.e(DEVICE_STORE_TAG, "Could not read enrollment; treating it as unavailable", it)
         }.getOrNull()
+    }
+
+    /**
+     * Writes [record] over the primary as the next generation, based on [stored].
+     *
+     * A refused write (a newer generation appeared between the read and this write) is
+     * not an error: the newer document is the truth and the caller keeps its own value.
+     */
+    private fun persist(
+        record: Enrollment,
+        stored: Enrollment,
+    ): Long? =
+        runCatching { saveLocked(record, base = stored.generation) }
+            .onFailure { Log.e(DEVICE_STORE_TAG, "Could not persist the recovered enrollment", it) }
+            .getOrNull()
+
+    /** One candidate document on disk: where it is, and what it said when read. */
+    private class Copy(
+        val file: File,
+        val text: String?,
+    ) {
+        fun parse(json: Json): Enrollment? = text?.let { document -> decodeEnrollment(json, document) }
+    }
+
+    /**
+     * Says why no copy could be used, without touching any of them.
+     *
+     * A file that exists but cannot be read is not "never paired": it is a corrupt
+     * or foreign record, and the distinction is the whole reason this is logged.
+     * Nothing is deleted here — a transient read failure must leave the record for
+     * the next attempt, and a repair path (a new pairing) replaces it explicitly.
+     */
+    private fun reportUnreadable(documents: List<Copy>) {
+        documents
+            .filter { copy -> copy.text != null && copy.parse(json) == null }
+            .forEach { copy ->
+                Log.e(DEVICE_STORE_TAG, "${copy.file.name} is not a readable enrollment; kept for repair")
+            }
     }
 
     /**
@@ -190,44 +310,148 @@ class DeviceStore(
     private fun canWrapKey(stored: Enrollment): Boolean =
         stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null && keystoreAvailable()
 
-    fun save(enrollment: Enrollment) {
-        AtomicFileStore.withLock(file) { saveLocked(enrollment) }
-    }
-
-    private fun saveLocked(enrollment: Enrollment) {
-        file.parentFile?.mkdirs()
-        val stored = sealed(enrollment)
-        val document = json.encodeToString(Enrollment.serializer(), stored)
-        val replacesOther = replacesAnotherPhone(enrollment)
-        // A re-pair replaces another phone's or family's secrets: destroy both the primary file
-        // and any backup rather than copying the outgoing household's credentials into .bak.
-        if (replacesOther) {
-            AtomicFileStore.replaceErasingOld(file, document)
-            SecureErase.erase(backupFile)
-        } else {
-            updateBackupLocked()
-            AtomicFileStore.writeTextLocked(file, document)
-        }
-        restrictPermissions(file)
-        if (backupFile.exists()) {
-            restrictPermissions(backupFile)
+    /**
+     * Renames this phone in the family, as a read-modify-write.
+     *
+     * A rename is one field, so it must not be expressed as "write back the document I
+     * loaded a while ago": by the time the server call returns, the session may have been
+     * rotated or a sync may have recorded a problem, and the snapshot would undo it.
+     */
+    fun rename(deviceName: String) {
+        val name = deviceName.trim()
+        if (name.isEmpty()) return
+        AtomicFileStore.withLock(file) {
+            val current = loadLocked() ?: return@withLock
+            saveLocked(current.copy(deviceName = name), base = current.generation)
         }
     }
 
     /**
-     * Keeps the last known-good sealed document in [backupFile] for crash recovery, without ever
-     * copying a legacy plaintext key or unsealed session token into the backup.
+     * Writes [enrollment] as the authoritative document.
+     *
+     * Authoritative means "this is the state, not a change to it" (pairing, a re-pair) —
+     * but not blind. A caller holding a document from an older generation is writing
+     * back a snapshot, and would silently undo every change made since it read. That
+     * case is refused: the newest state on disk wins, and the caller's next read sees
+     * it. A document with no generation (a fresh pairing) is always accepted. Single
+     * fields have their own mutations ([rename], [updateSession], …) for exactly this
+     * reason.
      */
-    private fun updateBackupLocked() {
-        val previousText = AtomicFileStore.readTextLocked(file) ?: return
-        val previous =
-            runCatching { json.decodeFromString(Enrollment.serializer(), previousText) }.getOrNull()
-        if (previous == null || needsSealing(previous)) {
-            SecureErase.erase(backupFile)
-        } else {
-            AtomicFileStore.writeTextLocked(backupFile, previousText)
+    fun save(enrollment: Enrollment) {
+        AtomicFileStore.withLock(file) {
+            if (enrollment.generation > 0 && enrollment.generation < newestStoredGeneration()) {
+                Log.w(
+                    DEVICE_STORE_TAG,
+                    "refusing a stale enrollment save (generation ${enrollment.generation} < disk)",
+                )
+                return@withLock
+            }
+            saveLocked(enrollment, base = null)
         }
     }
+
+    /**
+     * Writes [enrollment] as the next generation.
+     *
+     * @param base the generation this value was derived from, or null for an
+     *   authoritative write (pairing, a caller that just loaded the record itself).
+     *   When the document on disk has moved past [base], the write is refused: the
+     *   value is stale, and overwriting would silently undo whatever the newer
+     *   write changed. Returns the written generation, or null when the write was
+     *   refused.
+     */
+    private fun saveLocked(
+        enrollment: Enrollment,
+        base: Long?,
+    ): Long? {
+        // The next generation is derived from the record this write is based on, not
+        // from whatever happens to be on disk: a stale writer must not be able to leap
+        // over a newer one just by writing later. Only an authoritative write (base
+        // null) takes the disk's generation into account.
+        val current = newestStoredGeneration()
+        if (base != null && current > base) return null
+        val generation = maxOf(base ?: 0L, enrollment.generation, current.takeIf { base == null } ?: 0L) + 1
+        val next = enrollment.copy(generation = generation)
+        // Judged before sealing: a record with a live token is "the same phone", and the
+        // sealed form is what gets written.
+        val replacesOther = replacesAnotherPhone(next)
+        val stored = sealed(next)
+        val document =
+            runCatching { json.encodeToString(Enrollment.serializer(), stored) }
+                .getOrElse { error ->
+                    // A refusal before any write: the previous document is untouched.
+                    Log.e(DEVICE_STORE_TAG, "the enrollment could not be encoded; nothing was written", error)
+                    return null
+                }
+        file.parentFile?.mkdirs()
+        // Rotate before publishing: the primary is still the previous generation, which is
+        // exactly the document a recovery copy should hold.
+        if (replacesOther) {
+            eraseCopies()
+            AtomicFileStore.replaceErasingOld(file, document)
+        } else {
+            rotateCopiesLocked(enrollment)
+            AtomicFileStore.writeTextLocked(file, document)
+        }
+        currentIdentity = stored
+        restrictPermissions(file)
+        listOf(backupFile, recoveryFile).filter { it.exists() }.forEach(::restrictPermissions)
+        return generation
+    }
+
+    /** Destroys every stored copy: the outgoing household's secrets must not survive a re-pair. */
+    private fun eraseCopies() {
+        SecureErase.erase(backupFile)
+        SecureErase.erase(recoveryFile)
+    }
+
+    /**
+     * The highest generation any readable copy claims, 0 when none is readable.
+     *
+     * Read under the same lock as the write, so it is the newest state this process
+     * can know about before it decides whether a save is stale.
+     */
+    private fun newestStoredGeneration(): Long =
+        listOf(file, backupFile, recoveryFile)
+            .mapNotNull { copy ->
+                AtomicFileStore.readTextLocked(copy)?.let { text -> decodeEnrollment(json, text) }?.generation
+            }.maxOrNull() ?: 0L
+
+    /**
+     * Keeps the two previous known-good sealed documents for crash recovery, without
+     * ever copying a legacy plaintext key or unsealed session token into them.
+     *
+     * Runs before the new primary is written, so [file] is still the previous
+     * generation. The copies only move when what is on disk is a usable, sealed
+     * document of this same phone: a corrupt or foreign primary must not displace the
+     * last good copy with garbage or with another family's identity.
+     *
+     * @param incoming the document about to become the primary, used to tell whether
+     *   the stored record still belongs to this phone.
+     */
+    private fun rotateCopiesLocked(incoming: Enrollment) {
+        val previousText = AtomicFileStore.readTextLocked(file) ?: return
+        val previous = decodeEnrollment(json, previousText) ?: return
+        if (!isCopyable(previous, incoming)) return
+        val backupText = AtomicFileStore.readTextLocked(backupFile)
+        val previousBackup = backupText?.let { text -> decodeEnrollment(json, text) }
+        AtomicFileStore.writeTextLocked(backupFile, previousText)
+        if (previousBackup != null && isCopyable(previousBackup, incoming)) {
+            AtomicFileStore.writeTextLocked(recoveryFile, backupText)
+        }
+    }
+
+    /**
+     * Whether a stored document may be kept as a recovery copy for [incoming].
+     *
+     * The document must already be sealed, and it must be the same record being
+     * written: a backup of a different device or family is not a recovery, it is a
+     * stale identity that would be handed back as if it were current.
+     */
+    private fun isCopyable(
+        stored: Enrollment,
+        incoming: Enrollment,
+    ): Boolean = stored.isSealed() && stored.sameIdentityAs(incoming)
 
     private fun restrictPermissions(target: File) {
         runCatching {
@@ -240,17 +464,20 @@ class DeviceStore(
     /**
      * True when what is on disk belongs to some other phone or household (R12-A2-06).
      *
-     * Both answers that mean "not this device" lead here: a readable enrollment naming a
-     * different `device_id` or `family_id`, and a file that cannot be decoded at all — [load]
-     * already treats the second as "not paired", so the bytes are of no use to this install and
-     * may be a previous family's.
+     * The judgement uses the newest *readable* copy, not only the primary: a torn
+     * primary is not evidence that the phone changed, and treating it as such would
+     * erase the very backup that just recovered it. A file that cannot be decoded at
+     * all, with no readable copy beside it, still counts as "not this device": the
+     * bytes are of no use to this install and may be a previous family's.
      */
     private fun replacesAnotherPhone(incoming: Enrollment): Boolean {
-        if (!file.exists()) return false
+        val copies = listOf(file, backupFile, recoveryFile)
+        if (copies.none { it.exists() }) return false
         val previous =
-            AtomicFileStore.readTextLocked(file)?.let { text ->
-                runCatching { json.decodeFromString(Enrollment.serializer(), text) }.getOrNull()
-            } ?: return true
+            copies
+                .mapNotNull { copy ->
+                    AtomicFileStore.readTextLocked(copy)?.let { text -> decodeEnrollment(json, text) }
+                }.maxByOrNull { it.generation } ?: return true
         val familyChanged =
             previous.familyId.isNotBlank() &&
                 incoming.familyId.isNotBlank() &&
@@ -269,10 +496,11 @@ class DeviceStore(
      * back in the clear.
      */
     private fun sealed(enrollment: Enrollment): Enrollment {
+        // The in-memory token is the authority when it is present. When it is not, the
+        // document already holds ciphertext from an earlier save: wrapping it again would
+        // store one ciphertext inside another and grow the file on every write.
         val access =
-            if (enrollment.accessToken.isBlank()) {
-                enrollment
-            } else {
+            if (enrollment.accessToken.isNotBlank()) {
                 enrollment.copy(
                     wrappedAccessToken =
                         wrapSecret(
@@ -281,6 +509,8 @@ class DeviceStore(
                         ),
                     accessToken = "",
                 )
+            } else {
+                enrollment
             }
         val refresh = access.refreshToken
         if (refresh.isNullOrBlank()) return access.copy(refreshToken = null)
@@ -307,6 +537,7 @@ class DeviceStore(
                     syncProblem = "",
                     syncProblemAtEpochMillis = 0,
                 ),
+                base = current.generation,
             )
         }
     }
@@ -322,7 +553,10 @@ class DeviceStore(
     ) {
         AtomicFileStore.withLock(file) {
             val current = loadLocked() ?: return@withLock
-            saveLocked(current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis))
+            saveLocked(
+                current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis),
+                base = current.generation,
+            )
         }
     }
 
@@ -346,6 +580,7 @@ class DeviceStore(
                     refreshToken = refreshToken,
                     expiresAtEpochSeconds = expiresAt,
                 ),
+                base = current.generation,
             )
         }
     }
@@ -363,8 +598,7 @@ class DeviceStore(
         return AtomicFileStore.withLock(file) {
             val current = loadLocked() ?: return@withLock false
             if (current.graduationAt.isNotBlank()) return@withLock false
-            saveLocked(current.copy(graduationAt = candidate))
-            true
+            saveLocked(current.copy(graduationAt = candidate), base = current.generation) != null
         }
     }
 
@@ -387,8 +621,10 @@ class DeviceStore(
      */
     fun clear() {
         AtomicFileStore.withLock(file) {
+            currentIdentity = null
             SecureErase.erase(file)
             SecureErase.erase(backupFile)
+            SecureErase.erase(recoveryFile)
         }
     }
 

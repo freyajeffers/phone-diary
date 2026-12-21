@@ -691,6 +691,15 @@ class BackupService(
          * recovery path stays on the device; it just does not travel.
          */
         private const val DEVICE_FILE_BACKUP = "device.json.bak"
+
+        /**
+         * The third enrollment copy [DeviceStore] keeps.
+         *
+         * Excluded for the same reason as [DEVICE_FILE_BACKUP]: it is a previous
+         * enrollment, and a restore that carried it could put another family's
+         * identity back on the phone.
+         */
+        private const val DEVICE_FILE_RECOVERY = "device.json.recovery"
         private const val MAX_EXTRA_BYTES = 1_000_000L
 
         /**
@@ -720,6 +729,7 @@ class BackupService(
             setOf(
                 DEVICE_FILE,
                 DEVICE_FILE_BACKUP,
+                DEVICE_FILE_RECOVERY,
                 DatabaseKeyVault.FILE_NAME,
                 LegacyMigration.EVENTS_FILE,
                 LegacyMigration.POLICY_FILE,
