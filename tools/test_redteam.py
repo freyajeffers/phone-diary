@@ -223,7 +223,12 @@ class OverlayTapjackingTest(unittest.TestCase):
             for name in rt.Tree(ROOT).find(".kt")
             if "/src/main/java/" in name
         }
-        files[self.ACTIVITY] = files[self.ACTIVITY].replace("SecureWindow.apply(this)", "// removed")
+        # Match the call without its argument list: the activity passes `secure = true`,
+        # and a mutation that no longer matches the source would leave the tree intact
+        # while the assertion below still failed for the wrong reason.
+        mutated = files[self.ACTIVITY].replace("SecureWindow.apply(this", "// removed")
+        self.assertNotEqual(mutated, files[self.ACTIVITY], "the mutation matched nothing")
+        files[self.ACTIVITY] = mutated
         outcome = rt.overlay_tapjacking(rt.MemoryTree(files))
         self.assertEqual(outcome.verdict, rt.BYPASSED)
         self.assertIn("MainActivity.kt", outcome.detail)
