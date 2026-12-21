@@ -165,7 +165,10 @@ def pinned_signers() -> dict[str, str]:
     """`package=sha256hex` pairs from FDROID_PINNED_SIGNERS; a malformed entry is fatal.
 
     A pin that silently fails to parse is a pin that is not enforced, so the bad entry is
-    an error rather than a skipped one.
+    an error rather than a skipped one. In production the map must also be the one the
+    release allowlist names (`FDROID_SIGNING_ALLOWLIST`, tools/signing-allowlist.json):
+    a host whose pin file drifted from the pipeline's allowlist would publish a package
+    the release script refuses, or refuse one it stages (R10-SC-02).
     """
     raw = os.environ.get("FDROID_PINNED_SIGNERS", "")
     pins: dict[str, str] = {}
@@ -178,6 +181,17 @@ def pinned_signers() -> dict[str, str]:
         if not package or not re.fullmatch(r"[0-9a-f]{64}", normalized):
             raise SystemExit(f"FDROID_PINNED_SIGNERS entry is malformed: {entry!r}")
         pins[package.strip()] = normalized
+    allowlist = os.environ.get("FDROID_SIGNING_ALLOWLIST", "").strip()
+    if production_mode() and allowlist:
+        try:
+            named = json.loads(Path(allowlist).read_text(encoding="utf-8"))["packages"]
+        except (OSError, KeyError, ValueError) as error:
+            raise SystemExit(f"FDROID_SIGNING_ALLOWLIST {allowlist} is unreadable: {error}")
+        for package, digest in pins.items():
+            if package in named and named[package] != digest:
+                raise SystemExit(
+                    f"{package} is pinned to {digest[:16]}…, the allowlist says {named[package][:16]}…"
+                )
     return pins
 
 
