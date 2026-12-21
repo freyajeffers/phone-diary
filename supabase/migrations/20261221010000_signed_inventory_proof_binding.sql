@@ -57,6 +57,49 @@ alter table public.device_sync_proofs
     or (signed_payload_sha256 ~ '^[0-9a-f]{64}$' and signed_row_count >= 0)
   );
 
+alter table public.device_sync_proofs
+  add column if not exists superseded_unsigned_at timestamptz;
+
+comment on column public.device_sync_proofs.superseded_unsigned_at is
+  'Set when a signed report superseded the unsigned proof the legacy three-argument form recorded for the same batch. The batch key and chain position stay those of the first accepted proof.';
+
+-- The append-only guard, with exactly one exception: an unsigned proof is
+-- upgraded in place when the signed report of the same batch arrives (see
+-- pd_record_device_batch_proof). The batch key, sync_seq and every other column
+-- stay unchanged, and the upgrade is recorded in superseded_unsigned_at instead
+-- of silently replacing the history. Every other update is still refused.
+create or replace function public.pd_device_sync_proof_no_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if old.proof_signature is null and new.proof_signature is not null
+     and new.superseded_unsigned_at is not null
+     and (to_jsonb(new) - 'proof_signature' - 'key_fingerprint' - 'proof_kind'
+          - 'signed_payload_sha256' - 'signed_row_count' - 'envelope_version'
+          - 'superseded_unsigned_at')
+       = (to_jsonb(old) - 'proof_signature' - 'key_fingerprint' - 'proof_kind'
+          - 'signed_payload_sha256' - 'signed_row_count' - 'envelope_version'
+          - 'superseded_unsigned_at') then
+    return new;
+  end if;
+  raise exception using
+    errcode = 'PT403',
+    message = 'APPEND_ONLY',
+    detail  = tg_table_name;
+end;
+$$;
+
+revoke all on function public.pd_device_sync_proof_no_update() from public, anon, authenticated;
+
+drop trigger if exists device_sync_proofs_no_update on public.device_sync_proofs;
+create trigger device_sync_proofs_no_update
+  before update on public.device_sync_proofs
+  for each row execute function public.pd_device_sync_proof_no_update();
+alter table public.device_sync_proofs enable always trigger device_sync_proofs_no_update;
+
 -- ---------------------------------------------------------------------------
 -- 2. The canonical payload: one row, one line, explicit fields
 -- ---------------------------------------------------------------------------
@@ -209,7 +252,20 @@ begin
   values (p_family, p_device, v_sha,
           case when v_signature is not null then 2 else 1 end,
           v_count, v_fingerprint, v_signature, 'sync', v_signed_sha, v_signed_rows)
-  on conflict (device_id, batch_sha256) do nothing
+  -- An unsigned proof recorded by the three-argument form must not shadow the
+  -- signed report of the same inventory: that would stamp a null signature onto
+  -- the new rows and the guard would refuse them. A signed proof supersedes it
+  -- by taking the next sync_seq; a retry of the same signed batch stays a no-op.
+  on conflict (device_id, batch_sha256) do update
+    set key_fingerprint = excluded.key_fingerprint,
+        proof_signature = excluded.proof_signature,
+        proof_kind = excluded.proof_kind,
+        signed_payload_sha256 = excluded.signed_payload_sha256,
+        signed_row_count = excluded.signed_row_count,
+        envelope_version = excluded.envelope_version,
+        superseded_unsigned_at = now()
+    where device_sync_proofs.proof_signature is null
+      and excluded.proof_signature is not null
   returning id into v_id;
 
   if v_id is null then
