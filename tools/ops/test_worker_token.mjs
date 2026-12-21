@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -78,8 +79,39 @@ test("the embedder presents the token it was given", () => {
 });
 
 test("an absent token is a sentence, not an anonymous call", () => {
-  assert.throws(() => embedToken({}), /PD_EMBED_WORKER_TOKEN is required/);
-  assert.throws(() => embedToken({ [TOKEN_VARIABLE]: "  " }), /is required/);
+  assert.throws(() => embedToken({}), /no pd_embed_worker credential/);
+  assert.throws(() => embedToken({ [TOKEN_VARIABLE]: "  " }), /no pd_embed_worker credential/);
+});
+
+test("the systemd credential is read first, and a stale variable does not win", () => {
+  const token = mint({ role: REQUIRED_ROLE, secret: SECRET });
+  const stale = mint({ role: REQUIRED_ROLE, secret: SECRET, now: 0 });
+  const env = { CREDENTIALS_DIRECTORY: "/run/credentials/pd-embed.service", [TOKEN_VARIABLE]: stale };
+  const reads = [];
+  assert.equal(
+    embedToken(env, (path) => {
+      reads.push(path);
+      return `${token}\n`;
+    }),
+    token,
+  );
+  assert.deepEqual(reads, ["/run/credentials/pd-embed.service/embed-token"]);
+});
+
+test("an unreadable credential is named, not silently skipped", () => {
+  const env = { CREDENTIALS_DIRECTORY: "/run/credentials/pd-embed.service" };
+  assert.throws(
+    () => embedToken(env, () => {
+      throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+    }),
+    /cannot read the embedder credential at \/run\/credentials\/pd-embed\.service\/embed-token: ENOENT/,
+  );
+});
+
+test("a credential naming the wrong role is refused, from the credential file too", () => {
+  const push = mint({ role: "pd_push_worker", secret: SECRET });
+  const env = { CREDENTIALS_DIRECTORY: "/run/credentials/pd-embed.service" };
+  assert.throws(() => embedToken(env, () => push), /names role pd_push_worker/);
 });
 
 test("the retired service-role key is named, and never used", () => {
@@ -92,6 +124,13 @@ test("the retired service-role key is named, and never used", () => {
   assert.equal(
     embedToken({ [TOKEN_VARIABLE]: token, SUPABASE_SERVICE_ROLE_KEY: "service-role-key" }),
     token,
+  );
+  // And a service-role token is refused by name, whatever variable it arrived in.
+  const service = mint({ role: REQUIRED_ROLE, secret: SECRET }).split(".");
+  const forged = [service[0], Buffer.from(JSON.stringify({ role: "service_role" })).toString("base64url"), service[2]].join(".");
+  assert.throws(
+    () => embedToken({ CREDENTIALS_DIRECTORY: "/run/credentials/pd-embed.service" }, () => forged),
+    /names role service_role/,
   );
 });
 
@@ -121,4 +160,22 @@ test("the witness daemon presents a pd_witness_worker token and nothing else", (
     () => witnessToken({ [WITNESS_TOKEN_VARIABLE]: embed }),
     /names role pd_embed_worker/,
   );
+});
+
+// --- the role the token names is the sandbox the database describes (R12-SC-05) ------
+test("the embedder's role is the sandboxed one, by name", () => {
+  // The token path and the SQL migration are two files that must agree on one name; a
+  // rename in either would mint a token for a role that does not exist, or leave the
+  // sandboxed role unreachable. The migration is read here rather than executed.
+  const migration = readFileSync(
+    new URL("../../supabase/migrations/20261221100000_s0_5a1_embed_role_sandbox.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(migration, /nobypassrls/);
+  assert.match(migration, /has_table_privilege\('pd_embed_worker'/);
+  assert.equal(REQUIRED_ROLE, "pd_embed_worker");
+  // And the worker cannot be minted into a role that bypasses RLS: the allowlist is
+  // explicit, so service_role is refused even though it is a real role.
+  assert.throws(() => mint({ role: "service_role", secret: SECRET }), /refusing to mint/);
+  assert.throws(() => mint({ role: "supabase_admin", secret: SECRET }), /refusing to mint/);
 });

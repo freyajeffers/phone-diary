@@ -30,6 +30,8 @@ TOKEN_TOOL = REPO / "tools" / "ops" / "worker-token.mjs"
 
 LIB = "/usr/local/lib/phone-diary"
 CONF = "/etc/phone-diary/embed.env"
+CRED = "/etc/phone-diary/embed.cred"
+CREDENTIAL_NAME = "embed-token"
 
 
 def settings(text: str) -> dict[str, str]:
@@ -84,9 +86,14 @@ def unit_problems(text: str) -> list[str]:
     if not exec_start.startswith(f"/usr/bin/node {LIB}/embed-events.mjs"):
         problems.append(f"ExecStart runs the installed copy under {LIB}")
     if values.get("EnvironmentFile") != CONF:
-        problems.append(f"EnvironmentFile={CONF} (root-owned, mode 0600)")
+        problems.append(f"EnvironmentFile={CONF} (root-owned configuration, no secret)")
     if values.get("ConditionPathExists") != CONF:
         problems.append("ConditionPathExists=/etc/phone-diary/embed.env")
+    if not (
+        values.get("LoadCredentialEncrypted", "").startswith(f"{CREDENTIAL_NAME}:{CRED}")
+        or values.get("LoadCredential", "").startswith(f"{CREDENTIAL_NAME}:{CRED}")
+    ):
+        problems.append(f"LoadCredential={CREDENTIAL_NAME}:{CRED} (the token is a credential)")
     if "%h" in text:
         problems.append("%h: a system unit has no home directory to expand")
     if "WorkingDirectory=" in text:
@@ -121,10 +128,11 @@ def installer_problems(text: str) -> list[str]:
         ("LIB_DIR=/usr/local/lib/phone-diary", "installs under /usr/local, root-owned"),
         ("CONF_DIR=/etc/phone-diary", "the environment file lives in /etc"),
         ("-o root -g root -m 0644", "installed files are root-owned and read-only"),
-        ("-m 0600", "the environment file is 0600"),
-        ('[ -e "$CONF_DIR/embed.env" ]', "an existing environment file is never overwritten"),
+        ("-m 0600", "the credential file is 0600"),
+        ('[ -e "$CRED" ]', "an existing credential is never overwritten"),
         ("--dry-run", "there is a way to see the plan without root"),
         ("mint --role pd_embed_worker", "the placeholder says how to mint the token"),
+        ("systemd-creds encrypt", "the token is sealed into the credential, not written to embed.env"),
     ):
         if fragment not in text:
             problems.append(why)
@@ -155,9 +163,13 @@ class UnitSandboxTest(unittest.TestCase):
             "NoNewPrivileges=yes": ("NoNewPrivileges=yes", "NoNewPrivileges=no"),
             "IPAddressDeny=any": ("IPAddressDeny=any", "IPAddressDeny=none"),
             "IPAddressAllow=localhost": ("IPAddressAllow=localhost", "IPAddressAllow=any"),
-            "EnvironmentFile=/etc/phone-diary/embed.env (root-owned, mode 0600)": (
+            "EnvironmentFile=/etc/phone-diary/embed.env (root-owned configuration, no secret)": (
                 "EnvironmentFile=/etc/phone-diary/embed.env",
                 "EnvironmentFile=%h/.config/phone-diary/embed.env",
+            ),
+            "LoadCredential=embed-token:/etc/phone-diary/embed.cred (the token is a credential)": (
+                "LoadCredentialEncrypted=embed-token:/etc/phone-diary/embed.cred",
+                "Environment=PD_EMBED_WORKER_TOKEN=inline",
             ),
         }
         for rule, (before, after) in breaks.items():
@@ -250,7 +262,8 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("would run:", result.stdout)
         self.assertIn(LIB, result.stdout)
-        self.assertIn("PD_EMBED_WORKER_TOKEN", result.stdout)
+        self.assertIn(CRED, result.stdout)
+        self.assertNotIn("PD_EMBED_WORKER_TOKEN=", result.stdout)
         self.assertNotIn("wrote /etc/phone-diary/embed.env", result.stdout)
 
 
