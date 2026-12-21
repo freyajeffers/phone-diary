@@ -7,6 +7,12 @@
 ### Reproducibility gate restored after R10-NET-01
 
 - `tools/reproducible_build.py` now passes a public-only HTTPS `-PpdSupabaseUrl` fixture (alongside the existing policy pin and portal URL). R10-NET-01 turned an empty backend URL into a hard refusal for any release build, so the gate failed during configuration before compiling; both the GitHub CI job and the signed-release evidence job invoke this script.
+### Android signing hardening: keystore isolation, one allowlist, pinned QR lock (KB-S0-5A1)
+
+- The signed-release workflow no longer names the keystore path, key alias or password at job level. The keystore is written under the runner's temp directory, the password goes into one owner-only configuration file, and `tools/build-release.sh` hands it to the single Gradle invocation that needs it. No step and no third-party action inherits a signing variable (R10-SC-01).
+- The release job builds through `tools/build-release.sh` instead of re-implementing the signer, v3, debuggable and DPC-manifest checks beside it. The script is the one that verifies *and* stages, so the artifact the watcher can see is the artifact that passed every gate; the workflow then checks the staged bytes against the signing allowlist (R10-SC-02).
+- `tools/signing-allowlist.json` is now the single statement of the release certificate per package. The Android updater (`SigningAllowlist.kt`, read by `FdroidIndexVerifier`), the portal release-gate page, `tools/verify-dpc-manifest.sh`, `tools/build-release.sh`, `tools/verify-published.sh` and the F-Droid watcher's pin file are all held to it by `tools/check-signing-allowlist.py`, which refuses a disagreement. `build-release.sh` in production refuses an APK whose signer is not the allowlisted certificate, and `verify-published.sh` refuses a keystore that is not.
+- `tools/requirements-qr.lock` is pinned by its own SHA-256 in `build-release.sh` as well as by `--require-hashes`: the installer cannot notice the lockfile being edited to name one more wheel, and `tools/release_audit.py` now has a rule (with its own mutation) that the pin stays.
 
 ### Android accessibility fixes
 

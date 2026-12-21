@@ -326,6 +326,27 @@ class StagedApkTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             watcher.pinned_signers()
 
+    def test_a_production_pin_that_disagrees_with_the_allowlist_is_fatal(self) -> None:
+        """The host's pin file and the pipeline's allowlist are one statement."""
+        allowlist = self.tmp / "signing-allowlist.json"
+        allowlist.write_text(
+            json.dumps(
+                {"schema": "pd-signing-allowlist-v1", "packages": {"com.jeffers.phonediary": "a" * 64}}
+            )
+        )
+        os.environ["FDROID_PINNED_SIGNERS"] = "com.jeffers.phonediary=" + "b" * 64
+        os.environ["FDROID_SIGNING_ALLOWLIST"] = str(allowlist)
+        os.environ["PD_ENV"] = "production"
+        with self.assertRaises(SystemExit):
+            watcher.pinned_signers()
+        # The same pin as the allowlist is accepted.
+        os.environ["FDROID_PINNED_SIGNERS"] = "com.jeffers.phonediary=" + "a" * 64
+        self.assertEqual({"com.jeffers.phonediary": "a" * 64}, watcher.pinned_signers())
+        # In dev the allowlist is not consulted: a developer tree has its own key.
+        os.environ["PD_ENV"] = "dev"
+        os.environ["FDROID_PINNED_SIGNERS"] = "com.jeffers.phonediary=" + "b" * 64
+        self.assertEqual({"com.jeffers.phonediary": "b" * 64}, watcher.pinned_signers())
+
 
 class ProductionReleaseGateTest(unittest.TestCase):
     """`PD_ENV=production` publishing: no developer trees, clean-CI evidence only (KB-W12-02D)."""

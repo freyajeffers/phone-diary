@@ -19,6 +19,7 @@ visible, not to have its own.
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -230,6 +231,45 @@ def _break_signer_label(text: str) -> str:
     )
 
 
+def _hash_pinned_qr(text: str) -> list[str]:
+    """The QR lockfile is pinned and the pipeline refuses a lock it does not recognise.
+
+    `--require-hashes` already refuses a wheel whose bytes are not in the lockfile; what
+    it cannot see is the lockfile itself being edited (a hash added for another wheel, a
+    version moved). The pipeline therefore records the lockfile's own digest and compares
+    it before installing, so tampering with the lock fails the build rather than widening
+    what may be installed next to the keystore (R10-SC-01).
+    """
+    problems = []
+    installs = [
+        block
+        for block in command_blocks(text)
+        if "uv pip install" in "\n".join(block) and "requirements-qr.lock" in "\n".join(block)
+    ]
+    if not installs:
+        problems.append("the QR lockfile is not installed by uv pip install")
+        return problems
+    whole = "\n".join(text.splitlines())
+    for block in installs:
+        joined = "\n".join(block)
+        if "--require-hashes" not in joined:
+            problems.append("the QR dependency set is installed without --require-hashes")
+        guard = text.find("PD_QR_LOCK_SHA256=")
+        if guard == -1:
+            problems.append("the QR lockfile's own sha256 is not pinned before it is installed")
+        elif guard > text.find(block[0]):
+            problems.append("the lockfile digest is pinned after the install that reads it")
+    if re.search(r"PD_QR_LOCK_SHA256=[0-9a-f]{64}", whole) is None:
+        problems.append("PD_QR_LOCK_SHA256 is not a 64-hex digest")
+    if "sha256sum" not in whole:
+        problems.append("the lockfile digest is never computed with sha256sum")
+    return problems
+
+
+def _break_qr_lock(text: str) -> str:
+    return text.replace("PD_QR_LOCK_SHA256=", "PD_QR_LOCK_UNPINNED=", 1)
+
+
 RULES: list[Rule] = [
     Rule("no-global-export", "the config is parsed, never sourced",
          _no_ambient_export, _break_ambient_export),
@@ -245,6 +285,8 @@ RULES: list[Rule] = [
          _every_rejection_moves_the_apk, _break_rejection),
     Rule("signer-by-scheme", "the signer is read from a scheme-labelled line",
          _reads_signer_by_scheme, _break_signer_label),
+    Rule("hash-pinned-qr", "the QR lockfile is hash-pinned and its own digest is pinned",
+         _hash_pinned_qr, _break_qr_lock),
 ]
 
 

@@ -56,6 +56,27 @@ fi
 echo "package: $PACKAGE"
 echo "expected signer: ${expected:0:16}…  ($(basename "$KEYSTORE"))"
 
+# The keystore is one statement of the signer; the committed allowlist is the published
+# one. A repository serving APKs signed by a certificate the allowlist does not name is
+# the failure this gate exists for, so the two are compared before any APK is read
+# (R10-SC-02). The allowlist is read by the same checker the release pipeline uses.
+ALLOWLIST=${PD_SIGNING_ALLOWLIST:-$(cd "$(dirname "$0")/.." && pwd)/tools/signing-allowlist.json}
+allowed=$(python3 - "$ALLOWLIST" "$PACKAGE" <<'PY' 2>/dev/null || true
+import json, sys
+packages = json.load(open(sys.argv[1], encoding="utf-8"))["packages"]
+print(packages.get(sys.argv[2], ""))
+PY
+)
+if [[ -z "$allowed" ]]; then
+  say FAIL "no allowlist entry for $PACKAGE in $ALLOWLIST"
+  fail=1
+elif [[ "$allowed" != "$expected" ]]; then
+  say FAIL "the keystore signs ${expected:0:16}… but the allowlist publishes ${allowed:0:16}…"
+  fail=1
+else
+  say ok "the keystore is the allowlisted signer for $PACKAGE"
+fi
+
 # The signed index is what a client actually trusts. Without it the repository is not a
 # repository, and every check below describes files nobody will be offered.
 if [[ ! -f "$REPO_DIR/entry.jar" ]]; then

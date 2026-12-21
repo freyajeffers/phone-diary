@@ -71,7 +71,11 @@ setup() {
   printf 'apk-bytes\n' >"$work/repo/com.jeffers.phonediary_2026121301.apk"
   printf '{"sha256": "%s"}\n' "$(sha256sum "$work/repo/com.jeffers.phonediary_2026121301.apk" | cut -d' ' -f1)" \
     >"$work/staging/com.jeffers.phonediary_2026121301.apk.provenance.json"
-  export REPO_DIR="$work/repo" FDROID_STAGING_DIR="$work/staging"
+  # The keystore here is a stub whose signer is $REAL; the allowlist is a file, so the
+  # fixture writes the one that agrees, and the cases below rewrite it to disagree.
+  printf '{"schema": "pd-signing-allowlist-v1", "packages": {"com.jeffers.phonediary": "%s"}}\n' "$REAL" \
+    >"$work/allowlist.json"
+  export REPO_DIR="$work/repo" FDROID_STAGING_DIR="$work/staging" PD_SIGNING_ALLOWLIST="$work/allowlist.json"
   unset PD_SKIP_STAGED_PROVENANCE
 }
 
@@ -97,6 +101,17 @@ expect_fail() {
 
 setup
 expect_pass "a verified repository"
+
+# The keystore is one statement of the signer and the allowlist is the published one; a
+# repository signed by a certificate the allowlist does not name must not pass.
+setup
+printf '{"schema": "pd-signing-allowlist-v1", "packages": {"com.jeffers.phonediary": "%s"}}\n' "$OTHER" \
+  >"$work/allowlist.json"
+expect_fail "a keystore that is not the allowlisted signer"
+
+setup
+rm -f "$work/allowlist.json"
+expect_fail "no allowlist to compare the keystore against"
 
 setup
 rm -f "$work/repo/entry.jar"

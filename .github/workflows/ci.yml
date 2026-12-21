@@ -526,14 +526,20 @@ jobs:
           python3 deploy/test_fdroid_mirror.py
 
       # The release hand-off: the source rules that keep the keystore password out of the
-      # environment and the artifact out of a watcher's reach until it is verified, and the
-      # fail-closed check of what was actually published.
+      # environment and the artifact out of a watcher's reach until it is verified, the
+      # fail-closed check of what was actually published, and the one signing allowlist
+      # every copy of the release certificate is held to (R10-SC-02). The QR lockfile's own
+      # digest is pinned beside its hash-checked install, and that guard is proved able to
+      # refuse a tampered lock (R10-SC-01).
       - name: Release pipeline gates
         run: |
           bash tools/test-release-guard.sh
           bash tools/test-release-config.sh
           python3 tools/release_audit.py
           bash tools/test_verify_published.sh
+          python3 tools/test_check_signing_allowlist.py
+          python3 tools/check-signing-allowlist.py
+          bash tools/test-qr-lock-pin.sh
 
       - name: Reproducibility comparer tests
         run: python3 tools/test_reproducible_build.py

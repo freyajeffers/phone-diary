@@ -56,6 +56,10 @@ ANON_KEY=$(config_value PD_SUPABASE_ANON_KEY)
 PINNED_SIGNING_KEYS=${PD_PINNED_SIGNING_KEYS:-$(config_value PD_PINNED_SIGNING_KEYS)}
 PORTAL_URL=${PD_PORTAL_URL:-$(config_value PD_PORTAL_URL)}
 KEYSTORE_PASSWORD=$(config_value PD_RELEASE_KEYSTORE_PASSWORD)
+# The watcher publishes only what this pipeline stages, and production is the mode in
+# which the published identity is enforced: the APK's signer must be the allowlisted
+# certificate, not merely the one this host's keystore happens to carry.
+PD_ENV_VALUE=${PD_ENV:-}
 
 missing=()
 for name in KEYSTORE KEYSTORE_PASSWORD BACKEND_URL ANON_KEY PINNED_SIGNING_KEYS PORTAL_URL; do
@@ -203,6 +207,36 @@ fi
 
 echo "verified: $(basename "$APK") signed by the release key (v3, one signer) and not debuggable"
 
+# The signer just proved is the keystore's. The allowlist is the published identity, and
+# the two are different statements: a keystore that was regenerated, or a build host with
+# the wrong p12, passes every check above and ships an app no existing phone can update.
+# Production requires them to agree (R10-SC-02); a development host without the published
+# key can still build, and says so.
+ALLOWLIST_CHECK=("$PROJECT_ROOT/tools/check-signing-allowlist.py")
+ALLOWLIST_ARGS=()
+if [[ "$PD_ENV_VALUE" == "production" ]]; then
+  ALLOWLIST_ARGS+=(--allowlist "$PROJECT_ROOT/tools/signing-allowlist.json")
+  if [[ -n "${FDROID_PIN_FILE:-}" ]]; then
+    ALLOWLIST_ARGS+=(--pins "$FDROID_PIN_FILE")
+  fi
+  if ! python3 "${ALLOWLIST_CHECK[@]}" "${ALLOWLIST_ARGS[@]}"; then
+    reject_apk "$APK" "the signing allowlist does not hold (see above)"
+    exit 1
+  fi
+  if [[ -n "$GOT" ]] && ! python3 - "$PROJECT_ROOT/tools/signing-allowlist.json" "$GOT" <<'PY'
+import json, sys
+allowed = json.load(open(sys.argv[1], encoding="utf-8"))["packages"]
+raise SystemExit(0 if allowed.get("com.jeffers.phonediary") == sys.argv[2] else 1)
+PY
+  then
+    reject_apk "$APK" "the APK is signed by $GOT, which is not the allowlisted certificate"
+    exit 1
+  fi
+else
+  python3 "${ALLOWLIST_CHECK[@]}" >/dev/null ||
+    echo "warning: the signing allowlist disagrees with a copy in the tree (PD_ENV is not production)" >&2
+fi
+
 # Derive the artifact identity first; the published-versionCode guard needs it.
 BADGING=$("$AAPT2" dump badging "$APK")
 PACKAGE=$(sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" <<<"$BADGING" | head -1)
@@ -247,6 +281,19 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 QR_VENV=$(mktemp -d "${TMPDIR:-/tmp}/pd-qr-XXXXXX")
 trap 'rm -rf "$QR_VENV"' EXIT
+# The lockfile's own digest is pinned here as well as its contents being hash-checked by
+# the installer: `--require-hashes` refuses a wheel the lock does not name, but it cannot
+# notice the lock itself being edited to name one more. Updating qrcode means updating
+# this line in the same commit, which is the review the change needs.
+PD_QR_LOCK_SHA256=649cccaa159b38f3032a4d89f62ec54133ff6900259b61a4ed50d8b2831a4ff1
+QR_LOCK_ACTUAL=$(sha256sum "$PROJECT_ROOT/tools/requirements-qr.lock" | cut -d' ' -f1)
+if [[ "$QR_LOCK_ACTUAL" != "$PD_QR_LOCK_SHA256" ]]; then
+  echo "error: tools/requirements-qr.lock is not the pinned lockfile" >&2
+  echo "  expected $PD_QR_LOCK_SHA256" >&2
+  echo "  actual   $QR_LOCK_ACTUAL" >&2
+  echo "  refusing to install QR dependencies from a lockfile nobody reviewed" >&2
+  exit 1
+fi
 uv venv --quiet --python python3 "$QR_VENV/venv" >/dev/null
 uv pip install --quiet --require-hashes --no-deps \
   --python "$QR_VENV/venv/bin/python" \
