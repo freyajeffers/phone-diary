@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Recovery is parent-authenticated, auditable and provably non-destructive (KB-S0-4A4)
+
+- Issuing a recovery code now requires a signed-in, non-anonymous parent session: `rpc_create_device_recovery_code_v1` checks `auth.role() = 'authenticated'` and refuses an anonymous device session, and its execute privilege is explicitly revoked from `public`, `anon` and `service_role` before being granted to `authenticated`. "No service-role path" is a grant, not an assumption.
+- One live code per device is a unique partial index (`device_recovery_authorizations_one_open`), not only an RPC convention. Expired codes are revoked (with an audit entry) before a new one is minted.
+- Every outcome is its own audit event: `CREATE_DEVICE_RECOVERY_CODE`, `REUSE_DEVICE_RECOVERY_CODE`, `REVOKE_DEVICE_RECOVERY_CODE` (reason `superseded`/`expired`/parent text), `RECOVER_DEVICE`, `RECOVER_DEVICE_REJECTED`. Reuse returns the same code with `seconds_remaining`.
+- `rpc_revoke_device_recovery_code_v1(family, device, reason)` retires the live code without minting another.
+- `rpc_consume_device_recovery_v2(...)` returns `{ok:false, code, reason}` instead of raising, because a raised exception rolls back its own audit row: refusals for revoked/superseded/consumed/expired codes, cross-family or ambiguous `install_id`, key conflicts and an already-bound caller are now all in the family chain. `v1` is unchanged for phones that have not updated, and the Android client uses v2 while still never running the pairing wipe.
+- Preservation is asserted, not promised: pgTAP `85` snapshots the device row, its policy state/revision, every policy revision (by digest) and its acknowledgements before recovery and compares them after, and proves the separate co-signed reset path touches no device row.
+
 ### CodeQL's four open alerts, fixed at the source
 - `tools/embed-events.mjs` built its RPC URL by string concatenation from configuration; it now uses `new URL(path, base)`, so no file or row data can reach the request target (`js/file-access-to-http`).
 - `tools/test_check_portal_deps.py` compared against a bare `registry.npmjs.org` literal; it now asserts on the gate's own `REGISTRY_HOST`, so the check cannot pass on a URL that merely contains the host somewhere (`py/incomplete-url-substring-sanitization`).
