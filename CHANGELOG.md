@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### The portal e2e suite follows the signed-inventory guard, and two stale gates (release-gate repair)
+- The inventory guard (`20261221010000`) accepts a `device_apps` row only when it carries a batch proof's signature material. The e2e harness still inserted rows raw, so `in:chat` lost its resolved label and the tick-list published no new revision. Both fixtures now record a proof through `pd_record_device_batch_proof` and write the row with its signature, scheme, key fingerprint and canonical payload digest.
+- The restore-code redirect has pointed at `#device-restore-code` since `50898095`; the assertion still compared the whole `Location`. It now checks the path and the fragment separately.
+- `tools/test-migrate-run-status.sh` hardcoded a `run.sh` block from before `1d5f2ac1` (pgTAP now runs from `/work/tests`) and read it as a non-raw string, which ate the line continuation. It matches `run.sh` exactly again (2 passed, 0 failed).
+- `tools/sneakernet-bundle.mjs events` writes no `signature`, but `rpc_import_sneakernet_events_v1` requires a 16..512 character K_device proof signature (KB-S0-1B1). The stand-in now writes a shaped placeholder (`--signature` overrides it). The Android exporter does not sign the events body yet; that is KB-W07-01A (`t_2827b638`, open).
+
 ### The page verifier now recomputes the monitor's own classification, and a browser check proves it (KB-S0-5A2 / S0-5)
 
 - `tools/verify/verify.html` already applied the bundle rule set (§5c of `docs/specs/KB-S0-5A2-contract.md`). It now also decides the rows of the monitor's §1.3 table that a bundle can decide: the §2.2 checkpoint-body schema (including a device head named twice and a body that names another family), WORM slot discipline (`checkpoints/<family>/chk_<012d>.json` shape, no repeated or rewritten slot, key and body agreeing), the scoped write-token rule (§3.3, including destructive actions) and an independent recomputation of the RED P0 verdict (`RED` exit 1, `AMBER` exit 0, cannot-run exit 3). Every §1.3 row it cannot decide is printed as `not checked` with the reason, so a PASS does not read as if the monitor's whole table had run.
