@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Android ktlint: unused `JsonArray` import in `:core-data`
+
+- `PhoneDiaryApi.kt` imported `kotlinx.serialization.json.JsonArray` but only referenced it as a fully qualified type inside a `when` branch, so `:core-data:ktlintMainSourceSetCheck` failed the Android CI job with "Unused import". The import is removed; no behavior change.
+
 ### Red-team controls repaired (overlay mutation and CSRF scan)
 
 - `test_redteam.OverlayTapjackingTest` mutated `SecureWindow.apply(this)` by exact string, but the activity now calls `SecureWindow.apply(this, secure = true)`, so the mutation matched nothing and the control asserted a bypass it never caused. The mutation matches the call prefix and asserts it changed the source.
