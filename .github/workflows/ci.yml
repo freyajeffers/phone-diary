@@ -170,13 +170,25 @@ jobs:
       # accessibility layers above and below keep using the image's Google Chrome.
       #
       # The browser build is pinned by the Playwright version, which `portal/package.json`
-      # holds exactly (no range): `playwright install` fetches the Chromium revision that
-      # version names and nothing else, so "pinned" is a property of the lockfile rather
-      # than of this line (R12-SC-02). Install the full browser pair because the default
-      # headless launcher uses the matching headless shell.
+      # holds exactly (no range) and the lockfile must agree with: `playwright install`
+      # fetches the Chromium revision that installed version names and nothing else, so
+      # "pinned" is a property of the lockfile rather than of this line (R12-SC-02).
+      # `--no-install` runs the binary `npm ci` put in portal/node_modules instead of
+      # letting npx fetch a package if that tree is wrong. Install the full browser pair
+      # because the default headless launcher uses the matching headless shell.
       - name: Install the pinned browser
         working-directory: portal
-        run: npx playwright install --with-deps chromium
+        run: npx --no-install playwright install --with-deps chromium
+
+      # The pin the browser step above believes in, held to the lockfile: an exact
+      # @playwright/test in package.json, every Playwright package in the lockfile at that
+      # same version with an integrity hash, and no lifecycle scripts on install. A
+      # lockfile edited to a different Playwright would otherwise install a different
+      # browser and compare new pixels against old goldens (R12-SC-02).
+      - name: Portal dependency pins
+        run: |
+          python3 tools/check-portal-deps.py
+          python3 tools/test_check_portal_deps.py
 
       # The small renderers whose output is a claim ("24h 60m" was real).
       - name: Portal units
