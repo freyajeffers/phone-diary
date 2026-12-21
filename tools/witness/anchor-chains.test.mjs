@@ -14,7 +14,7 @@ import {
   anchorDue,
 } from "./anchor-chains.mjs";
 import { canonicalJson } from "./jcs.mjs";
-import { sigv4Headers } from "./worm_put.mjs";
+import { putObject, sigv4Headers } from "./worm_put.mjs";
 
 const ROOT = new URL("../../", import.meta.url);
 
@@ -139,6 +139,45 @@ test("SigV4 signing reproduces botocore's known answers byte for byte", () => {
     for (const [key, value] of Object.entries(item.headers)) {
       assert.equal(lower[key.toLowerCase()], value, `${item.name} ${key}`);
     }
+  }
+});
+
+test("a WORM key outside the family's prefixes is refused before anything is written", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pd-worm-put-"));
+  try {
+    const allowed = [`checkpoints/${FAMILY_HASH}/`, `backups/${FAMILY_HASH}/`];
+    await assert.rejects(
+      putObject({
+        key: "checkpoints/aa11bb22cc33dd44/chk_000000000001.json",
+        body: "{}",
+        localDir: dir,
+        allowedPrefixes: allowed,
+      }),
+      /refusing WORM key outside/,
+    );
+    await assert.rejects(
+      putObject({ key: "elsewhere/notes.json", body: "{}", localDir: dir, allowedPrefixes: allowed }),
+      /refusing WORM key outside/,
+    );
+    const inside = await putObject({
+      key: `checkpoints/${FAMILY_HASH}/chk_000000000001.json`,
+      body: "{}",
+      localDir: dir,
+      allowedPrefixes: allowed,
+    });
+    assert.equal(inside.local, true);
+    // And the mirror is write-once: the same slot again is an error, not an overwrite.
+    await assert.rejects(
+      putObject({
+        key: `checkpoints/${FAMILY_HASH}/chk_000000000001.json`,
+        body: '{"changed":true}',
+        localDir: dir,
+        allowedPrefixes: allowed,
+      }),
+      /EEXIST/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

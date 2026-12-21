@@ -141,6 +141,11 @@ function writeLocal(directory, key, body) {
  * `noOverwrite`: local mirrors refuse an existing key. On S3/R2 Object Lock plus a versioned
  * bucket makes the storage refuse a rewrite; the client STILL never sends a DELETE or a
  * retention change, so the only hammer it has is an append.
+ *
+ * `allowedPrefixes`: when given, the key must sit under one of them. The bucket policy is the
+ * real boundary, but a client that can be pointed anywhere with `--key` is a foot-gun: one
+ * typo in a cron line writes outside the family's own prefix, where the monitor's scope check
+ * cannot see it and the token's policy (if it is correctly scoped) is the only thing left.
  */
 export async function putObject({
   key,
@@ -154,9 +159,13 @@ export async function putObject({
   fetchImpl = globalThis.fetch,
   contentType = 'application/json',
   now = new Date(),
+  allowedPrefixes = null,
 }) {
   const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body);
   const digest = sha256Hex(bytes);
+  if (allowedPrefixes && !allowedPrefixes.some((prefix) => key.startsWith(prefix))) {
+    throw new Error(`refusing WORM key outside ${allowedPrefixes.join(', ')}: ${key}`);
+  }
   if (localDir) {
     const result = writeLocal(localDir, key, bytes);
     return { ...result, sha256: digest, status: 'local' };
@@ -211,11 +220,16 @@ function parseArgs(argv) {
 async function main(argv) {
   const args = parseArgs(argv);
   const body = args.stdin ? readFileSync(0) : readFileSync(args.file);
+  const family = process.env.PD_WORM_FAMILY_HASH ?? '';
+  const allowedPrefixes = family
+    ? [`checkpoints/${family}/`, `backups/${family}/`]
+    : null;
   const result = await putObject({
     key: args.key,
     body,
     localDir: args.dir ?? process.env.PD_WORM_LOCAL_DIR,
     contentType: args.contentType ?? 'application/json',
+    allowedPrefixes,
   });
   process.stdout.write(`${JSON.stringify(result)}\n`);
   return 0;
