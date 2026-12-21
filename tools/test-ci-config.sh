@@ -333,6 +333,11 @@ for command in (
     # third party, so a dropped step would retire the only check that it still verifies.
     "python3 tools/verify/test_witness_bundle.py",
     "python3 tools/verify/gen-witness-fixtures.py --check",
+    # The integration run: a live monitor cycle, its objects packaged as a bundle, and
+    # that one bundle handed to both verifiers. It needs a Chromium for the page half, so
+    # it is wired beside the browser check in check-ci.sh -- but where a browser exists,
+    # a dropped step would be the only thing that stopped checking the seam.
+    "python3 tools/verify/integration_run.py",
 ):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
