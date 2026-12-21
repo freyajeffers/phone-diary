@@ -95,6 +95,31 @@ class CaptureLogTest {
     }
 
     @Test
+    fun `a screen capture receipt names the event, never the captured words`() {
+        val event =
+            DeviceEvent(
+                eventId = "e3",
+                eventType = "SCREEN_TEXT",
+                observedAt = "2026-11-23T10:00:00Z",
+                payload =
+                    JsonObject(
+                        mapOf(
+                            "package" to JsonPrimitive("com.example.bank"),
+                            "screen_text" to JsonPrimitive("balance 1234.56 transfer"),
+                            "snapshot" to JsonObject(mapOf("v" to JsonPrimitive("pd.screen_snapshot.v1"))),
+                        ),
+                    ),
+            )
+
+        val label = CaptureLog.labelFor(event)
+
+        assertFalse(label.contains("balance"))
+        assertFalse(label.contains("1234"))
+        assertFalse(label.contains("snapshot"))
+        assertFalse(label.contains("pd.screen_snapshot"))
+    }
+
+    @Test
     fun `a location record has no label to leak`() {
         val event =
             DeviceEvent(
