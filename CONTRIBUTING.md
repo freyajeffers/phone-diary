@@ -62,7 +62,7 @@ git clone git@github.com:freyajeffers/phone-diary.git
 cd phone-diary
 tools/bootstrap-dev.sh          # checks every prerequisite and prints the exact fix
 npm ci                          # pins the Supabase CLI (3.x) from package.json
-( cd portal && npm ci )         # portal runtime + test dependencies
+( cd portal && npm ci )         # portal runtime + test dependencies (.npmrc: no install scripts)
 npx supabase start              # Postgres, GoTrue, PostgREST, storage
 npx supabase db reset           # apply every migration from scratch
 ./tools/dev-seed.sh             # parent account, family, active signing key

@@ -223,11 +223,13 @@ if "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" not in portal_dependencies_text:
     raise SystemExit("the portal dependency install must refuse Playwright's postinstall download")
 
 browser_step = "\n".join(step_named("Install the pinned browser"))
-for token in ("--with-deps", "chromium"):
+for token in ("--with-deps", "chromium", "--no-install"):
     if token not in browser_step:
         raise SystemExit(f"the pinned browser step must pass {token}")
 if "--no-shell" in browser_step:
     raise SystemExit("the pinned browser step must install the default headless shell")
+if "playwright@" in browser_step:
+    raise SystemExit("the pinned browser step must not name a playwright version: it comes from the lockfile")
 
 # The browser build is chosen by the Playwright version, so the version is what is pinned.
 package_json = (ROOT / "portal" / "package.json").read_text(encoding="utf-8")
@@ -239,6 +241,21 @@ for dependency in ("@playwright/test",):
     declared = package_json[start + len(marker) : package_json.index('"', start + len(marker))]
     if declared[0] in "^~><*" or declared.endswith("x"):
         raise SystemExit(f"{dependency} must be an exact version, got {declared!r}")
+
+# ...and the lockfile is what npm ci actually installs, so the pin is only real if the
+# lockfile agrees with it. That is check-portal-deps.py's job; it runs here so a workflow
+# edit cannot drop it, and by the pin step in the portal job so it runs before the browser.
+portal_pin_step = "\n".join(step_named("Portal dependency pins"))
+for command in ("tools/check-portal-deps.py", "tools/test_check_portal_deps.py"):
+    if command not in portal_pin_step:
+        raise SystemExit(f"the portal dependency-pin step must run {command}")
+
+# No floating Playwright anywhere in the portal job: `npx playwright@latest` (or any
+# explicitly versioned install) would bypass the lockfile-resolved browser.
+portal_runs = "\n".join(line for step in portal_steps for line in step)
+for floating in ("playwright@latest", "playwright@next", "@playwright/test@"):
+    if floating in portal_runs:
+        raise SystemExit(f"the portal job must not install {floating}: the version comes from the lockfile")
 
 # diffoscope explains a reproducibility failure; the gate compares the hashes itself. From
 # the distribution so the tool is the runner image's build rather than whatever pip has

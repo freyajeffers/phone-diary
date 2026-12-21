@@ -16,9 +16,25 @@ needed for OAuth/WebAuthn. No third-party scripts are loaded.
 ```bash
 # local stack must be up: npx supabase start
 cd portal
-npm install
+npm ci           # .npmrc sets ignore-scripts=true: no dependency lifecycle script runs
 ./run.sh         # http://127.0.0.1:8091 (the deployed service owns :8090)
 ```
+
+`npm ci` rather than `npm install`: the lockfile is what CI installs, and the
+Playwright version in it decides which Chromium build the visual goldens are
+compared against. `portal/.npmrc` sets `ignore-scripts=true`, so no dependency's
+install hook runs here either; the two things one would fetch are installed
+explicitly where they are used:
+
+```bash
+npx --no-install playwright install --with-deps chromium   # the pinned browser
+```
+
+and nothing for Puppeteer, because `test/a11y/browser.mjs` drives an
+already-installed Chrome. `tools/check-portal-deps.py` fails if the Playwright
+version in `package.json` stops being exact, if the lockfile disagrees with it,
+or if `ignore-scripts` disappears; `tools/test_check_portal_deps.py` proves each
+of those rules can fire.
 
 `run.sh` replaces a previous portal that still holds the port, and refuses to
 touch anything else on it. That exists because a stale instance keeps serving old
