@@ -70,7 +70,9 @@ showing a one-sentence consequence before the passkey prompt opens.
 
 - Backups are nightly `pg_dump | age` artifacts, encrypted to the parent's public key, whose
   size and SHA-256 are recorded in a completion record. Decryption happens with the offline
-  identity (see `tools/backup/verify-restore.sh` for the drill).
+  identity (see `tools/backup/verify-restore.sh` for the drill). The drill re-hashes the
+  artifact while it streams it into the restore and refuses the result on any mismatch
+  (exit 65), so a corrupted or truncated backup is caught before it is treated as one.
 - `DELETE_FAMILY` schedules a 72-hour cooling-off period and writes an immediate
   `FAMILY_DELETION_SCHEDULED` audit entry carrying a witness receipt digest
   (`sha256` over family, job, deadline, required approvals and intent). Every member —

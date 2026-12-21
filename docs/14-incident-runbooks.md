@@ -238,7 +238,9 @@ puts the server right; it does not put a wiped phone's history back.
    trust the file's mtime and digest, then fix the unit.
 2. **Restore into a scratch database, never over production first.**
    ```sh
-   tools/backup/verify-restore.sh <artifact.dump.age>   # age -d | pg_restore to a scratch db
+   tools/backup/verify-restore.sh <artifact.dump.age>   # streamed digest check | age -d | pg_restore to a scratch db
+   # On a host without docker or the offline identity, the digest half alone:
+   PD_RESTORE_DRY_STREAM=1 tools/backup/verify-restore.sh <artifact.dump.age>
    ```
    Compare row counts against the sentinel's `bytes` and a known device's event count before
    promoting anything.

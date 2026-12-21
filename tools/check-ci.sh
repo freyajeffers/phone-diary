@@ -481,11 +481,13 @@ plumbing=0
 python3 deploy/test_fdroid_watcher.py || plumbing=1
 python3 deploy/test_fdroid_mirror.py || plumbing=1
 python3 tools/test_reproducible_build.py || plumbing=1
-# The drill's artifact handling (digest-pinned image, SHA-256 before decryption, no
-# plaintext dump), the embedder's sandbox and credential, the stack firewall's DOCKER-USER
-# rules, and the ops status page's exit status: each one is a property that fails silently
-# in production, so each one is checked here and in the workflow (R12-SC-04..08).
+# The drill's artifact handling (digest-pinned image, digest taken over the stream that is
+# decrypted, no plaintext dump), the embedder's sandbox and credential, the stack
+# firewall's DOCKER-USER rules, and the ops status page's exit status: each one is a
+# property that fails silently in production, so each one is checked here and in the
+# workflow (R12-SC-04..08).
 python3 tools/backup/test_verify_restore.py || plumbing=1
+python3 tools/backup/test_verify_restore_stream.py || plumbing=1
 python3 deploy/test_embed_worker.py || plumbing=1
 python3 deploy/test_stack_firewall.py || plumbing=1
 node --test tools/ops/test_worker_token.mjs || plumbing=1
