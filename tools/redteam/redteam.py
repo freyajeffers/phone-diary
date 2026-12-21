@@ -588,9 +588,13 @@ def csrf_coverage(tree: Tree) -> Outcome:
     if guard_at == -1:
         problems.append("csrfGuard is not registered on every request")
     else:
-        first_route = re.search(r"\napp\.(?:get|post|put|patch|delete)\(", index)
+        # Only mutating routes are CSRF-relevant: csrfGuard returns early for GET/HEAD,
+        # and the loopback health probes are deliberately registered before hostGuard and
+        # the guard (they are GETs with their own peer check). A GET before the guard is
+        # not a bypass; a POST before it is.
+        first_route = re.search(r"\napp\.(?:post|put|patch|delete)\(", index)
         if first_route and first_route.start() < guard_at:
-            problems.append("a route is registered before csrfGuard, so it never sees the guard")
+            problems.append("a mutating route is registered before csrfGuard, so it never sees the guard")
         if not re.search(r"app\.(?:post|put|patch|delete)\(", index):
             problems.append("no mutating route is registered where this check can see it")
 

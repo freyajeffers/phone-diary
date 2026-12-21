@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Red-team controls repaired (overlay mutation and CSRF scan)
+
+- `test_redteam.OverlayTapjackingTest` mutated `SecureWindow.apply(this)` by exact string, but the activity now calls `SecureWindow.apply(this, secure = true)`, so the mutation matched nothing and the control asserted a bypass it never caused. The mutation matches the call prefix and asserts it changed the source.
+- `redteam.csrf_coverage` flagged any route registered before `csrfGuard`, including GETs. `csrfGuard` returns early for non-mutating methods, and the loopback health probes are deliberately registered ahead of host pinning and the guard. The scan now flags only a mutating route registered before the guard.
+
 ### Gradle CI lockdown: wrapper pin, read-only cache, pinned diffoscope (KB-S0-5A1 / S0-5)
 
 - `setup-gradle` now runs behind an explicit wrapper pin in the Android job: `validate-wrappers: true` compares the wrapper with Gradle's published checksums *for the declared version*, so a wrapper jar and a properties file swapped together to an older release would validate. `tools/release-guard.sh` names the one jar this repository ships, and `tools/test-ci-config.sh` fails if the step is dropped or moved after `setup-gradle`.
