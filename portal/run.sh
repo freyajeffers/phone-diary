@@ -37,6 +37,13 @@ if [[ -n "${PORTAL_PUBLIC_URL:-}" ]]; then
   fi
 fi
 export PORTAL_PUBLIC_URL="${PORTAL_PUBLIC_URL:-http://127.0.0.1:$PORT}"
+# The public URL must be pinned by the allowlist (env.js refuses a URL naming a host
+# the list does not contain). A development instance defaults to loopback, so add this
+# instance's loopback form when the operator configured no list at all; an explicitly
+# configured list is never widened.
+if [[ -z "${PORTAL_ALLOWED_HOSTS:-}" ]]; then
+  export PORTAL_ALLOWED_HOSTS="127.0.0.1:$PORT,localhost:$PORT"
+fi
 
 # Port 8090 belongs to the deployed portal (phone-diary-portal.service, which serves the
 # hosted project from ~/.config/phone-diary/hosted.env). That unit restarts on exit, so a
