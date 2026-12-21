@@ -44,19 +44,22 @@ grant usage on schema extensions to authenticated;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
 
+-- The ingest boundary judges observed_at against now() (refused outside a 30-day
+-- floor and a 5-minute ceiling), so a fixed timestamp is a time bomb that fails the
+-- suite a month after it was written. Build every event relative to the run instead.
 select extensions.is(
-  (public.rpc_ingest_events_v1('[
-     {"event_id":"00000000-0000-0000-0000-000000000001","event_type":"APP_FOREGROUND_STARTED","observed_at":"2026-11-21T10:00:00Z","payload":{"package_name":"com.example.one"}},
-     {"event_id":"00000000-0000-0000-0000-000000000002","event_type":"APP_FOREGROUND_ENDED","observed_at":"2026-11-21T10:05:00Z","payload":{"package_name":"com.example.one"}},
-     {"event_id":"00000000-0000-0000-0000-000000000003","event_type":"SCREEN_OFF","observed_at":"2026-11-21T10:06:00Z","payload":{}}
-   ]'::jsonb)) ->> 'accepted',
+  (public.rpc_ingest_events_v1(jsonb_build_array(
+     jsonb_build_object('event_id','00000000-0000-0000-0000-000000000001','event_type','APP_FOREGROUND_STARTED','observed_at', now() - interval '61 minutes','payload', jsonb_build_object('package_name','com.example.one')),
+     jsonb_build_object('event_id','00000000-0000-0000-0000-000000000002','event_type','APP_FOREGROUND_ENDED','observed_at', now() - interval '56 minutes','payload', jsonb_build_object('package_name','com.example.one')),
+     jsonb_build_object('event_id','00000000-0000-0000-0000-000000000003','event_type','SCREEN_OFF','observed_at', now() - interval '55 minutes','payload', '{}'::jsonb)
+   ))) ->> 'accepted',
   '3',
   'three events accepted');
 
 select extensions.is(
-  (public.rpc_ingest_events_v1('[
-     {"event_id":"00000000-0000-0000-0000-000000000001","event_type":"APP_FOREGROUND_STARTED","observed_at":"2026-11-21T10:00:00Z","payload":{"package_name":"com.example.one"}}
-   ]'::jsonb)) ->> 'accepted',
+  (public.rpc_ingest_events_v1(jsonb_build_array(
+     jsonb_build_object('event_id','00000000-0000-0000-0000-000000000001','event_type','APP_FOREGROUND_STARTED','observed_at', now() - interval '61 minutes','payload', jsonb_build_object('package_name','com.example.one'))
+   ))) ->> 'accepted',
   '0',
   'replaying an event id is a silent no-op');
 
