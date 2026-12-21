@@ -426,7 +426,7 @@ private fun DeviceNameCard(enrollment: Enrollment) {
                                 api.restoreSession(enrollment.toSession())
                                 api.persistSessionTo(DeviceStore(context))
                                 api.renameDevice(enrollment.deviceId, name.trim())
-                                DeviceStore(context).save(enrollment.copy(deviceName = name.trim()))
+                                DeviceStore(context).rename(name.trim())
                                 // A freshly paired phone must introduce itself again: the
                                 // server may be one this device has never spoken to.
                                 context
