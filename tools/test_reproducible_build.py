@@ -13,6 +13,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import platform
 import shutil
 import struct
@@ -208,6 +209,34 @@ class DiffoscopeTest(unittest.TestCase):
         self.assertIsNone(result["command"])
         self.assertIn("entry diff", result["note"])
 
+    def test_the_pinned_version_is_accepted(self) -> None:
+        gate.check_diffoscope_pin(f"diffoscope {gate.DIFFOSCOPE_VERSION}")
+
+    def test_any_other_version_is_refused(self) -> None:
+        """A pin nobody checks is a comment: 249 is what the runner had, 342 is what pip serves."""
+        for version in ("diffoscope 249", "diffoscope 342", "diffoscope 259.1", "something else"):
+            with self.subTest(version=version):
+                with self.assertRaises(gate.GateError):
+                    gate.check_diffoscope_pin(version)
+
+    def test_no_version_at_all_is_refused(self) -> None:
+        with self.assertRaises(gate.GateError):
+            gate.check_diffoscope_pin(None)
+
+    def test_the_version_number_is_read_from_the_banner(self) -> None:
+        self.assertEqual(gate.diffoscope_version_number("diffoscope 259"), "259")
+        self.assertEqual(gate.diffoscope_version_number("diffoscope 259.1"), "259.1")
+        self.assertIsNone(gate.diffoscope_version_number(""))
+
+    def test_the_pin_names_hashed_packages(self) -> None:
+        """The installer and the version check have to agree on one pin."""
+        self.assertRegex(gate.DIFFOSCOPE_VERSION, r"^\d+(\.\d+)*$")
+        self.assertTrue(gate.DIFFOSCOPE_PACKAGES)
+        for package, digest in gate.DIFFOSCOPE_PACKAGES.items():
+            with self.subTest(package=package):
+                self.assertRegex(package, r"^diffoscope(-minimal)?$")
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
+
 
 class CommandTest(unittest.TestCase):
     def test_build_command_pins_every_input(self) -> None:
@@ -220,6 +249,12 @@ class CommandTest(unittest.TestCase):
         self.assertIn("--no-build-cache", joined)
         self.assertIn("--no-configuration-cache", joined)
         self.assertIn(":app:assembleRelease", joined)
+        # The release configuration refuses an empty backend URL or anon key. Supplying
+        # them here is what makes the gate runnable on a machine that has no release.env
+        # (CI) without one that has it building against a real backend.
+        self.assertIn("-PpdSupabaseUrl=", joined)
+        self.assertIn("-PpdAnonKey=", joined)
+        self.assertNotIn(os.environ.get("PD_SUPABASE_URL", "\0"), joined)
 
     def test_plan_is_printable_without_building(self) -> None:
         self.assertEqual(gate.main(["--print-plan"]), 0)

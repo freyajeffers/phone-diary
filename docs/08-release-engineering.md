@@ -91,6 +91,16 @@ unsigned APKs differ, diffoscope is run on them (`--diffoscope require` in CI, w
 resolves the tool before the builds and records its version with the verdict) and the
 first differing entries are named.
 
+**The diffoscope is pinned, and checked.** Installing it from the runner's package index
+is what made it a different program from one week to the next: ubuntu-24.04 served
+diffoscope 249, then 259, and the tool that explains a difference silently changed with
+the image. `tools/install_diffoscope.py` downloads the exact packages named by
+`DIFFOSCOPE_PACKAGES` in `tools/reproducible_build.py`, refuses any archive whose
+SHA-256 differs, and installs only those; `--diffoscope require` then refuses any version
+but `DIFFOSCOPE_VERSION`, so both the installer and the gate enforce the same pin. The
+version that ran is printed by the job and recorded in `reproducible-build.json` as
+`diffoscope_version`.
+
 **What a release publishes.** Two digests, because they answer different questions:
 
 | Digest | Question it answers |

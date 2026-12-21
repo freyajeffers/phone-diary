@@ -71,9 +71,19 @@ REPRO_POLICY_PIN = (
     "evidence-policy:LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUNvd0JRWURLMlZ3QXlFQTc2VysyaE9vUE5reWtOUnVEVTRIdURnLytBZHNqWWpvV0RxYXUxZGl5NDg9Ci0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQo="
 )
 REPRO_PORTAL_URL = "https://portal.example.invalid"
-REPRO_SUPABASE_URL = "https://backend.example.invalid"
 
 PACKAGE = "com.jeffers.phonediary"
+# The exact diffoscope CI installs (R12-SC-01). CI fetches these two all-architecture
+# packages by their recorded SHA-256, so the tool that explains a reproducibility
+# difference is the same program on every run instead of whatever the runner image's apt
+# index resolves that day (ubuntu-24.04 served 249, then 259). `require` refuses any other
+# version: a pin nobody checks is a comment. tools/install_diffoscope.py installs exactly
+# these archives after checking the digests.
+DIFFOSCOPE_VERSION = "259"
+DIFFOSCOPE_PACKAGES: dict[str, str] = {
+    "diffoscope": "7b6ac611d36568a3028d4b5d8a6490a644fe36b0150d804a10bd3df0ac5c008f",
+    "diffoscope-minimal": "5f2ea88bd74eca80733534cb89c93749f6836ecb7d800b8add30a9304b1c6c59",
+}
 # A synthetic code no release allocator can hand out (they are YYYYMMDDNN), pinned so
 # the two builds share every input. The APK's own versionCode is irrelevant to
 # reproducibility; leaving it to the counter would make the two builds differ by
@@ -226,6 +236,10 @@ def build_environment(keystore: Path, java_home: Path, gradle_home: Path) -> dic
     return env
 
 
+FIXTURE_BACKEND_URL = "https://backend.example.invalid"
+FIXTURE_ANON_KEY = "fixture-anon-key"
+
+
 def gradle_arguments(version_code: str, state_file: Path) -> list[str]:
     return [
         "--no-daemon",
@@ -239,7 +253,14 @@ def gradle_arguments(version_code: str, state_file: Path) -> list[str]:
         f"-PpdBuildStateFile={state_file}",
         f"-PpdPinnedSigningKeys={REPRO_POLICY_PIN}",
         f"-PpdPortalUrl={REPRO_PORTAL_URL}",
-        f"-PpdSupabaseUrl={REPRO_SUPABASE_URL}",
+        # The release configuration refuses an empty backend URL or anon key, so the
+        # gate supplies its own public-only fixtures. Reading them from the environment
+        # made the gate depend on whoever ran it: CI has no such variable and failed at
+        # configuration time, while a developer machine with a release.env quietly built
+        # against a real backend. Both trees get the same values, so reproducibility is
+        # unaffected.
+        f"-PpdSupabaseUrl={FIXTURE_BACKEND_URL}",
+        f"-PpdAnonKey={FIXTURE_ANON_KEY}",
     ]
 
 
@@ -468,6 +489,32 @@ def diffoscope_version(command: list[str] | None) -> str | None:
     return output[0].strip() if output else None
 
 
+def diffoscope_version_number(version: str | None) -> str | None:
+    """The bare version from ``diffoscope --version`` ("diffoscope 259" -> "259")."""
+    if not version:
+        return None
+    match = re.search(r"(\d+(?:\.\d+)*)", version)
+    return match.group(1) if match else None
+
+
+def check_diffoscope_pin(version: str | None) -> None:
+    """Refuse a diffoscope that is not the pinned one (R12-SC-01).
+
+    Only a required run is checked: ``auto`` may legitimately find nothing, and the whole
+    point of ``require`` is that the tool is a precondition rather than an explanation
+    that may or may not exist.
+    """
+    found = diffoscope_version_number(version)
+    if found != DIFFOSCOPE_VERSION:
+        raise GateError(
+            f"diffoscope is {found or 'not installed'}, but CI pins "
+            f"{DIFFOSCOPE_VERSION}: the tool that explains a difference must be the "
+            "same program on every run (install the pinned package with "
+            "tools/install_diffoscope.py, or update DIFFOSCOPE_VERSION and "
+            "DIFFOSCOPE_PACKAGES together)"
+        )
+
+
 def diffoscope_excerpt(
     a: Path, b: Path, report: Path, command: list[str] | None
 ) -> dict[str, Any]:
@@ -583,7 +630,8 @@ def build_twice(args: argparse.Namespace) -> int:
     )
     diffoscope_version_record = diffoscope_version(required_diffoscope)
     if required_diffoscope is not None:
-        print(f"diffoscope: {diffoscope_version_record or 'installed'}")
+        check_diffoscope_pin(diffoscope_version_record)
+        print(f"diffoscope: {diffoscope_version_record or 'installed'} (pinned {DIFFOSCOPE_VERSION})")
 
     keystore = work / "repro-test.p12"
     make_test_keystore(keystore, str(keytool))
