@@ -7,6 +7,8 @@ import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.EmergencyStopCollection
+import com.jeffers.phonediary.data.EmergencyStopStore
 import com.jeffers.phonediary.data.EventStore
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -122,6 +124,30 @@ object DeviceOwnerRemoteActions {
 
         val stop = RemoteActionGuard.stopApplied(previous, commandId, nowMs)
         RemoteActionStore.writeStopState(context, stop)
+        // The same decision lands in the authoritative stop record, with the window it buys.
+        // The two ledgers answer different questions from one fact: this one is the 72-hour
+        // wipe block, the record is "is collection stopped, since when, by what" and is what
+        // every collector reads. Writing it here rather than at the command layer keeps the
+        // stop and its window one act, whichever path ordered it (remote or on-device).
+        runCatching {
+            val source =
+                if (commandId == LOCAL_STOP_COMMAND) {
+                    EmergencyStopCollection.SOURCE_LOCAL
+                } else {
+                    EmergencyStopCollection.SOURCE_PARENT
+                }
+            EmergencyStopStore
+                .forContext(context)
+                .append(
+                    EmergencyStopCollection.stopSignal(
+                        commandId = commandId,
+                        source = source,
+                        nowMs = nowMs,
+                        windowMs = EmergencyStopCollection.DEFAULT_WINDOW_MS,
+                        reason = EmergencyStopCollection.REASON_PARENT,
+                    ),
+                )
+        }
 
         // Cancel first: a countdown that was running when the stop arrived is exactly the
         // retaliation the stop exists to prevent, so the notice and the worker go too.

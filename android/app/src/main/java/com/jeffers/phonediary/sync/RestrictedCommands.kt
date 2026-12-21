@@ -8,6 +8,7 @@ import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.EmergencyStopCollection
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import kotlinx.serialization.json.JsonArray
@@ -95,7 +96,10 @@ internal object RestrictedCommands {
             )
         result.refusal?.let { return it }
         val store = CollectionGateStore(context)
-        val before = store.state()
+        val before = store.state(nowMs)
+        // The window is the one the remote action just persisted: the stop blocks the wipe for
+        // 72 hours, and the collection gate's record carries the same expiry so the two halves
+        // of one stop cannot disagree about when it ends.
         val after =
             store.stop(
                 CollectionGate.StopReceipt(
@@ -103,13 +107,18 @@ internal object RestrictedCommands {
                     stoppedAt = nowMs,
                     reason = "parent_emergency_stop",
                 ),
+                windowMs = EmergencyStopCollection.DEFAULT_WINDOW_MS,
             )
         if (!before.stopped) {
             record(
                 context,
                 "EMERGENCY_STOP_COLLECTION",
                 "Collection stopped by a signed parent command",
-                mapOf("command_id" to commandId, "stopped_at" to Instant.ofEpochMilli(nowMs).toString()),
+                mapOf(
+                    "command_id" to commandId,
+                    "stopped_at" to EmergencyStopCollection.iso(nowMs),
+                    "expires_at" to EmergencyStopCollection.iso(nowMs + EmergencyStopCollection.DEFAULT_WINDOW_MS),
+                ),
             )
         }
         return if (after.stopped) null else "collection_gate_not_stopped"
@@ -124,7 +133,7 @@ internal object RestrictedCommands {
     ): String? {
         signatureRefusal(signatureVerified)?.let { return it }
         val store = CollectionGateStore(context)
-        val before = store.state()
+        val before = store.state(nowMs)
         val issuedAt =
             issuedAtIso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: nowMs
         val after = store.resume(CollectionGate.ResumeReceipt(commandId, issuedAt))
@@ -138,7 +147,8 @@ internal object RestrictedCommands {
         }
         // A resume older than the stop leaves the gate closed. Reporting that as applied would
         // tell a parent their phone is recording again when it is not.
-        return if (after.stopped) "resume_precedes_stop" else null
+        val stillStopped = store.decision(nowMs) !is CollectionGate.Verdict.Open
+        return if (stillStopped) "resume_precedes_stop" else null
     }
 
     fun remoteLock(
