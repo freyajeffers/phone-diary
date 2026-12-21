@@ -187,4 +187,88 @@ class DeviceStoreTokensTest {
         assertEquals("2030-06-15", store().load()!!.graduationAt)
         assertFalse(store().bindGraduationAtOnce(""))
     }
+
+    // ------------------------------------------------------------------ pairing
+
+    /**
+     * Pairing is where a session is created, so it is where an unrenewable one has to be
+     * refused: a stored session without a refresh token records for an hour and then
+     * bounces the phone to setup with nothing in the log to explain it.
+     */
+    @Test
+    fun `pairing refuses a session with no refresh token and writes nothing`() {
+        val exception =
+            assertThrows(ApiException::class.java) {
+                store().savePaired(enrollment(refresh = null))
+            }
+
+        assertEquals(ApiError.AUTH_SESSION_UNUSABLE, exception.error)
+        assertEquals("missing_refresh_token", exception.rawCode)
+        assertFalse("nothing may be persisted", file.exists())
+        assertNull(store().load())
+    }
+
+    @Test
+    fun `pairing refuses a blank or malformed token and names which`() {
+        assertEquals(
+            "missing_refresh_token",
+            assertThrows(ApiException::class.java) { store().savePaired(enrollment(refresh = " ")) }
+                .rawCode,
+        )
+        assertEquals(
+            "malformed_refresh_token",
+            assertThrows(ApiException::class.java) { store().savePaired(enrollment(refresh = "a b")) }
+                .rawCode,
+        )
+        assertEquals(
+            "missing_access_token",
+            assertThrows(ApiException::class.java) { store().savePaired(enrollment(access = "")) }
+                .rawCode,
+        )
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun `pairing with both tokens persists a renewable session`() {
+        store().savePaired(enrollment())
+
+        val loaded = store().load()!!
+        assertEquals("access-token-1", loaded.accessToken)
+        assertEquals("refresh-token-1", loaded.refreshToken)
+        assertEquals(null, loaded.toSession().unusableException())
+    }
+
+    /**
+     * A refresh answer that omits the refresh token must not erase the stored one: GoTrue
+     * rotates, and the old token stays valid until the answer replaces it, so keeping it is
+     * the only choice that leaves the phone renewable either way.
+     */
+    @Test
+    fun `a session update never drops the stored refresh token`() {
+        store().save(enrollment("old-access", "old-refresh"))
+
+        store().updateSession(accessToken = "new-access", refreshToken = null, expiresAt = 2_000L)
+        assertEquals("old-refresh", store().load()!!.refreshToken)
+        assertEquals("new-access", store().load()!!.accessToken)
+
+        store().updateSession(accessToken = "newer-access", refreshToken = "  ", expiresAt = 3_000L)
+        assertEquals("old-refresh", store().load()!!.refreshToken)
+
+        store().updateSession(accessToken = "rotated-access", refreshToken = "rotated-refresh", expiresAt = 4_000L)
+        assertEquals("rotated-refresh", store().load()!!.refreshToken)
+        assertEquals(4_000L, store().load()!!.expiresAtEpochSeconds)
+    }
+
+    @Test
+    fun `a session update with no stored refresh token is refused rather than persisted`() {
+        // A legacy record with an access token only: the access token could be refreshed in
+        // memory, but storing the result would leave a file that cannot survive its hour.
+        store().save(enrollment("old-access", null))
+
+        store().updateSession(accessToken = "new-access", refreshToken = null, expiresAt = 2_000L)
+
+        val loaded = store().load()!!
+        assertEquals("old-access", loaded.accessToken)
+        assertNull(loaded.refreshToken)
+    }
 }

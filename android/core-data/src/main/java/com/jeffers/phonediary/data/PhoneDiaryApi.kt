@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.data
 
+import android.util.Log
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -49,7 +50,40 @@ data class Session(
     val refreshToken: String?,
     val userId: String,
     val expiresAtEpochSeconds: Long,
-)
+) {
+    /**
+     * What is wrong with this session, or null when it is usable and renewable.
+     *
+     * A session with no refresh token cannot outlive its access token: nothing can renew
+     * it, so persisting it is persisting an expiry date. This is the one predicate every
+     * path that accepts or stores a session asks, so "usable" cannot drift between them.
+     * Whitespace is refused because both tokens travel as a JSON string and then as an
+     * `Authorization` header: a value with a line break or a space in it is a truncated
+     * or concatenated token, not a valid one.
+     */
+    fun missingToken(): String? =
+        when {
+            accessToken.isBlank() -> "missing_access_token"
+            accessToken.any(Char::isWhitespace) -> "malformed_access_token"
+            refreshToken.isNullOrBlank() -> "missing_refresh_token"
+            refreshToken.any(Char::isWhitespace) -> "malformed_refresh_token"
+            else -> null
+        }
+
+    /**
+     * The distinct refusal for a session that cannot be used or renewed, or null when it
+     * can. Callers throw this rather than a generic failure, so the reason survives every
+     * `runCatching` between here and the screen as [ApiError.AUTH_SESSION_UNUSABLE].
+     */
+    fun unusableException(): ApiException? =
+        missingToken()?.let { missing ->
+            ApiException(
+                ApiError.AUTH_SESSION_UNUSABLE,
+                "the session is unusable ($missing)",
+                rawCode = missing,
+            )
+        }
+}
 
 /**
  * An active screen snapshot returned by the child-owned snapshot RPCs.
@@ -193,6 +227,13 @@ class PhoneDiaryApi(
                 }
             }
         this.session = restored
+        // The caller restored this to make calls with it. A session that cannot be renewed
+        // is logged here, in the same breath, rather than an hour later as a bare 401: the
+        // callers that can act on it (pairing, the sync worker) check [missingToken]
+        // themselves, and the rest still get a line that names the real reason.
+        restored.missingToken()?.let { missing ->
+            Log.e("PD_AUTH", "restored a session that cannot be renewed ($missing)")
+        }
     }
     // -----------------------------------------------------------------------
     // Auth
@@ -214,12 +255,16 @@ class PhoneDiaryApi(
                 ApiError.UNAUTHENTICATED,
                 "anonymous sign-in returned no session (is it enabled in the project?)",
             )
-        if (session.refreshToken.isNullOrBlank()) {
-            throw ApiException(
-                ApiError.AUTH_SESSION_INVALID,
-                "anonymous sign-in returned no refresh token",
-                rawCode = "missing_refresh_token",
+        // The response is 2xx, so the server believes it created a session. If that
+        // session cannot be renewed, keeping it would leave a phone that records for an
+        // hour and then bounces to setup with no explanation. Fail here instead, with an
+        // error of its own, and hand nothing back that could be persisted.
+        session.unusableException()?.let { unusable ->
+            Log.e(
+                "PD_AUTH",
+                "anonymous sign-in returned an unusable session (${unusable.rawCode}); refusing to persist it",
             )
+            throw unusable
         }
         this.session = session
         return session
@@ -246,17 +291,20 @@ class PhoneDiaryApi(
     private fun parseSession(raw: String): Session? =
         runCatching {
             val obj = Json.parseToJsonElement(raw).jsonObject
-            val access = obj["access_token"]?.jsonPrimitive?.content ?: return null
+            // An explicit null is the same as an absent field: both mean the server did not
+            // hand back a token. `content` on JsonNull would be the string "null", which is a
+            // token-shaped value that fails only later, at the auth endpoint.
+            val access = obj["access_token"]?.jsonPrimitive?.contentOrNull ?: return null
             Session(
                 accessToken = access,
-                refreshToken = obj["refresh_token"]?.jsonPrimitive?.content,
+                refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull,
                 userId =
                     obj["user"]
                         ?.jsonObject
                         ?.get("id")
                         ?.jsonPrimitive
-                        ?.content ?: "",
-                expiresAtEpochSeconds = obj["expires_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
+                        ?.contentOrNull ?: "",
+                expiresAtEpochSeconds = obj["expires_at"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
             )
         }.getOrNull()
 
@@ -582,8 +630,15 @@ class PhoneDiaryApi(
                 // A refresh answer may omit the refresh token; dropping the old one would
                 // make the *next* expiry unrecoverable.
                 val merged = renewed.copy(refreshToken = renewed.refreshToken ?: flight.refreshToken)
-                result = merged
-                adoptRefreshedSession(flight, merged)
+                // A merged answer that is still unusable (a blank or malformed token in the
+                // response, or an answer with no access token) must not replace the session
+                // that is on disk: adopting it would trade a working token for a dead one.
+                if (merged.unusableException() == null) {
+                    result = merged
+                    adoptRefreshedSession(flight, merged)
+                } else {
+                    Log.e("PD_AUTH", "refresh returned an unusable session; keeping the stored one")
+                }
             }
             return result
         } finally {
@@ -684,7 +739,13 @@ class PhoneDiaryApi(
                     } else {
                         refreshSession()
                     }
-                if (renewed != null) attempt(method, path, body, renewed.accessToken) else throw e
+                if (renewed != null && renewed.unusableException() == null) {
+                    attempt(method, path, body, renewed.accessToken)
+                } else {
+                    // Nothing renewable came back. The original refusal stands, unchanged:
+                    // a broken sign-in must not be relabelled as a network failure here.
+                    throw e
+                }
             } else {
                 throw e
             }

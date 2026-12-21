@@ -18,6 +18,99 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 class PhoneDiaryApiTest {
+    /**
+     * The sign-in response is the one place a session is created, so it is the one place
+     * that can refuse a session which would die at the first hour. Four shapes of a bad
+     * answer, each with its own reason, and one that works.
+     *
+     * The reason matters as much as the refusal: `missing_refresh_token` is a GoTrue or
+     * configuration problem, `malformed_*` is a truncated or mangled answer, and both are
+     * different from a network failure, which never reaches this code at all.
+     */
+    private fun signInErrorFor(body: String): ApiException? =
+        withHttpResponseChecked(status = 200, body = body) { baseUrl ->
+            runCatching { api(baseUrl).signInAnonymously() }.exceptionOrNull() as? ApiException
+        }
+
+    @Test
+    fun `a sign-in without a refresh token is refused with its own error`() {
+        val error =
+            signInErrorFor("""{"access_token":"access-only","user":{"id":"user-id"}}""")
+        assertEquals(ApiError.AUTH_SESSION_UNUSABLE, error?.error)
+        assertEquals("missing_refresh_token", error?.rawCode)
+    }
+
+    @Test
+    fun `a sign-in with a blank refresh token is refused`() {
+        val error =
+            signInErrorFor("""{"access_token":"access","refresh_token":"  ","user":{"id":"user-id"}}""")
+        assertEquals(ApiError.AUTH_SESSION_UNUSABLE, error?.error)
+        assertEquals("missing_refresh_token", error?.rawCode)
+    }
+
+    @Test
+    fun `a sign-in with a malformed refresh token is refused`() {
+        // A token with a line break in it would be a header-injection shape and can never
+        // be sent back; a truncated one is the realistic form of this.
+        val error =
+            signInErrorFor("""{"access_token":"access","refresh_token":"abc\ndef","user":{"id":"user-id"}}""")
+        assertEquals(ApiError.AUTH_SESSION_UNUSABLE, error?.error)
+        assertEquals("malformed_refresh_token", error?.rawCode)
+    }
+
+    @Test
+    fun `a sign-in with no access token is refused, not treated as anonymous`() {
+        val error = signInErrorFor("""{"refresh_token":"refresh","user":{"id":"user-id"}}""")
+        // parseSession returns null without an access token, so this is the "no session"
+        // answer rather than the unusable one: both refuse, neither persists.
+        assertEquals(ApiError.UNAUTHENTICATED, error?.error)
+    }
+
+    @Test
+    fun `a sign-in whose tokens are JSON null is refused`() {
+        val error =
+            signInErrorFor("""{"access_token":null,"refresh_token":null,"user":{"id":"user-id"}}""")
+        assertEquals(ApiError.UNAUTHENTICATED, error?.error)
+    }
+
+    @Test
+    fun `a good sign-in keeps both tokens and nothing else is touched`() {
+        withHttpResponseChecked(
+            status = 200,
+            body = """{"access_token":"access","refresh_token":"refresh","expires_at":4102444800,"user":{"id":"user-id"}}""",
+        ) { baseUrl ->
+            val api = api(baseUrl)
+            val session = api.signInAnonymously()
+            assertEquals("access", session.accessToken)
+            assertEquals("refresh", session.refreshToken)
+            assertEquals("the session is kept for the calls that follow", session, api.session)
+            assertEquals(null, session.unusableException())
+        }
+    }
+
+    @Test
+    fun `the unusable-session error is not a network failure`() {
+        // The whole point of the distinct value: a caller (and a support log) can tell
+        // "the server gave us a broken session" from "we could not reach the server".
+        val unusable = Session("access", null, "user", 0).unusableException()
+        val network = ApiException(ApiError.UNKNOWN, "network error: connect timed out")
+        assertEquals(ApiError.AUTH_SESSION_UNUSABLE, unusable?.error)
+        assertEquals(SyncAction.SURFACE_TO_USER, unusable?.error?.syncAction())
+        assertEquals(SyncAction.RETRY_LATER, network.error.syncAction())
+        assertEquals(SyncProblem.SESSION_UNUSABLE, unusable?.error?.syncProblem())
+        assertEquals(null, network.error.syncProblem())
+    }
+
+    @Test
+    fun `a session is usable only with both tokens, and says which is missing`() {
+        assertEquals("missing_access_token", Session("", "refresh", "user", 0).missingToken())
+        assertEquals("missing_refresh_token", Session("access", null, "user", 0).missingToken())
+        assertEquals("missing_refresh_token", Session("access", " ", "user", 0).missingToken())
+        assertEquals("malformed_access_token", Session("acc ess", "refresh", "user", 0).missingToken())
+        assertEquals("malformed_refresh_token", Session("access", "ref\nresh", "user", 0).missingToken())
+        assertEquals(null, Session("access", "refresh", "user", 0).missingToken())
+    }
+
     @Test
     fun `anonymous sign-in rejects a session without a refresh token`() {
         withHttpResponse(
@@ -29,7 +122,7 @@ class PhoneDiaryApiTest {
                     PhoneDiaryApi(baseUrl, "test-key", allowCleartext = true).signInAnonymously()
                 }.exceptionOrNull()
             assertTrue(exception is ApiException)
-            assertEquals(ApiError.AUTH_SESSION_INVALID, (exception as ApiException).error)
+            assertEquals(ApiError.AUTH_SESSION_UNUSABLE, (exception as ApiException).error)
             assertEquals("missing_refresh_token", exception.rawCode)
         }
     }
@@ -235,6 +328,23 @@ class PhoneDiaryApiTest {
     }
 
     @Test
+    fun `a refresh answer with a blank refresh token does not replace the session`() {
+        withHttpResponse(
+            status = 200,
+            body =
+                """{"access_token":"new-access","refresh_token":" ","expires_at":4102444800,"user":{"id":"user-id"}}""",
+        ) { baseUrl ->
+            val api = api(baseUrl)
+            api.restoreSession(Session("old-access", "old-refresh", "user-id", 1L))
+
+            assertEquals("no renewable session came back", null, api.refreshSession())
+            // The stored session is untouched, so the next attempt can still rotate it.
+            assertEquals("old-access", api.session?.accessToken)
+            assertEquals("old-refresh", api.session?.refreshToken)
+        }
+    }
+
+    @Test
     fun `the latest time request is read from the device's own rows`() {
         ServerSocket(0).use { server ->
             val requestLine = arrayOfNulls<String>(1)
@@ -384,6 +494,15 @@ class PhoneDiaryApiTest {
         body: String,
         block: (String) -> Unit,
     ) {
+        withHttpResponseChecked(status, body) { baseUrl -> block(baseUrl) }
+    }
+
+    /** [withHttpResponse] that can return the block's value. */
+    private fun <T> withHttpResponseChecked(
+        status: Int,
+        body: String,
+        block: (String) -> T,
+    ): T {
         ServerSocket(0).use { server ->
             val worker =
                 thread(start = true) {
@@ -403,7 +522,7 @@ class PhoneDiaryApiTest {
                     }
                 }
             try {
-                block("http://127.0.0.1:${server.localPort}")
+                return block("http://127.0.0.1:${server.localPort}")
             } finally {
                 server.close()
                 worker.join()

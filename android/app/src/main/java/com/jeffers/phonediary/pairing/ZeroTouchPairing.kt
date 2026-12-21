@@ -49,6 +49,7 @@ object ZeroTouchPairing {
             ApiError.POLICY_INVALID,
             ApiError.STALE_REVISION,
             ApiError.AUTH_SESSION_INVALID,
+            ApiError.AUTH_SESSION_UNUSABLE,
             -> ZeroTouchStep.ABANDON
 
             // An expired session is recoverable: this worker signs in anonymously at the

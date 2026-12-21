@@ -137,6 +137,10 @@ Device enrollment sequence:
 5. Function validates the code hash, expiry, and single use; inserts the device with `user_id = auth.uid()`,
    recording `attestation_level` when the token verifies.
 6. Device stores the refresh token in encrypted storage; the session is the device identity.
+   A sign-in answer that carries no usable access/refresh token pair is refused before
+   anything is stored (`ApiError.AUTH_SESSION_UNUSABLE`, stored later as
+   `SyncProblem.SESSION_UNUSABLE`), rather than kept as a session that dies at the first
+   hour.
 
 #### 15.2a Existing-device recovery
 

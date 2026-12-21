@@ -194,6 +194,33 @@ class DeviceStore(
         AtomicFileStore.withLock(file) { saveLocked(enrollment) }
     }
 
+    /**
+     * Saves a freshly paired enrollment, refusing one that could never stay signed in.
+     *
+     * [save] is the plain writer used by migration and by callers that already hold a
+     * record; this is the pairing path, and pairing is the one place where a session is
+     * *created*. A session with no refresh token cannot survive its access token's hour,
+     * so writing it would produce exactly the phone this card exists to prevent: paired,
+     * apparently healthy, and back at setup an hour later with nothing in the log.
+     *
+     * Refusing here rather than trusting the caller means no pairing flow (the onboarding
+     * screen, the zero-touch worker, the debug receiver, the recovery path) can persist a
+     * session it could not renew, even if its sign-in did not go through
+     * [PhoneDiaryApi.signInAnonymously].
+     *
+     * @throws ApiException with [ApiError.AUTH_SESSION_UNUSABLE] when the session is incomplete.
+     */
+    fun savePaired(enrollment: Enrollment) {
+        enrollment.toSession().unusableException()?.let { unusable ->
+            Log.e(
+                DEVICE_STORE_TAG,
+                "refusing to persist an enrollment whose session is unusable (${unusable.rawCode})",
+            )
+            throw unusable
+        }
+        save(enrollment)
+    }
+
     private fun saveLocked(enrollment: Enrollment) {
         file.parentFile?.mkdirs()
         val stored = sealed(enrollment)
@@ -333,8 +360,20 @@ class DeviceStore(
     ) {
         AtomicFileStore.withLock(file) {
             val current = loadLocked() ?: return@withLock
+            // Never trade a renewable session for one that is not. A refresh answer that
+            // omits the token (or a caller that passes null) must keep the stored one:
+            // dropping it would leave a session that dies at the access token's expiry,
+            // which is the phone-returns-to-setup state this store refuses to create.
+            val mergedRefresh = refreshToken?.takeIf { it.isNotBlank() } ?: current.refreshToken
+            if (mergedRefresh.isNullOrBlank()) {
+                Log.e(
+                    DEVICE_STORE_TAG,
+                    "refusing to store a session with no refresh token: it could never be renewed",
+                )
+                return@withLock
+            }
             // Do not allow an older or identical refresh response to overwrite a newer rotated token.
-            val identical = current.accessToken == accessToken && current.refreshToken == refreshToken
+            val identical = current.accessToken == accessToken && current.refreshToken == mergedRefresh
             val stale =
                 current.expiresAtEpochSeconds > 0L &&
                     expiresAt > 0L &&
@@ -343,7 +382,7 @@ class DeviceStore(
             saveLocked(
                 current.copy(
                     accessToken = accessToken,
-                    refreshToken = refreshToken,
+                    refreshToken = mergedRefresh,
                     expiresAtEpochSeconds = expiresAt,
                 ),
             )
