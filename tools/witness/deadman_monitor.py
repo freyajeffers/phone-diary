@@ -371,6 +371,23 @@ class Monitor:
         for item in window[-1:]:
             meta = getattr(item, "meta", None)
             if getattr(meta, "source", "") == "s3":
+                # ListObjectsV2 does not return Object Lock metadata, so the listing's
+                # `retention_mode` is always None on a real bucket however well locked it
+                # is: the per-object answer has to come from HEAD, or every Compliant
+                # bucket reads as unlocked.
+                if not getattr(meta, "retention_mode", None):
+                    try:
+                        meta = self.store.head(str(item.meta.key))
+                    except worm_store.StoreError as error:
+                        report.add(
+                            Alert(
+                                "WORM_OBJECT_RETENTION_MISSING",
+                                RED,
+                                "The newest checkpoint's Object Lock state could not be read.",
+                                str(error)[:200],
+                            )
+                        )
+                        continue
                 if (meta.retention_mode or "").upper() != "COMPLIANCE":
                     report.add(
                         Alert(
@@ -822,15 +839,22 @@ class Monitor:
                 state["membership_set_sha256"] = str(newest.body["membership_set_sha256"])
 
         state["last_ok_at"] = report.checked_at
+        if report.severity == GREEN:
+            # The heartbeat the verifier's floor is read from must be the last *clean*
+            # checkpoint, not the newest one a RED tick refused to bless: a fork written
+            # into the bucket would otherwise raise the floor above the honest chain and
+            # make a truncated export look complete.
+            state["last_ok_checkpoint_seq"] = state.get("checkpoint_seq") or 0
+            state["last_ok_checkpoint_sha256"] = state.get("checkpoint_sha256") or ""
         report.state = state
 
         report.last_ok = {
             "v": 1,
             "state": report.severity.lower(),
             "checked_at": report.checked_at,
-            "latest_checkpoint_seq": state.get("checkpoint_seq") or 0,
+            "latest_checkpoint_seq": state.get("last_ok_checkpoint_seq") or 0,
             "latest_audit_seq": state.get("audit_seq") or 0,
-            "latest_checkpoint_sha256": state.get("checkpoint_sha256") or "",
+            "latest_checkpoint_sha256": state.get("last_ok_checkpoint_sha256") or "",
             "rekor_log_index": newest.rekor_log_index if newest else None,
             "rekor_pending_streak": state.get("rekor_pending_streak") or 0,
             "forks": sum(1 for a in report.alerts if "FORK" in a.code or "ROLLBACK" in a.code),

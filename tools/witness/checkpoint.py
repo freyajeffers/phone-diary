@@ -45,6 +45,125 @@ REQUIRED_FIELDS = (
     "anchored_at",
 )
 
+SHA256_HEX = r"^[0-9a-f]{64}$"
+FAMILY_HEX = r"^[0-9a-f]{16,64}$"
+
+#: The contract's own schema for a checkpoint body (KB-S0-5A2-contract.md §2.2), as data.
+#: It is deliberately a subset of JSON Schema with a validator written here rather than a
+#: dependency: the monitor runs in the parent's account with nothing installed ("install
+#: these packages first" is where a watchdog goes to die), and a schema that cannot run
+#: where the monitor runs is documentation.
+#:
+#: `validate_body` above is the monitor's *policy* (what it needs to compare); this is the
+#: *contract* (what the object may be at all). They are checked separately because they
+#: fail differently: a policy failure means this monitor cannot compare an object, a schema
+#: failure means the object is not a checkpoint and the writer has a bug.
+CHECKPOINT_SCHEMA = {
+    "type": "object",
+    "required": list(REQUIRED_FIELDS),
+    "properties": {
+        "v": {"type": "integer", "const": 2},
+        "family_id_sha256": {"type": "string", "pattern": FAMILY_HEX},
+        "checkpoint_seq": {"type": "integer", "minimum": 1, "maximum": 999999999999},
+        "prev_checkpoint_sha256": {"type": "string", "pattern": SHA256_HEX},
+        "audit_seq": {"type": "integer", "minimum": 0},
+        "audit_head_hash": {"type": "string", "pattern": SHA256_HEX},
+        "device_batch_heads": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["device_id_sha256", "last_sync_seq", "last_batch_sha256"],
+                "properties": {
+                    "device_id_sha256": {"type": "string", "pattern": FAMILY_HEX},
+                    "last_sync_seq": {"type": "integer", "minimum": 0},
+                    "last_batch_sha256": {"type": "string", "pattern": SHA256_HEX},
+                },
+            },
+        },
+        "anchored_at": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"},
+        "device_chains_merkle_root": {"type": "string", "pattern": SHA256_HEX},
+        "latest_policy_sha256": {"type": "string", "pattern": SHA256_HEX},
+        "rekor_status": {"type": "string", "enum": ["anchored", "pending_retry"]},
+        "rekor_log_index": {"type": ["integer", "null"]},
+        "rekor_entry_uuid": {"type": ["string", "null"]},
+        "daily_counts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["day", "events"],
+                "properties": {
+                    "day": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+                    "events": {"type": "integer", "minimum": 0},
+                },
+            },
+        },
+        "membership_set_sha256": {"type": "string", "pattern": SHA256_HEX},
+        "emergency_stop_devices": {"type": "array", "items": {"type": "string", "pattern": FAMILY_HEX}},
+        "retired_device_ids": {"type": "array", "items": {"type": "string", "pattern": FAMILY_HEX}},
+        "unembedded_event_count": {"type": "integer", "minimum": 0},
+    },
+}
+
+_TYPE_NAMES = {
+    "object": dict,
+    "array": list,
+    "string": str,
+    "integer": int,
+    "null": type(None),
+}
+
+
+def _type_matches(value: object, name: str) -> bool:
+    if name == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    expected = _TYPE_NAMES[name]
+    return isinstance(value, expected)
+
+
+def _schema_errors(value: object, schema: dict, path: str) -> list[str]:
+    errors: list[str] = []
+    expected = schema.get("type")
+    if expected is not None:
+        names = expected if isinstance(expected, list) else [expected]
+        if not any(_type_matches(value, name) for name in names):
+            return [f"{path}: expected {'|'.join(names)}, got {type(value).__name__}"]
+    if "const" in schema and value != schema["const"]:
+        errors.append(f"{path}: must be {schema['const']!r}, got {value!r}")
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"{path}: must be one of {schema['enum']!r}, got {value!r}")
+    if isinstance(value, str) and "pattern" in schema and not re.search(schema["pattern"], value):
+        errors.append(f"{path}: {value!r} does not match {schema['pattern']}")
+    if isinstance(value, int) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            errors.append(f"{path}: {value} is below the minimum {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            errors.append(f"{path}: {value} is above the maximum {schema['maximum']}")
+    if isinstance(value, dict):
+        for name in schema.get("required", ()):
+            if name not in value:
+                errors.append(f"{path}: missing required field {name!r}")
+        for name, sub in (schema.get("properties") or {}).items():
+            if name in value:
+                errors.extend(_schema_errors(value[name], sub, f"{path}.{name}"))
+    if isinstance(value, list) and "items" in schema:
+        for index, item in enumerate(value):
+            errors.extend(_schema_errors(item, schema["items"], f"{path}[{index}]"))
+    return errors
+
+
+def schema_errors(body: object) -> list[str]:
+    """Every way `body` violates the contract's checkpoint schema; empty means it conforms."""
+    return _schema_errors(body, CHECKPOINT_SCHEMA, "$")
+
+
+def validate_schema(body: object) -> dict:
+    """Refuse a body that is not a checkpoint at all, naming each violation."""
+    errors = schema_errors(body)
+    if errors:
+        raise CheckpointError("; ".join(errors))
+    assert isinstance(body, dict)
+    return body
+
 
 class ObjectMetaLike(Protocol):
     """What a store says about the object it handed over. Not part of the digest."""

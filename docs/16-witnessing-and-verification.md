@@ -221,6 +221,54 @@ Deploy the monitor *before* giving the server its write token: the parent then w
 "waiting for first checkpoint" and flip to "first checkpoint received", which is the only
 liveness proof that does not come from the developer's own account.
 
+### Running it by hand (the short runbook)
+
+```bash
+# One tick against the real bucket. Read-only credentials from the environment.
+python3 tools/witness/deadman_monitor.py \
+  --store 's3:https://<account>.r2.cloudflarestorage.com|phone-diary-worm-parent|auto' \
+  --family-hash <family_id_sha256> \
+  --state ~/.pd-witness/state.json \
+  --last-ok ~/.pd-witness/last_ok.json \
+  --probe-rekor --notify https://ntfy.sh/<parent-topic> --print
+
+# The same tick replayed at a chosen instant (what the drill does, and what an incident
+# review needs): the storage's timestamps are compared with --now, never with anchored_at.
+python3 tools/witness/deadman_monitor.py ... --now 2026-12-15T02:00:00Z
+```
+
+Exit codes are the verdict: `0` green or amber, `1` RED P0, `3` the monitor could not run
+(store or state unreadable — never a pass). `--print` emits the full report as JSON; the
+default prints one line per alert. State and `last_ok.json` live beside each other in the
+parent's own storage, mode `0600`; the bucket is read-only to the monitor and nothing here
+writes to it.
+
+The append-only side (the server's daemon) writes with:
+
+```bash
+PD_WORM_FAMILY_HASH=<family_id_sha256> node tools/witness/worm_put.mjs \
+  --key "checkpoints/<family_id_sha256>/chk_000000000042.json" --file checkpoint.json
+```
+
+`PD_WORM_FAMILY_HASH` is optional; when it is set, the client refuses a key outside
+`checkpoints/<family>/` and `backups/<family>/` before it touches the network, so a
+mistyped cron line cannot write where the bucket policy and the monitor's scope check are
+not looking.
+
+### The simulated run
+
+`tools/witness/drill_worm_checkpoints.py` is the end-to-end proof that these pieces are
+wired to each other, not just individually correct. It stands up an S3-compatible endpoint
+on loopback that **verifies every SigV4 signature** and **enforces write-once** (a second
+`PUT` to an existing key is `412`, as `If-None-Match: *` plus Object Lock makes it), then
+writes checkpoints through the real `worm_put.mjs`, ticks the real monitor CLI over HTTP, and
+validates every resulting `chk_*.json` against the contract's schema. Scenarios: a happy
+path; a missed dead-man signal 25h later, inside quiet hours, which must be RED and
+delivered; a duplicate-slot write refused with the stored bytes unchanged; a restart with
+the state file lost, which must recover and then still catch a fork pushed out of the
+window; a tampered object; and negative controls proving the endpoint refuses a wrong
+signature. It runs in `tools/check-ci.sh` and the CI tools job.
+
 ---
 
 ## 3. The verification bundle
