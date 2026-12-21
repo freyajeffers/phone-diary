@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### The inventory guard now has a signed client path (t_90e3a352)
+
+- `20261220020000` made `device_apps` and `app_capture_blocks` rows carry a device signature, but nothing that writes them could produce one: `pd_record_device_batch_proof` stored no signature, the phone never signed an inventory batch, and the capture-block projection is signed by the parent's policy key rather than the device's. `20261221010000_signed_inventory_proof_binding.sql` gives each guard a proof it can check. The proof row carries the phone's signature, the signing key's fingerprint, the signed payload digest and the covered row count; `rpc_report_apps_v1(jsonb, jsonb)` accepts it and refuses a batch the proof does not cover; a capture block is authenticated by the signed policy revision it names. The one-argument forms remain exactly "no proof", so an unsigned write is still refused.
+- `AppInventory.canonicalBatchSha256` reproduces the server's `canonical_device_app_batch_sha256` byte for byte and `InventoryProof` signs it with the Keystore P-256 identity (or the software Ed25519 key for a legacy enrollment), so `SyncWorker.uploadInventory` sends a proof instead of being refused with `INVALID_RECORD_SIGNATURE`.
+- `19_app_inventory` gains three negative assertions (no batch, no signature, and a proof that does not cover the batch), and `AppInventoryDigestTest` pins the client digest against values the SQL function produced.
+
 ### Red-team controls repaired (overlay mutation and CSRF scan)
 
 - `test_redteam.OverlayTapjackingTest` mutated `SecureWindow.apply(this)` by exact string, but the activity now calls `SecureWindow.apply(this, secure = true)`, so the mutation matched nothing and the control asserted a bypass it never caused. The mutation matches the call prefix and asserts it changed the source.
