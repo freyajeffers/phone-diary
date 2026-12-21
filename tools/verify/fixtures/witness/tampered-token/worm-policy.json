@@ -1,0 +1,29 @@
+{
+  "Statement": [
+    {
+      "Action": [
+        "s3:PutObject",
+        "s3:AbortMultipartUpload"
+      ],
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::123456789012:user/pd-witness"
+      },
+      "Resource": [
+        "arn:aws:s3:::pd-witness/checkpoints/9f2c1d0a4b6e8c31/*",
+        "arn:aws:s3:::pd-witness/backups/9f2c1d0a4b6e8c31/*"
+      ],
+      "Sid": "ServerAppendsCheckpointsAndBackups"
+    },
+    {
+      "Action": [
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::pd-witness/*",
+      "Sid": "TooMuch"
+    }
+  ],
+  "Version": "2012-10-17"
+}

@@ -1,0 +1,14 @@
+{
+  "alerts": 0,
+  "checked_at": "2026-12-13T18:30:00Z",
+  "forks": 0,
+  "gaps": 0,
+  "latest_audit_seq": 102,
+  "latest_checkpoint_seq": 1,
+  "latest_checkpoint_sha256": "4d41d44c366900603214fe7eeef4a5522c7f4716d06f44ecdcfa5baf5b9af4ba",
+  "origin": "parent",
+  "rekor_log_index": 148291001,
+  "rekor_pending_streak": 0,
+  "state": "green",
+  "v": 1
+}

@@ -452,10 +452,23 @@ if command -v node >/dev/null 2>&1 && node tools/verify/browser_check.mjs --prob
 else
   echo "OFFLINE VERIFIER (browser, file://): SKIPPED — no Chromium on this machine"
 fi
+if python3 tools/verify/test_witness_bundle.py >"${TMPDIR:-/tmp}/pd-witness-bundle-tests.log" 2>&1; then
+  echo "WITNESS BUNDLE VERIFIER: PASS — $(sed -n 's/^Ran \([0-9][0-9]*\) tests.*/\1 tests/p' "${TMPDIR:-/tmp}/pd-witness-bundle-tests.log" 2>/dev/null | tail -1)"
+else
+  echo "WITNESS BUNDLE VERIFIER: FAIL" >&2
+  python3 tools/verify/test_witness_bundle.py || true
+  witnessing=1
+fi
 if python3 tools/verify/gen-fixtures.py --check; then
   echo "VERIFY FIXTURES (generator drift): PASS"
 else
   echo "VERIFY FIXTURES: FAIL" >&2
+  witnessing=1
+fi
+if python3 -W ignore tools/verify/gen-witness-fixtures.py --check; then
+  echo "WITNESS BUNDLE FIXTURES (generator drift): PASS"
+else
+  echo "WITNESS BUNDLE FIXTURES: FAIL" >&2
   witnessing=1
 fi
 if python3 tools/verify/build_verify.py --check; then

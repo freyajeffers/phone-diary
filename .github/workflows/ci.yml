@@ -648,6 +648,12 @@ jobs:
       - name: Offline verifier — rules, fixtures, cover sheet (Python)
         run: python3 tools/verify/test_verify_bundle.py
 
+      # The witness bundle: the monitor's own checkpoint objects, the write token's
+      # policy and the parent's heartbeat, as a directory or a zip. The fixtures are
+      # generated (valid plus six tampers), so a verifier that stops noticing one fails.
+      - name: Offline verifier — witness bundle, containers and RED P0 (Python)
+        run: python3 tools/verify/test_witness_bundle.py
+
       - name: Offline verifier — the shipped page, its CSP and parity (Node)
         run: node --test tools/verify/test_verify_html.mjs
 
@@ -662,4 +668,5 @@ jobs:
         run: |
           python3 tools/verify/gen-fixtures.py --check
           python3 tools/verify/gen-posture-fixtures.py --check
+          python3 tools/verify/gen-witness-fixtures.py --check
           python3 tools/verify/build_verify.py --check

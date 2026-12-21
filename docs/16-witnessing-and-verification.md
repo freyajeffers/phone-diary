@@ -348,6 +348,56 @@ python3 tools/verify/verify_bundle.py verify-bundle.json \
 Exit codes: `0` verified, `1` a finding, `3` the file could not be read. A verifier that returns
 0 because it could not open the file says "verified" to a truncated download.
 
+### The witness bundle (`witness_bundle.py`)
+
+The verifiers above read one `verify-bundle.json`: checkpoints, proofs, rows and Sigstore
+anchors in a single document. A parent handing over the *monitor's* own evidence has a
+different thing to hand over, and it is verified by `tools/verify/witness_bundle.py`:
+
+```
+checkpoints/<family_id_sha256>/chk_<012d checkpoint_seq>.json   one per slot
+worm-policy.json                                                the write token's authority
+worm-lock.json                                                  Object Lock posture (optional)
+last_ok.json                                                    the parent-origin heartbeat
+```
+
+as a directory or a zip. `verify_bundle.py <path>` dispatches to it when the path is a
+directory or a zip, and prints the same shape of report: a verdict, every check with its
+reason, then each finding.
+
+| Check | Fails when |
+| :--- | :--- |
+| `container` | the path is neither a directory nor a zip; an archive member is absolute, `..`, a symlink, encrypted or oversized; a name appears twice |
+| `checkpoints` | no checkpoint object at all (fail closed) |
+| `schema` | a body violates the contract's §2.2 schema (`checkpoint.CHECKPOINT_SCHEMA`), is not JSON, repeats a JSON key, or has a key that is not a checkpoint key |
+| `chain` | a sequence gap, a broken `prev_checkpoint_sha256`, or a genesis that does not point at 64 zeroes |
+| `audit` / `devices` | `audit_seq` went backwards or held with a changed head; a device head went backwards or held with a different batch |
+| `floor` | the bundle starts above 1 with no out-of-band floor, starts more than one past it, is below it, or the heartbeat names a different object at its own floor |
+| `token-scope` | the policy grants a destructive action or a write outside `checkpoints/<family>/` and `backups/<family>/` (`worm_store.check_write_scope`, the monitor's own rule) |
+| `lock` | a `worm-lock.json` is present and is not COMPLIANCE with ≥ 90 days |
+| `rekor-entries` | an embedded `rekor_entry`'s SET fails, or it names a different digest |
+| `red-p0` | the RED P0 recomputed from the stream is not what `last_ok.json` declares |
+
+The floor and the declaration both come from `last_ok.json`, which the monitor writes
+beside its state in the parent's own storage. RED is recomputed from what the bundle holds:
+chain breaks, audit rewrites, device rollbacks, a token that can delete, a bad lock record,
+a failed SET, a truncated chain below the floor, an emergency stop, or a pending-retry
+streak over six. Only findings that are one of the monitor's own RED checks count towards
+it, so a bundle-level defect (two objects in one slot) fails the bundle without inventing a
+monitor severity.
+
+**Not judged offline, and printed as such:** `WITNESS_SILENT`/`WITNESS_NEVER_STARTED` (the
+storage clock and the monitor's first run are not in the bundle), `CHECKPOINT_FUTURE_DATED`
+(needs each object's storage timestamp), and `DEVICE_DISAPPEARED_FROM_WITNESS`/
+`MEMBERSHIP_SET_CHANGED` (need the monitor's state file, which holds more than
+`last_ok.json`). A declared RED that nothing offline can refute is reported as a note, not
+called a lie.
+
+A zip can store one name twice, and `zipfile.read(name)` returns the last copy: an
+archive that appended a rewritten checkpoint over an honest one looks clean to any reader
+that keeps a dict. The reader here reads each member through its own `ZipInfo` and reports
+the repetition as `checkpoint_slot_written_twice`, which is also what WORM means.
+
 ### The rules
 
 | Rule | Finding | Why |
@@ -441,13 +491,15 @@ into its own CSP, and shipped with a second implementation.
 ## 6. Running the gates
 
 ```bash
-python3 tools/witness/test_deadman_monitor.py     # 53 cases: checks, state, alerts, SigV4
+python3 tools/witness/test_deadman_monitor.py     # checks, state, alerts, SigV4
 python3 tools/verify/test_verify_bundle.py        # 36 cases: rules, fixtures, PDF structure
+python3 tools/verify/test_witness_bundle.py       # 52 cases: witness bundles, containers, RED P0
 node --test tools/verify/test_verify_html.mjs     # 14 cases: the shipped page, CSP, parity
 python3 tools/verify/gen-fixtures.py --check      # fixtures still match their generator
+python3 tools/verify/gen-witness-fixtures.py --check
 python3 tools/verify/build_verify.py --check      # verify.html still matches its sources
 ```
 
-All five run in `tools/check-ci.sh` and in the workflow's tools job. The monitor's own
+All of them run in `tools/check-ci.sh` and in the workflow's tools job. The monitor's own
 `--print` output is the operator's evidence on the deployment host; the fixtures are the
 evidence that a rule can still fail.
