@@ -14,6 +14,31 @@ encrypted off-host, and the rebuild is exercised rather than assumed.
 `dr-drill.sh` proves the *deployment* recovers — chain, RLS, keys, portal — and
 fails when it takes longer than the recovery objective.
 
+## How the drill verifies an artifact
+
+`verify-restore.sh` reads the artifact exactly once. Its bytes are teed into a
+parallel `sha256sum` while the same stream feeds `age -d | pg_restore`, so the
+digest is taken over the bytes that were actually restored: a flipped byte, a
+truncation or a short read fails the drill instead of restoring a different
+database. Nothing is buffered and nothing is written to disk in plaintext, so
+memory is flat regardless of how large the diary has grown.
+
+The digest it compares against is the one the backup recorded, in order of
+preference: the `.sha256` sidecar beside the artifact, the `.manifest.json`
+shipped with it, or `/var/lib/phone-diary/backup-status.json`. An artifact with
+none of them is refused unless `PD_ALLOW_UNVERIFIED_ARTIFACT=1` says so out loud.
+
+| Exit | Meaning |
+| :-- | :-- |
+| `0` | verified, restored, counts match |
+| `1` | could not run, or decryption/restore/count comparison failed |
+| `65` | SHA-256 mismatch: the artifact was corrupted or truncated after the backup (the message names it and both digests) |
+
+`PD_RESTORE_DRY_STREAM=1 tools/backup/verify-restore.sh <artifact>` verifies the
+digest and stops before starting a container — no docker, no age identity, no
+restore. It is the cheap check to run on a workstation or in CI, and it is what
+the fixture tests use.
+
 No credentials, recipient, identity, or passphrase belong in Git.
 
 ## Install (production)
@@ -25,6 +50,8 @@ install -d -o phone-diary -g phone-diary -m 0700 /etc/phone-diary /var/backups/p
 install -d -o root -g phone-diary -m 0750 /etc/phone-diary/vault
 install -m 0750 tools/backup/run-backup.sh /usr/local/bin/run-backup.sh
 install -m 0750 tools/backup/backup-secrets.sh /usr/local/bin/backup-secrets.sh
+# verify-restore.sh sources integrity.sh from its own directory, so both go together.
+install -m 0750 tools/backup/integrity.sh /usr/local/bin/integrity.sh
 install -m 0750 tools/backup/verify-restore.sh /usr/local/bin/verify-restore.sh
 install -m 0750 tools/backup/dr-drill.sh /usr/local/bin/dr-drill.sh
 install -m 0644 deploy/systemd/pd-backup.service deploy/systemd/pd-backup.timer /etc/systemd/system/
