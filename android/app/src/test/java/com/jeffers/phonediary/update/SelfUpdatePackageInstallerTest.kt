@@ -40,6 +40,29 @@ class SelfUpdatePackageInstallerTest {
     }
 
     @Test(expected = SecurityException::class)
+    fun `staging aborts when the artifact changes after its earlier verification`() {
+        val original = "verified bytes".toByteArray()
+        val mutated = "mutated bytes".toByteArray()
+        val artifact = File.createTempFile("pd-race-", ".apk")
+        try {
+            Files.write(artifact.toPath(), original)
+            val verifiedDigest = sha256(original)
+            Files.write(artifact.toPath(), mutated)
+
+            artifact.inputStream().use { input ->
+                SessionStaging.stageBytes(
+                    input = input,
+                    output = ByteArrayOutputStream(),
+                    expectedSize = original.size.toLong(),
+                    expectedSha256 = verifiedDigest,
+                )
+            }
+        } finally {
+            artifact.delete()
+        }
+    }
+
+    @Test(expected = SecurityException::class)
     fun `staging refuses bytes whose digest is not the indexed digest`() {
         val payload = "expected payload".toByteArray()
 

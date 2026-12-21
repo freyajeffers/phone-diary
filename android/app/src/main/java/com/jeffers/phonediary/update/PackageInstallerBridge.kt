@@ -23,10 +23,6 @@ internal object PackageInstallerBridge {
         check(FdroidIndexVerifier.verifyIndexEntry(release, packageName, installedVersionCode)) {
             "F-Droid release metadata is not trusted"
         }
-        check(FdroidUpdateVerifier.matches(apk, release.sha256, release.size)) {
-            "downloaded APK does not match the trusted F-Droid release"
-        }
-        SelfUpdatePackageInstaller.verifyArchiveIdentity(context, apk, release)
         SelfUpdatePackageInstaller.submit(context, release, apk)
     }
 

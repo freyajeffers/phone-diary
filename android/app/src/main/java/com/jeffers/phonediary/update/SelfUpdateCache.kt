@@ -3,7 +3,8 @@ package com.jeffers.phonediary.update
 import android.content.Context
 import java.io.File
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /**
  * Owns verified APK filenames and bounded cleanup of updater scratch files.
@@ -80,7 +81,8 @@ internal object SelfUpdateCache {
         Files.move(
             partFile.toPath(),
             targetFile.toPath(),
-            StandardCopyOption.REPLACE_EXISTING,
+            ATOMIC_MOVE,
+            REPLACE_EXISTING,
         )
         return targetFile
     }
