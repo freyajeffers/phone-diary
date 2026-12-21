@@ -1,11 +1,11 @@
 package com.jeffers.phonediary.update
 
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * `tools/signing-allowlist.json` is the file the release scripts, the watcher pin and the
