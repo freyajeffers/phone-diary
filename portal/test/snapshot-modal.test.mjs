@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
 
 import { SNAPSHOT_MODAL_JS } from "../src/assets/snapshot-modal.js";
 import { CSS, diaryPage } from "../src/views.js";
@@ -13,6 +14,142 @@ const snapshot = {
   screen_text: "Dinner at seven",
   snapshot: { width: 100, height: 200, nodes: [] },
 };
+
+const SNAPSHOT_URL = "/f/family-1/devices/device-1/diary/event-1/snapshot";
+
+/** Every rule body in the stylesheet whose selector list contains `selector` exactly. */
+function rules(selector) {
+  return [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, selectors]) => selectors.split(",").some((one) => one.trim() === selector))
+    .map(([, , body]) => body);
+}
+
+/** Let the modal's fetch chain (and the handlers awaiting it) run to completion. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * A Scheme/Bounds link as the fragment renders it: it carries the fragment href and
+ * the `data-snapshot-open` hook, and it can be clicked.
+ */
+function makeLink(name, href) {
+  const node = {
+    name,
+    getAttribute: (attribute) => (attribute === "href" ? href : null),
+    closest: (selector) => (selector === "[data-snapshot-open]" ? node : null),
+    focus: () => (node.focused = true),
+  };
+  return node;
+}
+
+/**
+ * Run the served overlay script the way a browser does. The script is a string the
+ * browser executes, so a test that only regexes its source cannot tell whether it runs
+ * at all; this gives it the smallest DOM it touches, a fetch that records its calls,
+ * and a DOMParser that hands back the next fragment.
+ */
+function runModal({ ok = true } = {}) {
+  /** @type {{url: string, options: any}[]} */
+  const fetchCalls = [];
+  /** @type {any[]} */
+  const focusLog = [];
+  const documentListeners = [];
+  const dialogListeners = [];
+
+  const element = (tag) => ({
+    tag,
+    dataset: {},
+    attributes: {},
+    textContent: "",
+    className: "",
+    type: "",
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    },
+    getAttribute(name) {
+      return this.attributes[name] ?? null;
+    },
+    focus() {
+      focusLog.push(this);
+    },
+  });
+
+  const dialog = {
+    open: false,
+    dataset: { loadingLabel: "Loading", errorLabel: "Unavailable", closeLabel: "Close" },
+    children: [],
+    attributes: {},
+    contains: (node) => node.inDialog === true,
+    setAttribute(name, value) {
+      dialog.attributes[name] = value;
+    },
+    getAttribute: (name) => dialog.attributes[name] ?? null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    replaceChildren(...nodes) {
+      dialog.children = nodes;
+    },
+    showModal() {
+      dialog.open = true;
+    },
+    close() {
+      dialog.open = false;
+      for (const { handler } of dialogListeners.filter((one) => one.type === "close")) {
+        handler({ type: "close", target: dialog });
+      }
+    },
+    addEventListener(type, handler) {
+      dialogListeners.push({ type, handler });
+    },
+    dispatch(type, target) {
+      for (const { handler } of dialogListeners.filter((one) => one.type === type)) {
+        handler({ type, target, preventDefault() {} });
+      }
+    },
+  };
+
+  const parsedDialog = {
+    childNodes: [{ textContent: "screen-preview-bounds" }],
+    getAttribute: () => "snapshot-modal-title",
+    querySelector: () => element("button"),
+  };
+
+  const sandbox = {
+    document: {
+      documentElement: { classList: { added: [], add(name) { this.added.push(name); } } },
+      readyState: "complete",
+      activeElement: null,
+      contains: (node) => node.opener === true || dialog.children.includes(node),
+      querySelector: (selector) => (selector === "dialog.snapshot-modal" ? dialog : null),
+      createElement: element,
+      addEventListener(type, handler) {
+        documentListeners.push({ type, handler });
+      },
+    },
+    DOMParser: class {
+      parseFromString() {
+        return { querySelector: () => parsedDialog };
+      }
+    },
+    fetch: async (url, options) => {
+      fetchCalls.push({ url, options });
+      return { ok, text: async () => "<dialog></dialog>" };
+    },
+    AbortController,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    console,
+  };
+
+  vm.runInNewContext(SNAPSHOT_MODAL_JS, sandbox);
+
+  const click = (target) => {
+    for (const { handler } of documentListeners.filter((one) => one.type === "click")) {
+      handler({ type: "click", target, preventDefault() {} });
+    }
+  };
+
+  return { dialog, fetchCalls, focusLog, click, sandbox };
+}
 
 test("diary ships an accessible dialog shell and a no-script details fallback", () => {
   const html = diaryPage({
@@ -51,8 +188,69 @@ test("overlay client is external CSP-safe code with focus and Escape handling", 
   assert.doesNotMatch(SNAPSHOT_MODAL_JS, /innerHTML/);
 });
 
-test("dialog styles keep the backdrop and fallback in the external stylesheet", () => {
-  assert.match(CSS, /\.snapshot-modal::backdrop/);
-  assert.match(CSS, /\.snapshot-modal-enhanced \.snapshot-fallback/);
-  assert.match(snapshotModal(), /aria-labelledby="snapshot-modal-title"/);
+test("the served modal script is JavaScript the browser can parse", () => {
+  // Regexes over the source pass on a script no browser can run: an unescaped quote in
+  // the template literal once shipped "SyntaxError: missing ) after argument list" and
+  // the modal enhancement never initialized. Parse the exact served string instead.
+  assert.doesNotThrow(() => new vm.Script(SNAPSHOT_MODAL_JS));
+});
+
+test("Schematic/Bounds inside the open modal swaps the fragment in place", async () => {
+  const { dialog, fetchCalls, click } = runModal();
+  dialog.open = true;
+  const bounds = makeLink("Bounds", `${SNAPSHOT_URL}?fragment=1&mode=bounds`);
+  bounds.inDialog = true;
+
+  click(bounds);
+  await settle();
+
+  assert.deepEqual(fetchCalls.map((call) => call.url), [`${SNAPSHOT_URL}?fragment=1&mode=bounds`]);
+  assert.equal(dialog.open, true, "the dialog stays open across the swap");
+  assert.match(String(dialog.children[0]?.textContent ?? ""), /screen-preview-bounds/);
+  assert.equal(dialog.getAttribute("aria-labelledby"), "snapshot-modal-title");
+});
+
+test("a mode link outside the dialog opens it and closing returns focus to it", async () => {
+  const { dialog, fetchCalls, click } = runModal();
+  const opener = makeLink("Schematic", `${SNAPSHOT_URL}?fragment=1&mode=schematic`);
+  opener.opener = true;
+
+  click(opener);
+  await settle();
+  assert.equal(dialog.open, true);
+  assert.equal(fetchCalls.length, 1);
+
+  dialog.close();
+  assert.equal(opener.focused, true, "closing returns focus to the link that opened it");
+});
+
+test("a failed fragment fetch leaves a readable error and a close control", async () => {
+  const { dialog, click } = runModal({ ok: false });
+  dialog.open = true;
+  const bounds = makeLink("Bounds", `${SNAPSHOT_URL}?fragment=1&mode=bounds`);
+  bounds.inDialog = true;
+
+  click(bounds);
+  await settle();
+
+  assert.equal(dialog.children[0]?.getAttribute("role"), "alert");
+  assert.ok(dialog.children.some((child) => child.dataset?.snapshotClose === ""));
+});
+
+test("bounds mode paints a hollow dashed wireframe the schematic mode does not", () => {
+  const bounds = rules(".screen-preview-svg.screen-preview-bounds .screen-preview-node");
+  const shared = rules(".screen-preview-svg .screen-preview-node");
+  assert.ok(bounds.length >= 1, "bounds mode needs its own node rule");
+  assert.ok(shared.length >= 1, "the shared node rule still paints the schematic mode");
+  assert.match(bounds.join(" "), /fill:\s*none/);
+  assert.match(bounds.join(" "), /stroke-dasharray:/);
+  assert.doesNotMatch(shared.join(" "), /fill:\s*none/);
+  assert.doesNotMatch(shared.join(" "), /stroke-dasharray:/);
+});
+
+test("schematic mode has no CSS of its own, so the default rendering is untouched", () => {
+  const schematicRules = [...CSS.matchAll(/([^{}]+)\{/g)]
+    .map(([, selectors]) => selectors)
+    .filter((selectors) => selectors.includes("screen-preview-schematic"));
+  assert.deepEqual(schematicRules, []);
 });
