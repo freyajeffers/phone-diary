@@ -37,6 +37,23 @@ class ScreenPreviewAccessibilityContractTest {
         assertTrue(screen.contains("usePlatformDefaultWidth = false"))
         assertTrue(screen.contains("Modifier.fillMaxWidth().weight(1f)"))
         assertTrue(screen.contains("Dialog("))
+        // The parent's portal offers both views; the child's viewer must not offer less.
+        assertTrue(screen.contains("R.string.screen_preview_schematic"))
+        assertTrue(screen.contains("R.string.screen_preview_raw_data"))
+    }
+
+    @Test
+    fun `the raw view is verbatim and never leaves the secure dialog`() {
+        val fullScreen = screen.substringAfter("private fun ScreenPreviewFullScreenBody")
+
+        // The verbatim payload and the captured text, exactly as the RPC returned them.
+        assertTrue(fullScreen.contains("selected.snapshot.verbatimJson()"))
+        assertTrue(fullScreen.contains("selected.screenText"))
+        // Both are drawn inside the dialog that SecureDialogWindow secures, not on the
+        // PIN-free receipt: the preview body is only reachable from the secure Dialog branch.
+        val secureBranch = screen.substringAfter("properties = secureDialogProperties(usePlatformDefaultWidth = false)")
+        assertTrue(secureBranch.contains("SecureDialogWindow()"))
+        assertTrue(secureBranch.contains("ScreenPreviewFullScreenBody("))
     }
 
     @Test

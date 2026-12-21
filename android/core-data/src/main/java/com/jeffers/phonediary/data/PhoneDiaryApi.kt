@@ -53,11 +53,13 @@ data class Session(
 )
 
 /**
- * An active structural screen snapshot returned by the child-owned snapshot RPCs.
+ * An active screen snapshot returned by the child-owned snapshot RPCs.
  *
- * [snapshot] stays as the decoded structural JSON object rather than being mapped to another
- * Kotlin model. Plaintext screen text is deliberately not retained by this model: the child
- * sees only the structural schematic and role metadata.
+ * [snapshot] is the structural JSON object exactly as the RPC returned it, and [screenText]
+ * is the same bounded text the parent's portal shows. Both mirror the parent-visible
+ * payload: the point of these reads is that the child is not shown less than the parent.
+ * Nothing here is retained outside the API response, and neither value is allowed anywhere
+ * near the PIN-free `CaptureLog` receipt.
  */
 data class ScreenSnapshot(
     val eventId: String,
@@ -66,6 +68,8 @@ data class ScreenSnapshot(
     val packageName: String?,
     val label: String?,
     val snapshot: JsonObject,
+    val screenText: String = "",
+    val truncated: Boolean = false,
 ) {
     /** Epoch milliseconds for locale formatting and expiry checks. */
     val observedAtMillis: Long?
@@ -828,20 +832,6 @@ private fun parseScreenSnapshotJson(response: String): JsonElement =
         throw ApiException(ApiError.UNKNOWN, "screen snapshot RPC returned invalid JSON", cause = it)
     }
 
-private val SCREEN_TEXT_KEYS =
-    setOf("text", "desc", "hint", "error", "screen_text", "screentext", "contentdescription")
-
-private fun JsonElement.structuralOnly(): JsonElement =
-    when (this) {
-        is JsonObject ->
-            JsonObject(
-                filterKeys { key -> key.lowercase() !in SCREEN_TEXT_KEYS }
-                    .mapValues { (_, value) -> value.structuralOnly() },
-            )
-        is JsonArray -> JsonArray(map { it.structuralOnly() })
-        else -> this
-    }
-
 private fun decodeScreenSnapshot(element: JsonElement): ScreenSnapshot {
     val obj =
         runCatching { element.jsonObject }.getOrElse {
@@ -855,8 +845,10 @@ private fun decodeScreenSnapshot(element: JsonElement): ScreenSnapshot {
             expiresAt = obj.requiredSnapshotString("expires_at"),
             packageName = obj.optionalSnapshotString("package"),
             label = obj.optionalSnapshotString("label"),
-            // Keep only the structural object. `screen_text` is intentionally ignored.
-            snapshot = structural.structuralOnly().jsonObject,
+            snapshot = structural,
+            // The server bounds this at 2 KB; a blank value is the RPC's own "nothing captured".
+            screenText = obj.optionalSnapshotString("screen_text").orEmpty(),
+            truncated = obj["truncated"]?.jsonPrimitive?.content == "true",
         )
     }.getOrElse {
         throw ApiException(ApiError.UNKNOWN, "screen snapshot RPC returned an incomplete row", cause = it)

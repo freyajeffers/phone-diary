@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.screens
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -286,6 +287,104 @@ class ScreenPreviewGeometryTest {
         assertTrue("roles=${parsed.elements.map { it.role }}", parsed.elements.any { it.role == "btn" })
         assertTrue(parsed.elements.any { it.geometry == ScreenPreviewGeometry(20f, 40f, 320f, 50f) })
         assertTrue(screenPreviewLayout(parsed, 180f, 360f).elements.isNotEmpty())
+    }
+
+    @Test
+    fun `ime band is clamped to the viewport and sys band is pinned to its top`() {
+        val document =
+            ScreenPreviewDocument(
+                ScreenPreviewEnvironment(400f, 800f),
+                listOf(
+                    ScreenPreviewElement("sys", ScreenPreviewGeometry(0f, 0f, 400f, 24f)),
+                    // A keyboard taller than the screen must not draw outside the viewport.
+                    ScreenPreviewElement("ime", ScreenPreviewGeometry(0f, 0f, 400f, 5_000f)),
+                ),
+            )
+
+        val bands = screenPreviewLayout(document, 200f, 400f).bands
+
+        assertEquals(2, bands.size)
+        assertEquals(0f, bands[0].canvas.y, 0.0001f)
+        assertEquals(200f, bands[0].canvas.width, 0.0001f)
+        // Clamped to the viewport height, and anchored to its bottom edge.
+        assertEquals(400f, bands[1].canvas.height, 0.0001f)
+        assertEquals(0f, bands[1].canvas.y, 0.0001f)
+    }
+
+    @Test
+    fun `tiny elements keep a visible minimum size instead of disappearing`() {
+        val document =
+            ScreenPreviewDocument(
+                ScreenPreviewEnvironment(10_000f, 10_000f),
+                listOf(ScreenPreviewElement("btn", ScreenPreviewGeometry(5f, 5f, 1f, 1f))),
+            )
+
+        val canvas = screenPreviewLayout(document, 100f, 100f).elements.single().canvas
+
+        assertTrue("width=${canvas.width}", canvas.width >= 2f)
+        assertTrue("height=${canvas.height}", canvas.height >= 2f)
+    }
+
+    @Test
+    fun `overlap halos are capped so a dense screen stays bounded`() {
+        val elements =
+            (0 until MAX_ELEMENTS).map { index ->
+                ScreenPreviewElement("box", ScreenPreviewGeometry(index.toFloat(), index.toFloat(), 50f, 50f))
+            }
+
+        val halos = screenPreviewLayout(ScreenPreviewDocument(ScreenPreviewEnvironment(600f, 600f), elements), 600f, 600f).overlapHalos
+
+        assertEquals(MAX_ELEMENTS, halos.size)
+    }
+
+    @Test
+    fun `hostile payloads are capped when parsed, before any layout`() {
+        val nodes =
+            JsonArray(
+                (0 until MAX_ELEMENTS + 100).map { index ->
+                    JsonObject(
+                        mapOf(
+                            "role" to JsonPrimitive("txt"),
+                            "x" to JsonPrimitive(index),
+                            "y" to JsonPrimitive(0),
+                            "w" to JsonPrimitive(4),
+                            "h" to JsonPrimitive(4),
+                        ),
+                    )
+                },
+            )
+        val parsed =
+            parseScreenPreview(
+                JsonObject(
+                    mapOf(
+                        "env" to JsonObject(mapOf("w" to JsonPrimitive(100), "h" to JsonPrimitive(100))),
+                        "nodes" to nodes,
+                    ),
+                ),
+            )
+
+        assertEquals(MAX_ELEMENTS, parsed.elements.size)
+        assertEquals(MAX_ELEMENTS, screenPreviewLayout(parsed, 100f, 100f).overlapHalos.size.coerceAtMost(MAX_ELEMENTS))
+    }
+
+    @Test
+    fun `raw view is the same object, only pretty printed`() {
+        val snapshot =
+            JsonObject(
+                mapOf(
+                    "v" to JsonPrimitive("pd.screen_snapshot.v1"),
+                    "windows" to JsonArray(listOf(JsonObject(mapOf("t" to JsonPrimitive("app"))))),
+                    "nested" to JsonObject(mapOf("b" to JsonObject(mapOf("l" to JsonPrimitive(1), "r" to JsonPrimitive(2))))),
+                ),
+            )
+
+        val rendered = snapshot.verbatimJson()
+
+        // Lossless: re-parsing gives exactly the object the RPC returned.
+        assertEquals(snapshot, Json.parseToJsonElement(rendered))
+        // Readable on a narrow screen rather than one long line.
+        assertTrue(rendered.lines().size > snapshot.size)
+        assertTrue(rendered.contains("\n"))
     }
 
     @Test
