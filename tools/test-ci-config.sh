@@ -215,6 +215,25 @@ for (name, job), steps in gradle_jobs.items():
         if option not in steps[0]:
             raise SystemExit(f"{name}:{job} setup-gradle is missing {option.strip()}")
 
+# validate-wrappers compares the wrapper against Gradle's published checksums *for the
+# version gradle-wrapper.properties declares*, so a jar and a properties file swapped
+# together to an older, internally consistent release would validate. The repository's
+# own pin names the one jar it ships, and it has to run before setup-gradle in every job
+# that runs ./gradlew: a pin after the step that uses the wrapper checks nothing.
+WRAPPER_PIN = "      - name: Gradle wrapper pin"
+for job in ("android", "reproducible"):
+    steps = steps_for_job(block_for_job(job))
+    pin_steps = [step for step in steps if step[0] == WRAPPER_PIN]
+    if len(pin_steps) != 1:
+        raise SystemExit(f"ci.yml:{job} must have exactly one Gradle wrapper pin step, has {len(pin_steps)}")
+    if "require_pinned_wrapper" not in "\n".join(pin_steps[0]):
+        raise SystemExit(f"ci.yml:{job} wrapper pin step must call require_pinned_wrapper")
+    gradle_index = next(
+        i for i, step in enumerate(steps) if step[0].startswith("      - uses: gradle/actions/setup-gradle@")
+    )
+    if steps.index(pin_steps[0]) > gradle_index:
+        raise SystemExit(f"ci.yml:{job}: the Gradle wrapper pin must run before setup-gradle")
+
 portal_dependencies = step_named("Portal dependencies")
 portal_dependencies_text = "\n".join(portal_dependencies)
 if "run: npm ci --ignore-scripts" not in portal_dependencies_text:
@@ -240,21 +259,33 @@ for dependency in ("@playwright/test",):
     if declared[0] in "^~><*" or declared.endswith("x"):
         raise SystemExit(f"{dependency} must be an exact version, got {declared!r}")
 
-# diffoscope explains a reproducibility failure; the gate compares the hashes itself. From
-# the distribution so the tool is the runner image's build rather than whatever pip has
-# published that morning (R12-SC-01).
+# diffoscope explains a reproducibility failure; the gate compares the hashes itself. It
+# is installed from the pinned packages rather than from the runner's apt index, because
+# the index is what changed the tool between runs (ubuntu-24.04 served 249, then 259):
+# the installer verifies each archive against DIFFOSCOPE_PACKAGES in
+# tools/reproducible_build.py, and the gate refuses any other version under
+# `--diffoscope require` (R12-SC-01). A pin nobody invokes is a comment, so both ends are
+# asserted here.
 reproducible_commands = "\n".join(
     line for line in reproducible if line.strip().startswith(("run:", "- run:"))
 )
 if "pip install" in reproducible_commands:
-    raise SystemExit("the reproducible job must not pip-install anything; diffoscope comes from apt")
+    raise SystemExit("the reproducible job must not pip-install anything; diffoscope is pinned")
 diffoscope_step = "\n".join(
     "\n".join(step)
     for step in steps_for_job(reproducible)
-    if "diffoscope" in "\n".join(step) and "apt-get" in "\n".join(step)
+    if "diffoscope" in "\n".join(step) and "install_diffoscope" in "\n".join(step)
 )
-if "apt-get install" not in diffoscope_step:
-    raise SystemExit("the reproducible job must install diffoscope from the distribution")
+if "python3 tools/install_diffoscope.py" not in diffoscope_step:
+    raise SystemExit(
+        "the reproducible job must install diffoscope from the pinned packages "
+        "(tools/install_diffoscope.py), not from the runner's apt index"
+    )
+if "sudo apt-get install" in reproducible_runs:
+    raise SystemExit(
+        "the reproducible job must not apt-get install: the version is then whatever "
+        "the image's index serves that day"
+    )
 
 # The release-pipeline gates have to run where a workflow edit cannot drop them.
 for command in (
