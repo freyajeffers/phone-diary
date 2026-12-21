@@ -37,6 +37,20 @@ object RekorTransparency {
             RekorVerifier.PINNED.spkiDerBase64,
         ) == null
 
+    /**
+     * Test seam for a fixture log key; production callers use the overload without [pin] so the
+     * phone never verifies against a key it was handed.
+     */
+    fun verifySet(
+        proof: RekorVerifier.Proof,
+        pin: RekorVerifier.Pin,
+    ): Boolean =
+        RekorSet.verdict(
+            proof,
+            decodeBody(proof.bodyBase64) ?: return false,
+            pin.spkiDerBase64,
+        ) == null
+
     fun verifyInclusion(
         proof: RekorVerifier.Proof,
         treeHead: SignedTreeHead,
