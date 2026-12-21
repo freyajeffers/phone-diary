@@ -7,11 +7,18 @@ ConditionPathExists=/etc/phone-diary/embed.env
 
 [Service]
 Type=oneshot
-# The script and its environment file are root-owned (/usr/local/lib/phone-diary,
-# /etc/phone-diary), so the worker cannot rewrite itself between runs (R12-SC-05). It needs
-# no home directory, no writable path and no persistent identity, which is what DynamicUser
-# buys: the process exists as a throwaway uid for the length of one pass.
+# The script and its credential are root-owned (/usr/local/lib/phone-diary,
+# /etc/phone-diary/embed.cred), so the worker cannot rewrite itself between runs
+# (R12-SC-05). It needs no home directory, no writable path and no persistent identity,
+# which is what DynamicUser buys: the process exists as a throwaway uid for the length of
+# one pass.
 DynamicUser=yes
+# The worker token is a credential, not configuration: systemd decrypts it into
+# $CREDENTIALS_DIRECTORY (a read-only tmpfs only this service can see) and embed.env holds
+# no secret at all. The file is sealed to this host with `systemd-creds encrypt`, which is
+# what LoadCredentialEncrypted= undoes at start; a plaintext credential would be read by
+# LoadCredential= instead, and install-embed-worker.sh says which one the host has.
+LoadCredentialEncrypted=embed-token:/etc/phone-diary/embed.cred
 EnvironmentFile=/etc/phone-diary/embed.env
 ExecStart=/usr/bin/node /usr/local/lib/phone-diary/embed-events.mjs --limit 200
 TimeoutStartSec=300
