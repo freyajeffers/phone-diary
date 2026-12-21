@@ -550,7 +550,9 @@ jobs:
           bash tools/test_verify_published.sh
 
       - name: Reproducibility comparer tests
-        run: python3 tools/test_reproducible_build.py
+        run: |
+          python3 tools/test_reproducible_build.py
+          python3 tools/test_install_diffoscope.py
 
       # The disaster-recovery drill's own logic: which artifact it picks, what it
       # refuses before starting a container, and that a dry run does not call docker.

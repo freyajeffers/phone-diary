@@ -169,6 +169,7 @@ for command in (
     "deploy/test_fdroid_watcher.py",
     "deploy/test_fdroid_mirror.py",
     "tools/test_reproducible_build.py",
+    "tools/test_install_diffoscope.py",
 ):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
