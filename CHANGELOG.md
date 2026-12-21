@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### The witnessing contract is now one normative document (KB-S0-5A2)
+
+- `docs/specs/KB-S0-5A2-contract.md` distils the plan's S0-5 / Packet 28 Part B sources into one implementation contract for the dead-man witness monitor, the `chk_<012d>.json` checkpoint, the scoped WORM write token and the two offline bundle verifiers: the monitor's inputs, stage semantics and exact RED condition; every checkpoint field; the five layers of write-once discipline; the token's mint, scope and audit; the `verify-bundle.json` layout (and why `rpc_verification_bundle_v1` is a different document); the shared finding table; and per-component acceptance criteria.
+- `tools/witnessing_contract.py` is its machine-readable half, and `tools/witness/test_witnessing_contract.py` holds the two to each other: every alert code, threshold, exit code, checkpoint field, token-scope vocabulary and verifier finding in the document is asserted against the shipped monitor, checkpoint module, store and both verifier implementations, so a rename or a moved threshold on either side fails the gate instead of making the document quietly wrong. The test runs in `tools/check-ci.sh` and in the CI tools job.
+
 ### Android ktlint: unused `JsonArray` import in `:core-data`
 
 - `PhoneDiaryApi.kt` imported `kotlinx.serialization.json.JsonArray` but only referenced it as a fully qualified type inside a `when` branch, so `:core-data:ktlintMainSourceSetCheck` failed the Android CI job with "Unused import". The import is removed; no behavior change.

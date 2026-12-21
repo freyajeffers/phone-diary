@@ -392,6 +392,16 @@ else
   python3 tools/witness/test_deadman_monitor.py || true
   witnessing=1
 fi
+# The contract document (docs/specs/KB-S0-5A2-contract.md) is normative for the three
+# components above, and this holds it to the code: a renamed check, a changed severity or a
+# threshold moved without the document fails here, not in a reviewer's memory.
+if python3 tools/witness/test_witnessing_contract.py >"${TMPDIR:-/tmp}/pd-witness-contract.log" 2>&1; then
+  echo "WITNESS CONTRACT (document vs code): PASS"
+else
+  echo "WITNESS CONTRACT (document vs code): FAIL" >&2
+  python3 tools/witness/test_witnessing_contract.py || true
+  witnessing=1
+fi
 if python3 tools/verify/test_verify_bundle.py >"${TMPDIR:-/tmp}/pd-verify-tests.log" 2>&1; then
   echo "OFFLINE VERIFIER (python): PASS — $(sed -n 's/^Ran \([0-9][0-9]*\) tests.*/\1 tests/p' "${TMPDIR:-/tmp}/pd-verify-tests.log" 2>/dev/null | tail -1)"
 else

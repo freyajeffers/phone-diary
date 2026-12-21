@@ -623,6 +623,12 @@ jobs:
       - name: Witness monitor (checks, state, object-lock and write-token posture, SigV4)
         run: python3 tools/witness/test_deadman_monitor.py
 
+      # The normative contract document against the code it describes: docs/specs/
+      # KB-S0-5A2-contract.md names every alert code, threshold and finding both verifiers
+      # can emit, and this test fails when either side moves without the other.
+      - name: Witnessing contract (document and implementation agree)
+        run: python3 tools/witness/test_witnessing_contract.py
+
       # The server half: the anchoring daemon that builds zero-PII checkpoints, speaks RFC
       # 3161 and Rekor hashedrekord, signs SigV4 PUTs and records receipts. Fails locally if
       # the chain/jcs/signature/sink contracts drift.
