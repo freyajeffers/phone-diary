@@ -449,8 +449,21 @@ if command -v node >/dev/null 2>&1 && node tools/verify/browser_check.mjs --prob
     tail -40 "${TMPDIR:-/tmp}/pd-verify-browser.log" || true
     witnessing=1
   fi
+  # The integration run: a live monitor cycle over the drill's loopback endpoint, the
+  # resulting objects packaged as a witness bundle, and that one bundle handed to both
+  # verifiers (the Python CLI and the shipped page). The unit suites prove each piece; this
+  # proves the seam between them -- that the bytes a real tick leaves are the bytes both
+  # verifiers accept, and that a RED tick and each tamper are caught by both.
+  if python3 tools/verify/integration_run.py >"${TMPDIR:-/tmp}/pd-integration.log" 2>&1; then
+    echo "WITNESS INTEGRATION (monitor -> bundle -> both verifiers): PASS"
+  else
+    echo "WITNESS INTEGRATION (monitor -> bundle -> both verifiers): FAIL" >&2
+    tail -60 "${TMPDIR:-/tmp}/pd-integration.log" || true
+    witnessing=1
+  fi
 else
   echo "OFFLINE VERIFIER (browser, file://): SKIPPED — no Chromium on this machine"
+  echo "WITNESS INTEGRATION (monitor -> bundle -> both verifiers): SKIPPED — no Chromium on this machine"
 fi
 if python3 tools/verify/test_witness_bundle.py >"${TMPDIR:-/tmp}/pd-witness-bundle-tests.log" 2>&1; then
   echo "WITNESS BUNDLE VERIFIER: PASS — $(sed -n 's/^Ran \([0-9][0-9]*\) tests.*/\1 tests/p' "${TMPDIR:-/tmp}/pd-witness-bundle-tests.log" 2>/dev/null | tail -1)"
