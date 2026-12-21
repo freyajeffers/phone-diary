@@ -18,6 +18,18 @@ object SyncProblem {
     const val REAUTH_REQUIRED = "REAUTH_REQUIRED"
 
     /**
+     * The session on this phone cannot be renewed at all: it was stored or handed back
+     * without a refresh token (or without an access token).
+     *
+     * Deliberately not [REAUTH_REQUIRED] and not [DEVICE_UNKNOWN]. [REAUTH_REQUIRED] means
+     * a session that expired and could not be refreshed; [DEVICE_UNKNOWN] means the family
+     * removed this phone. This one means the phone holds a session that was never usable
+     * past its first hour, which is a different thing to say to the person holding it and
+     * a different thing to look for in the logs.
+     */
+    const val SESSION_UNUSABLE = "SESSION_UNUSABLE"
+
+    /**
      * Sync works, but this device has never received a policy, so nothing is being
      * collected. Not blocking — the phone is enrolled and waiting — but it must not be
      * described as recording, which is what it said before this existed.
@@ -61,7 +73,7 @@ object SyncProblem {
 
     fun isBlocking(problem: String): Boolean {
         val constant = kind(problem)
-        return constant == DEVICE_UNKNOWN || constant == REAUTH_REQUIRED
+        return constant == DEVICE_UNKNOWN || constant == REAUTH_REQUIRED || constant == SESSION_UNUSABLE
     }
 
     /**
@@ -125,6 +137,13 @@ object SyncProblem {
             REAUTH_REQUIRED ->
                 "This phone's sign-in has expired, so it has stopped reporting to " +
                     "$family. Pair it again."
+            // The sibling of the line above, said differently on purpose: nothing expired
+            // here. The session this phone was given could never be renewed, so it stopped
+            // reporting at the first hour no matter what anyone did. The person holding it
+            // needs the same action and a different expectation of what pairing will fix.
+            SESSION_UNUSABLE ->
+                "This phone's sign-in could not be kept up to date, so it has stopped " +
+                    "reporting to $family. Pair it again."
             POLICY_REJECTED -> {
                 // "Refused" is the phone's act, not the child's, and it is not a broken
                 // phone: the upload worked, the diary is intact, and the rules already

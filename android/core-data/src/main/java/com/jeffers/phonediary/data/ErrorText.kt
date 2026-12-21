@@ -44,6 +44,8 @@ object ErrorText {
                         "That was too long to be a pairing code."
                     ApiError.AUTH_SESSION_INVALID ->
                         "This phone received an incomplete sign-in response. Check the connection and try pairing again."
+                    ApiError.AUTH_SESSION_UNUSABLE ->
+                        "The server gave this phone a sign-in it could not keep using, so pairing has to start over. Try again in a moment."
                     ApiError.UNAUTHENTICATED ->
                         "This phone couldn't be signed in. Check the connection and try again."
                     ApiError.FORBIDDEN ->
@@ -143,6 +145,8 @@ object ErrorText {
                         "That restore code isn't for this phone. Ask a parent to issue one for it."
                     ApiError.AUTH_SESSION_INVALID ->
                         "This phone received an incomplete sign-in response while restoring. Check the connection and try again."
+                    ApiError.AUTH_SESSION_UNUSABLE ->
+                        "The server gave this phone a sign-in it could not keep using, so the restore stopped. Ask a parent for a new code."
                     ApiError.UNAUTHENTICATED ->
                         "This phone couldn't be signed in to restore. Check the connection and try again."
                     ApiError.RATE_LIMITED ->
@@ -207,6 +211,9 @@ object ErrorText {
                     ApiError.AUTH_SESSION_INVALID ->
                         "This phone received an incomplete sign-in response, so the request could not be sent. " +
                             "Your limit still applies — try pairing again."
+                    ApiError.AUTH_SESSION_UNUSABLE ->
+                        "This phone's sign-in could not be kept up to date, so the request could not be sent. " +
+                            "Your limit still applies — ask a parent to pair the phone again."
                     ApiError.UNAUTHENTICATED ->
                         "This phone's sign-in has expired, so the request couldn't be sent. " +
                             "Your limit still applies — a parent can pair the phone again."

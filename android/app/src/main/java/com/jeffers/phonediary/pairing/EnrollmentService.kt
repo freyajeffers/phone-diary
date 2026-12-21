@@ -60,6 +60,10 @@ object EnrollmentService {
             }
             val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
             val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
+            // A session handed in by a caller is not re-checked by the sign-in above, and
+            // the next step spends the pairing code. Refuse an unusable one here, before
+            // the server consumes anything, rather than at the save afterwards.
+            signedIn.unusableException()?.let { throw it }
 
             val hardware =
                 HardwareDeviceKeys.create(
@@ -130,7 +134,7 @@ object EnrollmentService {
                 clearPreviousFamilyStores(context)
             }
 
-            DeviceStore(context).save(enrollment)
+            DeviceStore(context).savePaired(enrollment)
             clearPendingFamilyClear(context)
 
             // Registration is optional and now has a durable, already-cleaned enrollment
@@ -156,6 +160,9 @@ object EnrollmentService {
         runCatching {
             val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
             val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
+            // Same rule as pair(): a caller-supplied session is checked before the
+            // recovery code is spent.
+            signedIn.unusableException()?.let { throw it }
             val hardware =
                 HardwareDeviceKeys.create(
                     "pd_device_${InstallId.of(context).replace(Regex("[^A-Za-z0-9._-]"), "_")}",
@@ -190,7 +197,7 @@ object EnrollmentService {
                     refreshToken = signedIn.refreshToken,
                     expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
                 )
-            DeviceStore(context).save(enrollment)
+            DeviceStore(context).savePaired(enrollment)
             UnifiedPushRegistrar.registerIfAvailable(context)
             enrollment
         }

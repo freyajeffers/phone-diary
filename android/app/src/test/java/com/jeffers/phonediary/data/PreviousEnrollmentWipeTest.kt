@@ -71,7 +71,7 @@ class PreviousEnrollmentWipeTest {
     @Test
     fun `pairing wipes before the new enrollment is saved`() {
         val source = mainSourceInAnyModule("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
-        val saved = source.indexOf("DeviceStore(context).save(enrollment)")
+        val saved = source.indexOf("DeviceStore(context).savePaired(enrollment)")
         assertTrue("the new enrollment must be saved during pairing", saved >= 0)
 
         val wipes =
@@ -274,7 +274,7 @@ class PreviousEnrollmentWipeTest {
         // cannot reach. They must be dropped by the same branch that drops the family stores,
         // and only there: a same-device, same-family re-pair is continuity.
         val source = mainSourceInAnyModule("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
-        val saved = source.indexOf("DeviceStore(context).save(enrollment)")
+        val saved = source.indexOf("DeviceStore(context).savePaired(enrollment)")
         val helper = source.indexOf("private fun clearPreviousFamilyStores")
         assertTrue("the wipe helper must exist", helper >= 0)
         assertTrue(

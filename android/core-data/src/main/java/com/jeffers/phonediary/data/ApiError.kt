@@ -8,6 +8,13 @@ package com.jeffers.phonediary.data
 enum class ApiError {
     UNAUTHENTICATED, // PT401
     AUTH_SESSION_INVALID, // local auth response was unusable
+
+    // The auth endpoint answered 2xx but the session in it cannot be used or renewed
+    // (no/blank/malformed refresh token, or no access token). Kept apart from both
+    // UNAUTHENTICATED (the server refused us) and AUTH_SESSION_INVALID (an auth response
+    // we could not read at all) because this one means the *server* handed back a broken
+    // session: nothing about it improves by retrying, and the user has to pair again.
+    AUTH_SESSION_UNUSABLE,
     FORBIDDEN, // PT403
     NOT_FOUND, // PT404
     CONFLICT_STATE, // PT409
@@ -46,6 +53,9 @@ enum class SyncAction { RETRY_LATER, RETRY_NOW, RE_AUTHENTICATE, DROP_AND_REPORT
 
 fun ApiError.syncAction(): SyncAction =
     when (this) {
+        // A session the server itself handed back broken is not retried and does not
+        // pretend the network failed: it is surfaced, with its own problem value.
+        ApiError.AUTH_SESSION_UNUSABLE -> SyncAction.SURFACE_TO_USER
         ApiError.AUTH_SESSION_INVALID -> SyncAction.RE_AUTHENTICATE
         ApiError.RATE_LIMITED -> SyncAction.RETRY_LATER
         ApiError.UNAUTHENTICATED -> SyncAction.RE_AUTHENTICATE
@@ -62,4 +72,24 @@ fun ApiError.syncAction(): SyncAction =
         ApiError.VALIDATION_FAILED, ApiError.POLICY_INVALID -> SyncAction.RETRY_LATER
         ApiError.FORBIDDEN, ApiError.NOT_FOUND -> SyncAction.SURFACE_TO_USER
         ApiError.UNKNOWN -> SyncAction.RETRY_LATER
+    }
+
+/**
+ * The problem to remember for this error, or null when nothing should be remembered.
+ *
+ * Separate from [syncAction] because "what to do next" and "what to tell the person
+ * later" are different questions: a network failure is worth retrying and is not a
+ * problem to store, while the two refusals that both end in re-pairing are stored under
+ * different values because they mean different things. [SyncProblem.SESSION_UNUSABLE] is
+ * the one this exists for: a sign-in that was handed back broken must never be filed as
+ * an expired session or as a phone the family removed.
+ */
+fun ApiError.syncProblem(): String? =
+    when (this) {
+        ApiError.AUTH_SESSION_UNUSABLE -> SyncProblem.SESSION_UNUSABLE
+        ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED -> SyncProblem.REAUTH_REQUIRED
+        // NOT_FOUND is not included: a content RPC can answer it for a missing row, and
+        // filing that as "the family removed this phone" is the conflation the audit found.
+        ApiError.FORBIDDEN -> SyncProblem.DEVICE_UNKNOWN
+        else -> null
     }
