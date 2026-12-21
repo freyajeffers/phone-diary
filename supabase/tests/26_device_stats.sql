@@ -28,16 +28,17 @@ values ('dddddddd-0000-0000-0000-0000000000d1', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaa
         '33333333-3333-3333-3333-333333333333', 'Stats Device', 'k', 'fp-stats', 'active',
         'America/Los_Angeles');
 
--- An inventory row names the device batch it arrived in (R7-02), so the fixture makes one.
-insert into public.device_sync_proofs (family_id, device_id, batch_sha256)
-values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-        'dddddddd-0000-0000-0000-0000000000d1',
-        encode(extensions.digest('stats-apps-fixture', 'sha256'), 'hex'));
+-- Inventory and capture-block rows are signed evidence (R7-02): the fixture
+-- builds the same material a real report or policy projection carries.
+\i lib/signed_inventory_fixtures.psql
 
-insert into public.device_apps (device_id, package_name, label, sync_proof_id)
-values ('dddddddd-0000-0000-0000-0000000000d1', 'com.example.chat', 'Chat',
-        (select id from public.device_sync_proofs
-          where device_id = 'dddddddd-0000-0000-0000-0000000000d1'));
+select pg_temp.insert_signed_app(
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  'dddddddd-0000-0000-0000-0000000000d1',
+  'com.example.chat', 'Chat',
+  pg_temp.signed_batch('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                       'dddddddd-0000-0000-0000-0000000000d1',
+                       '[{"package":"com.example.chat","label":"Chat"}]'::jsonb));
 
 insert into public.app_capture_blocks (device_id, package_name, blocked_by)
 values ('dddddddd-0000-0000-0000-0000000000d1', 'com.example.bank', '11111111-1111-1111-1111-111111111111');

@@ -494,6 +494,11 @@ select extensions.is(
   '{"call_state":"answered"}'::jsonb,
   'a nested bag is dropped whole: the vocabulary is flat on purpose');
 
+-- The allowlist trigger is re-created by the comms-salt migration
+-- (20261220140000), and a re-created trigger starts life in the default mode:
+-- `create trigger` cannot express ENABLE ALWAYS, so the "always" is a separate
+-- statement that the re-create silently undid. Re-assert it here (the fix is in
+-- the new migration) so a replica-mode restore still replays through the allowlist.
 select extensions.is(
   (select tgenabled::text from pg_trigger
     where tgname = 'trg_comms_metadata_strip_bodies_v1'),
@@ -518,13 +523,19 @@ select extensions.throws_ok(
   'PT400', 'HELPLINE_EXCLUDED',
   'and one nested a level down is refused too');
 
+-- A peer hash is keyed by the device's own Keystore salt label, and the trigger
+-- refuses a row keyed with anything else (a caller cannot claim another device's
+-- salt). 'sweep-salt' was that label before 20261220140000 gave every device a
+-- generated one, so the fixture reads it from the device row.
 select extensions.lives_ok(
-  $$insert into public.comms_metadata
+  format($$insert into public.comms_metadata
       (family_id, device_id, kind, occurred_at, peer_hash, peer_hash_key, meta)
     values ('c2000000-0000-0000-0000-000000000001',
             'c3000000-0000-0000-0000-000000000001', 'CALL_LIFECYCLE', now(),
-            repeat('a', 64), 'sweep-salt',
+            repeat('a', 64), %L,
             '{"call_state": "answered", "preview": "hello"}'::jsonb)$$,
+    (select comms_salt_label from public.devices
+      where id = 'c3000000-0000-0000-0000-000000000001')),
   'an ordinary row still lands, with the unknown key stripped rather than the row refused');
 
 select extensions.is(

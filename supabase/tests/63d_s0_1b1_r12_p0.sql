@@ -211,24 +211,36 @@ reset app.hourly_enforcement_budget;
 -- ---------------------------------------------------------------------------
 -- §4 R12-PG-04 — how many parents a deletion needs is the household's answer
 -- ---------------------------------------------------------------------------
--- One parent here, two in 59: the fallback (no custody keys registered) is the number of
--- active parents, and the latch rule takes over when the stage-2 keys exist.
+-- One parent here, two in 59: a family deletion is a 2-of-2 decision, so a
+-- household with one active parent is still answered with the two signatures
+-- the contract requires (20261220060000), not with the number of parents it
+-- happens to have.
 select extensions.is(
   public.pd_deletion_required_approvals('b2000000-0000-0000-0000-000000000001'),
-  1::smallint,
-  'a one-parent household needs the one signature it has');
+  2::smallint,
+  'a one-parent household still needs the two signatures the deletion contract requires');
 
-insert into public.family_memberships (family_id, user_id, role, status) values
-  ('b2000000-0000-0000-0000-000000000001', 'b1000000-0000-0000-0000-000000000003', 'parent', 'active');
+-- The outsider is already a viewer of this household, so she is promoted rather
+-- than inserted twice: one membership per (family, user).
+update public.family_memberships
+   set role = 'parent'
+ where family_id = 'b2000000-0000-0000-0000-000000000001'
+   and user_id = 'b1000000-0000-0000-0000-000000000003';
 
 select extensions.is(
   public.pd_deletion_required_approvals('b2000000-0000-0000-0000-000000000001'),
   2::smallint,
-  'and a second parent makes it a two-signature household');
+  'and a second parent does not change it');
 
 delete from public.family_memberships
  where family_id = 'b2000000-0000-0000-0000-000000000001'
    and user_id = 'b1000000-0000-0000-0000-000000000003';
+
+-- Put the viewer back: §5's sneakernet case below relies on her being a member
+-- of this household with an insufficient role (otherwise the import answers
+-- NOT_FOUND, the deliberate answer for a stranger).
+insert into public.family_memberships (family_id, user_id, role, status) values
+  ('b2000000-0000-0000-0000-000000000001', 'b1000000-0000-0000-0000-000000000003', 'viewer', 'active');
 
 -- ---------------------------------------------------------------------------
 -- §5 R12-A8-04 — helplines, the per-device salt, and a consent a child can withdraw

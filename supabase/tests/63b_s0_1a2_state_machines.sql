@@ -112,6 +112,11 @@ insert into public.enrollment_sessions (family_id, code_hash, created_by, expire
 create temporary table pem as select
   E'-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtest\n-----END PUBLIC KEY-----'::text as body;
 
+-- Signed inventory and capture-block fixtures (R7-02). See the file's header:
+-- the database checks shape, key binding and payload coverage; the device
+-- checks the signature itself.
+\i lib/signed_inventory_fixtures.psql
+
 grant usage on schema extensions to authenticated;
 -- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
 -- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
@@ -628,7 +633,7 @@ set local request.jwt.claims =
   '{"sub":"a0000000-0000-0000-0000-000000000005","role":"authenticated"}';
 
 select extensions.ok(
-  (public.rpc_report_apps_v1(
+  (pg_temp.report_signed(
      '[{"package":"com.example.chat","label":"Chat"}]'::jsonb)) ->> 'sync_proof_id' is not null,
   'a device report is recorded as a batch');
 
@@ -640,18 +645,15 @@ select extensions.throws_ok(
   'PT403', 'DEVICE_SIGNED_ONLY',
   'a label cannot change without a new device batch');
 
-insert into public.device_sync_proofs (family_id, device_id, batch_sha256)
-values ('f1000000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-000000000001',
-        encode(extensions.digest('second-inventory', 'sha256'), 'hex'));
+select pg_temp.signed_batch(
+  'f1000000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-000000000001',
+  '[{"package":"com.example.chat","label":"Chat (renamed)"}]'::jsonb) as second_batch \gset
 
 select extensions.lives_ok(
-  $$update public.device_apps
-       set label = 'Chat (renamed)',
-           sync_proof_id = (select id from public.device_sync_proofs
-                             where batch_sha256 = encode(extensions.digest('second-inventory', 'sha256'), 'hex'))
-     where device_id = 'd1000000-0000-0000-0000-000000000001'
-       and package_name = 'com.example.chat'$$,
-  'a label that arrives with a new device batch is accepted');
+  format($$select pg_temp.rename_signed_app(
+             'd1000000-0000-0000-0000-000000000001', 'com.example.chat',
+             'Chat (renamed)', %L::uuid)$$, :'second_batch'),
+  'a label that arrives with a new signed device batch is accepted');
 
 select extensions.throws_ok(
   $$delete from public.device_apps
