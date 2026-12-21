@@ -105,6 +105,10 @@ create or replace function auth.jwt()
 returns jsonb language sql stable as $$
   select coalesce(current_setting('request.jwt.claims', true)::jsonb, '{}'::jsonb)
 $$;
+create or replace function auth.role()
+returns text language sql stable as $$
+  select coalesce(current_setting('request.jwt.claims', true)::jsonb ->> 'role', current_user)
+$$;
 SQL
 
 for f in "$ROOT"/supabase/migrations/*.sql; do
@@ -121,12 +125,15 @@ docker exec -e PGOPTIONS='-c search_path=public,extensions' "$NAME" \
 
 for f in "$ROOT"/supabase/tests/*.sql; do
   echo "test   $(basename "$f")"
+  # The tests source lib/*.psql, so they run from a copy inside the container.
+  docker exec "$NAME" mkdir -p /work/tests/lib
+  docker cp "$ROOT/supabase/tests/lib/." "$NAME:/work/tests/lib/" 2>/dev/null || true
   # psql exits 0 even when a pgTAP assertion fails: inspect the TAP stream.
   # The pipe's status is psql's, not tee's; checking only the pipeline would let
   # a file that never executed report ALL GREEN. Capture psql's status directly.
   tap="$(mktemp "${TMPDIR:-/tmp}/pd-tap.XXXXXX")"
   set +e
-  docker exec -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \
+  docker exec -w /work/tests -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \
     psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f" > "$tap" 2>&1
   psql_status=$?
   set -e
