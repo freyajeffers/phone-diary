@@ -67,18 +67,34 @@ function parseXml(xml) {
   return root.children[0] ?? root;
 }
 
+function withParents(node, parent = null) {
+  if (!node || typeof node !== "object") return node;
+  const copy = { ...node, parent };
+  copy.children = Array.isArray(node.children)
+    ? node.children.map((child) => withParents(child, copy))
+    : [];
+  return copy;
+}
+
 function childrenOf(snapshot) {
-  if (Array.isArray(snapshot?.nodes)) return { name: "root", attrs: attrsOf(snapshot), children: snapshot.nodes };
-  if (Array.isArray(snapshot?.elements)) return { name: "root", attrs: attrsOf(snapshot), children: snapshot.elements };
+  if (Array.isArray(snapshot?.nodes)) {
+    return withParents({ name: "root", attrs: attrsOf(snapshot), children: snapshot.nodes });
+  }
+  if (Array.isArray(snapshot?.elements)) {
+    return withParents({ name: "root", attrs: attrsOf(snapshot), children: snapshot.elements });
+  }
   if (Array.isArray(snapshot?.windows)) {
-    // The v1 wire document: one entry per accessibility window, and only the active app
-    // window carries a root. Its origin is the window's own bounds, which the SVG user
-    // space starts at.
+    // The v1 wire document: one entry per accessibility window. The active app window
+    // defines the frame; metadata-only sys and ime windows render as inset bands.
     const win = snapshot.windows.find((entry) => entry && entry.root) ?? snapshot.windows[0] ?? {};
     const bounds = win.b && typeof win.b === "object" ? win.b : {};
     const originX = number(bounds.l);
     const originY = number(bounds.t);
-    return {
+    const bands = snapshot.windows
+      .filter((entry) => entry && !entry.root && (entry.t === "sys" || entry.t === "ime") && entry.b && typeof entry.b === "object")
+      .map((entry) => ({ name: entry.t, attrs: { role: entry.t, b: entry.b }, children: [] }));
+    const children = [...(win.root ? [win.root] : []), ...bands];
+    return withParents({
       name: "root",
       attrs: {
         width: String(Math.max(1, number(bounds.r) - originX)),
@@ -86,8 +102,8 @@ function childrenOf(snapshot) {
         originX: String(originX),
         originY: String(originY),
       },
-      children: win.root ? [win.root] : [],
-    };
+      children,
+    });
   }
   const xml = snapshot?.pd_xml ?? snapshot?.pdXml ?? snapshot?.xml ?? snapshot?.layout_xml ?? snapshot?.layoutXml ?? snapshot;
   if (typeof xml === "string") return parseXml(xml);
@@ -208,10 +224,15 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
   const rootBounds = attrsOf(attr(rootAttrs, "b", "bounds"));
   const rootX = number(attr(rootAttrs, "originX"), number(attr(rootBounds, "l", "left", "x")));
   const rootY = number(attr(rootAttrs, "originY"), number(attr(rootBounds, "t", "top", "y")));
-  // The phone reports absolute screen bounds; the SVG's own user space starts at the frame,
-  // so the root window's origin is subtracted from every node (including its own children).
-  const width = Math.max(1, number(attr(rootAttrs, "width", "screen_width_px", "w"), number(attr(rootBounds, "r", "right")) - rootX || 360));
-  const height = Math.max(1, number(attr(rootAttrs, "height", "screen_height_px", "h"), number(attr(rootBounds, "b", "bottom")) - rootY || 720));
+  // The phone reports absolute physical pixel bounds (e.g. 1080x2400). Normalize wide
+  // frames into a 360-unit logical SVG space so CSS typography (12px/10px) stays readable
+  // without inline style attributes; small fixtures (<= 480) stay 1:1.
+  const rawWidth = Math.max(1, number(attr(rootAttrs, "width", "screen_width_px", "w"), number(attr(rootBounds, "r", "right")) - rootX || 360));
+  const rawHeight = Math.max(1, number(attr(rootAttrs, "height", "screen_height_px", "h"), number(attr(rootBounds, "b", "bottom")) - rootY || 720));
+  const scale = rawWidth > 480 ? 360 / rawWidth : 1;
+  const round2 = (v) => Math.round(v * 100) / 100;
+  const width = round2(rawWidth * scale);
+  const height = round2(rawHeight * scale);
   const theme = String(attr(rootAttrs, "theme", "appearance", "palette") || snapshot?.theme || "light").toLowerCase();
   const rtl = String(attr(rootAttrs, "direction", "dir", "localeDirection") || snapshot?.direction || "").toLowerCase() === "rtl";
   const nodes = allNodes(root).filter((node) => node !== root);
@@ -233,21 +254,47 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
   let clipNo = 0;
   let webNo = 0;
   let textNo = 0;
+  const webClipByNode = new WeakMap();
 
   for (const node of nodes) {
     const a = attrsOf(node.attrs ?? node);
     const raw = geometry(node, node.parent);
-    const g = { ...raw, x: raw.x - rootX, y: raw.y - rootY };
+    const g = {
+      x: round2((raw.x - rootX) * scale),
+      y: round2((raw.y - rootY) * scale),
+      w: round2(raw.w * scale),
+      h: round2(raw.h * scale),
+      p: raw.p ? {
+        x: round2((raw.p.x - rootX) * scale),
+        y: round2((raw.p.y - rootY) * scale),
+        w: round2(raw.p.w * scale),
+        h: round2(raw.p.h * scale),
+      } : null,
+    };
     if (!g.w || !g.h) continue;
     const k = kind(node);
+    if (node.name === "sys" || node.name === "ime") {
+      const bandClass = node.name === "ime" ? "screen-preview-band-ime" : "screen-preview-band-sys";
+      const bandLabel = node.name === "ime" ? (labels.ime ?? "KEYBOARD") : (labels.sys ?? "SYSTEM");
+      body.push(`<rect class="screen-preview-band ${bandClass}" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" aria-label="${safe(bandLabel)}"/>`);
+      if (g.h >= 12) body.push(svgText(bandLabel, round2(g.x + 6), round2(g.y + Math.min(g.h - 3, 13)), "screen-preview-band-label"));
+      continue;
+    }
     const web = isWeb(node);
     const inWeb = isInsideWeb(node);
     const label = textOf(node);
     const type = k.includes("password") || attr(a, "inputType", "type") === "password" || (number(attr(a, "f", "flags")) & 0x80) !== 0 ? "password" : "";
     if (inWeb && !web) {
       // Web content is represented by its WebView: no nested borders and no gap marks,
-      // only the label the web view is already clipping.
-      if (label) body.push(svgText(label, g.x + 4, g.y + Math.min(g.h - 2, 16), "screen-preview-web-text"));
+      // clipped to its ancestor WebView bounds.
+      if (label) {
+        let ancestorClip = "";
+        for (let p = node.parent; p; p = p.parent) {
+          if (webClipByNode.has(p)) { ancestorClip = webClipByNode.get(p); break; }
+        }
+        const extra = ancestorClip ? ` clip-path="url(#${safe(ancestorClip)})"` : "";
+        body.push(svgText(type ? "••••••" : label, round2(g.x + 4), round2(g.y + Math.min(g.h - 2, 16)), "screen-preview-web-text", extra));
+      }
       continue;
     }
     const clipped = /(^|[ ,])(?:scr|list)(?:$|[ ,])/.test(`${attr(a, "cl", "container", "scrollClass")} ${k}`) || attr(a, "subClip", "clip") === "true";
@@ -264,12 +311,18 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
     if (isPainted(node)) painted.push({ g, node });
     if (web) {
       const id = `sp-web-clip-${webNo++}`;
+      webClipByNode.set(node, id);
       clipDefs.push(`<clipPath id="${safe(id)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
       body.push(`<g class="screen-preview-webview" clip-path="url(#${safe(id)})">`);
+      const hasChildText = Array.isArray(node.children) && node.children.some((child) => Boolean(firstText(child)));
       const webLabel = label || firstText(node);
-      if (webLabel) body.push(svgText(webLabel, g.x + 6, g.y + 18, "screen-preview-web-text"));
-      else body.push(`<rect class="screen-preview-webview-placeholder" fill="url(#sp-webview-hatch)" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/>`);
-      body.push(svgText(labels.web ?? "WEB", g.x + 6, g.y + 14, "screen-preview-web-tag"));
+      if (webLabel) {
+        body.push(`<rect class="screen-preview-webview-surface" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/>`);
+        if (!hasChildText) body.push(svgText(webLabel, round2(g.x + 6), round2(g.y + 28), "screen-preview-web-text"));
+      } else {
+        body.push(`<rect class="screen-preview-webview-placeholder" fill="url(#sp-webview-hatch)" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/>`);
+      }
+      body.push(svgText(labels.web ?? "WEB", round2(g.x + 6), round2(g.y + 13), "screen-preview-web-tag"));
       body.push("</g>");
       continue;
     }
@@ -291,7 +344,9 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
       body.push(`<path class="screen-preview-scroll-track" d="M${safe(g.x + g.w - 2)} ${safe(g.y + 2)}v${safe(Math.max(0, g.h - 4))}" aria-hidden="true"/>`);
       body.push(`<path class="screen-preview-truncation-footer" d="M${safe(g.x)} ${safe(g.y + g.h - 1)}h${safe(g.w)}" aria-label="${safe(labels.truncated ?? "Truncated")}"/>`);
     } else if (label || type) {
-      body.push(svgText(type ? "••••••" : label, g.x + 4, g.y + Math.min(g.h - 2, 16), "screen-preview-text"));
+      const txtClip = `sp-txt-clip-${clipNo++}`;
+      clipDefs.push(`<clipPath id="${safe(txtClip)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
+      body.push(svgText(type ? "••••••" : label, round2(g.x + 4), round2(g.y + Math.min(g.h - 2, 14)), "screen-preview-text", ` clip-path="url(#${safe(txtClip)})"`));
     }
     textNo += label.length;
   }

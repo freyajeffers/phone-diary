@@ -310,6 +310,59 @@ test("supports escaped object snapshots without introducing markup", () => {
   assert.doesNotMatch(svg, /<b>/);
 });
 
+test("wide 1080x2400 wire snapshots normalize to 360x800, clip text, and draw sys/ime bands", () => {
+  const svg = renderScreenPreviewSvg({
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      { t: "sys", l: 1, b: { l: 0, t: 0, r: 1080, b: 96 }, root: null },
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 1080, b: 2400 },
+        root: {
+          class: "android.view.ViewGroup",
+          b: { l: 0, t: 96, r: 1080, b: 1680 },
+          children: [
+            { class: "android.widget.TextView", text: "Algebra Notes", b: { l: 48, t: 144, r: 780, b: 210 } },
+          ],
+        },
+      },
+      { t: "ime", l: 2, b: { l: 0, t: 1680, r: 1080, b: 2400 }, root: null },
+    ],
+  });
+  assert.match(svg, /viewBox="0 0 360 800"/);
+  assert.match(svg, /screen-preview-band-sys/);
+  assert.match(svg, /screen-preview-band-ime/);
+  assert.match(svg, /sp-txt-clip-/);
+  assert.match(svg, />Algebra Notes</);
+});
+
+test("JSON wire WebView restores parent links, clips children, masks passwords, and avoids duplicate title", () => {
+  const svg = renderScreenPreviewSvg({
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 360, b: 720 },
+        root: {
+          class: "android.webkit.WebView",
+          b: { l: 12, t: 40, r: 348, b: 400 },
+          children: [
+            { class: "android.widget.TextView", text: "Web Heading", b: { l: 20, t: 70, r: 300, b: 100 } },
+            { class: "android.widget.EditText", text: "hunter2", f: 0x80, b: { l: 20, t: 110, r: 300, b: 140 } },
+          ],
+        },
+      },
+    ],
+  });
+  assert.match(svg, /screen-preview-webview-surface/);
+  assert.equal((svg.match(/Web Heading/g) || []).length, 1, "child text is not duplicated on the WebView");
+  assert.doesNotMatch(svg, /hunter2/, "password inside WebView is masked");
+  assert.match(svg, /••••••/);
+  assert.ok((svg.match(/clip-path="url\(#sp-web-clip-0\)"/g) || []).length >= 3, "WebView and children share clipPath");
+});
+
 // ---------------------------------------------------------------------------
 // The external stylesheet
 // ---------------------------------------------------------------------------
