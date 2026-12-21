@@ -549,11 +549,13 @@ jobs:
         run: python3 tools/backup/test_dr_drill.py
 
       # The drill's artifact handling, which is the part that runs against a decrypted copy
-      # of the diary: a digest-pinned image, the SHA-256 checked before anything is
-      # decrypted, and no plaintext dump on disk (R12-SC-04).
+      # of the diary: a digest-pinned image, the digest taken over the very stream that is
+      # decrypted, a mismatch exiting 65 with the artifact named, and flat memory under a
+      # hard limit (R12-SC-04).
       - name: Restore-drill artifact handling (pinned image, streaming decrypt)
         run: |
           python3 tools/backup/test_verify_restore.py
+          python3 tools/backup/test_verify_restore_stream.py
           bash tools/ops/test_status.sh
 
       # The embedding worker: a sandboxed system unit, a root-owned install path, and a

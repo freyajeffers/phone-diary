@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### The restore drill verifies the artifact it restores (R12-SC-04)
+
+- `tools/backup/verify-restore.sh` no longer hashes the artifact in one pass and decrypts it in another. The artifact is read exactly once: `tools/backup/integrity.sh` tees the bytes into a parallel `sha256sum` while the same stream feeds `age -d | pg_restore`, so the digest covers the bytes that were actually restored and a mid-stream flip, truncation or short read cannot slip between check and use.
+- A digest mismatch exits `65` (EX_DATAERR) and names the artifact, the digest recorded at backup time and the digest now on disk; a consumer failure on an intact artifact stays exit `1` and says so. The recorded digest is read from the sidecar, the artifact manifest, or the backup status file, and a recorded size that disagrees with the file is refused before anything is read.
+- The artifact can be named on the command line (as the runbook already documented), and `PD_RESTORE_DRY_STREAM=1` verifies the digest without docker, an age identity, or a restore. `tools/backup/test_verify_restore_stream.py` runs the real script against fake `age`/`docker`/`psql`: an intact artifact restores byte-identically, one flipped byte exits 65 naming the artifact, a truncated artifact exits 65, a 64 MiB artifact verifies under a 64 MiB address-space limit (with a buffered-read control that fails the same limit).
+
 ### Android accessibility fixes
 
 - Give disabled action buttons an explicit high-contrast container/content pair in every theme instead of Material's low-contrast alpha overlay.
