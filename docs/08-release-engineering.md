@@ -140,10 +140,16 @@ on the machine that generated it fails there.
 
 ### 20.4a The key as it exists (recorded, not planned)
 
+The release certificate is recorded once, in `tools/signing-allowlist.json`, and every
+reader is held to that file by `tools/check-signing-allowlist.py`: the Android updater
+(`SigningAllowlist.kt`), the portal's release-gate page, `tools/verify-dpc-manifest.sh`,
+`tools/build-release.sh`, `tools/verify-published.sh` and the F-Droid watcher's pin
+configuration. A digest written out in prose here would be a copy that can disagree.
+
 | | |
 |---|---|
 | App signing key | RSA 4096, alias `phonediary`, validity 10,000 days |
-| SHA-256 | `4F:7B:DC:20:92:C4:85:6F:EC:46:5F:97:C3:6A:FE:70:3F:BE:A2:47:3D:63:28:E0:88:7E:50:A4:0B:8D:77:23` |
+| SHA-256 | in `tools/signing-allowlist.json` (`com.jeffers.phonediary`) |
 | Location | `~/.config/phone-diary/release.p12`, mode 0600 |
 | Password | `~/.config/phone-diary/release.env`, mode 0600 - never in the repository |
 | Signature scheme | v2 + v3 (v1 disabled). v3 is the scheme that carries the signing-certificate rotation lineage and is what the phone's own updater reads to refuse a downgrade; every supported device (`minSdk 33`) verifies it, and v2 is kept beside it so an older verifier outside Android still reads the APK |
