@@ -208,7 +208,7 @@ object CommandApplier {
         // notice follows the grant rather than the acknowledgement: a failed ack
         // must not hide a minute the child already has.
         notifyParentUpdate("bonus_time") {
-            ParentUpdateNotifier.bonusTime(context, packageName, minutes)
+            ParentUpdateNotifier.notifyBonusTimeApplied(context, minutes, appPackageName = packageName)
         }
         safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true)
@@ -232,7 +232,7 @@ object CommandApplier {
                 ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
         val until = clampPauseUntil(requestedUntil, System.currentTimeMillis())
         pauses.pauseUntil(until)
-        notifyParentUpdate("pause") { ParentUpdateNotifier.pause(context, until) }
+        notifyParentUpdate("pause") { ParentUpdateNotifier.notifyPaused(context, untilMillis = until) }
         safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true)
     }
@@ -244,7 +244,7 @@ object CommandApplier {
         id: String,
     ): CommandResult {
         pauses.resume()
-        notifyParentUpdate("resume") { ParentUpdateNotifier.resume(context) }
+        notifyParentUpdate("resume") { ParentUpdateNotifier.notifyResumed(context) }
         safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true)
     }
