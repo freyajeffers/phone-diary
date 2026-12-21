@@ -465,9 +465,7 @@ class AppGuardService : AccessibilityService() {
                 bundle
                     ?.snapshotJson
                     ?.takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES }
-            val hash =
-                bundle?.contentHash?.takeIf { snapshotJson != null }
-                    ?: sha256(result.text + "\u0000" + (snapshotJson ?: ""))
+            val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
             lastCaptureAt[packageName] = now
             if (lastCaptureHash[packageName] == hash) return@execute
             lastCaptureHash[packageName] = hash
@@ -488,7 +486,9 @@ class AppGuardService : AccessibilityService() {
                                 put("truncated", result.truncated)
                                 put("content_hash", hash)
                                 snapshotJson?.let {
-                                    put("screen_snapshot", Json.parseToJsonElement(it))
+                                    val snapshot = Json.parseToJsonElement(it)
+                                    put("snapshot", snapshot)
+                                    put("screen_snapshot", snapshot)
                                 }
                             },
                     ),
