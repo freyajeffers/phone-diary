@@ -74,34 +74,34 @@ select extensions.throws_ok(
   'a batch over 500 events is rejected');
 
 select extensions.is(
-  (public.rpc_ingest_usage_v1('[
-     {"local_date":"2026-11-21","package_name":"com.example.one","foreground_seconds":100,"completeness":"partial"}
-   ]'::jsonb)) ->> 'accepted',
+  (public.rpc_ingest_usage_v1(jsonb_build_array(
+     jsonb_build_object('local_date', to_char(now(), 'YYYY-MM-DD'), 'package_name','com.example.one','foreground_seconds',100,'completeness','partial')
+   ))) ->> 'accepted',
   '1',
   'usage bucket accepted');
 
 select extensions.is(
-  (public.rpc_ingest_usage_v1('[
-     {"local_date":"2026-11-21","package_name":"com.example.one","foreground_seconds":250,"completeness":"complete"}
-   ]'::jsonb)) ->> 'accepted',
+  (public.rpc_ingest_usage_v1(jsonb_build_array(
+     jsonb_build_object('local_date', to_char(now(), 'YYYY-MM-DD'), 'package_name','com.example.one','foreground_seconds',250,'completeness','complete')
+   ))) ->> 'accepted',
   '1',
   're-reporting a bucket updates rather than duplicates');
 
 select extensions.is(
-  (public.rpc_sync_v1('{
-     "cycle_id": "00000000-0000-0000-0000-0000000000aa",
-     "events": [{"event_id":"00000000-0000-0000-0000-000000000004","event_type":"HEARTBEAT_COMPLETED","observed_at":"2026-11-21T10:30:00Z","payload":{}}],
-     "usage": [{"local_date":"2026-11-21","package_name":"com.example.two","foreground_seconds":60}],
-     "heartbeat": {"app_version": "0.1.1"}
-   }'::jsonb)) #>> '{events,accepted}',
+  (public.rpc_sync_v1(jsonb_build_object(
+     'cycle_id', '00000000-0000-0000-0000-0000000000aa',
+     'events', jsonb_build_array(jsonb_build_object('event_id','00000000-0000-0000-0000-000000000004','event_type','HEARTBEAT_COMPLETED','observed_at', now() - interval '20 minutes','payload', '{}'::jsonb)),
+     'usage', jsonb_build_array(jsonb_build_object('local_date', to_char(now(), 'YYYY-MM-DD'), 'package_name','com.example.two','foreground_seconds',60)),
+     'heartbeat', jsonb_build_object('app_version','0.1.1')
+   ))) #>> '{events,accepted}',
   '1',
   'sync envelope ingests its event collection');
 
 select extensions.is(
-  (public.rpc_sync_v1('{
-     "cycle_id": "00000000-0000-0000-0000-0000000000bb",
-     "usage": [{"local_date":"2026-11-21","package_name":"com.example.three","foreground_seconds":30}]
-   }'::jsonb)) #>> '{usage,accepted}',
+  (public.rpc_sync_v1(jsonb_build_object(
+     'cycle_id', '00000000-0000-0000-0000-0000000000bb',
+     'usage', jsonb_build_array(jsonb_build_object('local_date', to_char(now(), 'YYYY-MM-DD'), 'package_name','com.example.three','foreground_seconds',30))
+   ))) #>> '{usage,accepted}',
   '1',
   'sync envelope ingests its usage collection');
 
