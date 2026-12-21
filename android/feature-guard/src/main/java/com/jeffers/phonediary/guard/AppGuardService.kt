@@ -30,10 +30,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import pd.screen_snapshot.v1.CaptureEnv
 import pd.screen_snapshot.v1.MAX_SNAPSHOT_BYTES
-import pd.screen_snapshot.v1.ScreenSnapshot
+import pd.screen_snapshot.v1.capture
 import pd.screen_snapshot.v1.fromAccessibility
-import pd.screen_snapshot.v1.pruneSnapshot
-import pd.screen_snapshot.v1.toCanonicalJson
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -450,18 +448,26 @@ class AppGuardService : AccessibilityService() {
         val raw = ScreenText.Gatherer()
         gatherText(root, 0, raw)
         val rawText = raw.toString()
-        val snapshot =
+        val dp = resources.displayMetrics.density.takeIf { it.isFinite() && it > 0f } ?: 1f
+        val captureEnv = CaptureEnv(dp = dp, packageName = packageName)
+        val rawWindows =
             runCatching {
-                ScreenSnapshot(windows = fromAccessibility(windows, root, CaptureEnv()))
+                fromAccessibility(windows, root, captureEnv)
             }.getOrNull()
         captureExecutor.execute {
             val result = ScreenText.normalise(rawText)
             if (result.isEmpty) return@execute
+            val bundle =
+                rawWindows?.let {
+                    capture(it, captureEnv.copy(screenText = result.text))
+                }
             val snapshotJson =
-                snapshot
-                    ?.let { pruneSnapshot(it).toCanonicalJson() }
+                bundle
+                    ?.snapshotJson
                     ?.takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES }
-            val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
+            val hash =
+                bundle?.contentHash?.takeIf { snapshotJson != null }
+                    ?: sha256(result.text + "\u0000" + (snapshotJson ?: ""))
             lastCaptureAt[packageName] = now
             if (lastCaptureHash[packageName] == hash) return@execute
             lastCaptureHash[packageName] = hash
@@ -482,9 +488,7 @@ class AppGuardService : AccessibilityService() {
                                 put("truncated", result.truncated)
                                 put("content_hash", hash)
                                 snapshotJson?.let {
-                                    val snapshot = Json.parseToJsonElement(it)
-                                    put("snapshot", snapshot)
-                                    put("screen_snapshot", snapshot)
+                                    put("screen_snapshot", Json.parseToJsonElement(it))
                                 }
                             },
                     ),
