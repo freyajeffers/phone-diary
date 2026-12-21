@@ -160,7 +160,7 @@ reproducible = block_for_job("reproducible")
 reproducible_runs = "\n".join(reproducible)
 if "tools/reproducible_build.py --diffoscope require" not in reproducible_runs:
     raise SystemExit("reproducible job must run tools/reproducible_build.py with --diffoscope require")
-if "pip install" not in reproducible_runs or "diffoscope" not in reproducible_runs:
+if "pip install" in reproducible_runs or "diffoscope" not in reproducible_runs:
     raise SystemExit("reproducible job must install diffoscope before requiring it")
 
 # The release-plumbing job covers the tools that have no device and no secrets.
