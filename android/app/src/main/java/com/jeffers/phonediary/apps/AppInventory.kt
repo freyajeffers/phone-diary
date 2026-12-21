@@ -98,6 +98,44 @@ object AppInventory {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    /**
+     * The canonical digest of the batch this phone is about to report, byte for byte
+     * what `public.canonical_device_app_batch_sha256` computes on the server.
+     *
+     * The server recomputes it from the list it received and refuses a proof whose
+     * digest differs, so this is the half that makes the signature mean something:
+     * it covers the device id and every field of every distinct package, sorted by
+     * the canonical line (not by the order the phone happened to collect them).
+     *
+     * The field rendering is a wire format. Change it here and the server's
+     * INVALID_RECORD_SIGNATURE is the only warning, so 19_app_inventory pins both
+     * sides and AppInventoryDigestTest pins these bytes.
+     */
+    fun canonicalBatchSha256(
+        deviceId: String,
+        entries: List<Entry>,
+    ): String {
+        val lines =
+            entries
+                .filter { it.packageName.isNotEmpty() }
+                .distinctBy { it.packageName }
+                .map { entry ->
+                    listOf(
+                        "PD_DEVICE_APP_ROW_V1",
+                        deviceId,
+                        entry.packageName.take(200),
+                        (entry.label.ifEmpty { entry.packageName }).take(120),
+                        entry.versionName.take(60),
+                        if (entry.isSystem) "1" else "0",
+                        if (entry.quarantined) "1" else "0",
+                    ).joinToString("|")
+                }.sorted()
+        val material = lines.joinToString("\n")
+        return MessageDigest.getInstance("SHA-256").digest(material.toByteArray()).joinToString("") {
+            "%02x".format(it)
+        }
+    }
+
     /** The launcher package, resolved once — used to keep "Home" recognisable. */
     fun homePackage(context: Context): String? =
         runCatching {

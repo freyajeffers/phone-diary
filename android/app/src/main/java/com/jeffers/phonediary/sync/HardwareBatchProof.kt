@@ -34,6 +34,7 @@ fun attachDeviceProof(
                     deviceKeyFingerprint = enrollment.keyFingerprint,
                     batchSha256 = batchShaHex,
                     proofSignature = Base64.getEncoder().encodeToString(signature),
+                    algorithm = HardwareDeviceKeys.ALGORITHM,
                 ),
         )
     }.getOrElse { error ->
