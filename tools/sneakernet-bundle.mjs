@@ -21,6 +21,10 @@ function flag(argv, name, fallback = "") {
   return at === -1 ? fallback : (argv[at + 1] ?? fallback);
 }
 
+function repeatPlaceholder() {
+  return "s".repeat(64);
+}
+
 const [mode, ...rest] = process.argv.slice(2);
 const passphrase = flag(rest, "passphrase");
 
@@ -41,6 +45,10 @@ if (mode === "open") {
     created_at: new Date().toISOString(),
     family_id: flag(rest, "family"),
     device_id: flag(rest, "device"),
+    // The import RPC requires the K_device proof the phone carried the queue with
+    // (KB-S0-1B1). This stand-in holds no device key, so it writes a shaped placeholder:
+    // PostgreSQL cannot verify Ed25519 anyway, and the real signature is the phone's.
+    signature: flag(rest, "signature", repeatPlaceholder()),
     events: [
       {
         event_id: flag(rest, "event-id", randomUUID()),
