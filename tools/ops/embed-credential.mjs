@@ -16,13 +16,32 @@
  * later (or worse, a 200 from a credential that was never narrowed at all).
  */
 
+import { readFileSync } from "node:fs";
+
 import { roleOf } from "./worker-token.mjs";
 
 /** The one role this worker may present. Anything else is a refusal, not a downgrade. */
 export const REQUIRED_ROLE = "pd_embed_worker";
 
-/** Where the token comes from: the unit's EnvironmentFile, never an argument. */
+/**
+ * Where the token comes from: never an argument, and never the environment file.
+ *
+ * The unit passes it as a systemd credential (`LoadCredential=embed-token:…`), which
+ * systemd decrypts into a read-only tmpfs at `$CREDENTIALS_DIRECTORY`. The environment
+ * file holds the non-secret configuration only, so a `ps` of the unit, a `journalctl -o
+ * verbose` of its start line, or a world-readable copy of embed.env has nothing to show.
+ */
 export const TOKEN_VARIABLE = "PD_EMBED_WORKER_TOKEN";
+
+/** The credential name the unit declares, and the file it appears as. */
+export const CREDENTIAL_NAME = "embed-token";
+
+/** Where systemd puts it: `$CREDENTIALS_DIRECTORY/embed-token`. */
+export function credentialPath(env = process.env) {
+  const directory = String(env.CREDENTIALS_DIRECTORY ?? "").trim();
+  return directory === "" ? null : `${directory}/${CREDENTIAL_NAME}`;
+}
+
 
 /**
  * The name the worker used to read. It is recognised only so the refusal can say what to
@@ -33,24 +52,42 @@ export const RETIRED_VARIABLE = "SUPABASE_SERVICE_ROLE_KEY";
 /**
  * The token to send, or a throw that names what is wrong.
  *
- * `mintCommand` is spelled out because the only reason this fails on a working host is a
- * missing or stale environment file, and the fix belongs in the message.
+ * Read from the systemd credential first (`$CREDENTIALS_DIRECTORY/embed-token`), then from
+ * `PD_EMBED_WORKER_TOKEN` for the operator who runs the script by hand. The order matters:
+ * on the host the credential is the one that exists, and a stale variable left in a shell
+ * must not win over it.
+ *
+ * `env` supplies both the credential directory and the variable, and `readFile` is
+ * injectable so the decision can be tested without a real credentials mount.
  */
-export function embedToken(env = process.env) {
-  const token = String(env[TOKEN_VARIABLE] ?? "").trim();
+export function embedToken(env = process.env, readFile = (path) => readFileSync(path, "utf8")) {
+  const path = credentialPath(env);
+  let token = "";
+  if (path !== null) {
+    try {
+      token = String(readFile(path)).trim();
+    } catch (error) {
+      throw new Error(
+        `cannot read the embedder credential at ${path}: ${error.code ?? error.message}. ` +
+          `It is installed by deploy/systemd/install-embed-worker.sh`,
+      );
+    }
+  }
+  if (token === "") token = String(env[TOKEN_VARIABLE] ?? "").trim();
   if (token === "") {
     const retired = String(env[RETIRED_VARIABLE] ?? "").trim();
     if (retired !== "") {
       throw new Error(
-        `${RETIRED_VARIABLE} is set but ${TOKEN_VARIABLE} is not: this worker no longer ` +
-          `presents a key that bypasses row level security. Mint a ${REQUIRED_ROLE} token ` +
-          `with \`SUPABASE_JWT_SECRET=… node tools/ops/worker-token.mjs mint --role ` +
-          `${REQUIRED_ROLE}\` and put it in ${TOKEN_VARIABLE} in /etc/phone-diary/embed.env`,
+        `${RETIRED_VARIABLE} is set but no ${REQUIRED_ROLE} credential is: this worker no ` +
+          `longer presents a key that bypasses row level security. Mint a ${REQUIRED_ROLE} ` +
+          `token with \`SUPABASE_JWT_SECRET=… node tools/ops/worker-token.mjs mint --role ` +
+          `${REQUIRED_ROLE}\` and install it with deploy/systemd/install-embed-worker.sh`,
       );
     }
     throw new Error(
-      `${TOKEN_VARIABLE} is required: mint one with \`SUPABASE_JWT_SECRET=… node ` +
-        `tools/ops/worker-token.mjs mint --role ${REQUIRED_ROLE}\``,
+      `no ${REQUIRED_ROLE} credential: the unit supplies it as the \`${CREDENTIAL_NAME}\` ` +
+        `systemd credential, or set ${TOKEN_VARIABLE} to mint one with \`SUPABASE_JWT_SECRET=… ` +
+        `node tools/ops/worker-token.mjs mint --role ${REQUIRED_ROLE}\``,
     );
   }
 

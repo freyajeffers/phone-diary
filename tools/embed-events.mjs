@@ -3,14 +3,16 @@
  * Embed diary events with the local model.
  *
  * Usage:
- *   PD_EMBED_WORKER_TOKEN=… node tools/embed-events.mjs [--limit 200]
+ *   node tools/embed-events.mjs [--limit 200]          # on the host: the `embed-token` credential
+ *   PD_EMBED_WORKER_TOKEN=… node tools/embed-events.mjs [--limit 200]   # by hand
  *
  * Why a worker token: writing a vector is back-office work, and a client that can write one
  * can forge ranking — so the RPCs are granted to `pd_embed_worker` only, a role that cannot
  * bypass row level security and cannot read a single table (KB-S0-1A3, R12-SC-05). The token
- * is minted on this host with `tools/ops/worker-token.mjs` and lives in the unit's
- * EnvironmentFile; `tools/ops/embed-credential.mjs` refuses anything that is not that role,
- * including the service-role key this script used to demand.
+ * is minted on this host with `tools/ops/worker-token.mjs` and installed as the unit's
+ * `embed-token` systemd credential (or, for a manual run, exported in the environment);
+ * `tools/ops/embed-credential.mjs` refuses anything that is not that role, including the
+ * service-role key this script used to demand.
  *
  * Text never leaves this host: the model is Ollama on 127.0.0.1.
  */

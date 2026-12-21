@@ -4,28 +4,46 @@
 vector yet. Until it runs, an event is keyword-searchable but invisible to
 `mode:semantic` — and that is silent, so it must be scheduled.
 
-It is a **system** unit, not a user one (R12-SC-05): the script and its environment file are
-root-owned, and the process runs under `DynamicUser=` with `ProtectSystem=strict` and
-loopback-only egress. It presents a `pd_embed_worker` token — a role that cannot bypass row
-level security and cannot read a single table — rather than the service-role key it used to
-demand. Mint that token first:
+It is a **system** unit, not a user one (R12-SC-05): the script is root-owned, and the
+process runs under `DynamicUser=` with `ProtectSystem=strict` and loopback-only egress. It
+presents a `pd_embed_worker` token — a role that cannot bypass row level security, owns
+nothing and holds no table privilege — rather than the service-role key it used to demand.
+
+The token is a **systemd credential**, not an environment variable: the unit declares
+`LoadCredentialEncrypted=embed-token:/etc/phone-diary/embed.cred`, systemd decrypts it into
+a read-only tmpfs at `$CREDENTIALS_DIRECTORY`, and `/etc/phone-diary/embed.env` holds only
+the non-secret configuration (URLs, model name). Mint and seal it in one step:
 
 ```sh
 # The project's JWT secret, from the deployment host's own environment file — never chat.
-sudo env SUPABASE_JWT_SECRET="$(…)" node /usr/local/lib/phone-diary/ops/worker-token.mjs \
-  mint --role pd_embed_worker
-```
-
-```sh
 sudo deploy/systemd/install-embed-worker.sh --dry-run   # what it would install
 sudo deploy/systemd/install-embed-worker.sh             # install (idempotent)
-sudoedit /etc/phone-diary/embed.env                     # paste PD_EMBED_WORKER_TOKEN=…
+sudo env SUPABASE_JWT_SECRET="$(…)" \
+  node /usr/local/lib/phone-diary/ops/worker-token.mjs mint --role pd_embed_worker \
+  | sudo systemd-creds encrypt --name=embed-token - /etc/phone-diary/embed.cred
+sudo chown root:root /etc/phone-diary/embed.cred && sudo chmod 0600 /etc/phone-diary/embed.cred
 sudo systemctl enable --now pd-embed.timer
 ```
 
-`/etc/phone-diary/embed.env` is written once, mode 0600, and never overwritten by a re-run —
-it holds the deployed token, which an install script cannot regenerate. The placeholder says
-how to mint one, and the worker refuses the service-role key by name if it ever finds it.
+`/etc/phone-diary/embed.cred` is written once and never overwritten by a re-run: it holds
+the deployed token, which an install script cannot mint (that needs the project's JWT
+secret). `systemd-creds encrypt` seals it to this host, so a copy of the file is not a copy
+of the credential. On a host with no TPM2 and no `/var/lib/systemd/credential.secret`, the
+installer writes the unit with `LoadCredential=` instead (plaintext credential, mode 0600)
+and says so; the worker still gets it through the credentials directory rather than its
+environment. A wrong-role token is refused by name at start, including the service-role
+key.
+
+Run one pass and read what it did before leaving the timer on:
+
+```sh
+sudo systemctl start pd-embed.service
+journalctl -u pd-embed.service -n 20   # "embedded N/M" or "nothing to embed"
+```
+
+The database side is a sandbox, not just a narrow key: `pd_embed_worker` is `NOBYPASSRLS`,
+a member of nothing, owns nothing and holds no table privilege (migration
+`20261221100000_s0_5a1_embed_role_sandbox.sql`, pgTAP `84_embed_role_sandbox.sql`).
 
 Two things worth keeping:
 
