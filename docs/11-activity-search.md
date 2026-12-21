@@ -106,6 +106,12 @@ seven-day hard cap. Parent reads use `rpc_read_screen_snapshot_v1` and append a
 parent's snapshot. The portal route is zero-JS and renders the same JSONB snapshot as an
 external-CSS SVG; `CaptureLog` remains metadata-only.
 
+On the child's own phone the paired screen opens the same two views the portal gives the
+parent: the schematic, and the verbatim raw JSON with `screen_text`. Both live only inside
+the secure dialog (`SecureDialogWindow` + `secureDialogProperties`), expiry hides a
+snapshot rather than showing it stale, and nothing from either view is written to
+`CaptureLog` or `CaptureLogActivity`.
+
 ## 22.3 Search
 
 Server-side, because the diary is server-side. Postgres full-text is not FTS5, but

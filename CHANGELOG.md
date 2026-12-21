@@ -5,6 +5,9 @@
 - `20261220020000` made `device_apps` and `app_capture_blocks` rows carry a device signature, but nothing that writes them could produce one: `pd_record_device_batch_proof` stored no signature, the phone never signed an inventory batch, and the capture-block projection is signed by the parent's policy key rather than the device's. `20261221010000_signed_inventory_proof_binding.sql` gives each guard a proof it can check. The proof row carries the phone's signature, the signing key's fingerprint, the signed payload digest and the covered row count; `rpc_report_apps_v1(jsonb, jsonb)` accepts it and refuses a batch the proof does not cover; a capture block is authenticated by the signed policy revision it names. The one-argument forms remain exactly "no proof", so an unsigned write is still refused.
 - `AppInventory.canonicalBatchSha256` reproduces the server's `canonical_device_app_batch_sha256` byte for byte and `InventoryProof` signs it with the Keystore P-256 identity (or the software Ed25519 key for a legacy enrollment), so `SyncWorker.uploadInventory` sends a proof instead of being refused with `INVALID_RECORD_SIGNATURE`.
 - `19_app_inventory` gains three negative assertions (no batch, no signature, and a proof that does not cover the batch), and `AppInventoryDigestTest` pins the client digest against values the SQL function produced.
+### Android ktlint: unused `JsonArray` import in `:core-data`
+
+- `PhoneDiaryApi.kt` imported `kotlinx.serialization.json.JsonArray` but only referenced it as a fully qualified type inside a `when` branch, so `:core-data:ktlintMainSourceSetCheck` failed the Android CI job with "Unused import". The import is removed; no behavior change.
 
 ### Red-team controls repaired (overlay mutation and CSRF scan)
 
@@ -349,7 +352,9 @@
 
 - Added child-owned screen preview browsing to the paired phone. Recent active snapshots can be opened by event id in a secure dialog, rendered as a content-free schematic or shown as the verbatim raw JSON payload; expired snapshots are never displayed.
 
-- Added a deterministic Android Canvas schematic renderer for consent-gated screen snapshots, with bounded geometry parsing, role-neutral shapes, media hatching, system/IME bands, gap markers, and overlap halos; captured text is never rendered or persisted.
+- The child's preview now offers the same two views the parent's portal does: the schematic, and the verbatim raw data with the captured screen text. Both are drawn only inside the `SecureDialogWindow` dialog, never on the PIN-free receipt, and the `CaptureLog` receipt stays metadata-only.
+
+- Added a deterministic Android Canvas schematic renderer for consent-gated screen snapshots, with bounded geometry parsing, role-neutral shapes, media hatching, system/IME bands, gap markers, and overlap halos; the schematic itself carries only structure.
 
 - **Enrollment storage and recovery hardening:** erase `device.json.bak` during re-pair or legacy plaintext migration, tighten `.bak` permissions, ignore stale `updateSession` responses, lock `bindGraduationAtOnce` atomically, clear family stores when a reused `device_id` changes households, and pause `MainScreen` polling while pair-again onboarding is open.
 - **Hardware-held device identity and signed sync proofs (R3-07).** New enrollments create a non-exportable ECDSA P-256 `K_device` in Android Keystore (StrongBox first, TEE fallback), store only its alias plus SPKI/fingerprint, and sign the event-batch digest in `SyncEnvelope.proof`. Existing Ed25519 enrollments remain dual-accepted and are classified by algorithm; the app-level duplicate BouncyCastle dependency is removed while `:core-security` retains the provider for policy/legacy verification. The chain CLI and standalone verifier accept both ECDSA P-256 and Ed25519 proofs. Migration `20261215140000_r3_07_hardware_device_identity.sql` records device/proof algorithms and pgTAP `76_r3_07_hardware_identity.sql` covers the closed vocabulary and binding triggers.

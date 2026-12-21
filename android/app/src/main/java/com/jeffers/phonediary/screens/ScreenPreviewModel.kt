@@ -2,6 +2,7 @@
 
 package com.jeffers.phonediary.screens
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -137,6 +138,15 @@ data class ScreenPreviewLayout(
 )
 
 private fun JsonObject.value(vararg names: String): JsonElement? = names.firstNotNullOfOrNull { this[it] }
+
+/**
+ * The payload exactly as received, pretty-printed for a narrow screen. Only whitespace
+ * changes: every key, its order and every value are the ones the RPC returned, so a reader
+ * comparing this with the parent's portal sees the same object.
+ */
+private val verbatimJson = Json { prettyPrint = true }
+
+fun JsonObject.verbatimJson(): String = verbatimJson.encodeToString(JsonObject.serializer(), this)
 
 private fun JsonElement?.number(default: Float = 0f): Float {
     val value = (this as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: return default
