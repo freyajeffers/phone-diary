@@ -199,10 +199,10 @@ private fun copyNode(
     node.getBoundsInScreen(bounds)
     val password = isPassword(node)
     val flags = if (password) FLAGS.PW else 0
-    val text = sanitizeText(node.text, MAX_TEXT, node.inputType, node.isPassword)
-    val contentDesc = sanitizeText(node.contentDescription, MAX_DESCRIPTION, node.inputType, node.isPassword)
-    val hint = sanitizeText(node.hintText, MAX_HINT, node.inputType, node.isPassword)
-    val error = sanitizeText(node.error, MAX_ERROR, node.inputType, node.isPassword)
+    val text = sanitizeText(node.text, MAX_TEXT, node.inputType, password)
+    val contentDesc = sanitizeText(node.contentDescription, MAX_DESCRIPTION, node.inputType, password)
+    val hint = sanitizeText(node.hintText, MAX_HINT, node.inputType, password)
+    val error = sanitizeText(node.error, MAX_ERROR, node.inputType, password)
 
     val children =
         buildList {
@@ -239,6 +239,33 @@ private fun copyNode(
 }
 
 /** Sanitizes text before it enters a snapshot; password content is never retained. */
+private const val TYPE_MASK_CLASS = 0x0000000F
+private const val TYPE_MASK_VARIATION = 0x00000FF0
+private const val TYPE_CLASS_TEXT = 0x00000001
+private const val TYPE_CLASS_NUMBER = 0x00000002
+private const val TYPE_TEXT_VARIATION_PASSWORD = 0x00000080
+private const val TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 0x00000090
+private const val TYPE_TEXT_VARIATION_WEB_PASSWORD = 0x000000E0
+private const val TYPE_NUMBER_VARIATION_PASSWORD = 0x00000010
+
+internal fun isPasswordInputType(inputType: Int): Boolean {
+    val klass = inputType and TYPE_MASK_CLASS
+    val variation = inputType and TYPE_MASK_VARIATION
+    return when (klass) {
+        TYPE_CLASS_TEXT ->
+            variation == TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == TYPE_TEXT_VARIATION_WEB_PASSWORD
+        TYPE_CLASS_NUMBER -> variation == TYPE_NUMBER_VARIATION_PASSWORD
+        0 ->
+            variation == TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                variation == TYPE_NUMBER_VARIATION_PASSWORD
+        else -> false
+    }
+}
+
 fun sanitizeText(
     value: CharSequence?,
     limit: Int,
@@ -246,7 +273,7 @@ fun sanitizeText(
     explicitPassword: Boolean = false,
 ): String? {
     val text = value?.toString()?.takeIf { it.isNotEmpty() } ?: return null
-    if (explicitPassword || inputType in setOf(0x80, 0xE0, 0x90, 0x10)) {
+    if (explicitPassword || isPasswordInputType(inputType)) {
         return "•".repeat(minOf(text.length, 24))
     }
     if (text.length <= limit) return text
@@ -254,13 +281,8 @@ fun sanitizeText(
     return text.substring(0, end)
 }
 
-private fun isPassword(node: AccessibilityNodeInfo): Boolean {
-    if (node.isPassword) return true
-    return when (node.inputType) {
-        0x80, 0xE0, 0x90, 0x10 -> true
-        else -> false
-    }
-}
+private fun isPassword(node: AccessibilityNodeInfo): Boolean =
+    node.isPassword || isPasswordInputType(node.inputType)
 
 /**
  * Applies the wire-format pruning pipeline.  This is deliberately a pure operation: callers
