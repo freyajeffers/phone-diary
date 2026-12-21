@@ -4,8 +4,7 @@ import android.content.Context
 import android.util.Log
 
 /**
- * The stop a parent can order: collection halts until a later signed resume opens it again
- * (R9-SM-01).
+ * The stop a parent can order: collection halts while a stop is live (R9-SM-01).
  *
  * The phone used to have no way to be told "stop recording everything, now". A parent could
  * narrow a policy, and the device would re-read it on its next sync — which is a different
@@ -20,6 +19,12 @@ import android.util.Log
  * - it is *one-way against policy*: no policy push can clear it. Only a later signed
  *   `resume_collection` command does, because a stop that a routine sync could undo is a
  *   suggestion rather than a safety control.
+ *
+ * The stop itself is not a boolean any more. [EmergencyStopStore] is the append-only record of
+ * every stop and resume, and [decide] is this object's answer over it: collection is blocked
+ * while any unexpired stop is live, and *blocked* also when the record cannot be read at all.
+ * The consent half below is the other interlock the same collectors ask, so [allows] answers
+ * both questions rather than one.
  *
  * Like the rest of this package the transitions are pure so they can be tested without a
  * device, and the store is a thin adapter that writes synchronously — a stop that is lost
@@ -53,6 +58,23 @@ object CollectionGate {
             require(commandId.isNotBlank()) { "a resume must name the command that ordered it" }
         }
     }
+
+    /** What the gate answered. A collector reads this before it reads anything else. */
+    sealed interface Verdict {
+        data object Open : Verdict
+
+        data class Blocked(
+            val reason: String,
+        ) : Verdict
+    }
+
+    /** A stop is live: inside its window, or holding until a resume when it has none. */
+    const val REASON_STOP_ACTIVE: String = "emergency_stop_active"
+
+    /** The record exists but cannot be trusted, so the gate stays closed. */
+    const val REASON_UNREADABLE: String = "gate_unreadable"
+
+    const val TAG: String = "PD_COLLECTION_GATE"
 
     fun open(state: CollectionGateState): Boolean = !state.stopped
 
@@ -95,6 +117,39 @@ object CollectionGate {
             CollectionGateState()
         }
 
+    /**
+     * The decision over the record.
+     *
+     * Three answers, and the order matters: a record with an unreadable line is refused before
+     * anything in it is believed (a stop that was edited out is worse than one that is still
+     * there), then a live stop blocks, and only a record that is readable and clear lets
+     * collection run.
+     */
+    fun decide(
+        record: StopVerdict,
+        nowMs: Long,
+    ): Verdict =
+        when {
+            record.corrupt -> Verdict.Blocked(REASON_UNREADABLE)
+            record.stoppedAt(nowMs) -> Verdict.Blocked(REASON_STOP_ACTIVE)
+            else -> Verdict.Open
+        }
+
+    /**
+     * [decide] over a reader that may fail.
+     *
+     * This is the fail-closed edge: a record that cannot be read throws, and a gate that
+     * cannot be evaluated must stay closed, because collecting through an unreadable gate is
+     * the one failure nobody would notice.
+     */
+    fun evaluate(
+        read: () -> StopVerdict,
+        nowMs: Long,
+    ): Verdict =
+        runCatching { decide(read(), nowMs) }
+            .onFailure { error -> Log.w(TAG, "the stop record could not be read; collection stays blocked", error) }
+            .getOrElse { Verdict.Blocked(REASON_UNREADABLE) }
+
     /** Categories that only the person holding the phone may turn on. */
     val LOCAL_CONSENT_REQUIRED: Set<String> =
         setOf(
@@ -120,20 +175,42 @@ object CollectionGate {
     @Volatile
     private var revoker: (String, String) -> Unit = { _, _ -> }
 
-    /** Installs the local consent source. Called once at process start. */
+    /**
+     * The stop interlock, as the application installs it: the same question the collectors ask
+     * through [CollectionGateStore.isOpen]. Defaults to open so a test or a module that has not
+     * installed one is not silently stopped by the absence.
+     */
+    @Volatile
+    private var interlock: () -> Boolean = { true }
+
+    /** Installs the local consent source and the stop interlock. Called once at process start. */
     fun install(
         resolver: (String) -> Boolean,
         revoker: (String, String) -> Unit = { _, _ -> },
+        interlock: () -> Boolean = { true },
     ) {
         this.resolver = resolver
         this.revoker = revoker
+        this.interlock = interlock
     }
 
-    /** True when the category may be collected: not Class D, or locally consented. */
+    /**
+     * True when the category may be collected: the stop interlock is open and, for Class D,
+     * the person holding the phone has said yes.
+     *
+     * A closed interlock answers no for every category, including the ones that need no local
+     * consent: an emergency stop halts collection, not just the consented half of it.
+     */
     fun allows(category: String): Boolean {
+        // The interlock is asked on every call, not cached: the stop can be recorded between
+        // two reads in the same process, and a collector must see it on its next one.
+        if (!interlockOpen()) return false
         if (category !in LOCAL_CONSENT_REQUIRED) return true
         return runCatching { resolver(category) }.getOrDefault(false)
     }
+
+    /** Fails closed: an interlock that throws has not said yes. */
+    private fun interlockOpen(): Boolean = runCatching { interlock() }.getOrDefault(false)
 
     fun requiresLocalConsent(category: String): Boolean = category in LOCAL_CONSENT_REQUIRED
 
@@ -158,57 +235,141 @@ object CollectionGate {
     }
 }
 
-/** SharedPreferences adapter for [CollectionGate]; never stores captured content. */
+/**
+ * The interlock's storage: the append-only stop record, plus the legacy preferences file an
+ * older build wrote.
+ *
+ * Everything a collector asks goes through [isOpen], and every stop goes through [stop] or
+ * [stopLocal], so there is one place that reads the record and one place that writes it.
+ *
+ * The legacy file is read, never written: a phone that was stopped before this record existed
+ * has `stopped = true` in `collection_gate` preferences, and treating that as "no stop" would
+ * quietly reopen collection on upgrade. Its stop is folded in as a signal with no window, so it
+ * holds until a resume. A preferences file with an unknown schema is corruption, and corruption
+ * is closed.
+ */
 class CollectionGateStore(
     context: Context,
 ) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val record = EmergencyStopStore.forContext(appContext)
 
-    fun state(): CollectionGateState {
-        // A file that does not exist yet is an open gate: nothing has ever stopped.
-        if (!prefs.contains(KEY_SCHEMA)) return CollectionGateState()
-        if (prefs.getInt(KEY_SCHEMA, 0) != SCHEMA) {
-            // Something wrote this file that was not this class. Collecting on an unreadable
-            // gate is the one failure that cannot be noticed, so it reads as stopped.
-            Log.w(TAG, "collection gate schema is unreadable; treating collection as stopped")
-            return CollectionGateState(stopped = true, reason = "gate_unreadable")
-        }
+    /** The record, with the legacy stop folded in. Throws when the file cannot be read. */
+    fun verdict(nowMs: Long = System.currentTimeMillis()): StopVerdict {
+        val stored = record.read()
+        val legacy = legacy()
+        val signals = legacy.signals + stored.signals
+        return EmergencyStopCollection.fold(signals, corrupt = stored.corruptLines > 0 || legacy.corrupt)
+    }
+
+    /** The gate's answer, failing closed when the record cannot be read. */
+    fun decision(nowMs: Long = System.currentTimeMillis()): CollectionGate.Verdict = CollectionGate.evaluate({ verdict(nowMs) }, nowMs)
+
+    fun state(nowMs: Long = System.currentTimeMillis()): CollectionGateState {
+        val verdict =
+            runCatching { verdict(nowMs) }
+                .getOrElse { return stoppedUnreadable() }
+        if (verdict.corrupt) return stoppedUnreadable()
+        val holding = verdict.holdingAt(nowMs) ?: return CollectionGateState()
         return CollectionGateState(
-            stopped = prefs.getBoolean(KEY_STOPPED, false),
-            since = prefs.getLong(KEY_SINCE, 0L),
-            commandId = prefs.getString(KEY_COMMAND_ID, null),
-            reason = prefs.getString(KEY_REASON, null),
+            stopped = true,
+            since = holding.activatedAtMs,
+            commandId = holding.commandId,
+            reason = holding.reason.ifBlank { CollectionGate.REASON_STOP_ACTIVE },
         )
     }
 
-    fun isOpen(): Boolean = CollectionGate.open(state())
+    fun isOpen(nowMs: Long = System.currentTimeMillis()): Boolean = decision(nowMs) is CollectionGate.Verdict.Open
 
-    fun stop(receipt: CollectionGate.StopReceipt): CollectionGateState {
-        val next = CollectionGate.stop(state(), receipt)
-        write(next)
-        return next
+    /**
+     * Publishes a stop. The window is the stop's own: the 72 hours a remote action buys, or
+     * [EmergencyStopCollection.NO_WINDOW] for a stop that holds until a resume.
+     */
+    fun stop(
+        receipt: CollectionGate.StopReceipt,
+        windowMs: Long = EmergencyStopCollection.DEFAULT_WINDOW_MS,
+    ): CollectionGateState {
+        record.append(
+            EmergencyStopCollection.stopSignal(
+                commandId = receipt.commandId,
+                source = EmergencyStopCollection.SOURCE_PARENT,
+                nowMs = receipt.stoppedAt,
+                windowMs = windowMs,
+                reason = receipt.reason,
+            ),
+        )
+        return state()
+    }
+
+    /**
+     * Publishes a stop the person holding the phone made. It has no window: a local stop is
+     * ended by a local resume or by resetting the phone, not by a clock.
+     */
+    fun stopLocal(
+        nowMs: Long = System.currentTimeMillis(),
+        reason: String = EmergencyStopCollection.REASON_LOCAL,
+    ): CollectionGateState {
+        record.append(
+            EmergencyStopCollection.stopSignal(
+                commandId = EmergencyStopCollection.LOCAL_COMMAND,
+                source = EmergencyStopCollection.SOURCE_LOCAL,
+                nowMs = nowMs,
+                windowMs = EmergencyStopCollection.NO_WINDOW,
+                reason = reason,
+            ),
+        )
+        return state(nowMs)
     }
 
     fun resume(receipt: CollectionGate.ResumeReceipt): CollectionGateState {
-        val next = CollectionGate.resume(state(), receipt)
-        write(next)
-        return next
+        record.append(
+            EmergencyStopCollection.resumeSignal(
+                commandId = receipt.commandId,
+                nowMs = System.currentTimeMillis(),
+                issuedAtMs = receipt.issuedAt,
+                reason = EmergencyStopCollection.REASON_RESUMED,
+            ),
+        )
+        return state()
     }
 
-    private fun write(state: CollectionGateState) {
-        // commit(), not apply(): a stop the process can outlive is not a stop.
-        prefs
-            .edit()
-            .putInt(KEY_SCHEMA, SCHEMA)
-            .putBoolean(KEY_STOPPED, state.stopped)
-            .putLong(KEY_SINCE, state.since)
-            .putString(KEY_COMMAND_ID, state.commandId)
-            .putString(KEY_REASON, state.reason)
-            .commit()
+    /** The legacy preferences, folded in as a stop with no window. */
+    private fun legacy(): Legacy {
+        // A file that does not exist yet is an open gate: nothing has ever stopped.
+        if (!prefs.contains(KEY_SCHEMA)) return Legacy()
+        if (prefs.getInt(KEY_SCHEMA, 0) != SCHEMA) {
+            // Something wrote this file that was not this class. Collecting on an unreadable
+            // gate is the one failure that cannot be noticed, so it reads as stopped.
+            Log.w(CollectionGate.TAG, "legacy collection gate schema is unreadable; treating collection as stopped")
+            return Legacy(corrupt = true)
+        }
+        if (!prefs.getBoolean(KEY_STOPPED, false)) return Legacy()
+        val since = prefs.getLong(KEY_SINCE, 0L)
+        return Legacy(
+            signals =
+                listOf(
+                    StopSignal(
+                        signal = EmergencyStopCollection.STOPPED,
+                        commandId = prefs.getString(KEY_COMMAND_ID, null) ?: LEGACY_COMMAND,
+                        source = EmergencyStopCollection.SOURCE_LEGACY,
+                        recordedAtMs = since,
+                        activatedAtMs = since,
+                        expiresAtMs = 0L,
+                        reason = prefs.getString(KEY_REASON, null) ?: CollectionGate.REASON_STOP_ACTIVE,
+                    ),
+                ),
+        )
     }
+
+    private fun stoppedUnreadable(): CollectionGateState = CollectionGateState(stopped = true, reason = CollectionGate.REASON_UNREADABLE)
+
+    private data class Legacy(
+        val signals: List<StopSignal> = emptyList(),
+        val corrupt: Boolean = false,
+    )
 
     companion object {
-        private const val TAG = "PD_COLLECTION_GATE"
         private const val PREFS = "collection_gate"
         private const val SCHEMA = 1
         private const val KEY_SCHEMA = "schema"
@@ -216,6 +377,7 @@ class CollectionGateStore(
         private const val KEY_SINCE = "since"
         private const val KEY_COMMAND_ID = "command_id"
         private const val KEY_REASON = "reason"
+        private const val LEGACY_COMMAND = "legacy-pre-record-stop"
 
         /** The one question a collector asks before it reads anything. */
         fun isOpen(context: Context): Boolean = CollectionGateStore(context).isOpen()

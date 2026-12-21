@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
@@ -14,6 +15,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.jeffers.phonediary.MainActivity
 import com.jeffers.phonediary.R
+import com.jeffers.phonediary.data.CollectionGateStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,13 +24,44 @@ import kotlinx.coroutines.launch
 import java.io.File
 import javax.crypto.SecretKey
 
-/** Runtime providers are installed by the phone integration when hardware and auth are ready. */
+/**
+ * Runtime providers are installed by the phone integration when hardware and auth are ready.
+ *
+ * [killSwitchOn] defaults to the collection gate's answer, so an emergency stop halts media
+ * capture even when nothing wired the runtime: the switch is read from the same record every
+ * other collector reads (R9-SM-01, R10-ADV8-12). A caller that installs its own switch replaces
+ * it, and [emergencyKillSwitch] is the composition it should keep.
+ */
 object MediaCaptureRuntime {
     var backend: MediaCaptureBackend? = null
     var uploader: MediaArtifactUploader? = null
     var encryptionKey: SecretKey? = null
     var recorder: MediaArtifactRecorder? = null
-    var killSwitchOn: () -> Boolean = { false }
+
+    /**
+     * The application the default switch reads through.
+     *
+     * A `var` rather than a constructor argument because this object is a static seam the
+     * service fills in at start; a unit test that never sets it gets a closed switch, which is
+     * the safe direction for a test that forgot.
+     */
+    var context: Context? = null
+
+    /** The stop switch: closed unless the collection record says collection may run. */
+    var killSwitchOn: () -> Boolean = {
+        val app = context
+        if (app == null) {
+            true
+        } else {
+            !CollectionGateStore.isOpen(app)
+        }
+    }
+
+    /**
+     * The switch a caller that supplies its own should keep: its own condition, or the
+     * collection gate, whichever says stop.
+     */
+    fun emergencyKillSwitch(own: () -> Boolean): () -> Boolean = { own() || killSwitchOn() }
 }
 
 /**
@@ -59,6 +92,12 @@ class MediaCaptureForegroundService :
     ): Int {
         val request = requestFrom(intent)
         if (intent?.getBooleanExtra(EXTRA_CHILD_TAP, false) != true || request == null) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        // The emergency stop is checked before the foreground notice is even posted: a capture
+        // that a stop is supposed to halt must not start showing itself as active first.
+        if (MediaCaptureRuntime.killSwitchOn()) {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }

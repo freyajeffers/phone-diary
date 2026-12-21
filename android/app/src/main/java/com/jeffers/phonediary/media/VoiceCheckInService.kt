@@ -13,6 +13,7 @@ import android.media.MediaRecorder
 import android.os.IBinder
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import kotlinx.serialization.json.buildJsonObject
@@ -50,7 +51,9 @@ class VoiceCheckInService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 val token = intent.getStringExtra(EXTRA_UI_TOKEN)
-                val emergencyStop = intent.getBooleanExtra(EXTRA_EMERGENCY_STOP, false)
+                val emergencyStop =
+                    intent.getBooleanExtra(EXTRA_EMERGENCY_STOP, false) ||
+                        !CollectionGateStore.isOpen(this)
                 if (!emergencyStop && consumeUiToken(token)) {
                     startRecording()
                 } else {

@@ -9,6 +9,7 @@ import com.jeffers.phonediary.comms.AndroidCommsObservers
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGate
+import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.data.PinnedSigningKeys
 import com.jeffers.phonediary.data.SplitCustodyStore
@@ -63,12 +64,19 @@ class PhoneDiaryApplication : Application() {
         SplitCustodyStore.install(this)
         // And before any collector can run: Class D collection is allowed only where the
         // person holding this phone has opted in, whatever the signed policy asks for
-        // (R10-ADV8-02). Until this line runs, `CollectionGate` answers no.
+        // (R10-ADV8-02), and only while no emergency stop is live (R9-SM-01). Until this line
+        // runs, `CollectionGate` answers no.
+        //
+        // The interlock is a lambda over `CollectionGateStore`, not a cached boolean: a stop
+        // can be recorded between two reads in this process, and the collectors must see it on
+        // their next one. The store fails closed itself, so a record that cannot be read is a
+        // closed gate here as well.
         CollectionGate.install(
             resolver = { category -> ConsentPreferences(this).categoryOptedIn(category) },
             revoker = { category, reason ->
                 CaptureLog.forContext(this).record("CONSENT_REVOKED", "$category: $reason")
             },
+            interlock = { CollectionGateStore.isOpen(this) },
         )
         DeviceOwner.install(AdminDeviceOwnerActions)
         Syncs.install(SyncWake { context -> SyncWorker.runNow(context) })
