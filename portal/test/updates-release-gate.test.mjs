@@ -117,13 +117,31 @@ function formReader(values) {
 // ---------------------------------------------------------------------------
 
 test("the portal's trusted self-update signer is the one the Android build compiles in", () => {
+  // The pin lives once, in SigningAllowlist.kt; FdroidIndexVerifier delegates to it
+  // rather than repeating the digest. Read the allowlist, and require the verifier to
+  // keep delegating so this test still guards the phone's actual trust decision.
+  const allowlist = readFileSync(
+    path.join(
+      ROOT,
+      "android/app/src/main/java/com/jeffers/phonediary/update/SigningAllowlist.kt",
+    ),
+    "utf8",
+  );
+  const match = allowlist.match(/OWN_PACKAGE\s+to\s+"([0-9a-f]{64})"/);
+  assert.ok(match, "SigningAllowlist.kt must name the self-update signer");
+  assert.equal(
+    allowlist.match(/const val OWN_PACKAGE = "([^"]+)"/)?.[1],
+    SELF_UPDATE_PACKAGE,
+  );
+  assert.equal(match[1], TRUSTED_SELF_SIGNER_SHA256);
   const kotlin = readFileSync(
     path.join(ROOT, "android/app/src/main/java/com/jeffers/phonediary/update/FdroidIndexVerifier.kt"),
     "utf8",
   );
-  const match = kotlin.match(/"com\.jeffers\.phonediary"\s+to\s+"([0-9a-f]{64})"/);
-  assert.ok(match, "FdroidIndexVerifier.kt must name the self-update signer");
-  assert.equal(match[1], TRUSTED_SELF_SIGNER_SHA256);
+  assert.ok(
+    kotlin.includes("SigningAllowlist.trustedSigner(packageName)"),
+    "FdroidIndexVerifier must take its trusted signer from SigningAllowlist",
+  );
   assert.ok(kotlin.includes(REPOSITORY_URL), "the repository URL must be the one the phone accepts");
 });
 

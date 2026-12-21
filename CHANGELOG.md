@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Portal release-gate test read a signer pin that had moved (CI run 568)
+- `updates-release-gate.test.mjs` asserted the self-update signer digest by matching `"com.jeffers.phonediary" to "<sha256>"` inside `FdroidIndexVerifier.kt`. `8df65b96` moved that map into `SigningAllowlist.kt` (keyed by `OWN_PACKAGE`) and left the verifier delegating to it, so the regex matched nothing and "Portal units" failed with `FdroidIndexVerifier.kt must name the self-update signer` while all 1505 other tests passed.
+- The test now reads the pin from `SigningAllowlist.kt`, checks `OWN_PACKAGE` is the package the portal gates on, and still requires `FdroidIndexVerifier` to take its signer from `SigningAllowlist.trustedSigner`, so the delegation cannot be dropped without failing. No production code changed; `node --test portal/test/*.test.mjs` is 1506/1506.
+
 ### The inventory guard now has a signed client path (t_90e3a352)
 
 - `20261220020000` made `device_apps` and `app_capture_blocks` rows carry a device signature, but nothing that writes them could produce one: `pd_record_device_batch_proof` stored no signature, the phone never signed an inventory batch, and the capture-block projection is signed by the parent's policy key rather than the device's. `20261221010000_signed_inventory_proof_binding.sql` gives each guard a proof it can check. The proof row carries the phone's signature, the signing key's fingerprint, the signed payload digest and the covered row count; `rpc_report_apps_v1(jsonb, jsonb)` accepts it and refuses a batch the proof does not cover; a capture block is authenticated by the signed policy revision it names. The one-argument forms remain exactly "no proof", so an unsigned write is still refused.
