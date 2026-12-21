@@ -24,17 +24,24 @@ name: Signed release
 # person rather than shipping.
 #
 # Configure once (values are never echoed):
-#   gh secret set PD_RELEASE_KEYSTORE_BASE64   < base64 of the .jks
+#   gh secret set PD_RELEASE_KEYSTORE_BASE64   < base64 of the .p12
 #   gh secret set PD_RELEASE_KEYSTORE_PASSWORD
 #   gh secret set PD_SUPABASE_ANON_KEY
-# and the non-secret settings as repository variables or --field overrides:
-#   PD_RELEASE_KEY_ALIAS, PD_SUPABASE_URL, PD_PORTAL_URL, PD_PINNED_SIGNING_KEYS,
-#   PD_FDROID_REPO_URL
+# all attached to the `release` environment (Settings -> Environments -> release),
+# which requires reviewers; PD_RELEASE_KEY_ALIAS is an environment variable there.
+# The non-secret build settings are repository variables or --field overrides:
+#   PD_SUPABASE_URL, PD_PORTAL_URL, PD_PINNED_SIGNING_KEYS, PD_FDROID_REPO_URL
+#
+# The keystore password is never a job-level or workflow-level variable: it is written
+# into one owner-only file by the job, and tools/build-release.sh hands it to the single
+# gradle invocation that needs it (R10-SC-01).
 #
 # The APK is uploaded as a workflow artifact and attached to a GitHub release
-# (draft by default) only after signer, v3 scheme, non-debuggable and DPC
-# manifest checks pass. F-Droid ingestion stays on the release host's watcher:
-# this workflow cannot write to it.
+# (draft by default) only after tools/build-release.sh has verified the signer against
+# the committed allowlist, the v3 scheme, non-debuggability, the DPC manifest, the
+# version order and the QR assets, and only then staged it for F-Droid ingestion. The
+# release host's watcher publishes from that staging hand-off and nothing else, so a
+# build that fails a gate in this workflow is a build no pipeline publishes (R10-SC-02).
 
 on:
   push:
@@ -67,13 +74,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The keystore, its password and the key alias reach the release job through the
+  # `release` environment and are named by no job-level or workflow-level variable:
+  # `build-release.sh` parses them out of one file this job writes, and each command that
+  # needs one gets it through `env` for that command only (R10-SC-01). A `env:` block at
+  # the job level would put the password in the environment of every step, including the
+  # third-party actions, which is what the release script exists to avoid.
   release:
     name: Build, verify and publish the signed APK
     runs-on: ubuntu-24.04
     environment: release
     env:
-      PD_RELEASE_KEYSTORE: ${{ github.workspace }}/.signing/release.jks
-      PD_RELEASE_KEY_ALIAS: ${{ vars.PD_RELEASE_KEY_ALIAS || 'phonediary' }}
       PD_SUPABASE_URL: ${{ vars.PD_SUPABASE_URL }}
       PD_SUPABASE_ANON_KEY: ${{ secrets.PD_SUPABASE_ANON_KEY }}
       PD_PORTAL_URL: ${{ vars.PD_PORTAL_URL }}
@@ -163,6 +174,8 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.PD_RELEASE_KEYSTORE_BASE64 }}
           PD_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.PD_RELEASE_KEYSTORE_PASSWORD }}
+          PD_RELEASE_KEYSTORE: ${{ runner.temp }}/signing/release.p12
+          PD_RELEASE_KEY_ALIAS: ${{ vars.PD_RELEASE_KEY_ALIAS || 'phonediary' }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$PD_RELEASE_KEYSTORE_PASSWORD" ]; then
             echo "error: PD_RELEASE_KEYSTORE_BASE64 and PD_RELEASE_KEYSTORE_PASSWORD must be configured" >&2
@@ -173,6 +186,30 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$PD_RELEASE_KEYSTORE"
           keytool -list -keystore "$PD_RELEASE_KEYSTORE" -alias "$PD_RELEASE_KEY_ALIAS" \
             -storepass:env PD_RELEASE_KEYSTORE_PASSWORD >/dev/null
+
+      # The keystore's location, alias and password are handed to the next step through a
+      # file rather than through the job environment: build-release.sh parses this file (it
+      # never sources it), so the password is in the environment of the gradle invocation and
+      # of nothing else. Keeping it out of $GITHUB_ENV is the point.
+      - name: Write the release configuration for the build
+        env:
+          PD_RELEASE_KEYSTORE: ${{ runner.temp }}/signing/release.p12
+          PD_RELEASE_KEY_ALIAS: ${{ vars.PD_RELEASE_KEY_ALIAS || 'phonediary' }}
+          PD_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.PD_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          CFG="$RUNNER_TEMP/signing/release.env"
+          {
+            echo "PD_RELEASE_KEYSTORE=$PD_RELEASE_KEYSTORE"
+            echo "PD_RELEASE_KEY_ALIAS=$PD_RELEASE_KEY_ALIAS"
+            echo "PD_RELEASE_KEYSTORE_PASSWORD=$PD_RELEASE_KEYSTORE_PASSWORD"
+            echo "PD_SUPABASE_URL=$PD_SUPABASE_URL"
+            echo "PD_SUPABASE_ANON_KEY=$PD_SUPABASE_ANON_KEY"
+            echo "PD_PORTAL_URL=$PD_PORTAL_URL"
+            echo "PD_PINNED_SIGNING_KEYS=$PD_PINNED_SIGNING_KEYS"
+          } > "$CFG"
+          chmod 600 "$CFG"
+          echo "PD_RELEASE_ENV=$CFG" >> "$GITHUB_ENV"
 
       - name: Require the build settings a release embeds
         run: |
@@ -186,45 +223,41 @@ jobs:
             exit 1
           fi
 
-      - name: Build the signed release APK
-        working-directory: android
+      # The whole release path runs through tools/build-release.sh, which is where the
+      # verification order lives: signer against the committed allowlist, one signer, v3,
+      # non-debuggable, DPC manifest, version order, QR assets, and only then the staging
+      # hand-off. Reproducing those checks here as a second implementation is how the two
+      # drift; the one that stages is the one that must be the one that verifies
+      # (R10-SC-02). PD_SKIP_VERSION_ORDER is set because this workflow already established
+      # the versionCode above from the published index and GitHub releases.
+      - name: Build, verify and stage the signed release APK
         env:
-          PD_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.PD_RELEASE_KEYSTORE_PASSWORD }}
+          PD_SKIP_VERSION_ORDER: "1"
+          FDROID_STAGING_DIR: ${{ runner.temp }}/staging
+          # The signer the pipeline accepts is the committed allowlist, not whatever the
+          # keystore on this runner happens to carry: production refuses a mismatch.
+          PD_ENV: production
         run: |
-          ./gradlew --no-daemon --console=plain :app:assembleRelease \
-            -PpdVersionCode="$PD_VERSION_CODE" \
-            -PpdSupabaseUrl="$PD_SUPABASE_URL" \
-            -PpdAnonKey="$PD_SUPABASE_ANON_KEY" \
-            -PpdPinnedSigningKeys="$PD_PINNED_SIGNING_KEYS" \
-            -PpdPortalUrl="$PD_PORTAL_URL"
+          ./tools/build-release.sh --no-daemon \
+            -PpdVersionCode="$PD_VERSION_CODE"
 
-      - name: Verify signer, scheme and manifest
+      # What was staged is verified again, from the repository side: the signer is read off
+      # the APK bytes and compared with the committed allowlist, not with the keystore that
+      # happened to sign it. The keystore is gone by the time this runs.
+      - name: Check the staged APK against the committed signing allowlist
         env:
-          PD_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.PD_RELEASE_KEYSTORE_PASSWORD }}
+          STAGED_DIR: ${{ runner.temp }}/staging
         run: |
-          APK=$(ls -t android/app/build/outputs/apk/release/*.apk | head -1)
-          test -n "$APK"
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
-          "$BUILD_TOOLS/apksigner" verify --print-certs --verbose "$APK" | tee "$RUNNER_TEMP/verify.txt"
-          want=$(env PD_KS_PASS="$PD_RELEASE_KEYSTORE_PASSWORD" \
-            keytool -list -v -keystore "$PD_RELEASE_KEYSTORE" -alias "$PD_RELEASE_KEY_ALIAS" \
-              -storepass:env PD_KS_PASS | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':\n' | tr 'A-F' 'a-f')
-          got=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/verify.txt" | tr -d ':\r' | tr 'A-F' 'a-f' | tr -d '[:blank:]' | sort -u | head -1)
-          if [ -z "$want" ] || [ "$want" != "$got" ]; then
-            echo "error: APK is not signed by the release key (expected ${want:-<unreadable>}, got ${got:-<none>})" >&2
-            exit 1
-          fi
-          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/verify.txt" || { echo "error: not v3-signed" >&2; exit 1; }
-          if "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -q application-debuggable; then
-            echo "error: the release APK is debuggable" >&2
-            exit 1
-          fi
-          "$GITHUB_WORKSPACE/tools/verify-dpc-manifest.sh" --apk "$APK"
+          python3 tools/check-signing-allowlist.py --staged "$STAGED_DIR"
 
       - name: Collect the artifact and its checksum
+        env:
+          STAGED_DIR: ${{ runner.temp }}/staging
         run: |
-          APK=$(ls -t android/app/build/outputs/apk/release/*.apk | head -1)
-          BADGING=$("$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/aapt2" dump badging "$APK")
+          APK=$(ls -t "$STAGED_DIR"/*.apk | head -1)
+          test -n "$APK"
+          AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/aapt2
+          BADGING=$("$AAPT2" dump badging "$APK")
           CODE=$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -1)
           NAME=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -1)
           test "$CODE" = "$PD_VERSION_CODE" || { echo "error: APK carries $CODE, wanted $PD_VERSION_CODE" >&2; exit 1; }
@@ -237,9 +270,9 @@ jobs:
           echo "PD_APK_DIR=$OUT" >> "$GITHUB_ENV"
           echo "APK versionCode $CODE versionName $NAME"
 
-      - name: Remove the keystore before anything is uploaded
+      - name: Remove the keystore and its configuration before anything is uploaded
         if: always()
-        run: rm -f "$PD_RELEASE_KEYSTORE"
+        run: rm -rf "$RUNNER_TEMP/signing"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -321,12 +321,19 @@ for needed in (
     "tools/test_fdroid_next_version_code.py",
     "PD_PINNED_SIGNING_KEYS",
     "PD_PORTAL_URL",
-    "verify-dpc-manifest.sh",
 ):
     if needed not in signed_text:
         raise SystemExit(f"signed-release.yml must use {needed}")
-if "-PpdPinnedSigningKeys=" not in signed_text:
-    raise SystemExit("signed-release.yml must embed the pinned policy signing key")
+# The DPC manifest gate is inside tools/build-release.sh now, which the release job runs;
+# naming it here as well would be a second copy of the same check.
+if "verify-dpc-manifest.sh" not in (ROOT / "tools" / "build-release.sh").read_text(encoding="utf-8"):
+    raise SystemExit("tools/build-release.sh must run the DPC manifest gate")
+# The pinned policy key reaches gradle as -PpdPinnedSigningKeys, written by build-release.sh
+# from the release configuration; -PpdVersionCode is the only property the workflow passes.
+if "-PpdVersionCode=" not in signed_text:
+    raise SystemExit("signed-release.yml must pass the resolved versionCode to the build")
+if "-PpdPinnedSigningKeys=" not in (ROOT / "tools" / "build-release.sh").read_text(encoding="utf-8"):
+    raise SystemExit("tools/build-release.sh must embed the pinned policy signing key")
 
 signing_job = block_for_job("release", signed)
 evidence_job = block_for_job("evidence", signed)
@@ -347,10 +354,42 @@ if "actions/attest-build-provenance@" not in evidence_text:
     raise SystemExit("the evidence job must attest the unsigned digest")
 
 # The keystore must be removed before the artifact is uploaded, not merely at job end.
-remove_at = signing_text.find("Remove the keystore before anything is uploaded")
+remove_at = signing_text.find("Remove the keystore")
 upload_at = signing_text.find("actions/upload-artifact@")
 if remove_at == -1 or upload_at == -1 or remove_at > upload_at:
     raise SystemExit("signed-release.yml must delete the keystore before uploading the artifact")
+
+# --- keystore isolation (R10-SC-01) -----------------------------------------------------
+#
+# The password must not be a job-level or workflow-level variable: an `env:` block there
+# puts it in the environment of every step, third-party actions included. It is written
+# into one owner-only file, and tools/build-release.sh gives it to the single gradle
+# invocation that needs it. The workflow used to name PD_RELEASE_KEYSTORE and the alias at
+# job level as well; the script reads both from the file.
+job_env_lines = []
+inside_env = False
+for line in signing_job:
+    if line == "    env:":
+        inside_env = True
+        continue
+    if inside_env:
+        if line.startswith("      "):
+            job_env_lines.append(line.strip())
+        elif line.strip():
+            inside_env = False
+for forbidden in ("PD_RELEASE_KEYSTORE_PASSWORD", "PD_RELEASE_KEYSTORE:", "PD_RELEASE_KEY_ALIAS"):
+    if any(entry.startswith(forbidden) for entry in job_env_lines):
+        raise SystemExit(f"the release job must not put {forbidden.rstrip(':')} in its job-level env")
+if "secrets.PD_RELEASE_KEYSTORE_PASSWORD" not in signing_text:
+    raise SystemExit("the release job must read the keystore password from the environment secret")
+if "PD_RELEASE_KEYSTORE_PASSWORD=" not in signing_text or "release.env" not in signing_text:
+    raise SystemExit("the keystore password must be written to the release configuration file")
+if "./tools/build-release.sh" not in signing_text:
+    raise SystemExit("the release job must build through tools/build-release.sh, the script that verifies before staging")
+if "tools/check-signing-allowlist.py" not in signing_text:
+    raise SystemExit("the release job must check the staged APK against the signing allowlist")
+if signing_text.find("./tools/build-release.sh") > signing_text.find("tools/check-signing-allowlist.py"):
+    raise SystemExit("the allowlist check must run after the build that stages the APK")
 
 print("CI config: PASS")
 PY

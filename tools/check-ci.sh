@@ -503,6 +503,14 @@ python3 tools/backup/test_dr_drill.py || plumbing=1
 # rather than a floating install. Without this, "the audit runs in CI" is a sentence in a
 # changelog that the next workflow edit silently makes false.
 bash tools/test-ci-config.sh || plumbing=1
+# The signing allowlist: every copy of the release certificate (the Android updater, the
+# portal page, the release scripts, the watcher pin) is held to one file, and the checker's
+# own negative controls prove it can notice a disagreement (R10-SC-02).
+python3 tools/test_check_signing_allowlist.py >"${TMPDIR:-/tmp}/pd-allowlist-tests.log" 2>&1 || plumbing=1
+python3 tools/check-signing-allowlist.py || plumbing=1
+# The QR lockfile's own digest is pinned beside the hash-checked install, and the guard
+# reading it is proved to refuse a tampered lock (R10-SC-01).
+bash tools/test-qr-lock-pin.sh || plumbing=1
 
 # The Wave S0-2B cutover gate's operator handle: it reports the fleet verdict, records
 # nothing when the fleet is not ready, and never prints the connection string. The SQL
