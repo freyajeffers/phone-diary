@@ -341,7 +341,10 @@ RESTORE_STATUS=$(curl -s -o /dev/null -D "$RESTORE_HEAD" -w '%{http_code}' -b "$
   -d "csrf=$CSRF" "$BASE/f/$FAMILY/devices/$DEVICE/restore-code")
 check "the restore-code POST redirects" "$RESTORE_STATUS" "303"
 RESTORE_LOC=$(sed -n 's/^[Ll]ocation: *//p' "$RESTORE_HEAD" | tr -d '\r' | head -1)
-check "the redirect names the device page and nothing else" "$RESTORE_LOC" "/f/$FAMILY/devices/$DEVICE"
+# The redirect lands on the section that shows the code, so the parent sees it without
+# scrolling; the fragment is not part of what the server received.
+check "the redirect names the device page and nothing else" "${RESTORE_LOC%%#*}" "/f/$FAMILY/devices/$DEVICE"
+[[ "$RESTORE_LOC" == */devices/"$DEVICE"#device-restore-code ]] && pass "and it points at the restore-code section" || bad "restore redirect fragment: $RESTORE_LOC"
 RESTORE_COOKIE=$(sed -n 's/^[Ss]et-[Cc]ookie: *//p' "$RESTORE_HEAD" | tr -d '\r' | grep 'pd_restore_code' || true)
 [ -n "$RESTORE_COOKIE" ] && pass "the code arrives in a cookie" || bad "no pd_restore_code cookie"
 [[ "$RESTORE_COOKIE" == *"HttpOnly"* ]] && pass "the restore cookie is HttpOnly" || bad "restore cookie readable by script"
@@ -868,13 +871,28 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=type%3Anotific
 grep -q "1 match" <<<"$BODY" && pass "type: narrows to notifications" || bad "type filter failed"
 
 # in: resolves against the device's inventory, so the test needs the app to be in it.
-"${PSQL[@]}" "insert into public.device_sync_proofs (family_id, device_id, batch_sha256, event_count)
-  values ('$FAMILY','$DEVICE',repeat('a',64),0) on conflict (device_id,batch_sha256) do nothing;
-  insert into public.device_apps (device_id, package_name, label, version_name, is_system, sync_proof_id)
-  values ('$DEVICE','com.example.chat','Chat','1.0',false,
-          (select id from public.device_sync_proofs where device_id='$DEVICE' and batch_sha256=repeat('a',64)))
+# The inventory guard (20261221010000) accepts a row only when it carries a batch
+# proof's signature material, so this fixture writes exactly what a signed phone report
+# would: one proof, one row bound to it, the row's digest in the signed payload.
+INV_APPS='[{"package":"com.example.chat","label":"Chat","version_name":"1.0","is_system":false,"quarantined":false}]'
+INV_PROOF=$("${PSQL[@]}" "select public.pd_record_device_batch_proof('$FAMILY','$DEVICE','$INV_APPS'::jsonb,
+  jsonb_build_object(
+    'proof_signature', repeat('s',64),
+    'device_key_fingerprint', (select key_fingerprint from public.devices where id='$DEVICE'),
+    'signed_payload_sha256', public.canonical_device_app_batch_sha256('$DEVICE','$INV_APPS'::jsonb),
+    'signed_row_count', 1));" | tr -d ' ')
+"${PSQL[@]}" "insert into public.device_apps
+  (device_id, package_name, label, version_name, is_system, sync_proof_id,
+   signature, signature_scheme, signature_key_fingerprint, signed_payload_sha256)
+  values ('$DEVICE','com.example.chat','Chat','1.0',false,'$INV_PROOF',
+          repeat('s',64), 'Ed25519',
+          (select key_fingerprint from public.devices where id='$DEVICE'),
+          encode(extensions.digest(public.canonical_device_app_row('$DEVICE','com.example.chat','Chat','1.0',false,false),'sha256'),'hex'))
   on conflict (device_id, package_name) do update
-    set removed_at = null, label = excluded.label, sync_proof_id = excluded.sync_proof_id;" >/dev/null
+    set removed_at = null, label = excluded.label, sync_proof_id = excluded.sync_proof_id,
+        signature = excluded.signature, signature_scheme = excluded.signature_scheme,
+        signature_key_fingerprint = excluded.signature_key_fingerprint,
+        signed_payload_sha256 = excluded.signed_payload_sha256;" >/dev/null
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=in%3Achat")
 # A filter on its own carries no search terms, so there is nothing to highlight;
 # what matters is that it resolved the label and narrowed the result set.
@@ -1091,14 +1109,27 @@ check "the alert is acknowledged in the database" \
 
 echo "== limits and advanced are separate pages, and neither clobbers the other =="
 # The search box only exists once the phone has reported apps; give the harness one,
-# rather than asserting a control that cannot appear on an empty inventory.
-"${PSQL[@]}" "insert into public.device_sync_proofs (family_id, device_id, batch_sha256, event_count)
-  values ('$FAMILY','$DEVICE',repeat('b',64),0) on conflict (device_id,batch_sha256) do nothing;
-  insert into public.device_apps (device_id, package_name, label, version_name, is_system, sync_proof_id)
-  select '$DEVICE','com.instagram.android','Instagram','1.0',false,id
-  from public.device_sync_proofs where device_id='$DEVICE' and batch_sha256=repeat('b',64)
+# rather than asserting a control that cannot appear on an empty inventory. Written
+# with the signature material the inventory guard requires, like the in: fixture.
+LIMITS_APPS='[{"package":"com.instagram.android","label":"Instagram","version_name":"1.0","is_system":false,"quarantined":false}]'
+LIMITS_PROOF=$("${PSQL[@]}" "select public.pd_record_device_batch_proof('$FAMILY','$DEVICE','$LIMITS_APPS'::jsonb,
+  jsonb_build_object(
+    'proof_signature', repeat('t',64),
+    'device_key_fingerprint', (select key_fingerprint from public.devices where id='$DEVICE'),
+    'signed_payload_sha256', public.canonical_device_app_batch_sha256('$DEVICE','$LIMITS_APPS'::jsonb),
+    'signed_row_count', 1));" | tr -d ' ')
+"${PSQL[@]}" "insert into public.device_apps
+  (device_id, package_name, label, version_name, is_system, sync_proof_id,
+   signature, signature_scheme, signature_key_fingerprint, signed_payload_sha256)
+  values ('$DEVICE','com.instagram.android','Instagram','1.0',false,'$LIMITS_PROOF',
+          repeat('t',64), 'Ed25519',
+          (select key_fingerprint from public.devices where id='$DEVICE'),
+          encode(extensions.digest(public.canonical_device_app_row('$DEVICE','com.instagram.android','Instagram','1.0',false,false),'sha256'),'hex'))
   on conflict (device_id, package_name) do update
-    set removed_at = null, sync_proof_id = excluded.sync_proof_id;" >/dev/null
+    set removed_at = null, sync_proof_id = excluded.sync_proof_id,
+        signature = excluded.signature, signature_scheme = excluded.signature_scheme,
+        signature_key_fingerprint = excluded.signature_key_fingerprint,
+        signed_payload_sha256 = excluded.signed_payload_sha256;" >/dev/null
 LIMITS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "Find an app" <<<"$LIMITS" && pass "the limits page offers an app search" || bad "no app search"
 grep -q "How often the phone reports" <<<"$LIMITS" && bad "interval tuning is still on the limits page" || pass "interval tuning is off the limits page"
