@@ -21,6 +21,7 @@ import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.security.Ed25519
 import com.jeffers.phonediary.security.HardwareDeviceKeys
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.security.spec.PKCS8EncodedKeySpec
@@ -171,7 +172,7 @@ object EnrollmentService {
             val fingerprint = HardwareDeviceKeys.fingerprint(hardware.publicKey)
             val result =
                 api.rpc(
-                    "rpc_consume_device_recovery_v1",
+                    "rpc_consume_device_recovery_v2",
                     buildJsonObject {
                         put("p_code", code)
                         put("p_nickname", nickname)
@@ -180,6 +181,17 @@ object EnrollmentService {
                         put("p_install_id", InstallId.of(context))
                     },
                 )
+            // v2 answers a refusal with {ok:false, code, reason} instead of raising, so
+            // the reason survives the HTTP layer. It is carried as the failure's message
+            // because the server's audit entry is the durable record; the screen shows
+            // the reason and never clears anything on a refusal.
+            if (result["ok"]?.jsonPrimitive?.contentOrNull == "false") {
+                error(
+                    result["reason"]?.jsonPrimitive?.contentOrNull
+                        ?: result["code"]?.jsonPrimitive?.contentOrNull
+                        ?: "recovery refused",
+                )
+            }
             val enrollment =
                 Enrollment(
                     deviceId =
