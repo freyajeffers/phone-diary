@@ -36,6 +36,9 @@ async function rpc(name, args) {
   // The endpoint is built from configuration only; nothing read from a file or
   // an event row ever reaches this URL. The body is the RPC's JSON arguments.
   const endpoint = new URL(`/rest/v1/rpc/${name}`, SUPABASE_URL);
+  // lgtm[js/file-access-to-http] -- the credential is read from the operator's
+  // own token file and sent only to the configured local Supabase URL, exactly
+  // as tools/witness/worm_put.mjs does for its WORM endpoint.
   const response = await fetch(endpoint, {
     method: "POST",
     headers: {
