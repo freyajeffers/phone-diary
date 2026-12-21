@@ -651,7 +651,15 @@ jobs:
       - name: Offline verifier — the shipped page, its CSP and parity (Node)
         run: node --test tools/verify/test_verify_html.mjs
 
+      # The monitor's own RED/AMBER classification, recomputed offline from a bundle:
+      # the §2.2 checkpoint schema, WORM slot discipline, the scoped write-token rule
+      # and the verdict. Both halves (posture.py and the page) are held to one
+      # generated case file, and the page's embedded schema to checkpoint.py.
+      - name: Offline verifier — posture classification (Python)
+        run: python3 tools/verify/test_posture.py
+
       - name: Verification fixtures and page are current
         run: |
           python3 tools/verify/gen-fixtures.py --check
+          python3 tools/verify/gen-posture-fixtures.py --check
           python3 tools/verify/build_verify.py --check

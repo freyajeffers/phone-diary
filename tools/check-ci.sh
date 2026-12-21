@@ -427,6 +427,31 @@ else
   node --test tools/verify/test_verify_html.mjs || true
   witnessing=1
 fi
+# The monitor's own RED/AMBER classification, recomputed offline from a bundle: the
+# checkpoint schema, WORM slot discipline, the scoped write-token rule and the verdict.
+# Both halves (posture.py and the page) are held to one generated case file.
+if python3 tools/verify/test_posture.py >"${TMPDIR:-/tmp}/pd-posture-tests.log" 2>&1; then
+  echo "OFFLINE VERIFIER (posture classification): PASS — $(sed -n 's/^Ran \([0-9][0-9]*\) tests.*/\1 tests/p' "${TMPDIR:-/tmp}/pd-posture-tests.log" 2>/dev/null | tail -1)"
+else
+  echo "OFFLINE VERIFIER (posture classification): FAIL" >&2
+  python3 tools/verify/test_posture.py || true
+  witnessing=1
+fi
+# The browser acceptance check: the shipped page opened over file:// in Chromium,
+# every fixture bundle dropped through the real file input, and the network log must
+# contain nothing but the page itself. Skipped where no Chromium is installed (the CI
+# tools runner has none; the static CSP/parity tests above still run there).
+if command -v node >/dev/null 2>&1 && node tools/verify/browser_check.mjs --probe-only >/dev/null 2>&1; then
+  if node tools/verify/browser_check.mjs >"${TMPDIR:-/tmp}/pd-verify-browser.log" 2>&1; then
+    echo "OFFLINE VERIFIER (browser, file://): PASS — $(tail -1 "${TMPDIR:-/tmp}/pd-verify-browser.log")"
+  else
+    echo "OFFLINE VERIFIER (browser, file://): FAIL" >&2
+    tail -40 "${TMPDIR:-/tmp}/pd-verify-browser.log" || true
+    witnessing=1
+  fi
+else
+  echo "OFFLINE VERIFIER (browser, file://): SKIPPED — no Chromium on this machine"
+fi
 if python3 tools/verify/gen-fixtures.py --check; then
   echo "VERIFY FIXTURES (generator drift): PASS"
 else
