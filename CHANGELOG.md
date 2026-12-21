@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Android ktlint failures in `:core-data`
+
+- `EmergencySafetyFloor.refused(Iterable, Set)` / `permitted(Iterable, Set)` and `TransportSecurity.readCapped`'s UTF-8 decoder chain now match the ktlint function-signature, multiline-expression and chain-continuation rules, so the Android CI job's `ktlintCheck` is green again. Formatting only; no behavior change.
+
 ### Reproducibility gate restored after R10-NET-01
 
 - `tools/reproducible_build.py` now passes a public-only HTTPS `-PpdSupabaseUrl` fixture (alongside the existing policy pin and portal URL). R10-NET-01 turned an empty backend URL into a hard refusal for any release build, so the gate failed during configuration before compiling; both the GitHub CI job and the signed-release evidence job invoke this script.
