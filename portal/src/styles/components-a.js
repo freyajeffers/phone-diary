@@ -366,7 +366,7 @@ export const COMPONENTS_A_CSS = `
   .screen-preview-svg .screen-preview-web-text {
     fill: var(--screen-preview-muted-text);
     font-family: var(--font-sans);
-    font-size: 12px;
+    font-size: 10.5px;
   }
   .screen-preview-svg .screen-preview-font-floor { font-size: max(10px, .85em); }
   .screen-preview-svg .screen-preview-scroll-track {
@@ -390,14 +390,34 @@ export const COMPONENTS_A_CSS = `
     stroke-width: 1;
   }
   .screen-preview-svg .screen-preview-webview { fill: var(--screen-preview-webview); }
+  .screen-preview-svg .screen-preview-webview-surface,
   .screen-preview-svg .screen-preview-webview-placeholder {
     stroke: var(--screen-preview-stroke);
     stroke-width: 1;
+    vector-effect: non-scaling-stroke;
   }
   .screen-preview-svg .screen-preview-web-tag {
     fill: var(--screen-preview-web-tag);
     font-family: var(--font-mono);
     font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .08em;
+  }
+  .screen-preview-svg .screen-preview-band,
+  .screen-preview-svg .screen-preview-band-sys,
+  .screen-preview-svg .screen-preview-band-ime {
+    fill: var(--screen-preview-webview);
+    stroke: var(--screen-preview-stroke);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .screen-preview-svg .screen-preview-band-ime {
+    stroke-dasharray: 4 3;
+  }
+  .screen-preview-svg .screen-preview-band-label {
+    fill: var(--screen-preview-web-tag);
+    font-family: var(--font-mono);
+    font-size: 9px;
     font-weight: 700;
     letter-spacing: .08em;
   }
