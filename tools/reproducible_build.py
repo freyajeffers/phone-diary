@@ -62,13 +62,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-# The release configuration requires a valid policy pin and HTTPS portal URL even
-# for this unsigned-evidence build. This public-only fixture keeps both trees
-# byte-identical without introducing a signing secret into the reproducibility gate.
+# The release configuration requires a valid policy pin, HTTPS portal URL, and a
+# non-empty HTTPS backend even for this unsigned-evidence build (R10-NET-01 made an
+# empty backend a hard refusal). These public-only fixtures keep both trees
+# byte-identical without introducing a signing secret or a real deployment into the
+# reproducibility gate.
 REPRO_POLICY_PIN = (
     "evidence-policy:LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUNvd0JRWURLMlZ3QXlFQTc2VysyaE9vUE5reWtOUnVEVTRIdURnLytBZHNqWWpvV0RxYXUxZGl5NDg9Ci0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQo="
 )
 REPRO_PORTAL_URL = "https://portal.example.invalid"
+REPRO_SUPABASE_URL = "https://backend.example.invalid"
 
 PACKAGE = "com.jeffers.phonediary"
 # A synthetic code no release allocator can hand out (they are YYYYMMDDNN), pinned so
@@ -236,6 +239,7 @@ def gradle_arguments(version_code: str, state_file: Path) -> list[str]:
         f"-PpdBuildStateFile={state_file}",
         f"-PpdPinnedSigningKeys={REPRO_POLICY_PIN}",
         f"-PpdPortalUrl={REPRO_PORTAL_URL}",
+        f"-PpdSupabaseUrl={REPRO_SUPABASE_URL}",
     ]
 
 
