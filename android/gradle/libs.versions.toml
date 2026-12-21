@@ -25,7 +25,7 @@ androidxCamera = "1.7.0"
 # Decodes QR squares from the camera's frames. Pure Java, no Google Play Services:
 # the phone this app runs on may not have GMS at all, and a code scanner that only
 # works on a Play-certified handset is not a scanner.
-zxing = "3.5.3"
+zxing = "3.5.4"
 androidxCompose = "1.13.0"
 androidxComposeMaterial3 = "1.5.0"
 androidxCoreKtx = "1.20.0"
