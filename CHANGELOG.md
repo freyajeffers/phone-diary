@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Reproducibility gate restored after R10-NET-01
+
+- `tools/reproducible_build.py` now passes a public-only HTTPS `-PpdSupabaseUrl` fixture (alongside the existing policy pin and portal URL). R10-NET-01 turned an empty backend URL into a hard refusal for any release build, so the gate failed during configuration before compiling; both the GitHub CI job and the signed-release evidence job invoke this script.
+
 ### Android accessibility fixes
 
 - Give disabled action buttons an explicit high-contrast container/content pair in every theme instead of Material's low-contrast alpha overlay.
