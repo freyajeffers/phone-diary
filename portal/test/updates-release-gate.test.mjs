@@ -638,7 +638,9 @@ test("POST refuses a stale approval form and a viewer", async () => {
 });
 
 test("a form carrying the exact same pin is reported unchanged rather than republished", async () => {
-  const gate = gateForCandidate({ ...candidate, expiresAt: "2026-12-21T16:00:00Z" });
+  // Relative to now: a fixed expiry here passed only until that instant, after which the
+  // route refused the pin as expired (400) instead of reporting it unchanged (303).
+  const gate = gateForCandidate({ ...candidate, expiresAt: pinExpiry(Date.now()) });
   const alreadyPinned = withReleaseGate(basePolicyBody, gate);
   let signed = false;
   const restore = withFetch(async (url) => {

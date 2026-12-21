@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Portal release-gate test pinned an expiry that has now passed (CI run 574)
+- `updates-release-gate.test.mjs` built the "unchanged pin" case's release gate with a fixed `expires_at` of `2026-12-21T16:00:00Z`. Once the clock passed that instant, the route correctly refused the pin as expired (`400`) instead of redirecting to `?ok=unchanged` (`303`), so "Portal units" failed on every branch, dependabot's PR #31 included, with 1505 of 1506 tests passing.
+- The gate is now built from `pinExpiry(Date.now())`, so the test checks the unchanged-path behaviour rather than the calendar. `node --test portal/test/*.test.mjs` is 1506/1506.
+
 ### Verification follows the signed inventory message, and truncation counts code points
 - A signed inventory proof signs the canonical inventory digest, not the batch hash the server received. The bundle export (`rpc_verification_bundle_v1`) now carries `signed_payload_sha256`, `algorithm` and `cycle_id` for each proof (`20261221153104`), and `tools/verify-family-chain.mjs` and `tools/verify-standalone/verify.html` verify the signature over the signed message when it is present, falling back to `batch_sha256` for older proofs. Without this every legitimate signed inventory report read as `PROOF_SIGNATURE_INVALID`.
 - `AppInventory.canonicalBatchSha256` truncated fields with `String.take`, which counts UTF-16 code units, while PostgreSQL's `left(text, n)` counts characters. A label at the length limit ending in an emoji was cut mid-surrogate on the phone and kept whole by the server, so the digests disagreed and the server refused the whole inventory with `PROOF_MISMATCH`. It now truncates by code point, with a supplementary-character test against a value the SQL function produced.
