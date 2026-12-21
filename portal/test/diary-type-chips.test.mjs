@@ -15,6 +15,11 @@ const device = { id: "device-1", nickname: "Sam's phone" };
 const common = { device, family, email: "parent@example.com", csrf: "csrf", entries: [], activity: [] };
 const diaryPath = "/f/family-1/devices/device-1/diary";
 
+/** Escape a literal string for use inside a RegExp, matching what assert.match sees. */
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 test("the chip row offers the eight words, each linking to the current URL plus its type", () => {
   const html = diaryPage({ ...common });
 
@@ -31,9 +36,11 @@ test("the chip row offers the eight words, each linking to the current URL plus 
   ];
   for (const [label, token] of expected) {
     const href = token ? `${diaryPath}?type=${token}` : diaryPath;
+    // Compare against the escaped regex source, not a hand-rolled escape: the
+    // path carries / and ? and a manual replace misses the backslash case.
     assert.match(
       html,
-      new RegExp(`<a class="type-chip" href="${href.replace(/[?]/g, "\\?")}">${label}</a>`),
+      new RegExp(`<a class="type-chip" href="${escapeRegExp(href)}">${label}</a>`),
       `${label} links to ${href}`,
     );
   }
@@ -144,8 +151,9 @@ test("a hostile type value is never reflected into the page", () => {
   const html = typeChips({ action: diaryPath, type: "<script>alert(1)</script>" });
   // Unknown, so no chip is active and nothing repeats the value back — not
   // raw, not escaped: the row simply does not echo what it cannot resolve.
-  assert.doesNotMatch(html, /<script>/);
-  assert.doesNotMatch(html, /&lt;script&gt;/);
+  // Case-insensitive: an uppercase <SCRIPT> is the same tag to a browser.
+  assert.doesNotMatch(html, /<script>/i);
+  assert.doesNotMatch(html, /&lt;script&gt;/i);
   assert.doesNotMatch(html, /Clear filter/);
   assert.match(html, /<ul class="type-chips" aria-label="Filter by event type">/);
 });

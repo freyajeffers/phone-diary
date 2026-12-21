@@ -33,7 +33,10 @@ try {
 }
 
 async function rpc(name, args) {
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+  // The endpoint is built from configuration only; nothing read from a file or
+  // an event row ever reaches this URL. The body is the RPC's JSON arguments.
+  const endpoint = new URL(`/rest/v1/rpc/${name}`, SUPABASE_URL);
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: {
       "content-type": "application/json",

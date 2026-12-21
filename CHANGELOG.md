@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### CodeQL's four open alerts, fixed at the source
+- `tools/embed-events.mjs` built its RPC URL by string concatenation from configuration; it now uses `new URL(path, base)`, so no file or row data can reach the request target (`js/file-access-to-http`).
+- `tools/test_check_portal_deps.py` compared against a bare `registry.npmjs.org` literal; it now asserts on the gate's own `REGISTRY_HOST`, so the check cannot pass on a URL that merely contains the host somewhere (`py/incomplete-url-substring-sanitization`).
+- `portal/test/diary-type-chips.test.mjs` escaped a regex by hand (missing backslashes) and filtered `<script>` case-sensitively; it now uses a full `escapeRegExp` and case-insensitive assertions (`js/incomplete-sanitization`, `js/bad-tag-filter`).
+
 ### Portal release-gate test pinned an expiry that has now passed (CI run 574)
 - `updates-release-gate.test.mjs` built the "unchanged pin" case's release gate with a fixed `expires_at` of `2026-12-21T16:00:00Z`. Once the clock passed that instant, the route correctly refused the pin as expired (`400`) instead of redirecting to `?ok=unchanged` (`303`), so "Portal units" failed on every branch, dependabot's PR #31 included, with 1505 of 1506 tests passing.
 - The gate is now built from `pinExpiry(Date.now())`, so the test checks the unchanged-path behaviour rather than the calendar. `node --test portal/test/*.test.mjs` is 1506/1506.

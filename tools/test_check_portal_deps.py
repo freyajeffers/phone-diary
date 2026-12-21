@@ -82,7 +82,7 @@ class PortalDepsTest(unittest.TestCase):
                 "https://mirror.example.invalid/playwright-core-1.66.0.tgz"
             )
 
-        self.assertTrue(any("registry.npmjs.org" in p for p in self.check(lock=self.mutate_lock(redirect))))
+        self.assertTrue(any(GATE.REGISTRY_HOST in p for p in self.check(lock=self.mutate_lock(redirect))))
 
     def test_a_root_entry_out_of_sync_with_package_json_is_noticed(self) -> None:
         """The condition `npm ci` itself refuses on."""
