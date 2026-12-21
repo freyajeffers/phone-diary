@@ -20,7 +20,7 @@
   "mounts": [
     "source=phone-diary-gradle,target=/home/vscode/.gradle,type=volume"
   ],
-  "postCreateCommand": "tools/bootstrap-dev.sh --install && npm ci && ( cd portal && npm ci )",
+  "postCreateCommand": "tools/bootstrap-dev.sh --install && npm ci --ignore-scripts && ( cd portal && npm ci )",
   "postStartCommand": "tools/bootstrap-dev.sh",
   "hostRequirements": {
     "cpus": 4,
