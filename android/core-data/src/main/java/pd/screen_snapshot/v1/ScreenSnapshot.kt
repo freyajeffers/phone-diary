@@ -281,8 +281,7 @@ fun sanitizeText(
     return text.substring(0, end)
 }
 
-private fun isPassword(node: AccessibilityNodeInfo): Boolean =
-    node.isPassword || isPasswordInputType(node.inputType)
+private fun isPassword(node: AccessibilityNodeInfo): Boolean = node.isPassword || isPasswordInputType(node.inputType)
 
 /**
  * Applies the wire-format pruning pipeline.  This is deliberately a pure operation: callers
