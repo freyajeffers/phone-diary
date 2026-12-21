@@ -614,3 +614,57 @@ export const PORTAL_COSIGN_JS = `
   }
 })();
 `;
+
+/**
+ * The recovery code's countdown, as a progressive enhancement.
+ *
+ * The page already says when the code expires twice without this script: a whole
+ * phrase ("in 14 minutes") and an exact `<time>` the browser can read. What a parent
+ * watching a code about to lapse cannot do with a static sentence is see it tick, so
+ * this rewrites the phrase once a second and stops at zero with the sentence the server
+ * would have rendered for an expired code. It writes only into the element carrying
+ * `data-expires-at`, which ships with its server-rendered text inside it, so a browser
+ * with scripts off loses the ticking and nothing else.
+ */
+export const PORTAL_COUNTDOWN_JS = `
+(() => {
+  const nodes = document.querySelectorAll("[data-expires-at]");
+  if (nodes.length === 0) return;
+  const pad = (n) => String(n).padStart(2, "0");
+  const say = (seconds) => {
+    if (seconds <= 0) return "expired";
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    if (m >= 60) {
+      const h = Math.floor(m / 60);
+      return h + "h " + pad(m % 60) + "m left";
+    }
+    return m + "m " + pad(s) + "s left";
+  };
+  const tick = () => {
+    const now = Date.now();
+    for (const node of nodes) {
+      const deadline = Date.parse(node.getAttribute("data-expires-at") || "");
+      if (!Number.isFinite(deadline)) continue;
+      const seconds = Math.max(0, Math.round((deadline - now) / 1000));
+      const phrase = node.querySelector("[data-countdown]");
+      if (!phrase) continue;
+      phrase.hidden = false;
+      phrase.textContent = " " + say(seconds);
+      if (seconds <= 0) {
+        node.setAttribute("data-expired", "1");
+        // The code is no longer usable: say so and take the controls that would spend it
+        // out of the tab order rather than leaving a button that answers an error.
+        for (const control of document.querySelectorAll("[data-recovery-form] button, [data-recovery-replace] button")) {
+          control.disabled = true;
+        }
+      }
+    }
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearInterval(timer);
+  });
+})();
+`;

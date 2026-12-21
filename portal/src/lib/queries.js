@@ -401,7 +401,17 @@ export async function requestManualSync(client, deviceId) {
   return data ?? {};
 }
 
-/** @param {any} client @param {string} familyId @param {string} deviceId */
+/**
+ * Issue or re-display the one live recovery code for one existing device.
+ *
+ * Idempotent by contract: while an unconsumed, unrevoked code is live the RPC returns
+ * that same code with its remaining TTL and `reused: true`, rather than minting a
+ * second one. `replace` is the explicit supersede: it revokes the old code (audited)
+ * and returns a new one. Neither branch creates, replaces or deletes a device row.
+ *
+ * @param {any} client @param {string} familyId @param {string} deviceId
+ * @param {boolean} [replace]
+ */
 export async function createDeviceRecoveryCode(client, familyId, deviceId, replace = false) {
   const { data, error } = await client.rpc("rpc_create_device_recovery_code_v1", {
     p_family: familyId,
@@ -409,7 +419,25 @@ export async function createDeviceRecoveryCode(client, familyId, deviceId, repla
     p_minutes: 15,
     p_replace: replace,
   });
-  if (error) throw error;
+  if (error) throw rpcFailure(error);
+  return data ?? {};
+}
+
+/**
+ * Retire every live recovery code for one device without issuing a new one.
+ *
+ * The parent's "stop that code" button: the code in someone's screenshot stops
+ * working, and nothing is minted in its place. Same session rules as issuance.
+ *
+ * @param {any} client @param {string} familyId @param {string} deviceId @param {string} reason
+ */
+export async function revokeDeviceRecoveryCode(client, familyId, deviceId, reason = "parent-revoked") {
+  const { data, error } = await client.rpc("rpc_revoke_device_recovery_code_v1", {
+    p_family: familyId,
+    p_device: deviceId,
+    p_reason: reason,
+  });
+  if (error) throw rpcFailure(error);
   return data ?? {};
 }
 

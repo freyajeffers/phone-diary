@@ -35,6 +35,7 @@ import {
   getDeviceStats,
   postDeviceCapture,
   postDeviceRecoveryCode,
+  postDeviceRecoveryRevoke,
   postDeviceRestoreCode,
 } from "./routes/device-data.js";
 import {
@@ -114,6 +115,7 @@ import {
 import {
   STATIC_ICONS,
   getDeviceRefreshJs,
+  getRecoveryCountdownJs,
   getPortalCosignJs,
   getStandaloneVerifier,
   getFavicon,
@@ -215,6 +217,7 @@ app.get("/verify.html", getStandaloneVerifier);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/portal-cosign.js", getPortalCosignJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
+app.get("/assets/recovery-countdown.js", getRecoveryCountdownJs);
 app.get("/assets/snapshot-modal.js", getSnapshotModalJs);
 app.get("/assets/supabase.js", getSupabaseJs);
 app.get("/sign-out", getSignOut);
@@ -310,6 +313,7 @@ app.get("/f/:familyId/devices/:deviceId/export", getDeviceExport);
 // ---------------------------------------------------------------------------
 app.post("/f/:familyId/devices/:deviceId/restore-code", postDeviceRestoreCode);
 app.post("/f/:familyId/devices/:deviceId/recovery-code", postDeviceRecoveryCode);
+app.post("/f/:familyId/devices/:deviceId/recovery-code/revoke", postDeviceRecoveryRevoke);
 app.post("/f/:familyId/devices/:deviceId/breakglass", postDeviceBreakglass);
 app.post("/f/:familyId/devices/:deviceId/sync", postDeviceSync);
 // The offline bundle: a policy out to a phone with no signal, the phone's queue back.

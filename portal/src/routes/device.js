@@ -7,8 +7,10 @@ import { deviceTimezone, todayInLocalZone } from "../lib/format.js";
 import {
   DEVICE_RECOVERY_CODE_COOKIE,
   RESTORE_CODE_COOKIE,
+  decodeRecoveryCode,
   decodeRestoreCode,
   formErrorPath,
+  recoveryCodeIsFresh,
   restoreCodeIsFresh,
   restoreCodePath,
 } from "../lib/portal-controls.js";
@@ -25,6 +27,7 @@ import {
   latestLocation,
   latestRevision,
   latestUsageDate,
+  listDevices,
   pendingTimeRequests,
   recentCommands,
   usageForDate,
@@ -38,6 +41,7 @@ import {
   devicePage,
   errorPage,
   formErrorSentence,
+  countdownScript,
   liveRefreshScript,
   liveRefreshUrl,
   managedPhonePage,
@@ -183,16 +187,20 @@ async function getDevicePageUnsafe(c) {
     return restoreCodeIsFresh(issued) ? issued : null;
   })();
 
+  // Same one-shot shape, and the same rule about expiry: a code whose countdown has run
+  // out is dropped before its letters reach the page. What survives is the target the
+  // code is bound to plus whether it was reused, so the page can say which it is.
   const recoveryCode = (() => {
     const raw = getCookie(c, DEVICE_RECOVERY_CODE_COOKIE);
     if (!raw) return null;
     deleteCookie(c, DEVICE_RECOVERY_CODE_COOKIE, { path: `/f/${family.id}/devices/${device.id}` });
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return null;
-    }
+    const issued = decodeRecoveryCode(raw);
+    return recoveryCodeIsFresh(issued) ? issued : null;
   })();
+  // ?state= is the refusal or outcome the POST could not put in a cookie: expired,
+  // revoked, superseded, cross-family, or a plain refusal.
+  const recoveryState = { status: String(c.req.query("state") ?? "") };
+  const familyDevices = await listDevices(client, family.id).catch(() => []);
 
   // "Today" means today where the phone is, not where the server is. A phone that has
   // not synced since its midnight has nothing for today; show its last reported day and
@@ -264,7 +272,7 @@ async function getDevicePageUnsafe(c) {
       email: session.email,
       familyId: family.id,
       current: "overview",
-      scripts: liveRefreshScript(refreshUrl),
+      scripts: liveRefreshScript(refreshUrl) + countdownScript(recoveryCode),
       body: devicePage({
         device,
         liveRefreshUrl: refreshUrl,
@@ -288,6 +296,8 @@ async function getDevicePageUnsafe(c) {
         location,
         restoreCode,
         recoveryCode,
+        recoveryState,
+        familyDevices,
         capture: renderedCapture,
         installedApps,
         capabilities,

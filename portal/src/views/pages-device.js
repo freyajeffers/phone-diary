@@ -56,6 +56,8 @@ export function devicePage({
   location = null,
   restoreCode = null,
   recoveryCode = null,
+  recoveryState = null,
+  familyDevices = [],
   capture = null,
   installedApps = [],
   capabilities = [],
@@ -299,7 +301,7 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
 </details>
 <details class="panel" id="device-recovery"${recoveryCode ? " open" : ""}>
   <summary>${t("body.w11b.device-danger.12")}</summary>
-  ${viewReadOnly ? `<p class="meta">${t("body.w11b.pages-device.13")}</p>` : recoverySection(device, recoveryCode, family.id, csrf)}
+  ${viewReadOnly ? `<p class="meta">${t("body.w11b.pages-device.13")}</p>` : recoverySection(device, recoveryCode, family.id, csrf, { devices: familyDevices, state: recoveryState })}
 </details>
 ${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}
 

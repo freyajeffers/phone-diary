@@ -70,7 +70,9 @@ test("the device route opts the page in through that one value", () => {
   // renderer a URL it does not also give the script tag, or the other way round.
   const route = readFileSync(new URL("../src/routes/device.js", import.meta.url), "utf8");
   assert.match(route, /const refreshUrl = liveRefreshUrl\(family\.id, device\.id\);/);
-  assert.match(route, /scripts: liveRefreshScript\(refreshUrl\),/);
+  // The refresh script is paired with its URL, and the countdown script with the code
+  // that carries an expiry: each tag is emitted from the same value its page uses.
+  assert.match(route, /scripts: liveRefreshScript\(refreshUrl\) \+ countdownScript\(recoveryCode\),/);
   assert.match(route, /liveRefreshUrl: refreshUrl,/);
   assert.doesNotMatch(route, /"\/assets\/device-refresh\.js"/, "the path may only live in live-refresh.js");
 });
