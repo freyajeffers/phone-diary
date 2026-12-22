@@ -176,13 +176,16 @@ that requests **no policies**: it cannot lock, wipe, force a password or write a
 is offered only when the phone is paired, has a published policy, is not a Device Owner, and
 has not already accepted (`admin/UserSpaceAdminOffer`). Accepting makes Android ask before the
 app is removed or switched off — Android's confirmation lists no capabilities, so the request
-carries an explanation sentence — and both the request and the deactivation are written to the
-child's own receipt. The receipt is local: the portal does not report the admin state yet, so
-a deactivation is not a parent notification, and this card says that instead of promising one
-(a sync would upload nothing new; reporting it is a separate surface change). It is deterrence,
-not enforcement: the child can still deactivate it, and the receipt says that they did. A phone
-that never taps the button adds no admin at all, which is why the `dumpsys deviceadmin` row in
-§24.6 is now "0 until the child accepts".
+carries an explanation sentence — and the request and the deactivation are written to the
+child's own receipt **and** queued as synced events (`ADMIN_DEACTIVATE_REQUESTED`,
+`ADMIN_DEACTIVATED`; `AdminReceipts`), so a parent reading the diary sees the guard come off
+rather than a phone that simply stopped. `ADMIN_ACTIVATED` stays on the phone: it is not in the
+server's closed event vocabulary, and an unknown type would quarantine the whole batch. The
+flag that says the admin is on is a cache the platform corrects on every read
+(`UserSpaceAdminState`), and the expedited sync runs under `goAsync()` so it can finish after
+the callback returns. It is deterrence, not enforcement: the child can still deactivate it, and
+the receipt says that they did. A phone that never taps the button adds no admin at all, which
+is why the `dumpsys deviceadmin` row in §24.6 is "0 until the child accepts".
 
 ## 24.5 Not claimed
 
