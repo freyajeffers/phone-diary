@@ -142,6 +142,53 @@ Device enrollment sequence:
    `SyncProblem.SESSION_UNUSABLE`), rather than kept as a session that dies at the first
    hour.
 
+#### 15.2b Telling the three failure classes apart
+
+A phone that bounces to setup has three different problems, and the screen said the same
+thing for all of them. They are now separate values with separate sentences, because the
+action each one needs is different:
+
+| Class | Stored as | How it is known | What fixes it |
+|---|---|---|---|
+| Auth: the session expired or its refresh was refused | `SyncProblem.REAUTH_REQUIRED` | the sync got `PT401`, or the refresh was refused (`ApiError.AUTH_REFRESH_FAILED`) | a fresh sign-in, then a code |
+| Auth: the stored session could never be renewed | `SyncProblem.SESSION_UNUSABLE` | `Session.missingToken()` on the stored enrollment | a fresh sign-in, then a code |
+| Local: the enrollment record cannot be read | `SyncProblem.ENROLLMENT_UNREADABLE` | `DeviceStore.loadWithOutcome()` reports `UNREADABLE` | a copy that still opens, else a code |
+| Server: the family removed this phone | `SyncProblem.DEVICE_REVOKED` | `rpc_verify_device_identity_v1` answered `revoked` | a parent re-adds it with a code |
+| Server: the family reset this phone | `SyncProblem.DEVICE_RESET` | the same RPC answered `wiped` | a code |
+| Server: unverified refusal | `SyncProblem.DEVICE_UNKNOWN` | any `PT403`, or the RPC answered `family_mismatch`/`unknown` | a parent checks the phone's page |
+
+`DEVICE_UNKNOWN` stays: it is what a refused call *suggests*. `DEVICE_REVOKED` and
+`DEVICE_RESET` are what the server *says* when asked directly, and only the verify RPC
+produces them. `DEVICE_STORE.load()` still answers a record or null for every existing
+caller; `loadWithOutcome()` adds which of `ABSENT`, `PRIMARY`, `RECOVERED` or `UNREADABLE`
+the read was, and the setup screen uses it to say that this phone is not a new one.
+
+#### 15.2c Verify-first re-pair
+
+An install that already holds an enrollment re-pairs through
+`EnrollmentService.rePair`, not `pair`:
+
+1. sign in anonymously (the old session is exactly what may be dead);
+2. `rpc_verify_device_identity_v1(p_install_id, p_device_id, p_family_id)` with the
+   `InstallId` and device id this phone remembers. This RPC requires an authenticated
+   session but **not** an active device binding, adopts nothing, and names a row only when
+   both identifiers match it;
+3. the answer decides: `active`, `revoked` or `wiped` re-enrolls against that same row
+   through `rpc_enroll_device_v1` (same `install_id`, so the server adopts it);
+   `family_mismatch` or `unknown` stops **before the code is spent**, and the screen says
+   nothing was changed;
+4. the server's `device_id` must equal the remembered one and `reused` must be true. A
+   different id means a second row was made, which is reported as a failure and never
+   saved over the old enrollment;
+5. only then is the same `Enrollment` updated (session, key fingerprint, nickname) and
+   written through `DeviceStore.savePaired`. No family-scoped store is cleared, because
+   the device id and family id did not change.
+
+`HardwareDeviceKeys.ensure(alias)` is used instead of `create(alias)`: `create` deletes the
+existing entry first, so a failed pairing attempt used to destroy the working enrollment's
+signing key. `RePair.run` (core-data) is the pure decision core, tested against a
+stand-in RPC contract in `DeviceRePairTest`.
+
 #### 15.2a Existing-device recovery
 
 Recovery is a separate parent-authenticated path for a reinstall or lost device session;

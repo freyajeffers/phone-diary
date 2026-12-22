@@ -132,6 +132,40 @@ data class Enrollment(
 private const val DEVICE_STORE_TAG = "PD_DEVICE_STORE"
 
 /**
+ * What a read of this phone's enrollment found.
+ *
+ * `load()` answers with a record or null, and null has always meant "not paired" to
+ * every caller. That conflation is one of the ways a phone that *is* paired ends up
+ * showing the setup screen: a corrupt document, a Keystore entry that cannot be opened
+ * any more and a genuinely fresh install were the same answer. The three are now
+ * distinguishable, so the setup screen can say which one it is instead of implying the
+ * phone was never set up.
+ */
+enum class EnrollmentLoad {
+    /** Nothing has ever been written here: a fresh install. */
+    ABSENT,
+
+    /** The primary document was readable. */
+    PRIMARY,
+
+    /** The primary was unreadable and a sealed copy was used instead. */
+    RECOVERED,
+
+    /**
+     * Records exist but none can be read: corrupt documents, or ones whose secrets the
+     * Keystore can no longer open. Nothing is deleted in this case, so a repair can
+     * still use whatever is there.
+     */
+    UNREADABLE,
+}
+
+/** One read of the enrollment: what it found, and what it could recover from it. */
+data class LoadedEnrollment(
+    val enrollment: Enrollment?,
+    val outcome: EnrollmentLoad,
+)
+
+/**
  * A stored document, decoded, or null when it is not one.
  *
  * File-private rather than a member: the recovery copies are read as text, and this is the
@@ -184,9 +218,18 @@ class DeviceStore(
     @Volatile
     private var currentIdentity: Enrollment? = null
 
-    fun load(): Enrollment? = AtomicFileStore.withLock(file) { loadLocked() }
+    fun load(): Enrollment? = AtomicFileStore.withLock(file) { loadLockedWithOutcome().enrollment }
 
-    private fun loadLocked(): Enrollment? {
+    /**
+     * The same read as [load], plus what it found: a fresh install, the primary, a
+     * recovered copy, or records that exist but cannot be read.
+     *
+     * [load] stays the one call for every caller that only needs the record; this is for
+     * the setup screen, which has to tell "never paired" from "paired, and unreadable".
+     */
+    fun loadWithOutcome(): LoadedEnrollment = AtomicFileStore.withLock(file) { loadLockedWithOutcome() }
+
+    private fun loadLockedWithOutcome(): LoadedEnrollment {
         val copies = listOf(file, backupFile, recoveryFile)
         val documents =
             copies.map { copy ->
@@ -199,7 +242,14 @@ class DeviceStore(
         val (source, stored) =
             readable.maxByOrNull { (_, enrollment) -> enrollment.generation } ?: run {
                 reportUnreadable(documents)
-                return null
+                // A file that exists but cannot be decoded is not a fresh install. Say so,
+                // and touch nothing: a transient read failure must leave the record for the
+                // next attempt, and a repair path replaces it explicitly.
+                val anyRecord = documents.any { copy -> copy.text != null }
+                return LoadedEnrollment(
+                    enrollment = null,
+                    outcome = if (anyRecord) EnrollmentLoad.UNREADABLE else EnrollmentLoad.ABSENT,
+                )
             }
         if (source.file != file) {
             Log.w(DEVICE_STORE_TAG, "device.json is unreadable; recovered the enrollment from ${source.file.name}")
@@ -208,34 +258,45 @@ class DeviceStore(
         // Mirror the newest usable copy onto the primary, so a recovery is durable: the
         // next process must not have to find the same torn file again. The migration
         // write-back is the same kind of write, so both are one step.
-        return runCatching {
-            val migrated = migrate(stored)
-            val needsWrite = source.file != file || needsSealing(stored)
-            val written = if (needsWrite) persist(migrated, stored) else null
-            // A refused write (a newer generation appeared meanwhile) is not a reason to hand
-            // back a value the caller would treat as current: the disk is newer than this read.
-            if (needsWrite && written == null) {
-                Log.w(DEVICE_STORE_TAG, "the enrollment changed while it was being read; the next read wins")
+        val migrated =
+            runCatching {
+                val migrated = migrate(stored)
+                val needsWrite = source.file != file || needsSealing(stored)
+                val written =
+                    if (!needsWrite) {
+                        null
+                    } else {
+                        // A refused write (a newer generation appeared meanwhile) is not a
+                        // reason to hand back a value the caller would treat as current: the
+                        // disk is newer than this read.
+                        runCatching { saveLocked(migrated, base = stored.generation) }
+                            .onFailure {
+                                Log.e(DEVICE_STORE_TAG, "Could not persist the recovered enrollment", it)
+                            }.getOrNull()
+                            .also { written ->
+                                if (written == null) {
+                                    Log.w(
+                                        DEVICE_STORE_TAG,
+                                        "the enrollment changed while it was being read; the next read wins",
+                                    )
+                                }
+                            }
+                    }
+                migrated.copy(generation = written ?: migrated.generation)
+            }.onFailure {
+                Log.e(DEVICE_STORE_TAG, "Could not read enrollment; treating it as unavailable", it)
+            }.getOrNull()
+        // The document parsed but its secrets could not be opened (a lost Keystore key):
+        // the record is there and unusable, which is corruption the setup screen must not
+        // present as a fresh install either.
+        val outcome =
+            when {
+                migrated == null -> EnrollmentLoad.UNREADABLE
+                source.file == file -> EnrollmentLoad.PRIMARY
+                else -> EnrollmentLoad.RECOVERED
             }
-            migrated.copy(generation = written ?: migrated.generation)
-        }.onFailure {
-            Log.e(DEVICE_STORE_TAG, "Could not read enrollment; treating it as unavailable", it)
-        }.getOrNull()
+        return LoadedEnrollment(enrollment = migrated, outcome = outcome)
     }
-
-    /**
-     * Writes [record] over the primary as the next generation, based on [stored].
-     *
-     * A refused write (a newer generation appeared between the read and this write) is
-     * not an error: the newer document is the truth and the caller keeps its own value.
-     */
-    private fun persist(
-        record: Enrollment,
-        stored: Enrollment,
-    ): Long? =
-        runCatching { saveLocked(record, base = stored.generation) }
-            .onFailure { Log.e(DEVICE_STORE_TAG, "Could not persist the recovered enrollment", it) }
-            .getOrNull()
 
     /** One candidate document on disk: where it is, and what it said when read. */
     private class Copy(
@@ -352,7 +413,7 @@ class DeviceStore(
         val name = deviceName.trim()
         if (name.isEmpty()) return
         AtomicFileStore.withLock(file) {
-            val current = loadLocked() ?: return@withLock
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock
             saveLocked(current.copy(deviceName = name), base = current.generation)
         }
     }
@@ -557,7 +618,7 @@ class DeviceStore(
         policyRevision: Int,
     ) {
         AtomicFileStore.withLock(file) {
-            val current = loadLocked() ?: return@withLock
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock
             // A successful sync is the only proof that a previous problem is over. The
             // revision comes from the same response, so "set up" and "recording" can be
             // told apart on the next launch without asking the server again.
@@ -583,7 +644,7 @@ class DeviceStore(
         epochMillis: Long = System.currentTimeMillis(),
     ) {
         AtomicFileStore.withLock(file) {
-            val current = loadLocked() ?: return@withLock
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock
             saveLocked(
                 current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis),
                 base = current.generation,
@@ -610,7 +671,7 @@ class DeviceStore(
         expiresAt: Long,
     ) {
         AtomicFileStore.withLock(file) {
-            val current = loadLocked() ?: return@withLock
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock
             // Never trade a renewable session for one that is not. A refresh answer that
             // omits the token (or a caller that passes null) must keep the stored one:
             // dropping it would leave a session that dies at the access token's expiry,
@@ -674,7 +735,7 @@ class DeviceStore(
         expiresAt: Long,
     ): Enrollment? =
         AtomicFileStore.withLock(file) {
-            val current = loadLocked() ?: return@withLock null
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock null
             if (current.deviceId != deviceId || current.familyId != familyId) {
                 Log.w(
                     DEVICE_STORE_TAG,
@@ -705,7 +766,7 @@ class DeviceStore(
                 Log.w(DEVICE_STORE_TAG, "the enrollment changed during recovery; nothing was written")
                 return@withLock null
             }
-            loadLocked()
+            loadLockedWithOutcome().enrollment
         }
 
     /**
@@ -719,7 +780,7 @@ class DeviceStore(
         val candidate = graduationAt.trim()
         if (candidate.isBlank() || !validGraduationDate(candidate)) return false
         return AtomicFileStore.withLock(file) {
-            val current = loadLocked() ?: return@withLock false
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock false
             if (current.graduationAt.isNotBlank()) return@withLock false
             saveLocked(current.copy(graduationAt = candidate), base = current.generation) != null
         }

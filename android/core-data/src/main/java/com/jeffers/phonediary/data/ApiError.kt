@@ -24,6 +24,7 @@ enum class ApiError {
     // and revokes the whole token family.
     AUTH_REFRESH_FAILED,
 
+    // The device row is gone, or this phone is no longer a member of the family.
     FORBIDDEN, // PT403
     NOT_FOUND, // PT404
     CONFLICT_STATE, // PT409

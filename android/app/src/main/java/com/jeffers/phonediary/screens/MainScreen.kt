@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.EnrollmentLoad
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.update.SelfUpdatePrompt
@@ -44,7 +45,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun MainScreen(prefillCode: String?) {
     val appContext = LocalContext.current.applicationContext
-    var enrollment by remember { mutableStateOf(DeviceStore(appContext).load()) }
+    var loaded by remember { mutableStateOf(DeviceStore(appContext).loadWithOutcome()) }
+    var enrollment by remember { mutableStateOf(loaded.enrollment) }
     var rePairing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -65,8 +67,10 @@ fun MainScreen(prefillCode: String?) {
             if (!shouldPollEnrollment(rePairing)) return@LaunchedEffect
             while (true) {
                 delay(5_000)
-                val fresh = DeviceStore(appContext).load() ?: break
-                if (fresh != enrollment) enrollment = fresh
+                val fresh = DeviceStore(appContext).loadWithOutcome()
+                loaded = fresh
+                val record = fresh.enrollment ?: break
+                if (record != enrollment) enrollment = record
             }
         }
 
@@ -74,6 +78,12 @@ fun MainScreen(prefillCode: String?) {
         if (paired == null) {
             OnboardingScreen(
                 prefillCode = prefillCode,
+                // The setup screen is the same screen for three different situations, and
+                // it used to say the same thing for all of them. A record that exists but
+                // cannot be read is not a fresh install: it is this phone's own setup data
+                // that failed, and the person holding it needs to hear that before typing
+                // anything.
+                unreadableEnrollment = loaded.outcome == EnrollmentLoad.UNREADABLE,
                 onPaired = {
                     rePairing = false
                     enrollment = it
