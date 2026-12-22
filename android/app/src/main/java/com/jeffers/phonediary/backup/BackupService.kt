@@ -579,7 +579,9 @@ class BackupService(
         }
         // And the Keystore key itself. Any ciphertext that survived the sweep is unreadable
         // without it, which is the difference between deleting files and destroying access.
-        DeviceKeyVault.destroy()
+        // A failure here is the one thing this path cannot call done: the files are gone but
+        // the key that opens any surviving copy is not.
+        check(DeviceKeyVault.destroy()) { "could not destroy the device wrapping key" }
 
         return names.size
     }
