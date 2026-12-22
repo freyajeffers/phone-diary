@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.38.0] — 2026-12-22
+
 ### A dialog's window is checked before it is trusted, and its flag does not outlive the screen (KB-S0-4B2, R12-AN-02)
 - **The overlay defences assumed the window was ours.** `SecureWindow` hides other apps' overlays and drops obscured touches, but a dialog built from an application context, or one carrying a dead activity's token, is a different question: the token decides who may draw over it. `DialogWindowGuard` (`:core-security`) now checks that the window's context unwraps to an activity, that its token is that activity's, that its type is an application window rather than an overlay or sub-window, and clears `FLAG_NOT_TOUCH_MODAL`/`NOT_FOCUSABLE`/`NOT_TOUCHABLE`/`WATCH_OUTSIDE_TOUCH`. Only `Verdict.HARDENED` is safe to show.
 - **The activity was found by a cast that always failed.** Inside a dialog the context is a `ContextThemeWrapper`, so `LocalContext.current as? Activity` was null exactly where the check matters; it is now unwrapped through the wrappers. A window that cannot be brought into line has its content hidden rather than shown with a defence that silently did not apply.
