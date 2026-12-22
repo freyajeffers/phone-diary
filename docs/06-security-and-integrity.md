@@ -1429,10 +1429,15 @@ lockdown against it — and lockdown makes that app the phone's only route to th
 policy's `device_owner.always_on_vpn.signer_sha256`, refusing an unpinned VPN
 (`vpn_signer_not_pinned`), a different key (`vpn_signer_mismatch`), or more than one signer
 (`vpn_signer_not_single`), and records `DO_VPN_POLICY_REFUSED`. Both sides normalise the
-digest the way `apksigner` and `keytool` print it (colons, spaces, case), so punctuation is
-never the reason a phone loses its VPN. The portal's policy linter blocks publish with
-`VPN_SIGNER_MISSING` when a VPN is named with no valid digest, the editor carries the field
-so an unrelated edit cannot drop it, and `contracts/policy.schema.json` declares it.
+digest the way `apksigner` and `keytool` print it (colons, spaces, hyphens, case), so
+punctuation is never the reason a phone loses its VPN. The read itself is the signing
+certificate, not the legacy `signatures` field: a rotated app contributes only its current
+certificate (the last of `signingCertificateHistory`, which is ordered oldest first), while a
+co-signed app contributes every certificate in `apkContentsSigners` so a build the pinned key
+signed *alongside* another is refused rather than matched on one of its signers. The portal's
+policy linter blocks publish with `VPN_SIGNER_MISSING` when a VPN is named with no valid
+digest, the editor carries the field so an unrelated edit cannot drop it, and
+`contracts/policy.schema.json` declares it.
 
 **The updater trusts a direct 200 and its own directory (R12-AN-04/05).** `versionCode` is
 `YYYYMMDDNN` across every app in an F-Droid repository, so `update-<versionCode>.apk` was one
