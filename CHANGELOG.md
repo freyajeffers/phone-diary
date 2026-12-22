@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### The quarantine state is a state, and the queue cannot summarise itself for ever (KB-S0-4B1, t_03fe2abc)
+- **`QUEUE_QUARANTINED` is recorded, not just written into the diary.** The queue now keeps its own state in `meta`: `QUARANTINED` with a streak when a pass sets rows aside, back to `HEALTHY` (streak reset) when a batch the server settled moves the queue. `QueueQuarantine.afterQuarantine`/`afterSettled` are the transition rules as pure values, so "a pass that removed nothing changes nothing" and "recovery ends the state, not the evidence" are pinned by tests rather than by an `if` chain in a worker. `EventStore.quarantineHealth()` reads the state and queries the shelf's count, and the paired screen draws a card only while the state is set.
+- **A quarantine pass cannot chase its own receipt.** A `QUEUE_QUARANTINED` receipt is an ordinary queued event and the server can refuse it; quarantining it wrote another receipt, for ever. A pass whose only rows are receipts now shelves them without writing a summary (`QueueQuarantine.summarises`), and a receipt is written only when the delete actually removed a row, so re-isolating rows already on the shelf is a no-op instead of a second quarantine.
+- **The probe search settles what it uploaded on every answer.** Accepted rows from a bisection are real uploads; they were settled only on the quarantine branch, so an inconclusive or unblamed pass re-sent them on the next cycle. They are settled once, before the verdict is applied, and the log says how many.
+- The child's receipt vocabulary gains `QUEUE_OVERFLOW` and `QUEUE_QUARANTINED`, so both read as sentences ("entries the server would not take, kept on this phone") instead of "other activity".
+- Tests: `QueueQuarantineTransitionTest` (the transition rules), `QuarantineHealthCardTest` (the copy contract and that the card is drawn only in the state), and six new cases in `QueueQuarantineTest` (idempotent re-quarantine, a refused receipt is shelved but not summarised again, no message lost across a double quarantine, enter/exit of the state, a re-read is not a transition).
+- Verified: `./tools/check-android.sh` EXIT=0 (248 classes / 1919 unit tests, 0 failures, 1 skipped; DPC manifest gate and gradle pins PASS).
+
 ## [0.35.0] — 2026-12-22
 
 ### The Round-12 P1/P2 sweep has one gate of its own (KB-S0-1B2, t_d653ff7a)
