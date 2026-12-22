@@ -2,6 +2,8 @@ package com.jeffers.phonediary.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.jeffers.phonediary.allMainSources
+import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.mainSourceInAnyModule
 import com.jeffers.phonediary.pairing.EnrollmentService
 import com.jeffers.phonediary.screens.shouldPollEnrollment
@@ -299,11 +301,11 @@ class PreviousEnrollmentWipeTest {
      *
      * The old consume entry point raised for every unusable code, so the phone could only
      * show an HTTP status. v2 answers `{ok:false, code, reason}` and the client turns that
-     * into the failure message. What must not change: recovery never runs the pairing
-     * wipe, so the local policy, diary and acknowledgements survive it.
+     * into a typed refusal. What must not change: recovery never runs the pairing wipe, so
+     * the local policy, diary and acknowledgements survive it.
      */
     @Test
-    fun `recovery consumes through v2 and surfaces the server's reason`() {
+    fun `recovery consumes through v2 and applies in place instead of re-pairing`() {
         val source = mainSourceInAnyModule("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
         val recover = source.indexOf("fun recover(")
         assertTrue("the recovery entry point must exist", recover >= 0)
@@ -311,25 +313,80 @@ class PreviousEnrollmentWipeTest {
         assertTrue("pair() must still be there to compare against", pair in 0 until recover)
 
         assertTrue(
-            "recovery must call the answering entry point",
-            source.indexOf("\"rpc_consume_device_recovery_v2\"", recover) >= 0,
-        )
-        assertTrue(
-            "a refusal envelope must be turned into a failure rather than read as success",
-            source.indexOf("result[\"ok\"]", recover) >= 0,
-        )
-        assertTrue(
-            "the server's reason is what the failure carries",
-            source.indexOf("result[\"reason\"]", recover) >= 0,
+            "recovery must go through the shared recovery decision",
+            source.indexOf("recoverExistingDevice(", recover) >= 0,
         )
 
         // The wipe helper is pairing's, and recovery must not reach it between its own
-        // start and the save of its enrollment.
-        val recoverSave = source.indexOf("DeviceStore(context).savePaired(enrollment)", recover)
-        assertTrue("recovery saves its enrollment", recoverSave > recover)
+        // start and the next function.
+        val recoverEnd = source.indexOf("fun privateKeyOf(", recover)
+        assertTrue("recovery is followed by the next function", recoverEnd > recover)
         assertTrue(
             "recovery must not run the pairing wipe",
-            source.indexOf("clearPreviousFamilyStores(context)", recover) !in recover until recoverSave,
+            source.indexOf("clearPreviousFamilyStores(context)", recover) !in recover until recoverEnd,
+        )
+        for (wipe in listOf("PolicyStore(context).clear()", "EventStore(context).clear()", "PauseStore(context).clear()")) {
+            assertTrue("$wipe must not be reachable from recovery", source.indexOf(wipe, recover) !in recover until recoverEnd)
+        }
+
+        // The decision itself: it consumes through the answering entry point, carries a
+        // refusal as its typed value, and re-binds through the in-place mutation.
+        val attempt = mainSourceInAnyModule("java/com/jeffers/phonediary/data/RecoveryAttempt.kt")
+        val decision = attempt.indexOf("fun recoverExistingDevice(")
+        assertTrue("the decision must exist", decision >= 0)
+        assertTrue(
+            "it consumes through the answering entry point",
+            attempt.indexOf("api.consumeDeviceRecovery(", decision) >= 0,
+        )
+        assertTrue(
+            "a refusal envelope must be carried as its typed value rather than read as success",
+            attempt.indexOf("RecoveryOutcome.Refused", decision) >= 0,
+        )
+        assertTrue(
+            "an existing record is re-bound in place",
+            attempt.indexOf("store.applyRecovery(", decision) >= 0,
+        )
+    }
+
+    /**
+     * The hard constraint of the recovery workflow: the agent never holds a privileged
+     * session, and a device has no service-role credential to use.
+     *
+     * Checked over every main source, not only the recovery files: a secret key added
+     * anywhere in the app would ship in the APK, and the recovery path is where it would be
+     * reached for.
+     */
+    @Test
+    fun `no service-role credential exists anywhere in the app`() {
+        val offenders =
+            allMainSources().filter { file ->
+                val code = codeOnly(file.readText())
+                code.contains("SERVICE_ROLE") ||
+                    code.contains("service_role") ||
+                    code.contains("sb_secret_") ||
+                    code.contains("serviceRoleKey")
+            }
+        assertTrue("no main source may name a service-role credential: $offenders", offenders.isEmpty())
+    }
+
+    /**
+     * The recovery path uses the device's own session: the stored one when renewable, or a
+     * fresh anonymous account. Never a parent sign-in.
+     */
+    @Test
+    fun `the recovery path never signs in as a parent`() {
+        val source = mainSourceInAnyModule("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
+        val recover = source.indexOf("fun recover(")
+        val recoverEnd = source.indexOf("fun privateKeyOf(", recover)
+        val recovery = source.substring(recover, recoverEnd)
+        assertTrue(
+            "recovery may only use the device session or an anonymous one",
+            !recovery.contains("signInWithPassword") &&
+                !recovery.contains("magic"),
+        )
+        assertTrue(
+            "and it does reuse this phone's stored session before signing in again",
+            recovery.contains("previous") && recovery.contains("signInAnonymously()"),
         )
     }
 
