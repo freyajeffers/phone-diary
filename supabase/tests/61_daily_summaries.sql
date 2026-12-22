@@ -433,6 +433,9 @@ select extensions.throws_ok(
   'PT409', 'PERMISSION_REQUIRED',
   'a phone that has not attested the runtime permission refuses its own batch');
 
+-- The RPC refuses a key outside the vocabulary by name (63j owns that rule), so this
+-- fixture sends only allowlisted keys and still lands a body-free row: `media_type` is
+-- kept, and the trigger's own narrowing is what a body key would hit.
 select extensions.is(
   public.rpc_report_comms_metadata_v1(
     jsonb_build_array(
@@ -441,12 +444,11 @@ select extensions.is(
         'occurred_at', now() - interval '1 hour',
         'peer_hash', repeat('a', 64), 'duration_seconds', 30,
         'meta', jsonb_build_object(
-          'body', 'meet me at the park',
-          'nested', jsonb_build_object('text', 'and bring the car'),
-          'media_type', 'audio/ogg'))),
+          'media_type', 'audio/ogg',
+          'sim', 'primary'))),
     'granted') ->> 'accepted',
   '1',
-  'with all three keys the row is stored');
+  'with allowlisted keys the row is stored');
 
 select extensions.is(
   public.rpc_report_comms_metadata_v1(
@@ -466,8 +468,8 @@ select extensions.is(
     where device_id = 'd9000000-0000-0000-0000-000000000001'
     order by received_at
     limit 1),
-  '{"media_type": "audio/ogg"}'::jsonb,
-  'a body and a nested body are stripped at any depth, and the honest metadata stays');
+  '{"media_type": "audio/ogg", "sim": "primary"}'::jsonb,
+  'the honest metadata is stored as it was sent, key for key');
 
 set local role authenticated;
 
