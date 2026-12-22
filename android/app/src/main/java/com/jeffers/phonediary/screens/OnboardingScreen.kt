@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CaptureBlocklist
+import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.PairingCode
@@ -176,6 +177,15 @@ private sealed interface PairState {
 fun OnboardingScreen(
     /** A code a `phonediary://pair?code=…` link carried; filled in, never acted on. */
     prefillCode: String? = null,
+    /**
+     * True when this phone holds setup records that cannot be read.
+     *
+     * The screen is shown either way -- there is nothing else to show -- but a phone in
+     * this state is not a new one, and the difference is the whole reason the record is
+     * kept: the diary is a separate store, pairing again adopts the same device row, and
+     * nothing here deletes anything.
+     */
+    unreadableEnrollment: Boolean = false,
     onPaired: (Enrollment) -> Unit = {},
 ) {
     var consented by remember { mutableStateOf(false) }
@@ -270,6 +280,21 @@ fun OnboardingScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        // Not a fresh phone: the setup record is there and cannot be read. Said before the
+        // code field, because the first thing the person will wonder is whether they are
+        // setting up a new phone or repairing one -- and because the honest answer is that
+        // the diary is a separate store which this failure did not touch.
+        if (unreadableEnrollment) {
+            PdCalloutBox(
+                sentence =
+                    "This phone's own setup record could not be read, so it cannot tell whether " +
+                        "it is still connected. Its diary is stored separately and has not been " +
+                        "touched. Pairing it again reconnects it to the same phone entry, and " +
+                        "nothing is deleted by trying.",
+                tone = PdBadgeTone.Bad,
+            )
+        }
 
         PdCard(title = "What is recorded") {
             DISCLOSURE.forEach { line -> BulletLine(line) }
@@ -544,6 +569,13 @@ private fun submitCode(
     recoveryOnly: Boolean,
 ): PairState {
     if (recoveryOnly) return recoverDevice(context, code, globalConsentAccepted)
+    // A phone that already holds an enrollment is re-pairing, not pairing: ask the
+    // server whether the device it remembers still exists before this code is spent on
+    // anything. The answer decides between reconnecting that same row and stopping with
+    // a reason -- never between that row and a new one.
+    if (DeviceStore(context).load() != null) {
+        return rePairDevice(context, code, globalConsentAccepted)
+    }
     val first = pairDevice(context, code, globalConsentAccepted)
     return if (first is PairState.Failed && first.notFound) {
         recoverDevice(context, code, globalConsentAccepted)
@@ -551,6 +583,32 @@ private fun submitCode(
         first
     }
 }
+
+/**
+ * The verify-first path for a phone that still holds an enrollment.
+ *
+ * A refused re-pair keeps the old enrollment readable, so its failure is reported and
+ * nothing is cleared. Success replaces the same device row's session/key binding.
+ */
+private fun rePairDevice(
+    context: Context,
+    code: String,
+    globalConsentAccepted: Boolean,
+): PairState =
+    EnrollmentService.rePair(context, code, defaultDeviceName()).fold(
+        onSuccess = { enrollment ->
+            ConsentPreferences(context).setGlobalConsentAccepted(globalConsentAccepted)
+            // The row is the same one, so the inventory fingerprint stays valid: what the
+            // server has for this device is what it had before.
+            SyncScheduler.ensurePeriodic(context)
+            SyncScheduler.syncNow(context)
+            PairState.Done(enrollment)
+        },
+        onFailure = { error ->
+            android.util.Log.w("PD_PAIR", "re-pairing failed: ${error.message}", error)
+            PairState.Failed(ErrorText.forRePair(error))
+        },
+    )
 
 private fun pairDevice(
     context: Context,

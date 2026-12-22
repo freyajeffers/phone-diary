@@ -10,10 +10,15 @@ import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.InstallId
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.RePair
+import com.jeffers.phonediary.data.RePairExchange
+import com.jeffers.phonediary.data.RePairOutcome
+import com.jeffers.phonediary.data.RePairRequest
 import com.jeffers.phonediary.data.Session
 import com.jeffers.phonediary.data.SplitCustodyStore
 import com.jeffers.phonediary.data.encodedPrivateKey
 import com.jeffers.phonediary.data.recoverExistingDevice
+import com.jeffers.phonediary.data.verifyDeviceIdentity
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
@@ -65,7 +70,7 @@ object EnrollmentService {
             signedIn.unusableException()?.let { throw it }
 
             val hardware =
-                HardwareDeviceKeys.create(
+                HardwareDeviceKeys.ensure(
                     "pd_device_${InstallId.of(context).replace(Regex("[^A-Za-z0-9._-]"), "_")}",
                 )
             val publicPem = HardwareDeviceKeys.publicKeyPem(hardware.publicKey)
@@ -183,7 +188,7 @@ object EnrollmentService {
             // recovery code is spent.
             signedIn.unusableException()?.let { throw it }
             val hardware =
-                HardwareDeviceKeys.create(
+                HardwareDeviceKeys.ensure(
                     "pd_device_${InstallId.of(context).replace(Regex("[^A-Za-z0-9._-]"), "_")}",
                 )
             val saved =
@@ -201,6 +206,120 @@ object EnrollmentService {
             UnifiedPushRegistrar.registerIfAvailable(context)
             saved
         }
+
+    /**
+     * Reconnects this install to the device row it already remembers, after asking the
+     * server whether that row is still there.
+     *
+     * This is the path the setup screen takes when the phone holds an enrollment it can
+     * no longer use (a revoked row, a reset one, a session that cannot be renewed) and a
+     * parent has issued a new code. It is not `pair()`: that one adopts whatever row the
+     * install id names and, if none exists, creates one. Here a row is expected, so the
+     * server is asked first ([PhoneDiaryApi.verifyDeviceIdentity]) and:
+     *
+     *  * a remembered row that still exists (active, revoked or reset) is re-enrolled
+     *    against, by the ordinary pairing RPC carrying the same install id. The server
+     *    adopts that row and returns its device id, which is asserted rather than
+     *    trusted -- a different id means a second row was created and the attempt fails;
+     *  * a row the server cannot confirm stops the attempt before any code is spent.
+     *    Nothing is enrolled, so no new row can appear beside the old one.
+     *
+     * The InstallId is never regenerated, and the existing Keystore alias is reused
+     * rather than replaced. A successful re-pair keeps every family-scoped store, because
+     * the device id and family id did not change ([shouldClearFamilyStores]).
+     */
+    fun rePair(
+        context: Context,
+        code: String,
+        nickname: String,
+        supabaseUrl: String = BuildConfig.SUPABASE_URL,
+        session: Session? = null,
+    ): Result<Enrollment> =
+        runCatching {
+            val previous =
+                DeviceStore(context).load()
+                    ?: error("this phone has no enrollment to re-pair")
+            val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
+            val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
+            signedIn.unusableException()?.let { throw it }
+
+            val hardware =
+                HardwareDeviceKeys.ensure(
+                    "pd_device_${InstallId.of(context).replace(Regex("[^A-Za-z0-9._-]"), "_")}",
+                )
+            val publicPem = HardwareDeviceKeys.publicKeyPem(hardware.publicKey)
+            val fingerprint = HardwareDeviceKeys.fingerprint(hardware.publicKey)
+            val request =
+                RePairRequest(
+                    code = code,
+                    nickname = nickname,
+                    publicKeyPem = publicPem,
+                    keyFingerprint = fingerprint,
+                    installId = InstallId.of(context),
+                    deviceId = previous.deviceId,
+                    familyId = previous.familyId,
+                )
+            val exchange =
+                RePairExchange(
+                    verify = { installId, deviceId, familyId ->
+                        api.verifyDeviceIdentity(installId, deviceId, familyId)
+                    },
+                    enroll = { toSend ->
+                        // The attestation is evidence, not a precondition: a phone that cannot
+                        // produce one still enrolls, exactly as in pair().
+                        api.enrollDevice(
+                            pairingCode = toSend.code,
+                            nickname = toSend.nickname,
+                            publicKeyPem = toSend.publicKeyPem,
+                            keyFingerprint = toSend.keyFingerprint,
+                            installId = toSend.installId,
+                            attestationToken =
+                                AttestationEnroller.token(
+                                    transport =
+                                        BuildConfig.PORTAL_URL
+                                            .takeIf { it.isNotBlank() }
+                                            ?.let { AttestationClient(it) },
+                                    appVersion = BuildConfig.VERSION_NAME,
+                                ),
+                        )
+                    },
+                )
+            when (val outcome = RePair.run(previous, request, exchange).getOrThrow()) {
+                is RePairOutcome.Refused -> {
+                    // Recorded so the home screen keeps saying why, then surfaced as the
+                    // failure the setup screen shows: nothing was paired and no code spent.
+                    DeviceStore(context).markSyncProblem(outcome.problem)
+                    throw RefusedRePair(outcome.sentence, verified = outcome.verified)
+                }
+                is RePairOutcome.Reconnected -> {
+                    val enrollment =
+                        outcome.enrollment.copy(
+                            hardwareKeyAlias = hardware.alias,
+                            accessToken = signedIn.accessToken,
+                            refreshToken = signedIn.refreshToken,
+                            expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
+                        )
+                    // Same family, same device: nothing family-scoped is cleared. Saving is
+                    // still the last step, so a failure before it leaves the previous
+                    // enrollment usable.
+                    DeviceStore(context).savePaired(enrollment)
+                    UnifiedPushRegistrar.registerIfAvailable(context)
+                    enrollment
+                }
+            }
+        }
+
+    /**
+     * A re-pair the server declined to confirm, as a failure with the sentence to show.
+     *
+     * It is its own type so the setup screen can tell "the server answered and said no"
+     * from a network failure or a refused code -- the first is a fact about this phone,
+     * the others are things to retry.
+     */
+    class RefusedRePair(
+        override val message: String,
+        val verified: Boolean,
+    ) : Exception(message)
 
     /**
      * Rebuilds the signing key for later use (event-batch signatures), unwrapping

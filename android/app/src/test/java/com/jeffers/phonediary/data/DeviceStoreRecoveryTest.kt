@@ -325,6 +325,87 @@ class DeviceStoreRecoveryTest {
         assertFalse("the previous phone's third copy must be erased", recovery.exists())
     }
 
+    // --------------------------------- (3b) the corruption path, named instead of implied
+
+    /**
+     * The card's third criterion, stated as the setup screen reads it: a record that exists
+     * but cannot be read is not a fresh install, and the read that recovers it says so.
+     */
+    @Test
+    fun `an unreadable record reports corruption, not a fresh install`() {
+        file.parentFile?.mkdirs()
+        file.writeText("{\"deviceId\":\"device-1\",")
+
+        val loaded = store().loadWithOutcome()
+
+        assertEquals(EnrollmentLoad.UNREADABLE, loaded.outcome)
+        assertNull(loaded.enrollment)
+        assertTrue("the record is kept for repair", file.exists())
+    }
+
+    @Test
+    fun `nothing stored reports an absent enrollment`() {
+        val loaded = store().loadWithOutcome()
+
+        assertEquals(EnrollmentLoad.ABSENT, loaded.outcome)
+        assertNull(loaded.enrollment)
+    }
+
+    @Test
+    fun `a recovered copy is reported as recovered, with the same device id`() {
+        val store = store()
+        store.save(enrollment())
+        store.save(enrollment().copy(lastSyncAtEpochMillis = 5))
+        file.writeText("torn")
+
+        val loaded = store.loadWithOutcome()
+
+        assertEquals(EnrollmentLoad.RECOVERED, loaded.outcome)
+        assertEquals("device-1", loaded.enrollment?.deviceId)
+        // The next read is the primary again: the recovery was written back.
+        assertEquals(EnrollmentLoad.PRIMARY, store.loadWithOutcome().outcome)
+    }
+
+    @Test
+    fun `a healthy primary reports itself as the primary`() {
+        store().save(enrollment())
+
+        val loaded = store().loadWithOutcome()
+
+        assertEquals(EnrollmentLoad.PRIMARY, loaded.outcome)
+        assertNotNull(loaded.enrollment)
+    }
+
+    /**
+     * A document that parses but whose secrets the Keystore can no longer open: the record
+     * is there, so this is not a fresh install, but the session in it is unusable and must
+     * be reported as such rather than shown as a healthy phone.
+     */
+    @Test
+    fun `a record whose wrapped secrets cannot be opened loads as a record with an unusable session`() {
+        store().save(enrollment())
+        // A store whose unwrap refuses everything stands in for a lost Keystore key.
+        val lockedOut =
+            DeviceStore(
+                context,
+                wrapSecret = wrap,
+                unwrapSecret = { _, _ -> throw IllegalStateException("keystore entry is gone") },
+                isSealed = sealed,
+                keystoreAvailable = { true },
+            )
+
+        val loaded = lockedOut.loadWithOutcome()
+
+        assertNotNull("the record exists; it must not read as a fresh install", loaded.enrollment)
+        assertEquals("and it is the remembered device", "device-1", loaded.enrollment?.deviceId)
+        assertEquals(
+            "its session cannot be used or renewed",
+            "missing_access_token",
+            loaded.enrollment?.toSession()?.missingToken(),
+        )
+        assertTrue("nothing was deleted", file.exists())
+    }
+
     private fun File.toEnrollment(): Enrollment? =
         runCatching {
             kotlinx.serialization.json.Json

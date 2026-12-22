@@ -39,6 +39,26 @@ object HardwareDeviceKeys {
         return Identity(alias, publicKey, strongBox)
     }
 
+    /**
+     * The key for [alias], creating it only if this phone has none.
+     *
+     * [create] always replaces the entry, and it is called before the server is asked
+     * anything -- so a pairing attempt that fails (wrong code, no network, a refused
+     * re-enrollment) used to destroy the key of the working enrollment it was going to
+     * replace, leaving a paired phone whose proofs can never sign again. Adopting an
+     * existing alias instead makes a failed attempt harmless and a successful one
+     * deliberate.
+     */
+    fun ensure(alias: String): Identity {
+        require(alias.matches(Regex("[A-Za-z0-9._-]{1,80}"))) { "invalid device key alias" }
+        val existing =
+            runCatching {
+                val certificate = keyStore().getCertificate(alias)
+                if (certificate == null) null else Identity(alias, certificate.publicKey, strongBox = false)
+            }.getOrNull()
+        return existing ?: create(alias)
+    }
+
     fun publicKey(alias: String): PublicKey {
         val certificate = keyStore().getCertificate(alias)
         return certificate?.publicKey ?: error("device key not found")

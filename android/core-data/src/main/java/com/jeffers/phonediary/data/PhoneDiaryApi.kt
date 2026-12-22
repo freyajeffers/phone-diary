@@ -1020,6 +1020,36 @@ fun PhoneDiaryApi.consumeDeviceRecovery(
         ?: RecoveryOutcome.Refused(RecoveryRefusal.from(result))
 }
 
+/**
+ * Asks whether the device this phone remembers still exists, before any re-pair.
+ *
+ * The one question a phone with a dead session could not ask: `current_device_id()`
+ * answers nothing once a row is revoked, so every other device RPC is a `PT403` that
+ * cannot say why. This one is callable with any authenticated session (a fresh
+ * anonymous one included) and answers about [deviceId] only when [installId] matches
+ * it too. It is read-only: it adopts nothing and writes no device row.
+ *
+ * An extension rather than a member so the growing device call surface stays a set of
+ * named files instead of one class.
+ *
+ * @return the server's verdict, with no row named when it could not match the pair.
+ */
+fun PhoneDiaryApi.verifyDeviceIdentity(
+    installId: String,
+    deviceId: String,
+    familyId: String? = null,
+): DeviceIdentity =
+    DeviceIdentity.from(
+        rpc(
+            "rpc_verify_device_identity_v1",
+            buildJsonObject {
+                put("p_install_id", installId)
+                put("p_device_id", deviceId)
+                if (!familyId.isNullOrBlank()) put("p_family_id", familyId)
+            },
+        ),
+    )
+
 /** Lists active snapshots selected by the authenticated device session. */
 fun PhoneDiaryApi.myScreenSnapshots(limit: Int = 30): List<ScreenSnapshot> {
     require(limit > 0) { "limit must be positive" }

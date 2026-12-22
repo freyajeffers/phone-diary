@@ -209,6 +209,34 @@ object ErrorText {
         }
 
     /**
+     * Text for a re-pair that did not go through.
+     *
+     * A re-pair is [EnrollmentService.rePair][com.jeffers.phonediary.pairing.EnrollmentService]
+     * -- a phone that already remembers a device asking to be reconnected to it -- so its
+     * refusals are neither pairing's nor recovery's. The sentences that matter most are the
+     * ones where the server could not confirm the remembered device: they have to say that
+     * nothing was changed, because the alternative reading ("it half-worked") is what makes
+     * someone try again and again.
+     */
+    fun forRePair(error: Throwable?): String =
+        when {
+            error is PersonFacing -> error.message ?: "That didn't work. Try again in a moment."
+            (error as? ApiException)?.error == ApiError.NOT_FOUND ->
+                "That code isn't one we know. Check the letters, and ask the parent for a new one."
+            (error as? ApiException)?.error == ApiError.EXPIRED ->
+                "That code has expired. Codes last 15 minutes — ask the parent for a fresh one."
+            (error as? ApiException)?.error == ApiError.CONFLICT_STATE ->
+                "This phone couldn't be reconnected with that code. The parent can check this " +
+                    "phone's page, or issue a recovery code for it instead."
+            (error as? ApiException)?.error == ApiError.FORBIDDEN ->
+                "This phone isn't allowed to reconnect to that family. Ask the parent for a new code."
+            // Messages this phone wrote itself (a server that did not reuse the remembered
+            // row, a missing enrollment) are already sentences and are kept.
+            error != null && error !is ApiException -> error.message ?: "That didn't work."
+            else -> "That didn't work. Check the connection and try again."
+        }
+
+    /**
      * Text for the restore code itself, on a phone being set up again.
      *
      * This is the one refusal the import table cannot name. A restore code is single-use,
