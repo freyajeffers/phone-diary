@@ -1442,10 +1442,17 @@ digest, the editor carries the field so an unrelated edit cannot drop it, and
 **The updater trusts a direct 200 and its own directory (R12-AN-04/05).** `versionCode` is
 `YYYYMMDDNN` across every app in an F-Droid repository, so `update-<versionCode>.apk` was one
 filename shared by apps published on the same day. Every scratch file now lives under
-`noBackupFilesDir/updates/<package>/<versionCode>/<sha256 prefix>.apk`, and the old
-`cacheDir` tree is swept. The transport refuses redirects outright (require a direct HTTP
-200), refuses 204/206 and any declared type that is not an archive, and makes that verdict a
-pure value (`SelfUpdateTransport`) so each rule is tested without a socket.
+`noBackupFilesDir/updates/<package>/<channel>/<versionCode>/<sha256 prefix>.apk` — the
+channel segment being the repository host and path, so an archive staged for one repository
+can never be found by another — and the old `cacheDir` tree is swept. Scratch is swept by
+age, not by deleting the tree: a partial after a day, a verified archive after a week, under
+the same monitor the download holds. The transport refuses redirects outright (require a
+direct HTTP 200), refuses 204/206 and any declared type that is not an archive, and makes
+that verdict a pure value (`SelfUpdateTransport`) so each rule is tested without a socket;
+the verdict also refuses a `200` reached through any redirect, and every connection in the
+app is opened with `instanceFollowRedirects = false`. `SelfUpdateArchive.stageVerifiedArchive`
+writes and hashes the bytes in one pass and deletes the partial *and* the digest-named target
+on any size or digest mismatch, so a tampered download cannot survive to be read later.
 
 **A refused curated install is an attempt, not an infinite loop (R12-AN-06).** The submit
 path consulted `UpdateAttemptLedger` and the result receiver never wrote to it, so an async

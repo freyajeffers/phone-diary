@@ -9,8 +9,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.URL
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermission
 import javax.net.ssl.HttpsURLConnection
 
 private fun checkContentLength(
@@ -75,19 +73,25 @@ internal object SelfUpdateRepository {
     ): File {
         require(release.size <= APK_MAX_BYTES) { "advertised APK is too large" }
         SelfUpdateCache.clearStalePartialDownloads(context)
-        // `<package>/<versionCode>/<sha256 prefix>.apk`: a versionCode is not an identity in an
-        // F-Droid repository — every app published on a day shares the `YYYYMMDDNN` prefix —
-        // and the digest in the name is what makes the file that was hashed the file that is
-        // installed (R12-AN-04).
-        val directory = SelfUpdateCache.updateDirectory(context, context.packageName, release.versionCode)
+        // `<package>/<channel>/<versionCode>/<sha256 prefix>.apk`: a versionCode is not an
+        // identity in an F-Droid repository — every app published on a day shares the
+        // `YYYYMMDDNN` prefix — and a repository is not the only channel a phone could ever be
+        // pointed at. The package, the channel and the version are in the path and the digest
+        // is in the name, so an archive staged for another channel or another version can
+        // never be the file this attempt reads (R12-AN-04).
+        val directory =
+            SelfUpdateCache.updateDirectory(
+                context,
+                context.packageName,
+                SelfUpdateChannel.segment(repositoryBaseUrl),
+                release.versionCode,
+            )
         if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
             throw IOException("could not create update cache")
         }
-        val temporary = SelfUpdateCache.newPartialFile(directory)
-        val target = SelfUpdateCache.verifiedApkFile(directory, release.sha256)
-        var verified = false
-        try {
-            restrictToOwner(temporary)
+        // The sweep above and the copy below are the same tree: hold the cache's monitor for
+        // both so a cleanup pass cannot delete the source mid-copy (R9-UP-02).
+        synchronized(SelfUpdateCache.lock) {
             val connection =
                 openHttps(
                     url = apkUrl(repositoryBaseUrl, release.fileName),
@@ -96,28 +100,14 @@ internal object SelfUpdateRepository {
                 )
             try {
                 checkContentLength(connection.contentLengthLong, release.size)
-                FileOutputStream(temporary).use { output ->
-                    SessionStaging.stageBytes(
-                        input = connection.inputStream,
-                        output = output,
-                        expectedSize = release.size,
-                        expectedSha256 = release.sha256,
-                    )
-                    output.fd.sync()
-                }
+                return SelfUpdateArchive.stageVerifiedArchive(
+                    directory = directory,
+                    input = connection.inputStream,
+                    expectedSize = release.size,
+                    expectedSha256 = release.sha256,
+                )
             } finally {
                 connection.disconnect()
-            }
-            // The digest was computed over the same bytes written above; do not reopen the
-            // temporary file for a second verification pass before promotion.
-            val finalApk = SelfUpdateCache.promoteVerifiedApk(temporary, target)
-            restrictToOwner(finalApk)
-            verified = true
-            return finalApk
-        } finally {
-            if (!verified) {
-                temporary.delete()
-                target.delete()
             }
         }
     }
@@ -130,24 +120,6 @@ internal object SelfUpdateRepository {
         repositoryBaseUrl: String,
         fileName: String,
     ): String = trustedRepositoryBaseUrl(repositoryBaseUrl) + fileName.trimStart('/')
-
-    internal fun restrictToOwner(file: File): File {
-        val ownerPermissions =
-            setOf(
-                PosixFilePermission.OWNER_READ,
-                PosixFilePermission.OWNER_WRITE,
-            )
-        runCatching {
-            Files.setPosixFilePermissions(file.toPath(), ownerPermissions)
-        }.getOrElse {
-            check(file.setReadable(false, false)) { "could not clear file read permissions" }
-            check(file.setWritable(false, false)) { "could not clear file write permissions" }
-            check(file.setExecutable(false, false)) { "could not clear file execute permissions" }
-            check(file.setReadable(true, true)) { "could not set owner read permission" }
-            check(file.setWritable(true, true)) { "could not set owner write permission" }
-        }
-        return file
-    }
 }
 
 private fun trustedRepositoryBaseUrl(repositoryBaseUrl: String): String {
@@ -190,12 +162,12 @@ private fun spoolEntryJar(
     context: Context,
     bytes: ByteArray,
 ): File {
-    val directory = File(context.cacheDir, "fdroid_index")
+    val directory = File(context.cacheDir, SelfUpdateCache.INDEX_SPOOL_DIRECTORY)
     if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
         throw IOException("could not create index cache")
     }
     val file = File.createTempFile("entry-", ".jar", directory)
-    SelfUpdateRepository.restrictToOwner(file)
+    SelfUpdateArchive.restrictToOwner(file)
     FileOutputStream(file).use { output ->
         output.write(bytes)
         output.fd.sync()
@@ -212,6 +184,10 @@ private fun spoolEntryJar(
  * one, because the redirect is decided by whoever answers the request. The pinned repository
  * base is already an exact string, so a `302` is either a misconfiguration or an attempt, and
  * both are answered the same way.
+ *
+ * "Not followed" is also checked rather than assumed: the final URL is compared to the one
+ * asked for, so a platform or proxy that followed a hop anyway is refused as a redirect
+ * rather than accepted as a `200`.
  */
 private fun openHttps(
     url: String,
@@ -229,7 +205,8 @@ private fun openHttps(
     connection.setRequestProperty("Accept", accept)
     connection.setRequestProperty("User-Agent", "PhoneDiary/${BuildConfig.VERSION_NAME}")
     val status = connection.responseCode
-    val verdict = SelfUpdateTransport.verdict(status, connection.contentType, acceptedTypes)
+    val redirects = if (connection.url.toString() == url) 0 else 1
+    val verdict = SelfUpdateTransport.verdict(status, connection.contentType, acceptedTypes, redirects)
     if (verdict is SelfUpdateTransport.Verdict.Refuse) {
         connection.disconnect()
         throw IOException(verdict.reason)

@@ -91,6 +91,10 @@ class AttestationClient(
         var connection: HttpURLConnection? = null
         return try {
             connection = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
+            // The portal base is configured, not pinned by this class, and a redirect would
+            // move the attestation POST (which carries the certificate chain) to a host this
+            // build never named. A 3xx then falls out as "not 2xx" below.
+            connection.instanceFollowRedirects = false
             connection.requestMethod = "POST"
             connection.connectTimeout = timeoutMillis
             connection.readTimeout = timeoutMillis
