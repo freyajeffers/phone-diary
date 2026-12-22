@@ -54,7 +54,13 @@ object AtomicFileStore {
 
     fun delete(file: File): Boolean = withLock(file) { file.delete() }
 
-    fun readTextLocked(file: File): String? = if (file.exists()) file.readText(Charsets.UTF_8) else null
+    /**
+     * The file's text, or null when there is nothing readable there.
+     *
+     * A directory named like the store is not a document: reading it would throw, and
+     * every caller of this method treats null as "no copy" rather than as a crash.
+     */
+    fun readTextLocked(file: File): String? = if (file.isFile) file.readText(Charsets.UTF_8) else null
 
     fun writeTextLocked(
         file: File,
@@ -82,6 +88,13 @@ object AtomicFileStore {
      * before the old one is destroyed, so the expensive half cannot cost the write. A crash
      * between the two leaves the staged file, which [readText] does not read — a re-pair is
      * then simply repeated, which is the one operation where an unpaired phone is expected.
+     *
+     * An erase that fails is not published over: the staged document is dropped and the
+     * old file is left exactly as it was, because moving the new document into place would
+     * destroy the last chance to overwrite the old one's blocks (they are released by the
+     * rename). The re-pair then fails visibly and is retried, which is the safe half of the
+     * choice: a phone still holding the previous household's record is a worse state than a
+     * pairing that has to be tried again.
      */
     fun replaceErasingOld(
         file: File,
@@ -90,7 +103,9 @@ object AtomicFileStore {
         withLock(file) {
             val staged = stageLocked(file, content)
             try {
-                SecureErase.erase(file)
+                if (!SecureErase.erase(file)) {
+                    throw IOException("could not erase $file before replacing it")
+                }
                 moveIntoPlace(staged, file)
             } finally {
                 if (staged.exists()) staged.delete()
