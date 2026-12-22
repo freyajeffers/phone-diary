@@ -26,7 +26,7 @@
  * otherwise. Exit code 0 means every case passed.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -38,10 +38,28 @@ const POSTURE_CASES = JSON.parse(readFileSync(join(HERE, "fixtures", "posture-ca
 
 function defaultChrome() {
   const candidates = [];
+  // Playwright's browser cache embeds a build number and, on ARM hosts, a
+  // platform suffix (chrome-linux-arm64 rather than chrome-linux). Search what
+  // is installed instead of pinning one build: a pinned number goes stale on the
+  // next Playwright upgrade and the check then silently falls through to a
+  // browser that cannot start.
   const cache = join(homedir(), ".cache", "ms-playwright");
-  candidates.push(join(cache, "chromium-1259", "chrome-linux-arm64", "chrome"));
-  candidates.push(join(cache, "chromium-1259", "chrome-linux", "chrome"));
-  candidates.push("/usr/bin/google-chrome", "/usr/bin/chromium", "/snap/bin/chromium");
+  if (existsSync(cache)) {
+    const builds = readdirSync(cache)
+      .filter((name) => /^chromium-\d+$/.test(name))
+      .sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
+    for (const build of builds) {
+      const buildDir = join(cache, build);
+      for (const platform of readdirSync(buildDir)) {
+        if (!platform.startsWith("chrome-linux")) continue;
+        candidates.push(join(buildDir, platform, "chrome"));
+      }
+    }
+  }
+  candidates.push("/usr/bin/google-chrome", "/usr/bin/chromium");
+  // Deliberately absent: /snap/bin/chromium and /usr/bin/chromium-browser, the
+  // Ubuntu snap wrappers. Their confinement cannot write the profile directory
+  // this check passes, so they launch without reporting a DevTools port.
   return candidates.find((candidate) => existsSync(candidate)) || "";
 }
 

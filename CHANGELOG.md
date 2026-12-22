@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Browser-dependent verifier checks find the installed Chromium
+- `tools/verify/browser_check.mjs` and `tools/verify/integration_run.py` pinned Playwright's `chromium-1259` path and fell back to `/snap/bin/chromium`. The installed build is `chromium-1260`, and the snap wrapper cannot write the profile directory it is handed, so it launches without a DevTools port: the browser acceptance check and the witness integration run failed while every other verifier test passed. Both tools now search the Playwright cache for the newest `chromium-<build>` and omit snap wrappers.
+
 ### Local seeding no longer rewrites signing-key material
 - `tools/dev-seed.sh` re-registers the policy signing key by deriving its public half from `supabase/functions/.env.local`. Its upsert named `public_key_pem`, which `guard_signing_key_transition` correctly refuses (`IMMUTABLE_COLUMNS`), so every re-seed over an existing row failed and `tools/check-ux.sh` reported `could not seed the local portal fixtures`. The upsert now restores only status/retirement; key material is never edited in place.
 ### The recovery runbook is the operator's page, not a summary (t_749dd647)

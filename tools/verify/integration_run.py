@@ -164,12 +164,25 @@ try {{
 
 def default_chrome() -> str:
     candidates = []
+    # Playwright's cache embeds a build number and, on ARM hosts, a platform
+    # suffix. Search what is installed: a pinned build goes stale on the next
+    # Playwright upgrade and the check then falls through to a browser that
+    # cannot start.
     cache = Path.home() / ".cache" / "ms-playwright"
-    candidates += [
-        cache / "chromium-1259" / "chrome-linux-arm64" / "chrome",
-        cache / "chromium-1259" / "chrome-linux" / "chrome",
-    ]
-    candidates += [Path("/usr/bin/google-chrome"), Path("/usr/bin/chromium"), Path("/snap/bin/chromium")]
+    if cache.is_dir():
+        builds = sorted(
+            (p for p in cache.iterdir() if p.is_dir() and p.name.split("-")[0] == "chromium" and p.name.split("-")[1].isdigit()),
+            key=lambda p: int(p.name.split("-")[1]),
+            reverse=True,
+        )
+        for build in builds:
+            for platform in sorted(build.iterdir()):
+                if platform.is_dir() and platform.name.startswith("chrome-linux"):
+                    candidates.append(platform / "chrome")
+    # No snap wrappers (/snap/bin/chromium, /usr/bin/chromium-browser): their
+    # confinement cannot write the profile directory this check passes, so they
+    # launch without reporting a DevTools port.
+    candidates += [Path("/usr/bin/google-chrome"), Path("/usr/bin/chromium")]
     for candidate in candidates:
         if candidate.exists():
             return str(candidate)
