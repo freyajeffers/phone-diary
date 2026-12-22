@@ -386,46 +386,6 @@ function calmDuration(seconds) {
 }
 
 /**
- * Shrink the sentence — never the link, never the tag — until the serialized
- * payload fits. Measured rather than estimated: the budget is over the exact
- * bytes that will be sent, so escaping can never push a payload over it.
- *
- * @param {ParentPush} copy
- * @returns {{payload: Partial<ParentPush>, bytes: number, truncated: boolean}}
- */
-function fitToBudget(copy) {
-  /** @type {Partial<ParentPush>} */
-  let payload = { ...copy };
-  let bytes = jsonBytes(payload);
-  if (bytes <= PARENT_PUSH_BYTE_BUDGET) {
-    return { payload, bytes, truncated: false };
-  }
-
-  let truncated = false;
-  // Body before title: the title is the one line a notification shade always
-  // shows, and it is already short enough that only a pathological name
-  // reaches it.
-  for (const field of /** @type {const} */ (["body", "title"])) {
-    while (bytes > PARENT_PUSH_BYTE_BUDGET) {
-      const current = String(payload[field] ?? "");
-      const fieldBytes = byteLength(current);
-      if (fieldBytes === 0) break;
-
-      const over = bytes - PARENT_PUSH_BYTE_BUDGET;
-      const next = truncateUtf8(current, Math.max(fieldBytes - over - 1, 0));
-      payload = { ...payload, [field]: next === current ? "" : next };
-      bytes = jsonBytes(payload);
-      truncated = true;
-    }
-  }
-
-  if (bytes > PARENT_PUSH_BYTE_BUDGET) {
-    throw new Error(`parent push copy cannot fit ${PARENT_PUSH_BYTE_BUDGET} bytes`);
-  }
-  return { payload, bytes, truncated };
-}
-
-/**
  * @param {unknown} value
  * @returns {number}
  */
