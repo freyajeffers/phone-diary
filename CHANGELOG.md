@@ -1,12 +1,13 @@
 ## [Unreleased]
 
-## [0.37.0] — 2026-12-22
-
 ### Two releases shared one versionCode
 - v0.36.0 and v0.35.1 both carry `versionCode 2026122201`. The published F-Droid index lagged the 0.35.1 GitHub release, so the signed-release workflow read the older maximum, restarted the day's counter at 01, and baked a code whose APK already existed. Two APKs with one code means an updater cannot tell them apart.
 - The workflow now takes the date from the published maximum and starts at one above it, skipping any code whose APK name is already a GitHub release asset, so a stale index can no longer hand out a taken code.
 - The GitHub-asset scan had a doubly escaped regex that matched no asset at all, so that monotonic source was silently inert; it now matches `com.jeffers.phonediary_<code>.apk`.
+- **The skip that was meant to catch a taken code never fired either.** The candidate loop grepped the downloaded response for `"name": "<apk>"`, but the API returns compact JSON (`"name":"<apk>"`), so even with the regex fixed the allocator would only ever have started one above the maximum. The asset names are now read once by the same Python that computes the maximum, written to a plain listing, and matched exactly per line; `tools/test-ci-config.sh` refuses a return to a probe of the raw body, and the extracted step was run against the real release list to show it skips `2026122201` and `2026122202`.
 - `tools/test-ci-config.sh` asserts the asset pattern matches a real APK name and that the allocator starts above the published maximum. Verified: the gate passes on the fix and fails on each reverted half.
+
+## [0.37.0] — 2026-12-22
 ### An erase that failed was reported as done, and a re-pair could publish over it (KB-S0-4B1 remainder, t_30b25ecd)
 - **`SecureErase` answers with a verdict, not a log line.** It returned `Boolean` and two of its three call sites discarded it, so "the overwrite failed and the file is still there" was indistinguishable from "the secret is gone" to every caller that treats erasure as a precondition. `eraseChecked` returns `EraseResult` (`ERASED` / `FAILED`), `erase` keeps the boolean shape for existing callers, and a directory is now refused instead of being passed to `delete()` — the one input where a careless `File` would have taken a subtree with it.
 - **`DeviceStore.clear()` is one locked, checked operation over every copy.** It erased the three documents inside the store's lock but ignored each result; it now retries a failed copy once and throws if one survives both attempts, because a partial clear is the single state where the phone reports "not paired" while a previous household's wrapped session is still on disk. The in-memory identity is dropped whatever happens.
