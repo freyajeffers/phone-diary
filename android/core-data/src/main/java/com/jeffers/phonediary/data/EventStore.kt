@@ -286,6 +286,11 @@ class EventStore private constructor(
     fun quarantine(events: List<DeviceEvent>): Int {
         if (events.isEmpty()) return 0
         val letters = QueueQuarantine.letters(events)
+        // A receipt is a queue event like any other, and the server can refuse it. When the
+        // only thing being set aside is a receipt, writing another one is how the queue ends
+        // up summarising its own summaries for ever; the rows still move to the shelf.
+        val summarise = QueueQuarantine.summarises(letters)
+        var receiptId: String? = null
         val removed =
             runCatching {
                 val db = requireDatabase()
@@ -308,20 +313,93 @@ class EventStore private constructor(
                         )
                     }
                     lettersDao.trim(QueueQuarantine.MAX_LETTERS)
-                    writeQuarantine(
-                        db = db,
-                        eventId = UUID.randomUUID().toString(),
-                        observedAt = Instant.now().toString(),
-                        localSeq = allocateLocalSeq(db),
-                        letters = letters,
-                        kept = (before - letters.size).coerceAtLeast(0),
-                    )
+                    // The delete decides whether this pass wrote anything at all. A row the
+                    // shelf already holds is removed zero times, and a receipt for that
+                    // would be a summary of nothing -- written again on every re-isolation.
                     deleted = db.events().deleteByEventIds(events.map { it.eventId })
+                    if (summarise && deleted > 0) {
+                        val id = UUID.randomUUID().toString()
+                        receiptId = id
+                        writeQuarantine(
+                            db = db,
+                            eventId = id,
+                            observedAt = Instant.now().toString(),
+                            localSeq = allocateLocalSeq(db),
+                            letters = letters,
+                            kept = (before - letters.size).coerceAtLeast(0),
+                        )
+                    }
+                    recordQuarantineHealth(db, deleted, receiptId)
                 }
                 deleted
             }.getOrDefault(0)
         if (removed > 0) recordQuarantineReceipt(letters)
         return removed
+    }
+
+    /**
+     * The queue's quarantine state, read from `meta` and the dead-letter shelf.
+     *
+     * The shelf's count is queried rather than stored with the state, so a row that a trim
+     * removed can never be reported as still waiting.
+     */
+    fun quarantineHealth(): QueueQuarantine.Health =
+        runCatching {
+            val db = requireDatabase()
+            readHealth(db).copy(letters = db.deadLetters().count())
+        }.getOrDefault(QueueQuarantine.Health())
+
+    /**
+     * Records that the queue moved a batch the server settled.
+     *
+     * Called only after an upload came back, so a passing network blip cannot clear the
+     * state that exists to say the queue was stuck.
+     */
+    fun settled() {
+        runCatching {
+            val db = requireDatabase()
+            writeHealth(db, QueueQuarantine.afterSettled(readHealth(db)))
+        }
+    }
+
+    private fun recordQuarantineHealth(
+        db: PhoneDiaryDatabase,
+        removed: Int,
+        receiptId: String?,
+    ) {
+        val next =
+            QueueQuarantine.afterQuarantine(
+                previous = readHealth(db),
+                removed = removed,
+                now = System.currentTimeMillis(),
+                receiptId = receiptId,
+            )
+        writeHealth(db, next)
+    }
+
+    private fun readHealth(db: PhoneDiaryDatabase): QueueQuarantine.Health {
+        val meta = db.meta()
+        return QueueQuarantine.Health(
+            state = meta.value(QueueQuarantine.STATE_KEY) ?: QueueQuarantine.HEALTHY,
+            streak = meta.value(QueueQuarantine.STREAK_KEY)?.toIntOrNull() ?: 0,
+            lastQuarantinedAt = meta.value(QueueQuarantine.AT_KEY)?.toLongOrNull() ?: 0L,
+            lastReceipt = meta.value(QueueQuarantine.RECEIPT_KEY).orEmpty(),
+        )
+    }
+
+    private fun writeHealth(
+        db: PhoneDiaryDatabase,
+        health: QueueQuarantine.Health,
+    ) {
+        val meta = db.meta()
+        meta.put(MetaRow(QueueQuarantine.STATE_KEY, health.state))
+        meta.put(MetaRow(QueueQuarantine.STREAK_KEY, health.streak.toString()))
+        meta.put(MetaRow(QueueQuarantine.AT_KEY, health.lastQuarantinedAt.toString()))
+        // Only when there is one: a receipt-only pass keeps the last receipt id it had,
+        // and an empty value must not erase the pointer to a receipt still in the queue.
+        if (health.lastReceipt.isNotEmpty()) {
+            meta.put(MetaRow(QueueQuarantine.RECEIPT_KEY, health.lastReceipt))
+        }
     }
 
     /**

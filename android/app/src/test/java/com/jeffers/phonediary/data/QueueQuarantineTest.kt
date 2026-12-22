@@ -161,6 +161,89 @@ class QueueQuarantineTest {
         assertEquals(0, store.peek().size)
     }
 
+    @Test
+    fun `quarantining the same row twice keeps one letter and one receipt`() {
+        val bad = event("bad")
+        store.append(bad)
+        assertEquals(1, store.quarantine(listOf(bad)))
+
+        // The second pass finds nothing left to remove: the row is already on the shelf.
+        assertEquals(0, store.quarantine(listOf(bad)))
+
+        assertEquals("the shelf is keyed by event id", 1, database.deadLetters().count())
+        assertEquals(
+            "a no-op pass must not summarise itself again",
+            1,
+            store.peek().count { it.eventType == QueueQuarantine.EVENT_TYPE },
+        )
+    }
+
+    @Test
+    fun `a refused receipt is kept but not summarised by another receipt`() {
+        // The receipt is an ordinary queued event and the server can refuse it too.
+        store.append(event("bad"))
+        store.quarantine(listOf(event("bad")))
+        val receipt = store.peek().single { it.eventType == QueueQuarantine.EVENT_TYPE }
+
+        assertEquals(1, store.quarantine(listOf(receipt)))
+
+        assertEquals("the receipt itself is on the shelf", 2, database.deadLetters().count())
+        assertTrue(
+            "the shelf keeps the receipt's payload, so the count it named is still readable",
+            database.deadLetters().all().any { it.eventType == QueueQuarantine.EVENT_TYPE },
+        )
+        assertTrue(
+            "no second receipt: the loop would never end",
+            store.peek().none { it.eventType == QueueQuarantine.EVENT_TYPE },
+        )
+    }
+
+    @Test
+    fun `no message is lost when the same row is quarantined twice`() {
+        store.append(event("bad"))
+        store.append(event("good"))
+        val bad = event("bad")
+
+        store.quarantine(listOf(bad))
+        store.quarantine(listOf(bad))
+
+        val accounted =
+            database.deadLetters().all().map { it.eventId } +
+                store.peek().filterNot { it.eventType == QueueQuarantine.EVENT_TYPE }.map { it.eventId }
+        assertEquals("every event is on the shelf or still queued", listOf("bad", "good"), accounted.sorted())
+    }
+
+    @Test
+    fun `the state is entered by a refusal and left when a batch settles`() {
+        assertEquals(QueueQuarantine.HEALTHY, store.quarantineHealth().state)
+
+        store.append(event("bad"))
+        store.quarantine(listOf(event("bad")))
+        val stuck = store.quarantineHealth()
+        assertEquals(QueueQuarantine.QUARANTINED, stuck.state)
+        assertEquals(1, stuck.streak)
+        assertEquals(1, stuck.letters)
+        assertTrue("the receipt is pointed at", stuck.lastReceipt.isNotEmpty())
+
+        store.settled()
+
+        val recovered = store.quarantineHealth()
+        assertEquals(QueueQuarantine.HEALTHY, recovered.state)
+        assertEquals(0, recovered.streak)
+        assertEquals("the letters stay as evidence", 1, recovered.letters)
+    }
+
+    @Test
+    fun `a dismissed queue does not re-enter the state by being re-read`() {
+        store.append(event("bad"))
+        store.quarantine(listOf(event("bad")))
+        store.settled()
+
+        // Reading is not a transition: only another refusal sets it again.
+        assertEquals(QueueQuarantine.HEALTHY, store.quarantineHealth().state)
+        assertEquals(QueueQuarantine.HEALTHY, store.quarantineHealth().state)
+    }
+
     /**
      * The schema change that added the shelf, against a database that already holds a queue.
      *
