@@ -366,6 +366,8 @@ if "contents: write" not in signed_text:
 
 import re
 
+import ast
+
 for line in signed:
     stripped = line.strip()
     if not stripped.startswith(("- uses:", "uses:")):
@@ -449,6 +451,40 @@ if "tools/check-signing-allowlist.py" not in signing_text:
     raise SystemExit("the release job must check the staged APK against the signing allowlist")
 if signing_text.find("./tools/build-release.sh") > signing_text.find("tools/check-signing-allowlist.py"):
     raise SystemExit("the allowlist check must run after the build that stages the APK")
+
+# The versionCode allocator must skip codes that are already taken. The published
+# F-Droid index lags a GitHub release (the watcher polls), so the reader can hand out
+# a code whose APK already exists: v0.36.0 shipped 2026122201, the same code as
+# v0.35.1, because the index still showed 2026121621. The release asset list is the
+# source that is never behind, and it is parsed with a regex that matches the names
+# the workflow actually uploads (a doubly escaped regex matches nothing and the guard
+# silently degrades to the index alone).
+allocator_step = next(
+    (step for step in steps_for_job(signing_job)
+     if any("Next versionCode from the published F-Droid index" in line for line in step)),
+    None,
+)
+if allocator_step is None:
+    raise SystemExit("signed-release.yml must have the next-versionCode step")
+allocator_text = "\n".join(allocator_step)
+if "github-releases.json" not in allocator_text:
+    raise SystemExit("the versionCode allocator must read the GitHub release assets as a monotonic source")
+match = re.search(r'match = re\.fullmatch\((r"[^"]*"), asset\.get\("name", ""\)\)', allocator_text)
+if match is None:
+    raise SystemExit("the versionCode allocator must match APK asset names")
+try:
+    asset_pattern = ast.literal_eval(match.group(1))
+except (SyntaxError, ValueError) as exc:
+    raise SystemExit(f"the versionCode asset pattern is not a literal: {exc}") from exc
+if not re.fullmatch(asset_pattern, "com.jeffers.phonediary_2026122201.apk"):
+    raise SystemExit(
+        f"the versionCode asset pattern {asset_pattern!r} does not match "
+        "com.jeffers.phonediary_2026122201.apk, so GitHub releases would never be seen"
+    )
+if not re.search(r"CANDIDATE=\$\(\(10#\$\{PD_PUBLISHED_VERSION_CODE\} \+ 1\)\)", allocator_text):
+    raise SystemExit("the versionCode allocator must start one above the published maximum")
+if 'CANDIDATE_NAME="com.jeffers.phonediary_${CANDIDATE}.apk"' not in allocator_text:
+    raise SystemExit("the versionCode allocator must check the candidate APK name")
 
 print("CI config: PASS")
 PY

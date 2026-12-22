@@ -144,7 +144,7 @@ jobs:
           maximum = 0
           for release in json.load(open(sys.argv[1], encoding="utf-8")):
               for asset in release.get("assets", []):
-                  match = re.fullmatch(r"com\\.jeffers\\.phonediary_(\\d+)\\.apk", asset.get("name", ""))
+                  match = re.fullmatch(r"com\.jeffers\.phonediary_(\d+)\.apk", asset.get("name", ""))
                   if match:
                       maximum = max(maximum, int(match.group(1)))
           print(maximum)
@@ -161,7 +161,41 @@ jobs:
           test -n "$PD_PUBLISHED_VERSION_CODE" -a -n "$PD_NEXT_VERSION_CODE"
           {
             echo "PD_PUBLISHED_VERSION_CODE=$PD_PUBLISHED_VERSION_CODE"
+          } >> "$GITHUB_ENV"
+          # The index can be *behind* the release just published to GitHub (the watcher
+          # polls), so PD_VERSION_DATE may be a day the index has not seen: the counter
+          # above then restarts at 01 and could bake a versionCode whose APK already
+          # exists (0.36.0 did exactly that, sharing 2026122201 with 0.35.1). The
+          # candidate starts one above the published maximum and skips any code whose
+          # APK name is already a GitHub release asset.
+          PD_VERSION_DATE=${PD_PUBLISHED_VERSION_CODE:0:8}
+          CANDIDATE=$((10#${PD_PUBLISHED_VERSION_CODE} + 1))
+          while :; do
+            CANDIDATE_DATE=${CANDIDATE:0:8}
+            CANDIDATE_NN=$((10#${CANDIDATE:8:2}))
+            if [ "$CANDIDATE_NN" -gt 99 ]; then
+              echo "error: no build numbers remain after $CANDIDATE; the next day must be used" >&2
+              exit 1
+            fi
+            CANDIDATE_NAME="com.jeffers.phonediary_${CANDIDATE}.apk"
+            # A release asset is an object {"name": "..."}, so the quote after the
+            # colon is what tells an asset name from a mention in a release body.
+            if grep -Fq "\"name\": \"$CANDIDATE_NAME\"" "$RUNNER_TEMP/github-releases.json"; then
+              CANDIDATE=$((CANDIDATE + 1))
+              continue
+            fi
+            break
+          done
+          if [ "$CANDIDATE" != "$PD_NEXT_VERSION_CODE" ]; then
+            echo "the published index is behind: $PD_NEXT_VERSION_CODE is already taken; using $CANDIDATE" >&2
+          fi
+          PD_NEXT_VERSION_CODE=$CANDIDATE
+          PD_VERSION_DATE=$CANDIDATE_DATE
+          PD_VERSION_COUNTER=$(printf '%02d' "$CANDIDATE_NN")
+          {
             echo "PD_NEXT_VERSION_CODE=$PD_NEXT_VERSION_CODE"
+            echo "PD_VERSION_DATE=$PD_VERSION_DATE"
+            echo "PD_VERSION_COUNTER=$PD_VERSION_COUNTER"
           } >> "$GITHUB_ENV"
           if [ -n "$PD_VERSION_CODE_INPUT" ]; then
             echo "PD_VERSION_CODE=$PD_VERSION_CODE_INPUT" >> "$GITHUB_ENV"

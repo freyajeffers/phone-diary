@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Two releases shared one versionCode
+- v0.36.0 and v0.35.1 both carry `versionCode 2026122201`. The published F-Droid index lagged the 0.35.1 GitHub release, so the signed-release workflow read the older maximum, restarted the day's counter at 01, and baked a code whose APK already existed. Two APKs with one code means an updater cannot tell them apart.
+- The workflow now takes the date from the published maximum and starts at one above it, skipping any code whose APK name is already a GitHub release asset, so a stale index can no longer hand out a taken code.
+- The GitHub-asset scan had a doubly escaped regex that matched no asset at all, so that monotonic source was silently inert; it now matches `com.jeffers.phonediary_<code>.apk`.
+- `tools/test-ci-config.sh` asserts the asset pattern matches a real APK name and that the allocator starts above the published maximum. Verified: the gate passes on the fix and fails on each reverted half.
+
 ## [0.36.0] — 2026-12-22
 
 ## [0.35.1] — 2026-12-22
