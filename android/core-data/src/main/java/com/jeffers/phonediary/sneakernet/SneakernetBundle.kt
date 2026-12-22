@@ -58,6 +58,18 @@ object SneakernetBundle {
         @SerialName("key_id") val keyId: String,
         @SerialName("signing_key") val signingKey: String,
         val signature: String,
+        /**
+         * 1: the signature covers [canonical]. 2: it covers [signedPayload], the tagged
+         * canonical envelope, which is the only kind the signing function emits now.
+         *
+         * Defaulted so a bundle written before the v2 cutover still reads, and so the
+         * retired-v1 allowance on the offline path has something to allow. A value this
+         * build does not know is passed through and refused by the shared decision, never
+         * rounded down to v1 here.
+         */
+        @SerialName("envelope_version") val envelopeVersion: Int = 1,
+        /** v2 only: base64 of the exact bytes the signature covers. Absent is a refusal. */
+        @SerialName("signed_payload") val signedPayload: String? = null,
     )
 
     @Serializable

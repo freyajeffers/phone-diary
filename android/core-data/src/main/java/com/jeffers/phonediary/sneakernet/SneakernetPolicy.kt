@@ -2,6 +2,7 @@ package com.jeffers.phonediary.sneakernet
 
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyAcceptance
+import com.jeffers.phonediary.data.PolicyBinding
 import com.jeffers.phonediary.data.PolicyDelivery
 import com.jeffers.phonediary.data.PolicyStore
 
@@ -52,6 +53,12 @@ object SneakernetPolicy {
      *   limits (R12-A2-05).
      * @param harden device-owner hardening, which the caller supplies because it needs a
      *   `Context`; a failure reason is a refusal.
+     *
+     * Both ids are checked, and the pair is also what a v2 envelope is bound to: a bundle
+     * whose envelope names another device or family is refused by [PolicyAcceptance] even
+     * when the header's ids were rewritten to match, because the envelope is signed and the
+     * header is not. When either id is unknown (a phone that is not enrolled) there is no
+     * binding to check, and the signature is held to the pin alone.
      */
     fun install(
         payload: SneakernetBundle.PolicyPayload,
@@ -84,9 +91,22 @@ object SneakernetPolicy {
                         keyId = payload.keyId,
                         signingKeyPem = payload.signingKey,
                         signature = payload.signature,
+                        envelopeVersion = payload.envelopeVersion,
+                        signedPayloadBase64 = payload.signedPayload,
                     ),
                 store = store,
                 harden = harden,
+                // The binding the identity checks above already compared: a v2 envelope names
+                // the device and family it was signed for, and without this the offline path
+                // refused every v2 bundle as `envelope_unbound` while the network path checked
+                // it. Passing it is what makes the file path the same decision, not a weaker
+                // one (R12-A2-05).
+                binding =
+                    if (expectedDeviceId != null && expectedFamilyId != null) {
+                        PolicyBinding(deviceId = expectedDeviceId, familyId = expectedFamilyId)
+                    } else {
+                        null
+                    },
                 // A bundle written before the Wave S0-2B cutover still carries a v1 signature,
                 // and it is checked against the same pinned key, body hash and revision order as
                 // a network policy — so the offline path is the one caller allowed to verify it.
