@@ -163,10 +163,15 @@ if [[ -f "$ENV_LOCAL" ]]; then
     tmp="$(mktemp -d)"
     printf '%s' "$B64" | base64 -d > "$tmp/k.der"
     if openssl pkey -inform DER -in "$tmp/k.der" -pubout -out "$tmp/k.pub" 2>/dev/null; then
+      # The upsert must never name the key material: guard_signing_key_transition refuses
+      # any update that changes public_key_pem (IMMUTABLE_COLUMNS), so re-seeding over a
+      # row this script's earlier PEMPath block just wrote failed every time. A row that
+      # exists is already the same key (both halves derive from one .env.local); only its
+      # status needs restoring.
       { echo "update public.signing_keys set status = 'retired' where status = 'active' and key_id <> '$KEY_ID';"
         echo "insert into public.signing_keys (key_id, public_key_pem, status) values ('$KEY_ID', \$pem\$"
         cat "$tmp/k.pub"
-        echo "\$pem\$, 'active') on conflict (key_id) do update set public_key_pem = excluded.public_key_pem, status = 'active', retired_at = null;"; } | docker exec -i "$DB_CONTAINER" psql -U postgres -q -v ON_ERROR_STOP=1 >/dev/null
+        echo "\$pem\$, 'active') on conflict (key_id) do update set status = 'active', retired_at = null;"; } | docker exec -i "$DB_CONTAINER" psql -U postgres -q -v ON_ERROR_STOP=1 >/dev/null
       echo "  signing key  re-registered $KEY_ID (public half derived from the private in .env.local)"
     fi
     rm -rf "$tmp"
