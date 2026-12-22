@@ -112,6 +112,12 @@ jobs:
           validate-wrappers: true
           cache-read-only: true
 
+      # The QR generator's interpreter is built with uv, and no runner image
+      # ships it, so the release would fail after the APK was already staged.
+      # Pinned like every other action here; the QR step still installs only
+      # from the hash-pinned lockfile.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
       # The reader is the only thing that decides the next versionCode, so its
       # negative controls run before it touches the real index.
       - name: Next versionCode from the published F-Droid index
