@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### The VPN pin reads the current signer, and refuses a co-signed build (KB-S0-4B2, R12-AN-03)
+- **A co-signed VPN could match the pin.** `VpnSigner.signerDigests` returned every certificate of a multi-signed package, but `signerDigests` fed `verdict` a list that a single-signer rotation was reduced to `takeLast(1)` of. The reduction was right for a single signer and the multi-signer branch was already whole; what was missing was that the two cases are one decision, so they are now one function (`VpnSigner.currentSigners`): a co-signed package keeps every certificate (and is refused as `vpn_signer_not_single`), a rotated one keeps only the current certificate (the last of the oldest-first `signingCertificateHistory`).
+- **The legacy read is named where it matters.** `GET_SIGNING_CERTIFICATES` exists from API 28 and this app's floor is 33, so the read is always the signing certificate; the comment now says what a lower floor would have to do (branch to `GET_SIGNATURES`/`PackageInfo.signatures`, because the signing flag is silently ignored below 28).
+- Tests: `VpnSignerSigningInfoTest` (Robolectric over a real installed `SigningInfo`: single signer, rotation keeps the current certificate and drops the retired one, co-signed keeps every certificate and is refused, missing signing info refused, absent package refused, mismatched key refused) plus the existing `VpnSignerTest`.
+
 ## [0.38.0] — 2026-12-22
 
 ### A dialog's window is checked before it is trusted, and its flag does not outlive the screen (KB-S0-4B2, R12-AN-02)
