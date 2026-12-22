@@ -1,11 +1,21 @@
 package com.jeffers.phonediary.screens
 
+import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.jeffers.phonediary.security.DialogWindowGuard
 import com.jeffers.phonediary.security.SecureWindow
 
 /**
@@ -16,16 +26,34 @@ import com.jeffers.phonediary.security.SecureWindow
  * a dialog that the screen behind it has already defended (R10-A4-02, R12-AN-02).
  *
  * [secureDialogProperties] carries the screenshot half — `SecureFlagPolicy.SecureOn` makes the
- * dialog's window `FLAG_SECURE` — and [SecureDialogWindow] does the other two: it hides
- * non-system overlay windows and drops touches that arrive while the window is obscured.
+ * dialog's window `FLAG_SECURE` — and [SecureDialogWindow] does the rest: it checks that the
+ * window is this activity's application window, hides non-system overlay windows, and drops
+ * touches that arrive while the window is obscured. A window that cannot be brought into line
+ * is hidden rather than shown with a defence that silently did not apply.
+ *
+ * Call it inside the dialog's content, not beside the dialog: `LocalView` there is the
+ * dialog's own decor view, which is what [DialogWindowProvider] needs to reach.
  */
 @Composable
 fun SecureDialogWindow() {
     val view = LocalView.current
-    DisposableEffect(view) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current
+    DisposableEffect(view, lifecycle, context) {
         val window = (view.parent as? DialogWindowProvider)?.window
         if (window != null) {
-            SecureWindow.apply(window)
+            // The activity is unwrapped rather than cast: inside a dialog the context is a
+            // theme wrapper, and a cast would find nothing exactly where the check matters.
+            val activity = DialogWindowGuard.activityOf(context)
+            val verdict = DialogWindowGuard.harden(window, activity?.window?.attributes?.token)
+            if (verdict == DialogWindowGuard.Verdict.HARDENED) {
+                SecureWindow.apply(window)
+            } else {
+                // Nothing at this depth can dismiss the dialog, and a window an overlay may
+                // own must not be left visible: hiding the content is the one action that
+                // fails closed. The verdict is not logged with the dialog's text.
+                window.decorView.post { window.decorView.rootView.visibility = View.GONE }
+            }
         }
         onDispose { }
     }
@@ -33,6 +61,10 @@ fun SecureDialogWindow() {
 
 /**
  * Properties for a dialog that asks a destructive or consent question.
+ *
+ * `securePolicy = SecureFlagPolicy.SecureOn` is the screenshot half: the dialog's window is
+ * `FLAG_SECURE` on every API level the app supports rather than inheriting the activity's
+ * choice.
  *
  * `decorFitsSystemWindows = false` is not part of the security story; it is what keeps the
  * dialog's insets aligned with the rest of the app's frame.
@@ -43,3 +75,44 @@ fun secureDialogProperties(usePlatformDefaultWidth: Boolean = true): DialogPrope
         decorFitsSystemWindows = false,
         usePlatformDefaultWidth = usePlatformDefaultWidth,
     )
+
+/**
+ * A dialog flag that survives a rotation but not a trip to the background.
+ *
+ * Compose state survives a configuration change, but the window it was drawn in does not, and
+ * a flag that outlives the composition that set it can re-show a question on a screen it no
+ * longer belongs to. The state is saveable (a rotation keeps the question open) and cleared
+ * when the lifecycle reaches `STOPPED` (a backgrounded screen does not re-show it, and a
+ * process restored after state loss starts closed).
+ */
+@Composable
+fun rememberDialogOpenState(initiallyOpen: Boolean = false): DialogOpenState {
+    val open = rememberSaveable { mutableStateOf(initiallyOpen) }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle, open) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {}
+        // Returning means the lifecycle left STARTED: the screen is no longer visible, so a
+        // dialog it owns must not be waiting to re-appear.
+        open.value = false
+    }
+    return DialogOpenState(open)
+}
+
+/** The flag [rememberDialogOpenState] owns, with the show/dismiss the screens use. */
+class DialogOpenState internal constructor(
+    private val open: MutableState<Boolean>,
+) {
+    var isOpen: Boolean
+        get() = open.value
+        set(value) {
+            open.value = value
+        }
+
+    fun show() {
+        open.value = true
+    }
+
+    fun dismiss() {
+        open.value = false
+    }
+}

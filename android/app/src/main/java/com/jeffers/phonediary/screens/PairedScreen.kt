@@ -218,9 +218,10 @@ fun PairedScreen(
         ConsentAccessSection(enrollment)
 
         val rePair = onPairAgain
-        var confirming by remember { mutableStateOf(false) }
+        val confirmingState = rememberDialogOpenState()
+        val confirming = confirmingState.isOpen
         if (blocking && rePair != null) {
-            PrimaryAction(label = "Pair this phone again", onClick = { confirming = true })
+            PrimaryAction(label = "Pair this phone again", onClick = { confirmingState.show() })
         }
 
         // Without this, a phone whose family was removed or reset keeps a session that
@@ -228,7 +229,7 @@ fun PairedScreen(
         // which erases a diary that may not have been exported.
         if (confirming && rePair != null) {
             AlertDialog(
-                onDismissRequest = { confirming = false },
+                onDismissRequest = { confirmingState.dismiss() },
                 properties = secureDialogProperties(),
                 title = { Text("Pair this phone again?") },
                 text = {
@@ -240,19 +241,19 @@ fun PairedScreen(
                 },
                 confirmButton = {
                     TextAction(label = "Pair again") {
-                        confirming = false
+                        confirmingState.dismiss()
                         rePair()
                     }
                 },
                 dismissButton = {
-                    TextAction(label = "Keep this phone") { confirming = false }
+                    TextAction(label = "Keep this phone") { confirmingState.dismiss() }
                 },
             )
         }
         if (rePair == null) {
             Text(DeviceOwnerPairing.MANAGED_SENTENCE, style = MaterialTheme.typography.bodyMedium)
         } else if (!blocking) {
-            TextAction(label = "Pair this phone again") { confirming = true }
+            TextAction(label = "Pair this phone again") { confirmingState.show() }
         }
 
         Spacer(Modifier.height(4.dp))
@@ -497,7 +498,8 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
     val scope = rememberCoroutineScope()
     var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
-    var previewsOpen by remember { mutableStateOf(false) }
+    val previewsOpenState = rememberDialogOpenState()
+    val previewsOpen = previewsOpenState.isOpen
     var previewsLoading by remember { mutableStateOf(false) }
     var previewsError by remember { mutableStateOf(false) }
     var previews by remember { mutableStateOf<List<ScreenSnapshot>>(emptyList()) }
@@ -609,7 +611,7 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
         PrimaryAction(
             label = stringResource(R.string.screen_previews_action),
             onClick = {
-                previewsOpen = true
+                previewsOpenState.show()
                 previewsLoading = true
                 previewsError = false
                 selectedPreview = null
@@ -681,7 +683,7 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
             }
         } else {
             AlertDialog(
-                onDismissRequest = { previewsOpen = false },
+                onDismissRequest = { previewsOpenState.dismiss() },
                 properties = secureDialogProperties(),
                 title = { Text(stringResource(R.string.screen_previews_title)) },
                 text = {
@@ -730,7 +732,7 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
                 },
                 confirmButton = {
                     TextAction(label = stringResource(android.R.string.ok)) {
-                        previewsOpen = false
+                        previewsOpenState.dismiss()
                         selectedPreview = null
                     }
                 },
