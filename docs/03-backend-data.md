@@ -715,6 +715,16 @@ nine named physical quantities, each with the unit in its key and the range it c
 take, one to eight of them per snapshot. A table trigger (`context_snapshots_fields_vocabulary`)
 runs the same function, so a writer that skips the RPC cannot store a shape the RPC refuses.
 
+The trigger runs as its definer, and `context_field_valid` is internal. The trigger function
+was invoker-rights, and the helper it calls (`context_field_valid`) is executable by PUBLIC
+while the sensor vocabulary it calls is owner-only: a SQL function body is planned whole, so
+any API-role caller got `permission denied for function context_sensor_valid` for
+`battery_pct` as readily as for `light_lux`. The RPC path never saw it because its definer is
+the owner. The trigger is now `SECURITY DEFINER` with a pinned `search_path` (the rule belongs
+to the table, not to whoever wrote the row) and the helper is revoked from every API role. An
+entry is also exactly what its state says: `{state}` when the reading is unavailable or denied,
+`{state, value}` when it is ok, and no third key.
+
 **A timezone is checked, normalised and contained.** `devices.timezone` is a phone's claim, and
 the hourly rollup and alert jobs cast it to a date: `at time zone 'Europe/Berln'` raises
 SQLSTATE 22023, so one typo stopped every household's summaries. `pd_timezone_exists(name)`
