@@ -144,7 +144,7 @@ Why this shape, and not the obvious one:
   and every unit looked silent; a cap is the other half of keeping that from recurring.
 
 The alert catalogue, the quiet-hours rule (21:00–07:00 Pacific, with the Device Owner P0
-bypassing it), the drills and the five incident runbooks are in
+bypassing it), the drills and the seven incident runbooks are in
 [docs/14-incident-runbooks.md](14-incident-runbooks.md).
 
 ### 13.18 Backend and portal test plan
