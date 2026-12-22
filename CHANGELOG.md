@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### The stripped-preload fix is held by tests at the reader (KB-FIX-01, t_c5d4ce05)
+- `PackageSuspensionTest` pins the suspension rule itself; this adds `DeviceOwnerStatusReaderTest`, which drives `DeviceOwnerStatusReader.read()` through a fake phone (Robolectric shadows of `ApplicationPackageManager` and `DevicePolicyManager`) instead of calling the rule directly. It holds four things: an uninstalled package is never suspension-checked and produces no `suspended:<package>` read error (the 69-error defect), a `NameNotFoundException` is not a read error either, a genuine `SecurityException` on an installed package is still recorded so controls stay closed, and a genuinely suspended installed package is still reported and captured into the baseline ledger. A fifth test holds that an uninstalled package never enters that ledger, so offboarding can never replay a suspension for a package the phone does not have.
+- Both legs are mutation-checked: removing the `FLAG_INSTALLED` gate in `PackageSuspension.read` or the `NOT_INSTALLED` skip in `DeviceOwnerStateLedger.capturePackageBaselines` makes exactly these tests fail.
+
 ### One byte-budget implementation for parent push copy (KB-W01-10B)
 - `push-copy.js` carried two copies of the same shrink-until-it-fits routine: the exported `fitParentPush()` used by `encodeParentPush()` and the copy suite, and a private `fitToBudget()` with no caller at all. The private duplicate is removed so there is one measured guarantee over the serialized payload rather than two that could drift; behaviour is unchanged (`notify-push-copy.test.mjs` 15/15).
 
