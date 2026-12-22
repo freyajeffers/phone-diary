@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### One byte-budget implementation for parent push copy (KB-W01-10B)
+- `push-copy.js` carried two copies of the same shrink-until-it-fits routine: the exported `fitParentPush()` used by `encodeParentPush()` and the copy suite, and a private `fitToBudget()` with no caller at all. The private duplicate is removed so there is one measured guarantee over the serialized payload rather than two that could drift; behaviour is unchanged (`notify-push-copy.test.mjs` 15/15).
+
 ### A phone that loses its way back keeps its identity (KB-S0-4A3 integration, t_c5ced757)
 - The enrollment/session fix is now one unit: the record survives a crash, a stale writer and a torn file; a sign-in that cannot be renewed is refused instead of stored; a rotation is renewed before expiry and persisted atomically; and a bounced phone is told which of the three causes it is.
 - Recovery and re-pair never trade identity for convenience. A corrupt record is recovered from its sealed copies (or reported as corrupt, never as a fresh install), `InstallId` and `device_id` are re-presented rather than re-created, and re-pairing is verify-first: the server must confirm the remembered `(install_id, device_id)` before any code is spent, and an answer naming a different device id is a failure, not a new enrollment.
