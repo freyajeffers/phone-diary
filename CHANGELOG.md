@@ -6,6 +6,14 @@
 - The page distinguishes the server's states in their own words and tones: reused (the same unconsumed code came back with its remaining TTL), newly minted, expired, revoked, superseded, cross-family install-id rejection, and a plain refusal. The one-shot cookie is filtered through `encodeRecoveryCode`/`decodeRecoveryCode` and dropped when already expired.
 - A revoke route retires the live code without minting a replacement, behind its own posted confirmation; the existing replace form supersedes. Copy explicitly says recovery is not pairing and not a reset, and no control here clears app data or deletes the device row.
 - Verified: `node --test portal/test/*.test.mjs` 1524/1524, and the e2e block walks the real RPC (issue, reuse the same code, supersede, revoke, audit entries, unchanged device row).
+## [0.33.0] — 2026-12-21
+
+### Screen snapshot producer & renderer fixes (SS-FIX-01..04, PR #40)
+
+- **Android producer (`SS-FIX-01`):** Mask `TYPE_MASK_CLASS` and `TYPE_MASK_VARIATION` in `ScreenSnapshot.kt` so real Android password fields (`TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD`, `VISIBLE_PASSWORD`, `WEB_PASSWORD`, and `TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD`) are redacted without false-positiving URI inputs, and wire display density (`dp`) and `capture()` into `AppGuardService.kt`.
+- **Portal SVG renderer (`SS-FIX-02`):** Normalize wide wire viewports (`>480px`, e.g. `1080×2400` / `1080×2640`) into a `360`-unit logical SVG coordinate space, restore non-mutating `.parent` links on JSON trees for `WebView` containment/clipping/password masking, clip per-node text to its bounding rect, and render metadata-only `sys` and `ime` windows as styled bands.
+- **Portal Schematic vs. Bounds & modal switching (`SS-FIX-03`):** Add hollow dashed wireframe CSS for `.screen-preview-bounds` and allow in-dialog mode links (`href`) to reload the snapshot modal fragment in place while preserving `returnFocus`.
+- **Android child preview (`SS-FIX-04`):** Exclude `sys`/`ime` bands and parent-child containment from `overlapHalos` in `ScreenPreviewCanvas.kt` and read `MaterialTheme.colorScheme` for native dark-mode support.
 
 ### Package release gates for updater installs (R9-UP-01..03)
 
