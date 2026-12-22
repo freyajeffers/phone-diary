@@ -227,6 +227,7 @@ if ./tools/dev-seed.sh >"$SEED_LOG" 2>&1; then
   echo "  PASS  seeded the local parent, family, device, and signing key"
 else
   echo "  FAIL  could not seed the local portal fixtures"
+  tail -12 "$SEED_LOG" | sed 's/^/        /'
   fail=1
 fi
 rm -f "$SEED_LOG"
