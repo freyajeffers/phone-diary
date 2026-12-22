@@ -3,7 +3,6 @@ package com.jeffers.phonediary.network
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.Signature
-import android.os.Build
 import android.util.Log
 
 /**
@@ -49,9 +48,7 @@ object VpnSigner {
     }
 
     /**
-     * Decides from facts alone, so the rule can be tested without an installed package.
-     *
-     * @param expected the policy's digest, already normalised by [normalise]
+     * @param expected the policy's digest, in any shape a tool prints it; normalised here
      * @param signerDigests every certificate the installed package is signed by
      */
     fun verdict(
@@ -68,12 +65,13 @@ object VpnSigner {
     }
 
     /**
-     * A digest as the comparisons want it: upper-case hex, no separators, nothing else.
+     * A digest as the comparisons want it: lower-case hex, no separators, nothing else.
      *
      * The portal, `apksigner` and `keytool` all print SHA-256 digests differently — colons,
-     * spaces, lower case — and a parent pasting what a tool showed them must not be told the
-     * key is wrong because of a colon. Anything that is not 64 hex digits is not a digest and
-     * is refused rather than repaired.
+     * spaces, lower case, and `apksigner` sometimes renders the digest with a hyphen between
+     * every byte pair in its `--print-certs` summary shape. A parent pasting what a tool
+     * showed them must not be told the key is wrong because of a colon. Anything that is
+     * not 64 hex digits is not a digest and is refused rather than repaired.
      */
     fun normalise(digest: String?): String? {
         val stripped = digest?.filterNot { it == ':' || it == ' ' || it == '-' }?.lowercase().orEmpty()
@@ -81,7 +79,27 @@ object VpnSigner {
         return stripped
     }
 
-    /** Every certificate digest the installed package carries. */
+    /**
+     * Every certificate digest the installed package is signed by.
+     *
+     * Two platform details decide what is read, and both are read wrongly if they are read
+     * optimistically:
+     *
+     * - `GET_SIGNING_CERTIFICATES` exists from API 28. This app's floor is 33, so the flag is
+     *   always the right question here; a build with a lower floor must branch to
+     *   `GET_SIGNATURES` and `PackageInfo.signatures` instead, because the signing flag is
+     *   silently ignored below 28 and `signingInfo` comes back null.
+     * - A package with more than one signer (a co-signed build) has no rotation history, and
+     *   `signingCertificateHistory` returns *every* certificate it carries. Taking the last
+     *   one would accept a package signed by the pinned key and somebody else's, which is a
+     *   different binary from the one the policy named. So all of them are returned here and
+     *   [verdict] refuses anything that is not exactly one.
+     *
+     * A rotation is the single-signer case: the history is old signers then the current one,
+     * and only the current one is returned. That is what makes a key rotation survivable —
+     * an app updated under a new key matches the new pin, while an APK still signed by the
+     * old key does not.
+     */
     fun signerDigests(
         context: Context,
         packageName: String,
@@ -93,20 +111,39 @@ object VpnSigner {
                     PackageManager.GET_SIGNING_CERTIFICATES,
                 )
             val signing = info.signingInfo ?: return@runCatching emptyList()
-            val signatures: Array<Signature> =
-                if (signing.hasMultipleSigners()) {
-                    signing.apkContentsSigners
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    // The current signer, not the whole rotation history: a policy pins who
-                    // signs the app now, and the history is what lets an old key stay valid.
-                    signing.signingCertificateHistory.takeLast(1).toTypedArray()
-                } else {
-                    signing.apkContentsSigners
-                }
-            signatures.map { signature -> sha256(signature.toByteArray()) }
+            currentSigners(signing.apkContentsSigners.toList(), signing.hasMultipleSigners())
+                ?.map { signature -> sha256(signature.toByteArray()) }
+                .orEmpty()
         }.onFailure { error ->
             Log.w(TAG, "could not read the signer of a configured VPN package", error)
         }.getOrDefault(emptyList())
+
+    /**
+     * Which of a package's certificates sign the version installed now.
+     *
+     * The platform's answer differs by case, and the difference is the whole pin:
+     *
+     * - **Co-signed** (`hasMultipleSigners`): every certificate in `apkContentsSigners` is a
+     *   current signer and there is no history. All are returned, so [verdict] sees more than
+     *   one and refuses. Keeping only the last would accept a package that the pinned key
+     *   signed *alongside* another one.
+     * - **Rotated** (single signer with a history): `signingCertificateHistory` is ordered
+     *   oldest first, current last, so the current signer is the last element. Only it is
+     *   returned: a policy pins who signs the app now, and the retired keys are what let an
+     *   update under the old key still install, not what the pin should match.
+     * - **Never rotated**: the history is the one certificate, and the same `last` answers.
+     *
+     * Null when there is nothing to read, which the caller turns into a refusal.
+     */
+    fun currentSigners(
+        apkContentsSigners: List<Signature>,
+        multiSigner: Boolean,
+    ): List<Signature>? =
+        if (multiSigner) {
+            apkContentsSigners.takeIf { it.isNotEmpty() }
+        } else {
+            apkContentsSigners.lastOrNull()?.let(::listOf)
+        }
 
     /** The SHA-256 of a certificate's encoded bytes, in the form [normalise] produces. */
     fun sha256(bytes: ByteArray): String =
