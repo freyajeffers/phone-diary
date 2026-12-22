@@ -75,6 +75,84 @@ object QueueQuarantine {
         val security: Boolean,
     )
 
+    /**
+     * Whether a pass that set [letters] aside should write a receipt about them.
+     *
+     * A receipt is itself a queued event, and the server can refuse it too. Answering
+     * "always yes" makes that a loop: the refused receipt is quarantined, which writes
+     * another receipt, which is refused. Answering "no" for a receipt-only pass is the
+     * other half of the pair with [PROTECTED_TYPES]: the row still moves to the
+     * dead-letter shelf (it is never deleted), the shelf keeps its payload, and the queue
+     * stops carrying a summary nobody can read. A mixed pass is summarised in full,
+     * receipt included, because the digest is only evidence if it covers every row.
+     */
+    fun summarises(letters: List<Letter>): Boolean = letters.any { letter -> letter.eventType != EVENT_TYPE }
+
+    /**
+     * The queue's quarantine state, as `meta` stores it.
+     *
+     * [state] is one of [HEALTHY] or [QUARANTINED]; [streak] counts consecutive passes
+     * that set rows aside since the queue last moved a batch successfully, which is what
+     * tells "one bad row" from "the server is refusing everything". [letters] is read from
+     * the dead-letter shelf rather than stored, so it cannot drift from the table.
+     */
+    data class Health(
+        val state: String = HEALTHY,
+        val streak: Int = 0,
+        val lastQuarantinedAt: Long = 0L,
+        val lastReceipt: String = "",
+        val letters: Int = 0,
+    ) {
+        val quarantined: Boolean get() = state == QUARANTINED
+    }
+
+    /** No row is waiting to be re-sent after a refusal. */
+    const val HEALTHY = "HEALTHY"
+
+    /** At least one row was set aside and the queue has not moved a batch since. */
+    const val QUARANTINED = "QUARANTINED"
+
+    const val STATE_KEY = "queue_state"
+    const val STREAK_KEY = "queue_quarantine_streak"
+    const val AT_KEY = "queue_quarantined_at"
+    const val RECEIPT_KEY = "queue_quarantine_receipt"
+
+    /**
+     * The transition one pass makes when it set [removed] rows aside.
+     *
+     * A pass that removed nothing changes nothing: the second isolation of the same rows
+     * finds them already on the shelf, and re-writing the state would turn a crash-recovery
+     * re-run into a second "quarantine happened" event. [receiptId] is null when the pass
+     * wrote no receipt (a receipt-only pass), and the previous one is kept rather than
+     * erased.
+     */
+    fun afterQuarantine(
+        previous: Health,
+        removed: Int,
+        now: Long,
+        receiptId: String?,
+    ): Health =
+        if (removed <= 0) {
+            previous
+        } else {
+            previous.copy(
+                state = QUARANTINED,
+                streak = previous.streak + 1,
+                lastQuarantinedAt = now,
+                lastReceipt = receiptId ?: previous.lastReceipt,
+            )
+        }
+
+    /**
+     * The transition a completed sync makes.
+     *
+     * The queue moving is the exit condition: a batch the server settled means the rows
+     * that were refused are no longer in front of the queue, so the streak restarts and
+     * the state reads healthy again. The letters on the shelf stay — evidence does not
+     * expire because the queue recovered.
+     */
+    fun afterSettled(previous: Health): Health = previous.copy(state = HEALTHY, streak = 0)
+
     fun letters(events: List<DeviceEvent>): List<Letter> =
         events.map { event ->
             Letter(
