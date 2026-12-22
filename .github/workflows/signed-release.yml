@@ -39,7 +39,7 @@ name: Signed release
 # The APK is uploaded as a workflow artifact and attached to a GitHub release
 # (draft by default) only after tools/build-release.sh has verified the signer against
 # the committed allowlist, the v3 scheme, non-debuggability, the DPC manifest, the
-# version order and the QR assets, and only then staged it for F-Droid ingestion. The
+# version order, and only then staged it for F-Droid ingestion; QR assets are generated below after the keystore is removed. The
 # release host's watcher publishes from that staging hand-off and nothing else, so a
 # build that fails a gate in this workflow is a build no pipeline publishes (R10-SC-02).
 
@@ -225,7 +225,7 @@ jobs:
 
       # The whole release path runs through tools/build-release.sh, which is where the
       # verification order lives: signer against the committed allowlist, one signer, v3,
-      # non-debuggable, DPC manifest, version order, QR assets, and only then the staging
+      # non-debuggable, DPC manifest, version order, and only then the staging
       # hand-off. Reproducing those checks here as a second implementation is how the two
       # drift; the one that stages is the one that must be the one that verifies
       # (R10-SC-02). PD_SKIP_VERSION_ORDER is set because this workflow already established
@@ -274,12 +274,59 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/signing"
 
+      # The QR generator is the only third-party Python that runs during a release, so it
+      # runs here after the keystore is deleted, from its own interpreter built from the
+      # hash-pinned lockfile, under `env -i` (R10-SC-01). The pinned signer comes from the
+      # committed allowlist, so an APK signed by any other key cannot produce a square.
+      - name: Generate Device Owner QR assets
+        run: |
+          if ! command -v uv >/dev/null 2>&1; then
+            echo "error: uv is required to build the QR generator's pinned interpreter" >&2
+            exit 1
+          fi
+          PROJECT_ROOT=$(pwd)
+          APK="$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.apk"
+          QR_BASE_URL=${PD_DEVICE_OWNER_QR_BASE_URL:-$PD_FDROID_REPO_URL}
+          QR_DOWNLOAD_URL="${QR_BASE_URL%/}/com.jeffers.phonediary_${PD_APK_CODE}.apk"
+          WANT=$(python3 -c 'import json; print(json.load(open("tools/signing-allowlist.json", encoding="utf-8"))["packages"]["com.jeffers.phonediary"])')
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner
+          QR_VENV=$(mktemp -d "${TMPDIR:-/tmp}/pd-qr-XXXXXX")
+          trap 'rm -rf "$QR_VENV"' EXIT
+          # The lockfile's own digest is pinned here as well as its contents being hash-checked by
+          # the installer: `--require-hashes` refuses a wheel the lock does not name, but it cannot
+          # notice the lock itself being edited to name one more. Updating qrcode means updating
+          # this line in the same commit, which is the review the change needs.
+          PD_QR_LOCK_SHA256=649cccaa159b38f3032a4d89f62ec54133ff6900259b61a4ed50d8b2831a4ff1
+          QR_LOCK_ACTUAL=$(sha256sum "$PROJECT_ROOT/tools/requirements-qr.lock" | cut -d' ' -f1)
+          if [[ "$QR_LOCK_ACTUAL" != "$PD_QR_LOCK_SHA256" ]]; then
+            echo "error: tools/requirements-qr.lock is not the pinned lockfile" >&2
+            echo "  expected $PD_QR_LOCK_SHA256" >&2
+            echo "  actual   $QR_LOCK_ACTUAL" >&2
+            echo "  refusing to install QR dependencies from a lockfile nobody reviewed" >&2
+            exit 1
+          fi
+          uv venv --quiet --python python3 "$QR_VENV/venv" >/dev/null
+          uv pip install --quiet --require-hashes --no-deps \
+            --python "$QR_VENV/venv/bin/python" \
+            -r "$PROJECT_ROOT/tools/requirements-qr.lock" >/dev/null
+          env -i \
+            PATH=/usr/bin:/bin \
+            PINNED_SIGNER_SHA256="$WANT" \
+            "$QR_VENV/venv/bin/python" "$PROJECT_ROOT/tools/generate_device_owner_qr.py" \
+            --apk "$APK" \
+            --apksigner "$APKSIGNER" \
+            --download-url "$QR_DOWNLOAD_URL" \
+            --output-dir "$PROJECT_ROOT/docs/assets/device-owner" \
+            --pinned-signer-sha256 "$WANT"
+          echo "verified: Device Owner QR assets regenerated for com.jeffers.phonediary version code $PD_APK_CODE"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-release-${{ env.PD_APK_CODE }}
           path: |
             ${{ env.PD_APK_DIR }}/*.apk
             ${{ env.PD_APK_DIR }}/*.sha256
+            docs/assets/device-owner/device-owner-provisioning*
           retention-days: 90
 
       - name: Publish the verified APK to a GitHub release
