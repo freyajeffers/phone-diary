@@ -774,8 +774,12 @@ a key the allowlist would drop is refused (`HELPLINE_EXCLUDED`), not quietly emp
 could be deleted, and it counted the other owners without a lock, so two owners demoting each
 other in the same instant could leave a household with none. It now covers `BEFORE UPDATE OR
 DELETE` and takes a transaction-scoped advisory lock keyed by the family — not a row lock on
-`families`, which would deadlock against the deletion cascade. A household's own removal is
-still allowed: by the time the cascade reaches the memberships the `families` row is gone.
+`families`, which would deadlock against the deletion cascade. It is also `ENABLE ALWAYS`,
+because under `session_replication_role = replica` the guard was skipped and the only owner
+could be demoted; and it now judges the household the row is *leaving*, so an `UPDATE` that
+moves the last owner to another family is refused like the removal it is. A household's own
+removal is still allowed: by the time the cascade reaches the memberships the `families` row
+is gone.
 
 **Retention.** `job_retention_v1` now also sweeps `context_snapshots` (7 days),
 `comms_metadata` (90 days, matching `usage_buckets`) and resolved alerts past 180 days.

@@ -734,11 +734,17 @@ phone alone decides whether a code is good.
   unconfigured means unavailable, never unencrypted.
 - **The seed is written once per enrollment, and the row remembers which key sealed it.**
   `device_breakglass_keys.key_fingerprint` is the device key in force when the seed was
-  registered, and a `BEFORE UPDATE` trigger — `ENABLE ALWAYS`, so a restore cannot rewrite
-  one either — refuses any update unless `rpc_register_breakglass_seed_v1` set the
-  transaction-local marker. Re-registering **under the same key** is a rotation and needs
-  both parents' keys once the household has two; a **different key** is a re-enrolment,
-  which is the only way a Keystore-wrapped seed can legitimately vanish, and may write once.
+  registered, and a `BEFORE UPDATE OR DELETE` trigger plus a `BEFORE TRUNCATE` trigger —
+  both `ENABLE ALWAYS`, so a restore cannot rewrite one either — refuse any change unless
+  `rpc_register_breakglass_seed_v1` set the transaction-local marker. Deleting the row and
+  inserting a fresh one was the cheapest rewrite of all, so the row is never deleted: a
+  seed is retired through `revoked_at`/`revoked_reason` (the audited
+  `rpc_revoke_breakglass_seed_v1`), which keeps the ciphertext and fingerprint for the
+  audit trail, is single-use and cannot be undone, and makes the derivation refuse. The
+  only delete that passes is a household purge. Re-registering **under the same key** is a
+  rotation and needs both parents' keys once the household has two; a **different key** is
+  a re-enrolment, which is the only way a Keystore-wrapped seed can legitimately vanish,
+  and may write once.
   Before this, a phone could silently replace the seed whenever it liked and every code a
   parent had written on paper stopped working — the exact opposite of what an out-of-band
   recovery code is for.
@@ -1019,7 +1025,11 @@ connection's `TimeZone` is not a canonical.
 (`pd_family_latched`), because two keys in one pocket and 2-of-2 are not the same control.
 Each parent is encouraged to hold two of their own (a hardware credential plus a printed
 Ed25519 card) so the loss of one device does not strand the household — but those two count
-as one holder.
+as one holder. The same rule is applied where an authorization is *spent*:
+`pd_take_two_of_two` does not trust `family_authorizations.state = 'approved'` (a column
+nothing constrains), it counts two distinct approver rows whose fingerprints are two
+distinct active custody keys of the household. A row set to `approved` by hand, one person
+holding two keys, or two rows carrying one key all fail to satisfy it.
 
 **Fail-closed on the browser side too.** Reading the custody listing is treated as
 "latched" when it fails: a database blip must not be the reason a required signature is
