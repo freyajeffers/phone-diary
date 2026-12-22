@@ -80,6 +80,42 @@ class AdminReceiptsTest {
         // wait is the only part of the callback this class controls, so it has to leave room
         // for the write and the return.
         assertTrue(AdminReceipts.FLUSH_TIMEOUT_MILLIS in 1..9_999)
+        assertTrue(UserSpaceAdminState.SYNC_TIMEOUT_MILLIS <= AdminReceipts.FLUSH_TIMEOUT_MILLIS)
+    }
+
+    /**
+     * The expedited sync runs under the pending result, off the main thread, one at a time.
+     *
+     * Three properties, each one a failure this card exists to prevent: a sync that blocks the
+     * receiver's main thread is an ANR rather than an upload; a pending result that is never
+     * finished keeps the process alive until the platform kills it; and two overlapping syncs
+     * of the same queue upload and trim the same batch twice.
+     */
+    @Test
+    fun `the flush runs under a pending result, off the main thread, and finishes it`() {
+        val source = mainSourceInAnyModule("java/com/jeffers/phonediary/admin/AdminReceipts.kt")
+        val receiver = mainSourceInAnyModule("java/com/jeffers/phonediary/admin/UserSpaceAdmin.kt")
+
+        assertTrue(
+            "the receiver must take a pending result before doing the work",
+            receiver.contains("goAsync()"),
+        )
+        assertTrue(
+            "the pending result is what keeps the process alive, so it is passed to the receipt",
+            receiver.contains("AdminReceipts.record(context, type, pending)"),
+        )
+        assertTrue(
+            "the pending result must be finished on every path",
+            source.contains("pending.finish()"),
+        )
+        assertTrue(
+            "the sync must not run on the main thread",
+            source.contains("CoroutineScope(SupervisorJob() + Dispatchers.IO)"),
+        )
+        assertTrue(
+            "one sync at a time is the sync gate's rule",
+            source.contains("UserSpaceAdminState.syncOnce("),
+        )
     }
 
     /**
