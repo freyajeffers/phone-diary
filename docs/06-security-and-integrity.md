@@ -1401,7 +1401,10 @@ source writes an unlabelled secret or a literal slot label), `DatabaseKeyVaultTe
 value re-sealed exactly once), `SneakernetFormatTest` (iteration band, both refusals),
 `SneakernetPolicyTest` (other device, no identity), `PreviousEnrollmentWipeTest` (a re-pair
 leaves zeroed blocks where the previous family's record was, an ordinary save does not pay for
-the erase). `./tools/check-android.sh` is the gate.
+the erase), `DeviceStoreEraseTest` (an erase overwrites before unlinking, a second erase is a
+no-op, a directory is refused, `clear()` removes all three copies and leaves other stores' files
+alone, a failed erase is not published over, a clear racing a save leaves a whole document or
+none, and the store works again afterwards). `./tools/check-android.sh` is the gate.
 ### 18.19 The remaining Round-12 P1/P2 Android sweep (KB-S0-4B2)
 
 The P0s above were the findings that turned a control off. This pass is the ones that

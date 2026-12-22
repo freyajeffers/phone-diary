@@ -303,7 +303,7 @@ class BackupServiceTest {
         assertTrue(wipe.contains("context.noBackupFilesDir"))
         assertTrue(wipe.contains("context.cacheDir"))
         assertTrue(wipe.contains("context.codeCacheDir"))
-        assertTrue(wipe.contains("DeviceKeyVault.destroy()"))
+        assertTrue(wipe.contains("check(DeviceKeyVault.destroy())"))
         assertTrue(wipe.contains("DiaryDatabase.wipe(context)"))
     }
 

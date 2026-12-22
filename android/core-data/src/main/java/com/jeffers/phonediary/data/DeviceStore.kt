@@ -2,6 +2,7 @@ package com.jeffers.phonediary.data
 
 import android.content.Context
 import android.util.Log
+import com.jeffers.phonediary.db.EraseResult
 import com.jeffers.phonediary.db.SecureErase
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.VaultDomains
@@ -821,7 +822,7 @@ class DeviceStore(
     }
 
     /**
-     * Destroys the pairing file rather than unlinking it.
+     * Destroys the pairing files rather than unlinking them.
      *
      * Every path that clears an enrollment is a path where the phone is being handed on,
      * re-paired or reset — unenroll, export, "start over", a new pairing over an old one. A
@@ -829,14 +830,38 @@ class DeviceStore(
      * ciphertext stay in the file's blocks for anything that can read a filesystem; [SecureErase]
      * overwrites them first. What it cannot promise is physical erasure on flash, which is why
      * the Keystore key is destroyed on the same paths (R12-A2-06).
+     *
+     * All three copies go under one lock, and a copy that cannot be erased is retried once
+     * before this fails: a partial clear would be the one state where the phone reports
+     * "not paired" while a previous household's wrapped session is still on disk. The
+     * in-memory identity is dropped whatever happens, so this process stops serving it.
+     *
+     * @throws IllegalStateException when a copy survived both attempts.
      */
     fun clear() {
-        AtomicFileStore.withLock(file) {
-            currentIdentity = null
-            SecureErase.erase(file)
-            SecureErase.erase(backupFile)
-            SecureErase.erase(recoveryFile)
-        }
+        val outcome =
+            AtomicFileStore.withLock(file) {
+                currentIdentity = null
+                listOf(file, backupFile, recoveryFile).map { copy ->
+                    copy to erasePersistently(copy)
+                }
+            }
+        val survivors = outcome.filter { (_, result) -> result != EraseResult.ERASED }.map { (copy, _) -> copy.name }
+        check(survivors.isEmpty()) { "could not erase the enrollment: $survivors" }
+    }
+
+    /**
+     * One erase, one retry, and the answer.
+     *
+     * A failed overwrite is usually a transient handle (a reader in another process, a
+     * filesystem that was busy); a second attempt costs a few milliseconds and turns the
+     * common case into a success. A file that is still there after that is a real failure.
+     */
+    private fun erasePersistently(copy: File): EraseResult {
+        val first = SecureErase.eraseChecked(copy)
+        if (first == EraseResult.ERASED) return first
+        Log.w(DEVICE_STORE_TAG, "retrying the erase of ${copy.name}")
+        return SecureErase.eraseChecked(copy)
     }
 
     fun isEnrolled(): Boolean = load() != null

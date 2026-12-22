@@ -259,10 +259,17 @@ object DeviceKeyVault {
         return generator.generateKey()
     }
 
-    /** Deletes the wrapping key. Any stored ciphertext becomes unreadable. */
-    fun destroy() {
+    /**
+     * Destroys the wrapping key: every ciphertext this app wrote becomes unreadable.
+     *
+     * The answer says whether the entry is really gone, because "erased" is a
+     * precondition, not a log line: a caller that proceeds on a Keystore that still holds
+     * the key has wiped files and kept access. A missing entry is success (the goal
+     * state), and a failure is reported rather than swallowed.
+     */
+    fun destroy(): Boolean =
         runCatching {
             KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
-        }
-    }
+        }.onFailure { Log.e(TAG, "could not destroy the device wrapping key", it) }
+            .isSuccess
 }

@@ -85,7 +85,10 @@ object PushEndpointStore {
 
     @Synchronized
     fun clear(context: Context) {
-        file(context).delete()
+        // Erased, not unlinked: the file holds a wrapped delivery capability, and a
+        // delete leaves the ciphertext in the blocks. @Synchronized is this store's lock,
+        // the same one save/load take, so no reader sees a half-erased file.
+        SecureErase.eraseChecked(file(context))
     }
 
     private fun migrateLegacyFile(context: Context) {

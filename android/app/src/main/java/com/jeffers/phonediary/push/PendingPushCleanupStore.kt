@@ -77,7 +77,10 @@ object PendingPushCleanupStore {
 
     @Synchronized
     fun clear(context: Context) {
-        file(context).delete()
+        // Erased, not unlinked: this file carries a previous enrollment (its wrapped key
+        // and family identity), and a delete leaves it in the blocks. @Synchronized is the
+        // lock the readers take, so no load can see a half-erased document.
+        SecureErase.eraseChecked(file(context))
     }
 
     private fun migrateLegacyFile(context: Context) {
