@@ -264,7 +264,13 @@ class BackupService(
         input: InputStream,
         authorization: RestoreGate.Authorization,
         clearExisting: Boolean = true,
-    ): Result = apply(verify(input.readBytes(), authorization), clearExisting)
+    ): Result {
+        // The cap is enforced while reading, not after: `readBytes()` grows an array to
+        // whatever the stream turns out to hold, so the size check in `verify` would run
+        // only once the oversized file was already in memory (R12-A2-03).
+        val bytes = BoundedRead.read(input, RestoreFlow.MAX_BACKUP_BYTES)
+        return apply(verify(bytes, authorization), clearExisting)
+    }
 
     /**
      * A payload that has been opened and checked, but not yet written anywhere.

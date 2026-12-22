@@ -2,6 +2,12 @@
 
 ### The release versionCode carries the build date again, with a daily counter
 - `versionCode` is `YYYYMMDDNN` (date + daily counter) by contract, but the signed-release workflow derived it as "published maximum plus one", so tonight's 0.35.0 shipped as a code dated December 16. `tools/fdroid_next_version_code.py` now computes today's date (in `PD_BUILD_TIMEZONE`, default Pacific) plus one above the highest counter already published for that date, and still refuses to go backwards when the clock is behind the published maximum. The workflow's GitHub-release check keeps the date and continues the counter instead of adding one to the raw maximum.
+### Restore and vault: the last two doors on the same two findings (KB-S0-4B1 remainder, t_89df627a)
+- **An unverified restore is refused at the gate, not only downstream.** `RestoreGate.consume` now refuses to hand out an `Authorization` when the server answers `backup_verified = false`, or omits the field (the default is false: fail closed). The refusal is `PersonFacing` and says the code is spent and nothing was changed, because by then it is. `BackupService.verify` keeps its own `require` as the second line.
+- **The streaming cap covers the second read path too.** `BackupService.importFrom(InputStream)` still called `readBytes()` before the size check; it now goes through `BoundedRead` like `restoreBackup` does, so an oversized stream is refused mid-read on both paths. A boundary test pins one byte past the cap, and a counting stream (endless on purpose) pins that the read stops just past the cap instead of consuming the stream.
+- **The AAD binding is proven, not just written.** `DeviceKeyVault` gained an `Aead` seam (production default: the Keystore key) so `AadBindingTest` can run the real rule against a real AES-GCM key on the JVM: per-domain round trip, eight distinct ciphertexts for one plaintext, a rewritten slot name still failing the tag, and a legacy value opening only under the empty label. The mutation was checked: decrypting with the wrong label makes two of the five fail.
+- Verified: focused `:app:testDebugUnitTest` for `backup.*` and `security.*` (20 classes, 141 tests, 0 failures) and the full Android gate `./tools/check-android.sh`.
+- Not verified: no on-device run (the Keystore half of the wrap needs a provisioned handset).
 
 ## [0.35.0] — 2026-12-22
 
