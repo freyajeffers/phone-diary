@@ -66,7 +66,7 @@ done
 # with LoadCredential= instead and the credential file is plaintext 0600: still a
 # credential in the service's tmpfs rather than its environment, but not sealed at rest.
 UNIT_TEMPLATE="$ROOT/deploy/systemd/pd-embed.service"
-if [ -e /var/lib/systemd/credential.secret ] || systemd-analyze has-tpm2 2>/dev/null | grep -q '^partial$\|^yes$'; then
+if [ -e /var/lib/systemd/credential.secret ] || systemd-creds has-tpm2 2>/dev/null | grep -q '^partial$\|^yes$'; then
   credential_directive=LoadCredentialEncrypted
 else
   credential_directive=LoadCredential
@@ -133,7 +133,8 @@ CRED="$CONF_DIR/embed.cred"
 if [ -e "$CRED" ]; then
   say "keeping the existing $CRED"
 elif [ "$mode" = dry-run ]; then
-  say "would create $CRED (mode 0600) for the 'embed-token' credential, sealed with systemd-creds"
+  say "would create $CRED (mode 0600) for the 'embed-token' credential"
+  [ "$credential_directive" = LoadCredentialEncrypted ] && say "  sealed with systemd-creds (this host can decrypt it)"
 else
   umask 077
   install -o root -g root -m 0600 /dev/null "$CRED"
@@ -143,10 +144,17 @@ fi
 run systemctl daemon-reload
 say
 say "next, as root:"
-say "  1. mint a token and seal it into the credential (never into embed.env):"
-say "       SUPABASE_JWT_SECRET=… node $LIB_DIR/ops/worker-token.mjs mint --role pd_embed_worker \\"
-say "         | systemd-creds encrypt --name=embed-token - $CONF_DIR/embed.cred"
-say "     (LoadCredentialEncrypted= is used instead of LoadCredential= when the file is sealed)"
+say "  1. mint a token and install it into the credential (never into embed.env):"
+if [ "$credential_directive" = LoadCredentialEncrypted ]; then
+  say "       SUPABASE_JWT_SECRET=… node $LIB_DIR/ops/worker-token.mjs mint --role pd_embed_worker \\"
+  say "         | systemd-creds encrypt --name=embed-token - $CONF_DIR/embed.cred"
+  say "     (this host has a credential key, so the unit reads it with LoadCredentialEncrypted=)"
+else
+  say "       SUPABASE_JWT_SECRET=… node $LIB_DIR/ops/worker-token.mjs mint --role pd_embed_worker \\"
+  say "         > $CONF_DIR/embed.cred"
+  say "     (no host credential key here: the unit reads PLAINTEXT with LoadCredential=,"
+  say "      so the file must be the raw token, not systemd-creds ciphertext)"
+fi
 say "  2. chown root:root $CRED && chmod 0600 $CRED"
 say "  3. systemctl enable --now pd-embed.timer"
 say "  4. journalctl -u pd-embed.service -n 20   # the first pass says what it embedded"
