@@ -469,7 +469,7 @@ if allocator_step is None:
 allocator_text = "\n".join(allocator_step)
 if "github-releases.json" not in allocator_text:
     raise SystemExit("the versionCode allocator must read the GitHub release assets as a monotonic source")
-match = re.search(r'match = re\.fullmatch\((r"[^"]*"), asset\.get\("name", ""\)\)', allocator_text)
+match = re.search(r'pattern = re\.compile\((r"[^"]*")\)', allocator_text)
 if match is None:
     raise SystemExit("the versionCode allocator must match APK asset names")
 try:
@@ -483,8 +483,14 @@ if not re.fullmatch(asset_pattern, "com.jeffers.phonediary_2026122201.apk"):
     )
 if not re.search(r"CANDIDATE=\$\(\(10#\$\{PD_PUBLISHED_VERSION_CODE\} \+ 1\)\)", allocator_text):
     raise SystemExit("the versionCode allocator must start one above the published maximum")
-if 'CANDIDATE_NAME="com.jeffers.phonediary_${CANDIDATE}.apk"' not in allocator_text:
-    raise SystemExit("the versionCode allocator must check the candidate APK name")
+# The candidate loop must test the code against the asset listing the Python
+# half writes, not grep the raw response: the API returns compact JSON
+# ('"name":"x"'), so a probe written for '"name": "x"' matched nothing and the
+# skip silently never fired even after the regex was fixed.
+if 'grep -Fxq "${CANDIDATE}" "$RUNNER_TEMP/github-asset-codes.txt"' not in allocator_text:
+    raise SystemExit("the versionCode allocator must skip codes listed as GitHub release assets")
+if "github-asset-codes.txt" not in allocator_text.split("grep -Fxq", 1)[0]:
+    raise SystemExit("the versionCode allocator must write the asset listing it tests against")
 
 print("CI config: PASS")
 PY

@@ -136,17 +136,25 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             -o "$RUNNER_TEMP/github-releases.json"
-          PD_GITHUB_VERSION_CODE=$(python3 - "$RUNNER_TEMP/github-releases.json" <<'PY'
+          PD_GITHUB_VERSION_CODE=$(python3 - "$RUNNER_TEMP/github-releases.json" "$RUNNER_TEMP/github-asset-codes.txt" <<'PY'
           import json
           import re
           import sys
 
+          # Asset *names* are listed once, as plain lines, for the candidate loop
+          # below: the API returns compact JSON, so a textual probe of the response
+          # body has to guess at whitespace (it did, and matched nothing).
+          pattern = re.compile(r"com\.jeffers\.phonediary_(\d+)\.apk")
           maximum = 0
+          codes = []
           for release in json.load(open(sys.argv[1], encoding="utf-8")):
               for asset in release.get("assets", []):
-                  match = re.fullmatch(r"com\.jeffers\.phonediary_(\d+)\.apk", asset.get("name", ""))
+                  match = pattern.fullmatch(asset.get("name", ""))
                   if match:
+                      codes.append(match.group(1))
                       maximum = max(maximum, int(match.group(1)))
+          with open(sys.argv[2], "w", encoding="utf-8") as listing:
+              listing.write("".join(f"{code}\n" for code in codes))
           print(maximum)
           PY
           )
@@ -177,10 +185,9 @@ jobs:
               echo "error: no build numbers remain after $CANDIDATE; the next day must be used" >&2
               exit 1
             fi
-            CANDIDATE_NAME="com.jeffers.phonediary_${CANDIDATE}.apk"
-            # A release asset is an object {"name": "..."}, so the quote after the
-            # colon is what tells an asset name from a mention in a release body.
-            if grep -Fq "\"name\": \"$CANDIDATE_NAME\"" "$RUNNER_TEMP/github-releases.json"; then
+            # The listing holds one asset code per line, so an exact line match
+            # cannot be fooled by a release body that mentions the file name.
+            if grep -Fxq "${CANDIDATE}" "$RUNNER_TEMP/github-asset-codes.txt"; then
               CANDIDATE=$((CANDIDATE + 1))
               continue
             fi
