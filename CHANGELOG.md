@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Local seeding no longer rewrites signing-key material
+- `tools/dev-seed.sh` re-registers the policy signing key by deriving its public half from `supabase/functions/.env.local`. Its upsert named `public_key_pem`, which `guard_signing_key_transition` correctly refuses (`IMMUTABLE_COLUMNS`), so every re-seed over an existing row failed and `tools/check-ux.sh` reported `could not seed the local portal fixtures`. The upsert now restores only status/retirement; key material is never edited in place.
+
 ### Self-service device recovery in the portal (t_a4ebbae1)
 - The phone page's recovery panel now asks the parent to pick the exact device from a radio list of the family's phones, each row naming the family, device id, model and nickname. The posted target is resolved against that family before the RPC sees it, and there is no field that accepts a typed recovery code, so recovery cannot be used as a second pairing path.
 - An issued code is shown beside the facts that identify its target (family, device, model, nickname), with its expiry as both a sentence and a `<time>`, and a progressive-enhancement countdown that fills a hidden slot; scripts off loses only the ticking.
