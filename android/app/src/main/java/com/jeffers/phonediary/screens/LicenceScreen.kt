@@ -26,10 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -54,7 +51,8 @@ internal const val LICENCE_NOTICE_ASSET = "NOTICE.txt"
 @Composable
 internal fun LicenceCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var open by remember { mutableStateOf(false) }
+    val licenceOpen = rememberDialogOpenState()
+    val open = licenceOpen.isOpen
     val notice by produceState<String?>(initialValue = null) {
         value = withContext(Dispatchers.IO) { readNoticeText(context) }
     }
@@ -66,11 +64,11 @@ internal fun LicenceCard(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(PhoneDiarySpacing.Sm))
         PdPrimaryButton(
             label = stringResource(R.string.licence_open),
-            onClick = { open = true },
+            onClick = { licenceOpen.show() },
         )
     }
     if (open) {
-        LicenceDialog(notice = notice, onDismiss = { open = false })
+        LicenceDialog(notice = notice, onDismiss = { licenceOpen.dismiss() })
     }
 }
 
