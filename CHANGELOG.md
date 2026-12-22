@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### The update cache is per channel and per version, and a redirected 200 is not an answer (KB-S0-4B2, R12-AN-04/05)
+- **The cache name carried a version, not an identity.** Scratch lived at `updates/<package>/<versionCode>/<sha prefix>.apk`, so an archive staged for one repository was reachable from any other the phone was ever pointed at, and nothing ever aged an archive out. The path is now `updates/<package>/<channel>/<versionCode>/` with the channel derived from the repository URL (`SelfUpdateChannel`), and the sweep deletes a partial after a day and an abandoned archive after a week under the same monitor the download holds.
+- **The download was only half under that monitor.** `clearStalePartialDownloads` took the cache lock and the copy into the cache took nothing, so the sweep could delete the source between the check and the write. The download now holds the lock across the copy and the promotion.
+- **A followed redirect was invisible to the verdict.** `SelfUpdateTransport.verdict` refused 3xx, but a client that followed a hop reports only the final `200`; the verdict now takes the number of hops and refuses any answer that was not the first one, and `openHttps` compares the final URL with the requested one before believing a status. `AttestationClient` opened its POST without the flag as well, and now does not follow redirects either.
+- **A mismatched download stayed on disk.** The size/digest check and the promotion are one operation in `SelfUpdateArchive.stageVerifiedArchive`, and a mismatch deletes the partial and the digest-named target rather than leaving either for a later read.
+- Tests: `DeviceOwnerAutoUpdateTest` (channel/version isolation, a channel that cannot escape the tree, a 302 refused, a 200 after 1–3 redirects refused, staging and three mismatch/oversize/staleness cases), `SelfUpdateCacheContractTest` (the download path is wired to the channel and the cache, both connections pin redirects off, and no main source opens a connection without doing so).
+
 ## [0.38.0] — 2026-12-22
 
 ### A dialog's window is checked before it is trusted, and its flag does not outlive the screen (KB-S0-4B2, R12-AN-02)
