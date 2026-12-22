@@ -14,6 +14,36 @@ object SyncProblem {
     /** The device row is gone, or this phone is no longer a member of the family. */
     const val DEVICE_UNKNOWN = "DEVICE_UNKNOWN"
 
+    /**
+     * The server answered, and the device this phone remembers is revoked.
+     *
+     * Deliberately not [DEVICE_UNKNOWN]: that one is a suspicion raised by any `PT403`,
+     * which a deleted family, a re-bound row and a stale session all produce. This one is
+     * a verified fact, returned only by the identity-verification RPC, and it is the one
+     * case where the server has confirmed the row still exists and was deliberately
+     * removed. The person holding the phone deserves to hear the difference.
+     */
+    const val DEVICE_REVOKED = "DEVICE_REVOKED"
+
+    /**
+     * The server confirmed this phone's row was reset from the family's page.
+     *
+     * A reset is the family's deliberate return-to-setup, not a fault, and it is not the
+     * same as being removed: the row is still there, and pairing again lands on it.
+     */
+    const val DEVICE_RESET = "DEVICE_RESET"
+
+    /**
+     * This phone's own enrollment record cannot be read.
+     *
+     * The third failure class, and the one that had no way to be said at all before: the
+     * setup screen was shown as though nothing had ever been stored, while a sealed copy
+     * (or a corrupt one) sat on disk. It is a local problem, so it is fixed locally --
+     * by a copy that still opens, or by pairing again -- and never by asking the server
+     * anything.
+     */
+    const val ENROLLMENT_UNREADABLE = "ENROLLMENT_UNREADABLE"
+
     /** The session expired and could not be refreshed; only pairing fixes it. */
     const val REAUTH_REQUIRED = "REAUTH_REQUIRED"
 
@@ -73,7 +103,12 @@ object SyncProblem {
 
     fun isBlocking(problem: String): Boolean {
         val constant = kind(problem)
-        return constant == DEVICE_UNKNOWN || constant == REAUTH_REQUIRED || constant == SESSION_UNUSABLE
+        return constant == DEVICE_UNKNOWN ||
+            constant == DEVICE_REVOKED ||
+            constant == DEVICE_RESET ||
+            constant == ENROLLMENT_UNREADABLE ||
+            constant == REAUTH_REQUIRED ||
+            constant == SESSION_UNUSABLE
     }
 
     /**
@@ -134,6 +169,27 @@ object SyncProblem {
                 "This phone is no longer registered with $family, so nothing new is " +
                     "being sent to them. What it has already recorded stays here. " +
                     "Pair it again to reconnect."
+            // The verified sibling of the line above. That one is what a refused call
+            // suggests; this one is what the server said when asked directly, so it can
+            // be stated as a fact and can name what the family did.
+            DEVICE_REVOKED ->
+                "$family has removed this phone from their family, so nothing new is " +
+                    "being sent to them. What it has already recorded stays here. " +
+                    "A parent can add it back by pairing it again."
+            // A reset is not a removal: the family kept the row and meant to start this
+            // phone over. Saying "removed" would be false, and saying nothing would leave
+            // the same setup screen the reset was supposed to explain.
+            DEVICE_RESET ->
+                "$family set this phone up again from their page, so it needs to be paired " +
+                    "once more. What it has already recorded stays here."
+            // Local, not server: the record on this phone could not be read. The diary
+            // itself is a separate store and is not what failed, so the sentence does not
+            // claim it is gone -- it says what was lost (the phone's own setup record)
+            // and what fixes it (pairing again, which adopts the same device row).
+            ENROLLMENT_UNREADABLE ->
+                "This phone's own setup record could not be read, so it cannot tell whether " +
+                    "it is still connected to $family. Its diary is a separate store and has " +
+                    "not been touched. Pairing it again reconnects it to the same phone entry."
             REAUTH_REQUIRED ->
                 "This phone's sign-in has expired, so it has stopped reporting to " +
                     "$family. Pair it again."
