@@ -79,16 +79,36 @@ class MainTest(unittest.TestCase):
     def test_prints_shell_assignments(self) -> None:
         code, out, _ = self.run_main(self.write(index_with([2026121611, 2026121516])))
         self.assertEqual(code, 0)
-        self.assertEqual(out.splitlines(), [
-            "PD_PUBLISHED_VERSION_CODE=2026121611",
-            "PD_NEXT_VERSION_CODE=2026121612",
-        ])
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "PD_PUBLISHED_VERSION_CODE=2026121611")
+        self.assertTrue(lines[1].startswith("PD_NEXT_VERSION_CODE="))
+        self.assertIn("PD_VERSION_DATE=", out)
+        self.assertIn("PD_VERSION_COUNTER=", out)
 
     def test_invalid_json_fails_closed(self) -> None:
         path = self.write([])
         path.write_text("{not json", encoding="utf-8")
         with self.assertRaises(SystemExit):
             self.run_main(path)
+
+
+class NextCodeTest(unittest.TestCase):
+    def test_a_new_day_starts_the_counter_at_one(self) -> None:
+        self.assertEqual(reader.next_code([2026121621], "20261222"), (2026122201, 1))
+
+    def test_the_same_day_continues_the_counter(self) -> None:
+        self.assertEqual(
+            reader.next_code([2026122201, 2026121621, 2026122202], "20261222"),
+            (2026122203, 3),
+        )
+
+    def test_a_clock_behind_the_published_max_stays_monotonic(self) -> None:
+        code, _ = reader.next_code([2026121621], "20261216")
+        self.assertGreater(code, 2026121621)
+
+    def test_a_full_day_fails_closed(self) -> None:
+        with self.assertRaises(SystemExit):
+            reader.next_code([2026122299], "20261222")
 
 
 if __name__ == "__main__":

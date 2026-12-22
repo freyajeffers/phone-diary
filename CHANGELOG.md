@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### The release versionCode carries the build date again, with a daily counter
+- `versionCode` is `YYYYMMDDNN` (date + daily counter) by contract, but the signed-release workflow derived it as "published maximum plus one", so tonight's 0.35.0 shipped as a code dated December 16. `tools/fdroid_next_version_code.py` now computes today's date (in `PD_BUILD_TIMEZONE`, default Pacific) plus one above the highest counter already published for that date, and still refuses to go backwards when the clock is behind the published maximum. The workflow's GitHub-release check keeps the date and continues the counter instead of adding one to the raw maximum.
+
 ## [0.35.0] — 2026-12-22
 
 ### The Round-12 P1/P2 sweep has one gate of its own (KB-S0-1B2, t_d653ff7a)

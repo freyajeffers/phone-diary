@@ -153,7 +153,10 @@ jobs:
           if [ "$PD_GITHUB_VERSION_CODE" -gt "$PD_PUBLISHED_VERSION_CODE" ]; then
             echo "GitHub releases are ahead of the F-Droid index: $PD_GITHUB_VERSION_CODE"
             PD_PUBLISHED_VERSION_CODE="$PD_GITHUB_VERSION_CODE"
-            PD_NEXT_VERSION_CODE=$((PD_GITHUB_VERSION_CODE + 1))
+            # Keep today's date and counter: continue the day's counter above a
+            # published maximum the index has not indexed yet.
+            eval "$(python3 tools/fdroid_next_version_code.py --code-only \
+              --published "$PD_GITHUB_VERSION_CODE" --date "$PD_VERSION_DATE")"
           fi
           test -n "$PD_PUBLISHED_VERSION_CODE" -a -n "$PD_NEXT_VERSION_CODE"
           {
