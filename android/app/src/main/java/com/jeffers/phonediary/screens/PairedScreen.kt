@@ -61,6 +61,7 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.DiaryExport
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
+import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.ScreenSnapshot
 import com.jeffers.phonediary.data.SyncProblem
@@ -158,6 +159,18 @@ fun PairedScreen(
         if (storageState == StorageState.CORRUPTED_OR_WIPED) {
             StorageHealthCard(state = storageState, onRepair = onPairAgain)
         }
+        // The queue's own state, drawn only while it is holding something back: rows the
+        // server refused are on the phone's dead-letter shelf and the family has a receipt.
+        // A card rather than a line in the receipt list because it is a state, not an event.
+        // Read once per composition of this screen: the shelf only changes during a sync,
+        // and every sync that changes it ends by re-reading the enrollment this screen
+        // already recomposes on.
+        val quarantineContext = LocalContext.current
+        val quarantineHealth =
+            remember(quarantineContext) {
+                runCatching { EventStore(quarantineContext).quarantineHealth() }.getOrNull()
+            }
+        if (quarantineHealth != null) QuarantineHealthCard(health = quarantineHealth)
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.
         SyncNowSection(onEnrollmentChanged = onCheckedIn)

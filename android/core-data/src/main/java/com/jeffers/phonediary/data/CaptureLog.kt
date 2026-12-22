@@ -172,6 +172,8 @@ class CaptureLog private constructor(
                 "POLICY_AUTO_ROLLBACK" to "automatic policy recoveries",
                 "POLICY_CHANGED" to "collection rules changed",
                 "POLICY_COSIGN_REJECTED" to "policies refused for missing parent approval",
+                "QUEUE_OVERFLOW" to "times the diary was too full to keep everything",
+                "QUEUE_QUARANTINED" to "entries the server would not take, kept on this phone",
             )
 
         /**
@@ -211,6 +213,8 @@ class CaptureLog private constructor(
                 "bedtimes the camera was off" to "bedtime the camera was off",
                 "mornings the camera came back" to "morning the camera came back",
                 "collection rules changed" to "collection rule changed",
+                "entries the server would not take, kept on this phone" to
+                    "entry the server would not take, kept on this phone",
             )
 
         /**
