@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### A phone that loses its way back keeps its identity (KB-S0-4A3 integration, t_c5ced757)
+- The enrollment/session fix is now one unit: the record survives a crash, a stale writer and a torn file; a sign-in that cannot be renewed is refused instead of stored; a rotation is renewed before expiry and persisted atomically; and a bounced phone is told which of the three causes it is.
+- Recovery and re-pair never trade identity for convenience. A corrupt record is recovered from its sealed copies (or reported as corrupt, never as a fresh install), `InstallId` and `device_id` are re-presented rather than re-created, and re-pairing is verify-first: the server must confirm the remembered `(install_id, device_id)` before any code is spent, and an answer naming a different device id is a failure, not a new enrollment.
+- A device the server reports revoked or reset is shown as that verified verdict; a merely refused call stays the unverified `DEVICE_UNKNOWN`. No path clears app data, uninstalls, or replaces or duplicates a server device row.
+- Verified on the integrated branch: the focused JVM matrix (92 tests across `DeviceStoreRecoveryTest`, `DeviceStoreTest`, `DeviceStoreTokensTest`, `PhoneDiaryApiTest`, `TokenRotationTest`, `DeviceRePairTest`, `UnusableSessionTest`, 0 failures), the full `tools/check-android.sh` gate (1870 app unit tests), and the pgTAP suite including `86` for the new verify RPC.
+
 ### Browser-dependent verifier checks find the installed Chromium
 - `tools/verify/browser_check.mjs` and `tools/verify/integration_run.py` pinned Playwright's `chromium-1259` path and fell back to `/snap/bin/chromium`. The installed build is `chromium-1260`, and the snap wrapper cannot write the profile directory it is handed, so it launches without a DevTools port: the browser acceptance check and the witness integration run failed while every other verifier test passed. Both tools now search the Playwright cache for the newest `chromium-<build>` and omit snap wrappers.
 
