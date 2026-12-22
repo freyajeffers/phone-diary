@@ -12,7 +12,7 @@
 #
 #   1. The keystore password is never in the ambient environment and never on a command
 #      line. `set -a; source` (what this used to do) leaves it in the environment of every
-#      child: the Gradle daemon that outlives the build, apksigner, the QR generator, any
+#      child: the Gradle daemon that outlives the build, apksigner, any
 #      shell hook. `keytool -storepass <value>` puts it in /proc/<pid>/cmdline, which is
 #      world-readable on a shared host. So the file is *parsed* rather than sourced, and
 #      the password reaches exactly two commands, each through `env` (R12-SC-06).
@@ -264,50 +264,6 @@ else
     exit 1
   fi
 fi
-
-# Keep the checked-in Device Owner QR assets bound to the exact release APK just built.
-# The F-Droid watcher publishes this versioned path after the build completes; deriving the
-# URL from the APK prevents the README QR from silently lagging behind a new release.
-QR_BASE_URL=${PD_DEVICE_OWNER_QR_BASE_URL:-https://fdroid.freyajeffers.rocks/repo}
-QR_DOWNLOAD_URL="${QR_BASE_URL%/}/${PACKAGE}_${VERSION_CODE}.apk"
-
-# The QR generator is the only third-party Python that runs during a release, so it runs
-# from its own interpreter built from the hash-pinned lockfile, under `env -i`: the process
-# that draws the square has no ambient signing secrets at all (R10-SC-01). The pinned signer
-# is passed explicitly, so a build signed by any other key cannot produce a square.
-if ! command -v uv >/dev/null 2>&1; then
-  echo "error: uv is required to build the QR generator's pinned interpreter" >&2
-  exit 1
-fi
-QR_VENV=$(mktemp -d "${TMPDIR:-/tmp}/pd-qr-XXXXXX")
-trap 'rm -rf "$QR_VENV"' EXIT
-# The lockfile's own digest is pinned here as well as its contents being hash-checked by
-# the installer: `--require-hashes` refuses a wheel the lock does not name, but it cannot
-# notice the lock itself being edited to name one more. Updating qrcode means updating
-# this line in the same commit, which is the review the change needs.
-PD_QR_LOCK_SHA256=649cccaa159b38f3032a4d89f62ec54133ff6900259b61a4ed50d8b2831a4ff1
-QR_LOCK_ACTUAL=$(sha256sum "$PROJECT_ROOT/tools/requirements-qr.lock" | cut -d' ' -f1)
-if [[ "$QR_LOCK_ACTUAL" != "$PD_QR_LOCK_SHA256" ]]; then
-  echo "error: tools/requirements-qr.lock is not the pinned lockfile" >&2
-  echo "  expected $PD_QR_LOCK_SHA256" >&2
-  echo "  actual   $QR_LOCK_ACTUAL" >&2
-  echo "  refusing to install QR dependencies from a lockfile nobody reviewed" >&2
-  exit 1
-fi
-uv venv --quiet --python python3 "$QR_VENV/venv" >/dev/null
-uv pip install --quiet --require-hashes --no-deps \
-  --python "$QR_VENV/venv/bin/python" \
-  -r "$PROJECT_ROOT/tools/requirements-qr.lock" >/dev/null
-env -i \
-  PATH=/usr/bin:/bin \
-  PINNED_SIGNER_SHA256="$WANT" \
-  "$QR_VENV/venv/bin/python" "$PROJECT_ROOT/tools/generate_device_owner_qr.py" \
-  --apk "$APK" \
-  --download-url "$QR_DOWNLOAD_URL" \
-  --output-dir "$PROJECT_ROOT/docs/assets/device-owner" \
-  --pinned-signer-sha256 "$WANT"
-
-echo "verified: Device Owner QR assets regenerated for $PACKAGE version code $VERSION_CODE"
 
 # Hand the artifact to the watcher. Staging is the only directory it watches, and this is
 # the only writer: the provenance file says what was checked, and the watcher re-derives

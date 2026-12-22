@@ -23,23 +23,28 @@ SPEC.loader.exec_module(AUDIT)
 class ReleaseAuditTest(unittest.TestCase):
     def setUp(self) -> None:
         self.text = AUDIT.SCRIPT.read_text(encoding="utf-8")
+        self.qr_text = AUDIT.QR_WORKFLOW.read_text(encoding="utf-8")
 
     def test_the_release_script_keeps_every_rule(self) -> None:
         self.assertEqual([], AUDIT.audit(self.text))
 
+    def test_the_signed_release_workflow_keeps_every_qr_rule(self) -> None:
+        self.assertEqual([], AUDIT.audit(self.qr_text, AUDIT.QR_RULES))
+
     def test_every_rule_can_fail(self) -> None:
-        for rule in AUDIT.RULES:
-            with self.subTest(rule=rule.name):
-                broken = rule.break_it(self.text)
-                self.assertNotEqual(
-                    broken, self.text, f"{rule.name}: its mutation changed nothing"
-                )
-                problems = rule.problems(broken)
-                self.assertTrue(
-                    problems,
-                    f"{rule.name}: the rule did not notice its own mutation",
-                )
-                self.assertTrue(all(p.startswith(rule.name) for p in problems))
+        for target_text, rules in ((self.text, AUDIT.RULES), (self.qr_text, AUDIT.QR_RULES)):
+            for rule in rules:
+                with self.subTest(rule=rule.name):
+                    broken = rule.break_it(target_text)
+                    self.assertNotEqual(
+                        broken, target_text, f"{rule.name}: its mutation changed nothing"
+                    )
+                    problems = rule.problems(broken)
+                    self.assertTrue(
+                        problems,
+                        f"{rule.name}: the rule did not notice its own mutation",
+                    )
+                    self.assertTrue(all(p.startswith(rule.name) for p in problems))
 
     def test_prose_is_not_code(self) -> None:
         """A comment that names a bad pattern must not trip the rule about it."""

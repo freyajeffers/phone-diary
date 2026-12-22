@@ -7,7 +7,7 @@
 # driven over a good lock and a tampered one.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SCRIPT="$ROOT/tools/build-release.sh"
+SCRIPT="$ROOT/.github/workflows/signed-release.yml"
 LOCK="$ROOT/tools/requirements-qr.lock"
 
 work=$(mktemp -d)
@@ -15,7 +15,7 @@ trap 'rm -rf "$work"' EXIT
 
 # The pinned digest in the script and the lockfile on disk must agree: a stale constant is
 # a guard that always fails, which someone then deletes.
-recorded=$(sed -n 's/^PD_QR_LOCK_SHA256=//p' "$SCRIPT" | head -1)
+recorded=$(sed -n 's/^[[:space:]]*PD_QR_LOCK_SHA256=//p' "$SCRIPT" | head -1)
 actual=$(sha256sum "$LOCK" | cut -d' ' -f1)
 [[ "$recorded" == "$actual" ]] || {
   echo "PD_QR_LOCK_SHA256 is stale: $recorded != $actual" >&2
@@ -23,7 +23,7 @@ actual=$(sha256sum "$LOCK" | cut -d' ' -f1)
 }
 
 # The guard as it is written in the script (from the constant to the closing `fi`).
-guard=$(sed -n '/^PD_QR_LOCK_SHA256=/,/^fi$/p' "$SCRIPT")
+guard=$(sed -n '/^[[:space:]]*PD_QR_LOCK_SHA256=/,/^[[:space:]]*fi$/p' "$SCRIPT")
 [[ "$guard" == *"sha256sum"* && "$guard" == *"exit 1"* ]] || {
   echo "could not extract the lockfile guard from $SCRIPT" >&2
   exit 1

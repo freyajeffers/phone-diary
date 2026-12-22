@@ -13,7 +13,7 @@ phone's unit tests read is ``contracts/zerotouch-bundle.json``.
 
 Requires the third-party ``qrcode`` package, installed from the hash-pinned lockfile
 ``tools/requirements-qr.lock`` (R10-SC-01) into a throwaway interpreter.  A
-reproducible invocation is what ``tools/build-release.sh`` does:
+reproducible invocation is what ``.github/workflows/signed-release.yml`` does:
 
     uv venv .qr-venv
     uv pip install --require-hashes --no-deps -r tools/requirements-qr.lock

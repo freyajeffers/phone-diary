@@ -25,6 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "build-release.sh"
+QR_WORKFLOW = ROOT / ".github" / "workflows" / "signed-release.yml"
 # The signer parse exists in three places, and all three read the same `apksigner` output:
 # the release script (does this artifact carry the right key), the published-check (does the
 # repository serve that artifact) and the watcher (may this artifact be indexed at all). A
@@ -277,23 +278,34 @@ RULES: list[Rule] = [
          _password_not_in_argv, _break_password_argv),
     Rule("password-scoped", "the password is in gradle's environment and nothing else",
          _password_scoped_to_gradle, _break_password_scoping),
-    Rule("qr-isolated", "the QR generator runs pinned with no ambient secrets",
-         _qr_runs_isolated, _break_qr_isolation),
     Rule("staged", "publication happens through a verified staging directory",
          _publishes_only_from_staging, _break_staging),
     Rule("rejections-move", "a rejected artifact leaves the build directory",
          _every_rejection_moves_the_apk, _break_rejection),
     Rule("signer-by-scheme", "the signer is read from a scheme-labelled line",
          _reads_signer_by_scheme, _break_signer_label),
+]
+
+QR_RULES: list[Rule] = [
+    Rule("qr-isolated", "the QR generator runs pinned with no ambient secrets",
+         _qr_runs_isolated, _break_qr_isolation),
     Rule("hash-pinned-qr", "the QR lockfile is hash-pinned and its own digest is pinned",
          _hash_pinned_qr, _break_qr_lock),
 ]
 
 
-def audit(text: str) -> list[str]:
+def audit(text: str, rules: list[Rule] = RULES) -> list[str]:
     problems: list[str] = []
-    for rule in RULES:
+    for rule in rules:
         problems.extend(rule.problems(text))
+    return problems
+
+
+def audit_qr_workflow(path: Path = QR_WORKFLOW) -> list[str]:
+    """The QR isolation and lockfile-pin rules over signed-release.yml."""
+    problems: list[str] = []
+    for problem in audit(path.read_text(encoding="utf-8"), QR_RULES):
+        problems.append(f"{path.relative_to(ROOT)}: {problem}")
     return problems
 
 
@@ -311,13 +323,14 @@ def main(argv: list[str]) -> int:
     path = Path(argv[1]) if len(argv) > 1 else SCRIPT
     problems = audit(path.read_text(encoding="utf-8"))
     if len(argv) <= 1:
+        problems.extend(audit_qr_workflow())
         problems.extend(audit_signer_files())
     for problem in problems:
         print(f"FAIL {problem}", file=sys.stderr)
     if not problems:
         print(
-            f"release script audit: PASS ({path.name} + {len(SIGNER_TARGETS)} signer "
-            f"parsers, {len(RULES)} rules)"
+            f"release script audit: PASS ({path.name} + {QR_WORKFLOW.name} + "
+            f"{len(SIGNER_TARGETS)} signer parsers, {len(RULES) + len(QR_RULES)} rules)"
         )
     return 1 if problems else 0
 
