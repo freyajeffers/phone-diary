@@ -150,6 +150,10 @@ internal object DeviceStoreDomains {
     const val REFRESH_TOKEN: String = VaultDomains.REFRESH_TOKEN
 }
 
+// One mutation per stored field, by design: a whole-document save would undo a concurrent
+// rotation, so each field has its own read-modify-write. The count is the design, not a
+// tangle to split up.
+@Suppress("TooManyFunctions")
 class DeviceStore(
     context: Context,
     private val wrapSecret: (ByteArray, String) -> String = DeviceKeyVault::seal,
@@ -640,6 +644,69 @@ class DeviceStore(
             )
         }
     }
+
+    /**
+     * Applies a parent-authorized recovery to the stored record: the server named the
+     * same device and family back, and only the session and key material are new.
+     *
+     * Not a [save]. `save` is authoritative and replaces the whole document with the
+     * caller's snapshot, which for a recovery would undo anything written while the
+     * consume call was in flight (a rotated session, a sync mark) and would rewrite the
+     * cached policy revision from a value the caller read before it. This is a
+     * read-modify-write of exactly the fields the recovery RPC changes on its side:
+     * the session, the signing key, the name, and the cleared sync problem.
+     *
+     * @return the stored record, or null when there is nothing to recover on this phone
+     *   (no enrollment), or when the server's answer names a different device or family
+     *   than the one stored. That last case is refused rather than written: a recovery
+     *   must never move this phone's local data under another device's identity.
+     */
+    fun applyRecovery(
+        deviceId: String,
+        familyId: String,
+        familyName: String,
+        deviceName: String,
+        keyFingerprint: String,
+        publicKeyPem: String,
+        hardwareKeyAlias: String,
+        accessToken: String,
+        refreshToken: String?,
+        expiresAt: Long,
+    ): Enrollment? =
+        AtomicFileStore.withLock(file) {
+            val current = loadLocked() ?: return@withLock null
+            if (current.deviceId != deviceId || current.familyId != familyId) {
+                Log.w(
+                    DEVICE_STORE_TAG,
+                    "refusing a recovery for a different device or family than the stored enrollment",
+                )
+                return@withLock null
+            }
+            val recovered =
+                current.copy(
+                    familyName = familyName.ifBlank { current.familyName },
+                    deviceName = deviceName,
+                    keyFingerprint = keyFingerprint,
+                    publicKeyPem = publicKeyPem,
+                    hardwareKeyAlias = hardwareKeyAlias,
+                    wrappedPrivateKey = "",
+                    privateKeyPkcs8Base64 = null,
+                    accessToken = accessToken,
+                    refreshToken = refreshToken?.takeIf { it.isNotBlank() } ?: current.refreshToken,
+                    expiresAtEpochSeconds = expiresAt,
+                    syncProblem = "",
+                    syncProblemAtEpochMillis = 0,
+                )
+            // The session is being replaced, so it must be one that can be renewed; the
+            // same refusal as savePaired, for the same reason.
+            recovered.toSession().unusableException()?.let { unusable -> throw unusable }
+            val generation = saveLocked(recovered, base = current.generation)
+            if (generation == null) {
+                Log.w(DEVICE_STORE_TAG, "the enrollment changed during recovery; nothing was written")
+                return@withLock null
+            }
+            loadLocked()
+        }
 
     /**
      * Writes the graduation date the first time, and refuses every later attempt.

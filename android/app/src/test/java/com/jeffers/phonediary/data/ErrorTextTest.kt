@@ -108,4 +108,51 @@ class ErrorTextTest {
         val platform = RuntimeException("open failed: ENOENT (No such file or directory)")
         assertEquals(ErrorText.forImport(platform), ErrorText.forRestore(platform))
     }
+
+    // ------------------------------------------------------------ recovery codes
+
+    /**
+     * Each refusal the server can send for a recovery code has its own sentence, and none
+     * of them tells the parent to remove the device: that would destroy the continuity the
+     * code exists to restore.
+     */
+    @Test
+    fun `every recovery refusal has its own sentence`() {
+        val sentences = RecoveryRefusal.entries.map { ErrorText.forRecovery(it) }
+        assertEquals(
+            "each refusal needs text of its own",
+            RecoveryRefusal.entries.size,
+            sentences.toSet().size,
+        )
+        assertTrue("a sentence must explain, not label", sentences.all { it.length > 25 })
+        for (text in sentences) {
+            assertFalse("$text leaked a server token", text.contains("install_id") || text.contains("CROSS_FAMILY"))
+            assertFalse("$text must not suggest removing the device", text.contains("remove the device"))
+        }
+    }
+
+    @Test
+    fun `a recovery refusal says what to do, per cause`() {
+        assertTrue(ErrorText.forRecovery(RecoveryRefusal.EXPIRED).contains("expired"))
+        assertTrue(ErrorText.forRecovery(RecoveryRefusal.REVOKED_OR_SUPERSEDED).contains("replaced"))
+        assertTrue(ErrorText.forRecovery(RecoveryRefusal.CONSUMED).contains("already been used"))
+        assertTrue(
+            ErrorText.forRecovery(RecoveryRefusal.INSTALL_ID_NOT_THIS_DEVICE).contains("different phone"),
+        )
+        assertTrue(ErrorText.forRecovery(RecoveryRefusal.INSTALL_ID_MISMATCH).contains("install record"))
+    }
+
+    @Test
+    fun `a typed refusal arrives as its own sentence through the failure`() {
+        assertEquals(
+            ErrorText.forRecovery(RecoveryRefusal.EXPIRED),
+            ErrorText.forRecovery(RecoveryRefused(RecoveryRefusal.EXPIRED)),
+        )
+    }
+
+    @Test
+    fun `a transport failure on recovery still says something`() {
+        assertTrue(ErrorText.forRecovery(null).isNotBlank())
+        assertTrue(ErrorText.forRecovery(IllegalStateException("boom")).isNotBlank())
+    }
 }

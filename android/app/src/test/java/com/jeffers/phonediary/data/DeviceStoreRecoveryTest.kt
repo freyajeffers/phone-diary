@@ -330,4 +330,166 @@ class DeviceStoreRecoveryTest {
             kotlinx.serialization.json.Json
                 .decodeFromString(Enrollment.serializer(), readText())
         }.getOrNull()
+
+    // --------------------------------------------- (4) a parent-authorized recovery
+
+    /**
+     * Recovery is continuity: the device row, the family, the cached policy revision and
+     * everything else in the record stay, and only the session and key material change.
+     */
+    @Test
+    fun `a recovery keeps the device identity and local state and re-binds the session`() {
+        val store = store()
+        store.save(
+            enrollment().copy(
+                policyRevision = 7,
+                graduationAt = "2028-06-01",
+                lastSyncAtEpochMillis = 1_234,
+            ),
+        )
+
+        val recovered =
+            store.applyRecovery(
+                deviceId = "device-1",
+                familyId = "family-1",
+                familyName = "The Jeffers",
+                deviceName = "Recovered phone",
+                keyFingerprint = "recovered-fingerprint",
+                publicKeyPem = "recovered-public-key",
+                hardwareKeyAlias = "pd_device_recovered",
+                accessToken = "recovered-access",
+                refreshToken = "recovered-refresh",
+                expiresAt = 7_000,
+            )
+
+        assertNotNull("a matching recovery must be applied", recovered)
+        val after = store.load()!!
+        assertEquals("the device row must survive", "device-1", after.deviceId)
+        assertEquals("the family must survive", "family-1", after.familyId)
+        assertEquals("the cached policy revision must survive", 7, after.policyRevision)
+        assertEquals("the graduation latch must survive", "2028-06-01", after.graduationAt)
+        assertEquals("the last sync mark must survive", 1_234, after.lastSyncAtEpochMillis)
+        assertEquals("the key is re-bound", "recovered-fingerprint", after.keyFingerprint)
+        assertEquals("pd_device_recovered", after.hardwareKeyAlias)
+        assertEquals("the session is re-bound", "recovered-access", after.accessToken)
+        assertEquals("recovered-refresh", after.refreshToken)
+        assertEquals(7_000L, after.expiresAtEpochSeconds)
+        assertEquals("the name is what the parent's code named", "Recovered phone", after.deviceName)
+    }
+
+    @Test
+    fun `a recovery clears a stale sync problem, because the session it named is gone`() {
+        val store = store()
+        store.save(enrollment())
+        store.markSyncProblem("REAUTH_REQUIRED", epochMillis = 5)
+
+        store.applyRecovery(
+            deviceId = "device-1",
+            familyId = "family-1",
+            familyName = "The Jeffers",
+            deviceName = "Phone",
+            keyFingerprint = "fp",
+            publicKeyPem = "pem",
+            hardwareKeyAlias = "pd_device_1",
+            accessToken = "access",
+            refreshToken = "refresh",
+            expiresAt = 1,
+        )
+
+        assertEquals("", store.load()!!.syncProblem)
+    }
+
+    /**
+     * The server's answer is the code's target, and the phone's record is the phone's.
+     * When they disagree, nothing is written: a recovery that adopted the answer would
+     * move this phone's diary under another device's identity.
+     */
+    @Test
+    fun `a recovery naming another device or family is refused and changes nothing`() {
+        val store = store()
+        store.save(enrollment())
+        val before = file.readText()
+
+        val otherDevice =
+            store.applyRecovery(
+                deviceId = "device-other",
+                familyId = "family-1",
+                familyName = "The Jeffers",
+                deviceName = "Phone",
+                keyFingerprint = "fp",
+                publicKeyPem = "pem",
+                hardwareKeyAlias = "pd_device_1",
+                accessToken = "access",
+                refreshToken = "refresh",
+                expiresAt = 1,
+            )
+        val otherFamily =
+            store.applyRecovery(
+                deviceId = "device-1",
+                familyId = "family-other",
+                familyName = "Another family",
+                deviceName = "Phone",
+                keyFingerprint = "fp",
+                publicKeyPem = "pem",
+                hardwareKeyAlias = "pd_device_1",
+                accessToken = "access",
+                refreshToken = "refresh",
+                expiresAt = 1,
+            )
+
+        assertNull("a cross-device answer must be refused", otherDevice)
+        assertNull("a cross-family answer must be refused", otherFamily)
+        assertEquals("a refused recovery must not write", before, file.readText())
+        assertEquals("device-1", store.load()!!.deviceId)
+    }
+
+    @Test
+    fun `a recovery with an unrenewable session is refused before anything is written`() {
+        val store = store()
+        // A stored record with no refresh token: nothing could renew the session recovery
+        // would replace it with.
+        store.save(enrollment().copy(refreshToken = null))
+        val before = file.readText()
+
+        val failed =
+            runCatching {
+                store.applyRecovery(
+                    deviceId = "device-1",
+                    familyId = "family-1",
+                    familyName = "The Jeffers",
+                    deviceName = "Phone",
+                    keyFingerprint = "fp",
+                    publicKeyPem = "pem",
+                    hardwareKeyAlias = "pd_device_1",
+                    accessToken = "access-only",
+                    refreshToken = null,
+                    expiresAt = 1,
+                )
+            }
+
+        assertTrue("a session that cannot be renewed must be refused", failed.isFailure)
+        assertEquals("nothing may be written", before, file.readText())
+    }
+
+    @Test
+    fun `a recovery with no stored enrollment writes nothing`() {
+        val store = store()
+
+        val recovered =
+            store.applyRecovery(
+                deviceId = "device-1",
+                familyId = "family-1",
+                familyName = "The Jeffers",
+                deviceName = "Phone",
+                keyFingerprint = "fp",
+                publicKeyPem = "pem",
+                hardwareKeyAlias = "pd_device_1",
+                accessToken = "access",
+                refreshToken = "refresh",
+                expiresAt = 1,
+            )
+
+        assertNull("there is nothing to recover in place", recovered)
+        assertFalse("no file may be created", file.exists())
+    }
 }

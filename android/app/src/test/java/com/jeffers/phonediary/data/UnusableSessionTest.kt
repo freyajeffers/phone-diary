@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.data
 
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.mainSourceInAnyModule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -142,7 +143,23 @@ class UnusableSessionTest {
             0,
             Regex("DeviceStore\\(context\\)\\.save\\(").findAll(pairing).count(),
         )
-        assertEquals(2, Regex("DeviceStore\\(context\\)\\.savePaired\\(").findAll(pairing).count())
+        assertEquals(
+            "pairing saves its enrollment through the guard",
+            1,
+            Regex("DeviceStore\\(context\\)\\.savePaired\\(").findAll(pairing).count(),
+        )
+
+        // Recovery writes from its own decision object, and only through guarded writers:
+        // savePaired for a phone with nothing stored, applyRecovery for the ordinary case
+        // (both refuse a session that cannot be renewed). Never the plain whole-document save.
+        val attempt = mainSourceInAnyModule("java/com/jeffers/phonediary/data/RecoveryAttempt.kt")
+        assertEquals(
+            "recovery must never write the plain whole-document save",
+            0,
+            Regex("store\\.save\\(").findAll(attempt).count(),
+        )
+        assertTrue("recovery saves a first record through the guard", attempt.contains("store.savePaired("))
+        assertTrue("and re-binds an existing one in place", attempt.contains("store.applyRecovery("))
 
         val screen = mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt")
         assertTrue(
