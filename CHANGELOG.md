@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.35.0] — 2026-12-22
+
 ### The Round-12 P1/P2 sweep has one gate of its own (KB-S0-1B2, t_d653ff7a)
 - `supabase/tests/63e_s0_1b2_r12_p1p2.sql` is the sweep's self-contained suite: one fixture (two households, an owner, a second parent, a viewer, a child phone and a revoked phone), 91 assertions and a rollback. It covers every finding the sibling cards implemented, one section each: viewer RLS on summaries/context/alerts/ledger plus the sensor vocabulary and its grant boundary (`R12-PG-05`); timezone existence, UTC fallback, exact conversion parity, normalisation on write and a raw-cast scan (`R12-PG-06`); battery suppression, same-band coalescing versus a transition, and the burst window counting the archive (`R12-PG-08`); break-glass write-once against update/delete/truncate, re-enrolment, revocation (`R12-PG-09`); the meta allowlist and helpline refusal (`R12-PG-10`); last-owner delete/demote/move/ replica bypass and a 2-of-2 authorization that needs two people and two active custody keys (`R12-PG-11`); forged server provenance, an unverified hardware badge, consent provenance and the UUID existence answer (`R12-PG-12`); and the standing `search_path` invariants.
 - It shares no ids with the sibling suites (`63f`–`63j`): every UUID is its own `d…` fixture, so the files can run in any order.
