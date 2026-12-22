@@ -174,6 +174,62 @@ class RestoreBoundsTest {
     }
 
     @Test
+    fun `one byte past the cap is refused, and the refusal is the size's`() {
+        val cap = 4_096
+
+        try {
+            BoundedRead.read(ByteArrayInputStream(ByteArray(cap + 1)), cap)
+            fail("one byte over the cap must be refused")
+        } catch (expected: BoundedRead.TooLarge) {
+            assertEquals("That file is larger than a phone backup can be.", expected.message)
+        }
+    }
+
+    /**
+     * A stream that reports how much of it was consumed, and never ends on its own.
+     *
+     * `ByteArrayInputStream.available()` is a stubbed default under this gate, so the "not
+     * drained" claim has to be made by counting reads instead of asking the stream how much is
+     * left. Endless on purpose: a reader that trusts the stream's length hangs here rather than
+     * quietly succeeding, and one that enforces the cap stops after cap + one chunk.
+     */
+    private class EndlessStream : java.io.InputStream() {
+        var consumed = 0
+            private set
+
+        override fun read(): Int {
+            consumed++
+            return 0
+        }
+
+        override fun read(
+            b: ByteArray,
+            off: Int,
+            len: Int,
+        ): Int {
+            consumed += len
+            return len
+        }
+    }
+
+    @Test
+    fun `an import reads its stream through the cap rather than into memory`() {
+        // The path that takes an Authorization directly: `readBytes()` here would consume the
+        // whole stream before `verify` ever saw the size (R12-A2-03).
+        val endless = EndlessStream()
+
+        try {
+            BackupService(context).importFrom(endless, authorization(verified = true), clearExisting = false)
+            fail("an oversized stream must not be imported")
+        } catch (expected: BoundedRead.TooLarge) {
+            assertTrue(
+                "the read must stop just past the cap, not at the end of the stream: consumed ${endless.consumed}",
+                endless.consumed <= RestoreFlow.MAX_BACKUP_BYTES + BoundedRead.CHUNK_BYTES,
+            )
+        }
+    }
+
+    @Test
     fun `a payload that fails verification is refused in a sentence a person can read`() {
         // RestoreFlow wraps whatever verify throws, and the sentence it produces is what the
         // screen shows: both new refusals must arrive as that, not as a swallowed exception.
