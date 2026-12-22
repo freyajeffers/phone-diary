@@ -626,7 +626,13 @@ private suspend fun uploadAndApply(
         // envelope held one blocked or already-stored event: every pass re-sent the same
         // events, the server discarded them again, and the queue never moved.
         val settlement = QueueAdvance.settled(queued, pending.size, result)
-        if (settlement.removable > 0) events.removeFirst(settlement.removable)
+        if (settlement.removable > 0) {
+            events.removeFirst(settlement.removable)
+            // The queue moved, which is the exit from QUEUE_QUARANTINED: the rows that were
+            // refused are no longer in front of it. The dead letters themselves stay on the
+            // shelf -- recovery ends the state, not the evidence (R12-A1-05).
+            events.settled()
+        }
         if (pending.isNotEmpty()) {
             Log.i(
                 "PD_SYNC",
