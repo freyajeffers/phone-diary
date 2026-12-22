@@ -707,14 +707,18 @@ class PhoneDiaryApi(
                     }
                 }
             } catch (e: ApiException) {
-                // The auth endpoint refused the refresh token itself (revoked family,
-                // expired, already used outside the grace window) or the network failed.
-                // Anything the server actually decided is a refusal of the token, reported
-                // as AUTH_REFRESH_FAILED so it cannot be mistaken for a plain 401 a retry
-                // might fix (GoTrue answers a spent token with 400 invalid_grant). Only a
-                // transport failure and a rate limit stay retryable as they are.
+                // A transport rejection is the network's, not the token's: the body was
+                // too large or not JSON, so nothing was learned about the refresh token.
+                // Only a server decision (any error but UNKNOWN/RATE_LIMITED/oversized)
+                // is a refusal of the token, reported as AUTH_REFRESH_FAILED so it cannot
+                // be mistaken for a plain 401 a retry might fix (GoTrue answers a spent
+                // token with 400 invalid_grant).
+                val transport =
+                    e.error == ApiError.UNKNOWN ||
+                        e.error == ApiError.RATE_LIMITED ||
+                        e.error == ApiError.PAYLOAD_TOO_LARGE
                 val refused =
-                    if (e.error != ApiError.UNKNOWN && e.error != ApiError.RATE_LIMITED) {
+                    if (!transport) {
                         ApiException(
                             ApiError.AUTH_REFRESH_FAILED,
                             "the refresh token was refused: ${e.message}",

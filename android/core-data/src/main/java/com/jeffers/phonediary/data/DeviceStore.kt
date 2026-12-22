@@ -403,6 +403,33 @@ class DeviceStore(
     }
 
     /**
+     * Writes [enrollment] as the authoritative next generation, even if another
+     * writer advanced the stored generation meanwhile.
+     *
+     * [save] refuses an older-generation snapshot so a stale writer cannot undo
+     * newer changes. That is right for snapshots but wrong for a binding the
+     * server has just confirmed: if a background refresh wrote the enrollment
+     * while pairing was in flight, [save] would silently keep the old session on
+     * disk while the caller reports success. This is the one place that must win,
+     * so it takes the lock, keeps the disk's generation monotonic and writes the
+     * caller's fields.
+     *
+     * @throws ApiException with [ApiError.AUTH_SESSION_UNUSABLE] when the session is incomplete.
+     */
+    fun replaceEnrollmentAuthoritatively(enrollment: Enrollment) {
+        enrollment.toSession().unusableException()?.let { unusable ->
+            Log.e(
+                DEVICE_STORE_TAG,
+                "refusing to persist an enrollment whose session is unusable (${unusable.rawCode})",
+            )
+            throw unusable
+        }
+        AtomicFileStore.withLock(file) {
+            saveLocked(enrollment, base = null)
+        }
+    }
+
+    /**
      * Renames this phone in the family, as a read-modify-write.
      *
      * A rename is one field, so it must not be expressed as "write back the document I

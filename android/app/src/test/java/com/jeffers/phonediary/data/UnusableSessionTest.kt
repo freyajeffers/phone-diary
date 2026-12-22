@@ -144,11 +144,18 @@ class UnusableSessionTest {
             Regex("DeviceStore\\(context\\)\\.save\\(").findAll(pairing).count(),
         )
         // pair() and rePair() are the two writers here: recovery saves from its own decision
-        // object (RecoveryAttempt), and every write goes through the guard.
+        // object (RecoveryAttempt), and every write goes through a guarded writer. rePair
+        // uses the authoritative replacement so a concurrent sync generation cannot make
+        // its just-confirmed binding a silent no-op.
         assertEquals(
             "pairing saves its enrollment through the guard",
-            2,
+            1,
             Regex("DeviceStore\\(context\\)\\.savePaired\\(").findAll(pairing).count(),
+        )
+        assertEquals(
+            "re-pairing persists authoritatively through the guard",
+            1,
+            Regex("replaceEnrollmentAuthoritatively\\(").findAll(pairing).count(),
         )
 
         // Recovery writes from its own decision object, and only through guarded writers:

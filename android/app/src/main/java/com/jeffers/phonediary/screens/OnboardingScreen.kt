@@ -574,7 +574,16 @@ private fun submitCode(
     // anything. The answer decides between reconnecting that same row and stopping with
     // a reason -- never between that row and a new one.
     if (DeviceStore(context).load() != null) {
-        return rePairDevice(context, code, globalConsentAccepted)
+        val rePaired = rePairDevice(context, code, globalConsentAccepted)
+        // A recovery code and a pairing code have the same shape, and a recovery
+        // authorization lives outside the device row, so re-pairing answers NOT_FOUND
+        // for a perfectly good recovery code. Same fallback as the unpaired path --
+        // but only for NOT_FOUND: an identity-verification refusal is terminal.
+        return if (rePaired is PairState.Failed && rePaired.notFound) {
+            recoverDevice(context, code, globalConsentAccepted)
+        } else {
+            rePaired
+        }
     }
     val first = pairDevice(context, code, globalConsentAccepted)
     return if (first is PairState.Failed && first.notFound) {
@@ -606,7 +615,12 @@ private fun rePairDevice(
         },
         onFailure = { error ->
             android.util.Log.w("PD_PAIR", "re-pairing failed: ${error.message}", error)
-            PairState.Failed(ErrorText.forRePair(error))
+            PairState.Failed(
+                ErrorText.forRePair(error),
+                notFound =
+                    (error as? com.jeffers.phonediary.data.ApiException)?.error ==
+                        com.jeffers.phonediary.data.ApiError.NOT_FOUND,
+            )
         },
     )
 

@@ -317,16 +317,18 @@ class PreviousEnrollmentWipeTest {
             source.indexOf("recoverExistingDevice(", recover) >= 0,
         )
 
-        // The wipe helper is pairing's, and recovery must not reach it between its own
-        // start and the next function.
-        val recoverEnd = source.indexOf("fun privateKeyOf(", recover)
+        // The wipe helper is pairing's, and recovery must not reach it inside its own
+        // body. The window ends at the next function definition, not at a fixed name:
+        // rePair legitimately clears on a family change and must not be read as recovery.
+        val recoverEnd = source.indexOf("\n    fun ", recover + 1)
         assertTrue("recovery is followed by the next function", recoverEnd > recover)
+        val recoverBody = source.substring(recover, recoverEnd)
         assertTrue(
             "recovery must not run the pairing wipe",
-            source.indexOf("clearPreviousFamilyStores(context)", recover) !in recover until recoverEnd,
+            !recoverBody.contains("clearPreviousFamilyStores(context)"),
         )
         for (wipe in listOf("PolicyStore(context).clear()", "EventStore(context).clear()", "PauseStore(context).clear()")) {
-            assertTrue("$wipe must not be reachable from recovery", source.indexOf(wipe, recover) !in recover until recoverEnd)
+            assertTrue("$wipe must not be reachable from recovery", !recoverBody.contains(wipe))
         }
 
         // The decision itself: it consumes through the answering entry point, carries a

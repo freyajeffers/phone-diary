@@ -225,8 +225,10 @@ object EnrollmentService {
      *    Nothing is enrolled, so no new row can appear beside the old one.
      *
      * The InstallId is never regenerated, and the existing Keystore alias is reused
-     * rather than replaced. A successful re-pair keeps every family-scoped store, because
-     * the device id and family id did not change ([shouldClearFamilyStores]).
+     * rather than replaced. A successful re-pair keeps every family-scoped store only
+     * when the household did not change: the server may reuse this device row under a
+     * different family, and then the previous family's queue, policy and custody state
+     * are cleared exactly as [pair] does ([shouldClearFamilyStores]).
      */
     fun rePair(
         context: Context,
@@ -299,10 +301,23 @@ object EnrollmentService {
                             refreshToken = signedIn.refreshToken,
                             expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
                         )
-                    // Same family, same device: nothing family-scoped is cleared. Saving is
-                    // still the last step, so a failure before it leaves the previous
-                    // enrollment usable.
-                    DeviceStore(context).savePaired(enrollment)
+                    // The server may reuse this device row while moving it to the family
+                    // named by the code, so the same device id does not guarantee the same
+                    // household: run the transfer cleanup whenever the family changed.
+                    val store = DeviceStore(context)
+                    val previousStored = store.load()
+                    if (previousStored != null && shouldClearFamilyStores(previousStored, enrollment)) {
+                        check(markPendingFamilyClear(context)) { "could not record pending family cleanup" }
+                        check(PushEndpointCleanup.prepareForIdentityClear(context, previousStored)) {
+                            "could not persist cleanup for the previous push identity"
+                        }
+                        clearPreviousFamilyStores(context)
+                        clearPendingFamilyClear(context)
+                    }
+                    // Authoritative save: the binding the server just made must replace a
+                    // generation a background sync may have written while this was in
+                    // flight, and a stale-generation no-op must not read as success.
+                    store.replaceEnrollmentAuthoritatively(enrollment)
                     UnifiedPushRegistrar.registerIfAvailable(context)
                     enrollment
                 }
