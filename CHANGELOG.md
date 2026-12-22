@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Restore and vault: the last two doors on the same two findings (KB-S0-4B1 remainder, t_89df627a)
+- **An unverified restore is refused at the gate, not only downstream.** `RestoreGate.consume` now refuses to hand out an `Authorization` when the server answers `backup_verified = false`, or omits the field (the default is false: fail closed). The refusal is `PersonFacing` and says the code is spent and nothing was changed, because by then it is. `BackupService.verify` keeps its own `require` as the second line.
+- **The streaming cap covers the second read path too.** `BackupService.importFrom(InputStream)` still called `readBytes()` before the size check; it now goes through `BoundedRead` like `restoreBackup` does, so an oversized stream is refused mid-read on both paths. A boundary test pins one byte past the cap, and a counting stream (endless on purpose) pins that the read stops just past the cap instead of consuming the stream.
+- **The AAD binding is proven, not just written.** `DeviceKeyVault` gained an `Aead` seam (production default: the Keystore key) so `AadBindingTest` can run the real rule against a real AES-GCM key on the JVM: per-domain round trip, eight distinct ciphertexts for one plaintext, a rewritten slot name still failing the tag, and a legacy value opening only under the empty label. The mutation was checked: decrypting with the wrong label makes two of the five fail.
+- Verified: focused `:app:testDebugUnitTest` for `backup.*` and `security.*` (20 classes, 141 tests, 0 failures) and the full Android gate `./tools/check-android.sh`.
+- Not verified: no on-device run (the Keystore half of the wrap needs a provisioned handset).
+
 ## [0.35.0] — 2026-12-22
 
 ### The Round-12 P1/P2 sweep has one gate of its own (KB-S0-1B2, t_d653ff7a)

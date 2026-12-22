@@ -1284,12 +1284,18 @@ enforced in a shape that cost something else.
   in place of the deactivation it exists to deliver.
 - **A restore trusted the file it was handed** (`R12-A2-03`). `authorization.backupVerified` was
   set by the server and never read, so a container the server did not recognise was one decrypt
-  away from being applied; it is now required before the key is used. The size limit ran on an
+  away from being applied. It is now refused twice: `RestoreGate.consume` will not hand out an
+  authorization at all when the server answered `backup_verified = false` (or omitted the field
+  — the default is false, so a server that stops sending it fails closed), and the refusal is
+  `PersonFacing` because the code is already spent by then; `BackupService.verify` keeps its own
+  `require` as the second line for an authorization built any other way. The size limit ran on an
   array `readBytes()` had already grown to the file's size, so it never prevented the allocation
   it described: `BoundedRead` reads in 64 KiB chunks and refuses the moment a 64 MiB cap is
-  crossed, and a payload's preference files (64), preferences (4,096) and extras (512) are
-  counted before `apply()` walks them. A zip bomb, or simply the wrong file, is now a refusal on
-  the screen where a child is trying to get their diary back.
+  crossed, on both paths that read a file (`restoreBackup` from a document, and
+  `BackupService.importFrom`, which took an `InputStream` and read it whole), and a payload's
+  preference files (64), preferences (4,096) and extras (512) are counted before `apply()` walks
+  them. A zip bomb, or simply the wrong file, is now a refusal on the screen where a child is
+  trying to get their diary back.
 - **One Keystore key wrapped eight secrets with no slot name** (`R12-A2-04`). Any ciphertext
   could be pasted into any other field — the session token into the field holding the signing
   key, the break-glass seed into the push endpoint — because the wrapping key was the only thing
@@ -1303,7 +1309,12 @@ enforced in a shape that cost something else.
   `policy_cache` and `sync_cursor` are not slots — both live inside the SQLCipher database and
   are opened by the database key, not by the wrapping key — and why the push endpoint and pending
   cleanup, which the plan did not name, are: leaving them unbound would have left the transplant
-  hole open in the two places an attacker would try next.
+  hole open in the two places an attacker would try next. `AadBindingTest` now proves the
+  binding itself against a real AES-GCM key (the Keystore does not exist on the JVM, so the
+  cipher is the test's and everything above it is production code): a value round-trips in its
+  own slot, all eight slots produce distinct ciphertexts for the same plaintext, a value whose
+  slot name was rewritten to another domain still fails the tag, and a legacy unlabelled value
+  opens only under the empty label.
 - **A bundle was bound to a family, not to a phone** (`R12-A2-05`). `SneakernetPolicy.install`
   compared the family id and nothing else, so swapping two files between siblings in one family
   handed one child the other's limits — the file carried the same `family_id` and a valid
