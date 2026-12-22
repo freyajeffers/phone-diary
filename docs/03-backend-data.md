@@ -732,6 +732,26 @@ both the raise loop and the resolve predicate use it. A burst of guard switch-of
 counted from `all_device_events` — both the live table and the archive — because flooding the
 2,000-row buffer used to move that evidence out of the only table the burst query looked at.
 
+**A context reading is a change, not a look.** The context snapshot is sampled once per sync
+(every fifteen minutes by default), and every sample used to be a new `context_snapshots` row:
+a phone on a charger overnight wrote ninety-six rows that all said 100%, charging, wifi. The
+table is a log of *changes* used as a log of *looks*, and a parent's context line reads the
+newest row, so the duplicates made it neither fresher nor more true.
+`pd_context_warrants_row(previous, current, low_pct)` is the single definition of "is this
+worth a row": a battery reading compares by `pd_battery_band` (the low-battery threshold the
+silence alert acts on is an exact boundary, then ten-point bands, so crossing the threshold in
+either direction is always a transition), a state that changed is a change even when its
+value is gone, and every other field compares by state and value. A duplicate is folded into
+the newest row in place (fields, `captured_at`, `local_date` and `expires_at` refreshed, the
+answer says `coalesced: true`); a transition inserts its own row. The per-device floor is
+checked first, so a duplicate is only reported once the floor has passed. The same table's
+burst query is shaped for an index: a per-device lateral aggregate answers each phone's 24
+hours through the partial `(device_id, observed_at desc) WHERE event_type = 'GUARD_DISABLED'`
+index on both halves, instead of joining every guard switch-off to every device and grouping
+afterwards (120k-event fixture: 4,736 buffers and 40 ms became 1,663 buffers and 13 ms; the
+counts, first/last times and local date are the same expressions, and pgTAP `63h` compares the
+two shapes row for row).
+
 **The meta bag is an allowlist.** `comms_metadata_clean_meta` keeps six named scalar facts
 (`media_type`, `call_state`, `sim`, `duration_source`, `sim_slot`, `is_duplicate`), each with
 the type and range its value must have, and drops everything else; a denylist is a list of the
