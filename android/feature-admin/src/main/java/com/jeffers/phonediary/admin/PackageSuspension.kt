@@ -3,6 +3,7 @@ package com.jeffers.phonediary.admin
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import com.jeffers.phonediary.data.EmergencySafetyFloor
 
 /** Whether the platform has a package installed for the person holding the phone. */
 enum class PackageInstallState {
@@ -82,6 +83,26 @@ data class SuspensionDelta(
 }
 
 /**
+ * One package's suspension state as the platform answered it.
+ *
+ * Three values, not two: a read the platform refused is not the same fact as "not suspended",
+ * and a caller that folds the refusal into `false` releases an app it never managed to look at.
+ */
+enum class SuspensionState {
+    SUSPENDED,
+    NOT_SUSPENDED,
+
+    /** The platform would not answer. Neither re-suspend nor release: stay as we are. */
+    UNREADABLE,
+}
+
+/** What a read of the platform's suspension state said, per package. */
+data class AppliedSuspensions(
+    val suspended: Set<String> = emptySet(),
+    val unreadable: Set<String> = emptySet(),
+)
+
+/**
  * Reads suspension state without treating an absent package as an unreadable policy.
  *
  * A phone that shipped with carrier and OEM apps stripped keeps those packages in the
@@ -90,6 +111,47 @@ data class SuspensionDelta(
  * closed every managed control on a phone whose policy read cleanly end to end (KB-FIX-01).
  */
 object PackageSuspension {
+    /**
+     * What the platform currently holds, for the packages a reconciliation may touch.
+     *
+     * Reads one package at a time and sorts the answer into [AppliedSuspensions], so the
+     * caller acts on what the platform said rather than on what the last pass believes it
+     * wrote: a suspension a child or an OEM service lifted behind the guard's back reads as
+     * NOT_SUSPENDED here and is re-applied, and one that is already in force reads as
+     * SUSPENDED and is left alone.
+     */
+    fun readApplied(
+        packages: Collection<String>,
+        isSuspended: (String) -> Boolean,
+    ): AppliedSuspensions {
+        val suspended = linkedSetOf<String>()
+        val unreadable = linkedSetOf<String>()
+        packages.forEach { packageName ->
+            when (readState(packageName, isSuspended)) {
+                true -> suspended += packageName
+                false -> Unit
+                null -> unreadable += packageName
+            }
+        }
+        return AppliedSuspensions(suspended = suspended, unreadable = unreadable)
+    }
+
+    /**
+     * The state of one package, as a value rather than a nullable Boolean.
+     *
+     * [readState] already separates "no such package" (an answer) from a refusal (no answer);
+     * this is the same distinction with a name a caller cannot misread.
+     */
+    fun stateOf(
+        packageName: String,
+        isSuspended: (String) -> Boolean,
+    ): SuspensionState =
+        when (readState(packageName, isSuspended)) {
+            true -> SuspensionState.SUSPENDED
+            false -> SuspensionState.NOT_SUSPENDED
+            null -> SuspensionState.UNREADABLE
+        }
+
     fun read(
         packages: List<ApplicationInfo>,
         applicationId: String,
@@ -190,6 +252,22 @@ object PausablePackages {
             .toSet()
 
     /**
+     * The package that is actually the home screen, or null when the platform will not say.
+     *
+     * `resolveActivity(HOME)` answers with the launcher a person lands on. It can also answer
+     * with a placeholder: some images install `FallbackHome` (inside Settings) and resolve
+     * HOME to it before the real launcher is ready. Exempting that would exempt Settings,
+     * which is the most useful app to block, so it is discarded here rather than trusted.
+     *
+     * @param resolved the package name the platform resolved, or null.
+     * @param excluded packages that are never a launcher answer, e.g. `com.android.settings`.
+     */
+    fun homePackage(
+        resolved: String?,
+        excluded: Set<String> = emptySet(),
+    ): String? = resolved?.takeIf { it.isNotBlank() && it !in excluded }
+
+    /**
      * The pausable set, from the installed inventory and the launcher's answer.
      *
      * @param installed every application the platform reports for this user.
@@ -206,6 +284,27 @@ object PausablePackages {
                     (isUserFacing(info) || info.packageName in launchable)
             }.map { info -> info.packageName }
             .toSet()
+
+    /**
+     * The pausable set with the emergency floor held out, for a caller that resolves it.
+     *
+     * `PauseScope.ALL` is a parent saying "everything", and the one thing it can never mean
+     * is the phone call. The accessibility path already consults the floor, but the Device
+     * Owner suspension path built its candidate set from this inventory alone and then
+     * filtered only the launcher/dialer/IME exemptions it had resolved: on an image whose
+     * dialer resolution came back thin, a preload named in the floor (a Samsung Phone app,
+     * the in-call UI, the messaging app behind 988) was an ordinary launcher app and went
+     * into the suspend request. The floor is a fixed superset, so subtracting it here is the
+     * same answer on every image.
+     */
+    fun pausableTargets(
+        installed: List<ApplicationInfo>,
+        launchable: Set<String>,
+        applicationId: String,
+        emergencyPackages: Set<String>,
+    ): Set<String> =
+        from(installed, launchable, applicationId) -
+            EmergencySafetyFloor.unblockablePackages(emergencyPackages)
 
     /** False only for a system package with no icon: a service, a provider, a keyboard. */
     private fun isUserFacing(info: ApplicationInfo): Boolean = (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0

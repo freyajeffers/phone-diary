@@ -1332,8 +1332,48 @@ anchoring) are `KB-S0-4B2`, and the deferred-exit paths they cover are unchanged
 device-admin tier still cannot stop a determined removal — it adds one dialog — and that is the
 tier's whole claim.
 
+**The follow-up: the diff is against the platform, and the admin flag follows it (t_bba3957c).**
+Three things above were still trusting local memory.
+
+- *The suspension diff read the ledger, not the phone.* `applyDesired` filtered the platform's
+  suspended set to packages the ledger already knew, so a suspension the platform lost (an app
+  update, a child with developer options, an OEM service) was invisible: it was in neither the
+  desired set's "already done" nor the ledger, and nothing ever re-applied it.
+  `PackageSuspension.readApplied` now returns the platform's answer split into suspended and
+  unreadable for every package a pass may touch, and the plan is computed from that. The
+  unreadable set stays protected on both sides.
+- *A suspension could be created that nothing could lift.* `DeviceOwnerPackageController.suspend`
+  ignored `capturePackageBaselines`' result and suspended its targets anyway; every restore path
+  (`clearSuspensions`, `DeviceOwnerUnenroller`, `DeviceOwnerStateCleaner`) walks the ledger, so a
+  package whose baseline was never recorded stayed suspended until the phone was unenrolled.
+  It captures first and suspends only what the ledger holds, recording
+  `DO_PACKAGES_NOT_RECORDED` for the rest; `clearSuspensions` also stops re-issuing a DPM call
+  for a baseline that already matches.
+- *Two launcher answers, and one of them unsafe.* `GuardExemptions` discarded a `FallbackHome`
+  answer (Settings pretending to be HOME) and fell back to a query; `resolveExemptions` in this
+  file did neither. On an image where HOME resolves to Settings, the suspension path exempted
+  Settings and could suspend the real launcher during a pause. `LauncherPackages` is now the one
+  rule, used by both, and `PausablePackages.pausableTargets` subtracts the emergency floor from
+  the launcher inventory so a "pause everything" cannot suspend an OEM preload that is also the
+  dialer or the messaging app behind 988.
+
+**The user-space admin's flag is a cache with an expiry, and its sync runs where it can finish
+(t_bba3957c).** The ordinary-install admin's state lives in the system, and the child can switch
+it off from Settings at any moment; a stored boolean that outlived that was a control claiming
+to be on after it was gone. `UserSpaceAdminState.read` reconciles the cached flag against
+`isAdminActive` on every call and rewrites it when they differ, and the deactivation callback's
+decision is a pure function: a transition clears the cache and notifies the family once, a
+repeated callback is not a second event, and a callback that races a still-active platform
+record claims nothing. The expedited sync that carries the receipt now runs under `goAsync()`
+in a `Dispatchers.IO` scope that finishes the pending result, instead of a detached launch that
+let the receiver return and the process die first; `UserSpaceAdminState.syncOnce` allows one
+sync at a time so two callbacks cannot upload and trim the same batch twice.
+
 **Verification:** `PackageSuspensionTest` (the delta is empty when nothing changed, a protected
-package is never released, an unreadable one is neither), `QueueQuarantineTest` (a refused row is
+package is never released, an unreadable one is neither, a lost suspension is planned again, a
+pause-everything inventory keeps the floor out), `UserSpaceAdminStateTest` (the cache is
+corrected in both directions, the deactivation race cases, one sync at a time, timeout,
+failure), `LauncherPackagesTest` (Settings is never home, the query fallback), `QueueQuarantineTest` (a refused row is
 kept, so is the receipt, and the table trims to 200), `PoisonPillTest` / `PoisonPillRecoveryTest`
 (dead-letter path, quarantine after the probe ceiling, settle-after-upload), `AdminReceiptsTest`
 (the two queued types are the two the server's vocabulary holds, activation never leaves the

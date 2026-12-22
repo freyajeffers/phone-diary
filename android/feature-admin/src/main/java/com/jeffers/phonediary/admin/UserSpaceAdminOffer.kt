@@ -41,14 +41,7 @@ object UserSpaceAdminOffer {
         return offered
     }
 
-    fun adminActive(context: Context): Boolean {
-        val active =
-            runCatching {
-                val manager = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
-                manager?.isAdminActive(UserSpaceAdmin.component(context)) ?: false
-            }.getOrDefault(false)
-        return active
-    }
+    fun adminActive(context: Context): Boolean = UserSpaceAdminState.read(context)
 
     private fun hasPolicy(context: Context): Boolean {
         val published = runCatching { PolicyStore(context).load() != null }.getOrDefault(false)

@@ -15,10 +15,10 @@ import org.junit.Test
  * everything while a call was connected left the block screen sitting over the in-call UI:
  * the guard had exempted the dialer and the screen had told itself the dialer was blockable.
  *
- * A source contract rather than a rendered assertion because resolving the set needs a
- * `Context` (the launcher, the enabled IMEs, the OEM's dialer) and this repository has no
- * Robolectric; what *can* be checked without a device is that both callers go through the
- * one definition and that neither passes an empty set.
+ * A source contract for the callers, and a plain unit test for the rule itself
+ * ([LauncherPackagesTest]) because the launcher answer is a pure function over what the
+ * platform returned; what is checked here is that both callers go through the one definition
+ * and that neither passes an empty set.
  */
 class BlockScreenExemptionContractTest {
     private val blockActivity =
@@ -29,6 +29,9 @@ class BlockScreenExemptionContractTest {
 
     private val exemptions =
         codeOnly(mainSource("java/com/jeffers/phonediary/guard/GuardExemptions.kt"))
+
+    private val launcher =
+        codeOnly(mainSource("java/com/jeffers/phonediary/guard/LauncherPackages.kt"))
 
     @Test
     fun `the block screen resolves the exemptions instead of passing empty sets`() {
@@ -61,9 +64,19 @@ class BlockScreenExemptionContractTest {
     @Test
     fun `settings is never exempt, on any image`() {
         // Some images install FallbackHome as a HOME activity, and exempting Settings would
-        // make the most useful app to block permanently unblockable.
-        assertTrue(exemptions.contains("\"com.android.settings\""))
-        assertTrue(exemptions.contains("it != SETTINGS"))
+        // make the most useful app to block permanently unblockable. The rule lives in one
+        // place now, and the guard asks it instead of repeating it.
+        assertTrue(launcher.contains("\"com.android.settings\""))
+        assertTrue(launcher.contains("it != SETTINGS"))
+        assertTrue(
+            "the guard must use the shared launcher rule",
+            exemptions.contains("LauncherPackages.resolve("),
+        )
+        assertTrue(
+            "the Device Owner suspension path must use the same rule",
+            mainSource("java/com/jeffers/phonediary/admin/DeviceOwnerGovernance.kt")
+                .contains("LauncherPackages.resolve("),
+        )
     }
 
     @Test

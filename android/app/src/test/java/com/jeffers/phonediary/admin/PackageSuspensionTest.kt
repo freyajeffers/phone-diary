@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -243,6 +244,149 @@ class PackageSuspensionTest {
         assertEquals(
             emptySet<String>(),
             PausablePackages.launchable { throw SecurityException("query refused") },
+        )
+    }
+
+    /**
+     * The diff is against the platform's answer, not against the last pass's memory.
+     *
+     * A suspension the platform lost (an app update, a child with developer options, an OEM
+     * service clearing it) is absent from any local bookkeeping, so a plan computed from
+     * "what I wrote last time" would leave the app open for ever. Reading first and diffing
+     * second makes that case the same as a first run.
+     */
+    @Test
+    fun `a suspension the platform lost is planned again, and one it holds is not`() {
+        val desired = setOf("com.example.game", "com.example.video")
+        val platform = mapOf("com.example.game" to true, "com.example.video" to false)
+
+        val applied =
+            PackageSuspension.readApplied(packages = desired) { packageName ->
+                platform.getValue(packageName)
+            }
+        val delta = PackageSuspension.plan(desired, applied.suspended, protected = emptySet())
+
+        assertEquals(setOf("com.example.game"), applied.suspended)
+        assertEquals(setOf("com.example.video"), delta.suspend)
+        assertEquals(emptySet<String>(), delta.release)
+    }
+
+    @Test
+    fun `a second pass over an already-correct platform plans nothing`() {
+        val desired = setOf("com.example.game")
+        val applied = PackageSuspension.readApplied(packages = desired) { true }
+
+        val delta = PackageSuspension.plan(desired, applied.suspended, protected = emptySet())
+
+        assertTrue("the platform was already correct", delta.isEmpty)
+    }
+
+    @Test
+    fun `an unreadable package is neither suspended again nor released`() {
+        val applied =
+            PackageSuspension.readApplied(packages = listOf("com.example.unreadable", "com.example.gone")) {
+                throw SecurityException("refused")
+            }
+        val delta =
+            PackageSuspension.plan(
+                desired = setOf("com.example.gone"),
+                // The platform would not say whether either is suspended; the caller carries
+                // the last known set forward, and the unreadable ones are protected on top.
+                current = setOf("com.example.unreadable"),
+                protected = applied.unreadable,
+            )
+
+        assertEquals(setOf("com.example.unreadable", "com.example.gone"), applied.unreadable)
+        assertFalse("a package that could not be read must not be released", "com.example.unreadable" in delta.release)
+        assertFalse("nor suspended again on a state that could not be read", "com.example.unreadable" in delta.suspend)
+    }
+
+    @Test
+    fun `a package the platform no longer knows is readable, not protected`() {
+        val applied =
+            PackageSuspension.readApplied(packages = listOf("com.example.removed")) {
+                throw PackageManager.NameNotFoundException()
+            }
+
+        assertEquals(emptySet<String>(), applied.unreadable)
+        assertEquals(emptySet<String>(), applied.suspended)
+    }
+
+    @Test
+    fun `one package's state is answered as a named value, never as a nullable boolean`() {
+        assertEquals(SuspensionState.SUSPENDED, PackageSuspension.stateOf("com.example.game") { true })
+        assertEquals(SuspensionState.NOT_SUSPENDED, PackageSuspension.stateOf("com.example.game") { false })
+        assertEquals(
+            SuspensionState.UNREADABLE,
+            PackageSuspension.stateOf("com.example.game") { throw SecurityException("refused") },
+        )
+        assertEquals(
+            SuspensionState.NOT_SUSPENDED,
+            PackageSuspension.stateOf("com.example.gone") { throw PackageManager.NameNotFoundException() },
+        )
+    }
+
+    /**
+     * A parent's "everything" never includes the way out of the house.
+     *
+     * The launcher inventory is what makes an OEM preload an app; the emergency floor is
+     * what keeps one of those preloads from being suspended when the OEM's dialer happens to
+     * also be launchable and the device's dialer resolution came back thin (R10-ADV8-01).
+     */
+    @Test
+    fun `a pause-everything inventory keeps the emergency floor out`() {
+        val installed =
+            listOf(
+                application("com.example.browser", system = true),
+                application("com.samsung.android.dialer", system = true),
+                application("com.google.android.apps.messaging", system = true),
+                application("com.example.game"),
+            )
+        val launchable =
+            setOf(
+                "com.example.browser",
+                "com.samsung.android.dialer",
+                "com.google.android.apps.messaging",
+                "com.example.game",
+            )
+
+        val targets =
+            PausablePackages.pausableTargets(
+                installed = installed,
+                launchable = launchable,
+                applicationId = APPLICATION_ID,
+                emergencyPackages = emptySet(),
+            )
+
+        assertEquals(setOf("com.example.browser", "com.example.game"), targets)
+        assertFalse("the dialer is the phone call", "com.samsung.android.dialer" in targets)
+        assertFalse("messaging carries 988 and text-to-911", "com.google.android.apps.messaging" in targets)
+    }
+
+    @Test
+    fun `a device-resolved dialer is held out as well as the fixed floor`() {
+        val targets =
+            PausablePackages.pausableTargets(
+                installed = listOf(application("com.example.oem.dialer", system = true), application("com.example.game")),
+                launchable = setOf("com.example.oem.dialer", "com.example.game"),
+                applicationId = APPLICATION_ID,
+                emergencyPackages = setOf("com.example.oem.dialer"),
+            )
+
+        assertEquals(setOf("com.example.game"), targets)
+    }
+
+    @Test
+    fun `a launcher answer that is Settings or blank is not the home screen`() {
+        assertEquals(null, PausablePackages.homePackage(null))
+        assertEquals(null, PausablePackages.homePackage(""))
+        assertEquals(
+            null,
+            PausablePackages.homePackage("com.android.settings", excluded = setOf("com.android.settings")),
+        )
+        assertEquals(
+            "com.example.launcher",
+            PausablePackages.homePackage("com.example.launcher", excluded = setOf("com.android.settings")),
         )
     }
 

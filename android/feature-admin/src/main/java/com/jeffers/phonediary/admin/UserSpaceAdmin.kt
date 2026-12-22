@@ -32,6 +32,9 @@ class UserSpaceAdmin : DeviceAdminReceiver() {
         context: Context,
         intent: Intent,
     ) {
+        // The platform just changed the authoritative state; the cache follows it before
+        // anything reads it.
+        UserSpaceAdminState.read(context)
         // A receipt, not an event: see [receipt].
         receipt(context, ADMIN_ACTIVATED, "Device admin was switched on")
     }
@@ -48,7 +51,20 @@ class UserSpaceAdmin : DeviceAdminReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        report(context, ADMIN_DEACTIVATED, "Device admin was switched off")
+        // The admin is gone by the time this runs, but a concurrent read (the offer card
+        // resuming) may have written `true` a moment ago: the platform decides, and the
+        // decision is a pure function so the race is pinned by a test.
+        val decision =
+            UserSpaceAdminState.deactivation(
+                platformActive = UserSpaceAdminState.isActive(context),
+                cachedActive = UserSpaceAdminState.cached(context),
+            )
+        if (decision.clearCache) UserSpaceAdminState.clear(context)
+        if (decision.notifyFamily) {
+            report(context, ADMIN_DEACTIVATED, "Device admin was switched off")
+        } else {
+            receipt(context, ADMIN_DEACTIVATED, "Device admin was switched off")
+        }
     }
 
     /**
@@ -57,6 +73,10 @@ class UserSpaceAdmin : DeviceAdminReceiver() {
      * A receipt that cannot be written must not crash the system's device-admin dialog, and a
      * queue that will not open must not either — the dialog is the moment the platform has
      * already decided to ask, and failing here would turn a deterrence into a crash.
+     *
+     * The expedited sync runs inside `goAsync()`: the platform keeps this process alive for
+     * the pending result, so the event can leave the phone after the callback returns without
+     * blocking the main thread (which is an ANR, not a sync).
      */
     private fun report(
         context: Context,
@@ -64,7 +84,12 @@ class UserSpaceAdmin : DeviceAdminReceiver() {
         label: String,
     ) {
         receipt(context, type, label)
-        runCatching { AdminReceipts.record(context, type) }
+        // The pending result keeps this process alive after the callback returns, so the
+        // expedited sync can run off the main thread instead of blocking it (an ANR, not a
+        // sync). A receiver that cannot go async still queues the event; the next scheduled
+        // sync settles it.
+        val pending = runCatching { goAsync() }.getOrNull()
+        runCatching { AdminReceipts.record(context, type, pending) }
     }
 
     /**

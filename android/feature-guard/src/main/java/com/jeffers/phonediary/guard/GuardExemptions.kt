@@ -1,7 +1,6 @@
 package com.jeffers.phonediary.guard
 
 import android.content.Context
-import android.content.Intent
 import android.view.inputmethod.InputMethodManager
 
 /**
@@ -37,39 +36,16 @@ object GuardExemptions {
     fun resolve(context: Context): Exemptions {
         val app = context.applicationContext
         val packages = mutableSetOf(app.packageName, SYSTEM_UI)
-        var homeResolved = false
 
-        // The *actual* home app. A previous version exempted every activity with a HOME
-        // intent filter, and on this image that returned Settings — which made the most
-        // useful app to block permanently exempt, while the real launcher stayed blockable.
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-
-        // com.android.settings must never be exempt: it is a HOME activity on some images
-        // (FallbackHome), and exempting it would make the most useful app to block
-        // unblockable.
-        fun acceptable(pkg: String?): String? = pkg?.takeIf { it.isNotBlank() && it != SETTINGS }
-
-        val resolved =
-            runCatching {
-                val activity = app.packageManager.resolveActivity(home, 0)
-                activity?.activityInfo?.packageName
-            }.getOrNull()
-        resolved.let(::acceptable)?.let {
-            packages.add(it)
-            homeResolved = true
-        }
-
-        if (!homeResolved) {
-            runCatching {
-                app.packageManager
-                    .queryIntentActivities(home, 0)
-                    .mapNotNull { acceptable(it.activityInfo?.packageName) }
-                    .firstOrNull()
-            }.getOrNull()?.let {
-                packages.add(it)
-                homeResolved = true
-            }
-        }
+        // The *actual* home app, through the one definition the Device Owner path also uses.
+        // A previous version exempted every activity with a HOME intent filter, and on this
+        // image that returned Settings — which made the most useful app to block permanently
+        // exempt, while the real launcher stayed blockable. [LauncherPackages] discards that
+        // placeholder and falls back to a query when the resolver comes back empty, so the
+        // guard and the suspension path cannot disagree about which package is home.
+        val launcher = LauncherPackages.resolve(app.packageManager)
+        val homeResolved = launcher != null
+        if (launcher != null) packages.add(launcher)
 
         // Keyboards too: blocking the IME would make every remaining app unusable, which is
         // not what a pause means.
@@ -84,6 +60,4 @@ object GuardExemptions {
             homeResolved = homeResolved,
         )
     }
-
-    private const val SETTINGS = "com.android.settings"
 }

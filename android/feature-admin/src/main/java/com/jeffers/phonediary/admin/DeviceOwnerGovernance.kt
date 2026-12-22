@@ -2,7 +2,6 @@ package com.jeffers.phonediary.admin
 
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.inputmethod.InputMethodManager
@@ -16,6 +15,7 @@ import com.jeffers.phonediary.guard.Allowance
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
 import com.jeffers.phonediary.guard.DialerPackages
+import com.jeffers.phonediary.guard.LauncherPackages
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
 
@@ -143,33 +143,59 @@ object DeviceOwnerPackageController {
             ) - EmergencySafetyFloor.unblockablePackages(emergencyPackages)
         if (targets.isEmpty()) return emptySet()
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return emptySet()
-        DeviceOwnerStateLedger.capturePackageBaselines(
-            context,
-            manager,
-            PhoneDiaryAdmin.component(context),
-            targets,
-        )
+        val admin = PhoneDiaryAdmin.component(context)
+        // A suspension the ledger does not know about can never be lifted: the release path
+        // walks the ledger, so an unrecorded suspension is an app stuck closed until the phone
+        // is unenrolled. Capture first, then suspend only what was actually recorded.
+        runCatching { DeviceOwnerStateLedger.capturePackageBaselines(context, manager, admin, targets) }
+        val recorded =
+            DeviceOwnerStateLedger
+                .read(context)
+                .packageBaselines
+                .map { it.packageName }
+                .toSet()
+        val suspendable = targets.filterTo(linkedSetOf()) { it in recorded }
+        val unrecorded = targets - suspendable
+        if (unrecorded.isNotEmpty()) {
+            CaptureLog.forContext(context).record(
+                "DO_PACKAGES_NOT_RECORDED",
+                "$reason: ${unrecorded.size} app(s) left as they were, the phone could not record them",
+            )
+        }
+        if (suspendable.isEmpty()) return emptySet()
         val unsuspended =
             runCatching {
                 manager.setPackagesSuspended(
-                    PhoneDiaryAdmin.component(context),
-                    targets.toTypedArray(),
+                    admin,
+                    suspendable.toTypedArray(),
                     true,
                 )
             }.getOrDefault(emptyArray())
-        val applied = targets - unsuspended.toSet()
+        val applied = suspendable - unsuspended.toSet()
         if (applied.isNotEmpty()) {
             CaptureLog.forContext(context).record("DO_PACKAGES_SUSPENDED", "$reason: ${applied.size} app(s)")
         }
         return applied
     }
 
+    /**
+     * Puts every recorded package back to the state it was found in, touching only what differs.
+     *
+     * The ledger holds the pre-adoption state, so a package already at its baseline is left
+     * alone: re-applying it was hundreds of no-op platform calls per pass, and a call that
+     * fails on a no-op turns a correct phone into a failed one.
+     */
     fun clearSuspensions(context: Context): Int {
         if (!DeviceOwnerGuard.isOwner(context)) return 0
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return 0
         val admin = PhoneDiaryAdmin.component(context)
         var restored = 0
         DeviceOwnerStateLedger.read(context).packageBaselines.forEach { baseline ->
+            val current =
+                PackageSuspension.readState(baseline.packageName) {
+                    manager.isPackageSuspended(admin, baseline.packageName)
+                }
+            if (current == null || current == baseline.suspended) return@forEach
             runCatching {
                 manager.setPackagesSuspended(admin, arrayOf(baseline.packageName), baseline.suspended)
                 restored++
@@ -235,7 +261,7 @@ object DeviceOwnerPackageController {
         val candidates =
             (
                 store.managedPackages() +
-                    if (store.pauseScope() == PauseScope.ALL) pausablePackages(context) else emptySet()
+                    if (store.pauseScope() == PauseScope.ALL) pausablePackages(context, exemptions) else emptySet()
             ) -
                 exemptions.all
         val pauseStore = PauseStore(context)
@@ -282,6 +308,11 @@ object DeviceOwnerPackageController {
      * and it asked the platform to redo hundreds of correct suspensions on every watchdog tick
      * (R12-A1-04).
      *
+     * The difference is computed against what the platform reports *now*, not against the
+     * ledger and not against what the last pass wrote: a suspension the platform lost (an
+     * update, a child with developer options, an OEM service) is in neither the ledger nor the
+     * last pass's set, so a diff that trusted local bookkeeping would never re-apply it.
+     *
      * When the platform will not say what it holds, the only safe direction is to add: a
      * package this pass cannot see stays suspended until a later pass can read it, because
      * releasing something that was blocked is the failure that matters.
@@ -297,33 +328,23 @@ object DeviceOwnerPackageController {
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return emptySet()
         val admin = PhoneDiaryAdmin.component(context)
         val ledger = DeviceOwnerStateLedger.read(context).packageBaselines
-        // Only packages this phone has ever touched are read back: the inventory of a retail
-        // handset is hundreds of packages, and none of the others can be in our suspension set.
-        val known = desired + ledger.map { baseline -> baseline.packageName }
-        val suspended = linkedSetOf<String>()
-        val unreadable = linkedSetOf<String>()
-        known.forEach { packageName ->
-            when (
-                PackageSuspension.readState(packageName) {
-                    manager.isPackageSuspended(admin, packageName)
-                }
-            ) {
-                true -> suspended += packageName
-                false -> Unit
-                // The platform refused to answer. Treated as protected on both sides: it is
-                // neither re-suspended (which would be work on a state we cannot read) nor
-                // released (which could hand back an app a parent had blocked).
-                null -> unreadable += packageName
-            }
-        }
         // A package that was already suspended before Phone Diary adopted this phone is put
         // back the way it was found, not released: the baseline is somebody else's decision.
         val ours = ledger.filterNot { it.suspended }.map { it.packageName }.toSet()
+        // Only packages this phone has ever touched (plus the desired set) are read back: the
+        // inventory of a retail handset is hundreds of packages, and none of the others can be
+        // in our suspension set.
+        val known = desired + ours
+        val applied =
+            PackageSuspension.readApplied(
+                packages = known,
+                isSuspended = { packageName -> manager.isPackageSuspended(admin, packageName) },
+            )
         val delta =
             PackageSuspension.plan(
                 desired = desired,
-                current = suspended.filterTo(linkedSetOf()) { it in ours },
-                protected = exemptions.all + unreadable,
+                current = applied.suspended,
+                protected = exemptions.all + applied.unreadable,
             )
         release(context, delta.release)
         if (delta.suspend.isEmpty()) return emptySet()
@@ -448,14 +469,11 @@ object DeviceOwnerPackageController {
     )
 
     private fun resolveExemptions(context: Context): Exemptions {
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val launcher =
-            runCatching {
-                context.packageManager
-                    .resolveActivity(homeIntent, 0)
-                    ?.activityInfo
-                    ?.packageName
-            }.getOrNull()
+        // The same definition the accessibility guard uses: a FallbackHome answer that is
+        // really Settings is discarded, and an empty resolver falls back to a query. A pause
+        // that suspends the home screen is a phone with no way back, and a launcher exempted
+        // only on some images is the inconsistency this shares away.
+        val launcher = LauncherPackages.resolve(context.packageManager)
         // Every way this phone places or answers a call, not just the one package that
         // answers ACTION_DIAL: a Samsung image keeps its in-call screen in a package of its
         // own, and suspending that would end the call screen rather than a pause (T41).
@@ -486,9 +504,14 @@ object DeviceOwnerPackageController {
      *
      * See [PausablePackages]: the inventory is the launcher's, not "the apps the user
      * installed", because a phone whose parent chose `PauseScope.ALL` should not stay open
-     * because the browser arrived with the firmware (R12-A1-04).
+     * because the browser arrived with the firmware (R12-A1-04). The emergency floor is
+     * subtracted with the exemptions [reconcile] already resolved, so "everything" never
+     * includes the way out of the house.
      */
-    private fun pausablePackages(context: Context): Set<String> {
+    private fun pausablePackages(
+        context: Context,
+        exemptions: Exemptions,
+    ): Set<String> {
         val manager = context.packageManager
         val launchable =
             PausablePackages.launchable { intent ->
@@ -497,10 +520,11 @@ object DeviceOwnerPackageController {
                     .mapNotNull { it.activityInfo?.packageName }
             }
         return runCatching {
-            PausablePackages.from(
+            PausablePackages.pausableTargets(
                 installed = manager.getInstalledApplications(0),
                 launchable = launchable,
                 applicationId = context.packageName,
+                emergencyPackages = exemptions.emergency,
             )
         }.getOrDefault(emptySet())
     }

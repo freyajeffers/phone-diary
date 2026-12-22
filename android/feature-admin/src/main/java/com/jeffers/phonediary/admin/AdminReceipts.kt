@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.admin
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.util.Log
 import com.jeffers.phonediary.data.DeviceEvent
@@ -8,9 +9,9 @@ import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.guard.Syncs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
@@ -52,8 +53,6 @@ object AdminReceipts {
      */
     const val FLUSH_TIMEOUT_MILLIS = 6_000L
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     /**
      * The event, as the wire sees it.
      *
@@ -79,15 +78,20 @@ object AdminReceipts {
         )
 
     /**
-     * Queues the receipt and tries to flush it before the callback ends.
+     * Queues the receipt and, when a broadcast leash is available, tries to flush it.
      *
      * Best effort in every direction: a store that will not open, a phone that is not paired and
      * a sync that times out are all facts about this moment, not reasons to crash the system's
      * device-admin dialog.
+     *
+     * The sync is started only when the caller passed a `goAsync()` pending result to hold the
+     * process open: a receipt written outside a broadcast has no leash to run inside, and
+     * pretending it does would be an upload the platform may kill halfway.
      */
     fun record(
         context: Context,
         type: String,
+        pending: BroadcastReceiver.PendingResult? = null,
     ) {
         val event =
             event(
@@ -102,28 +106,44 @@ object AdminReceipts {
             }.onFailure { error ->
                 Log.w(TAG, "could not queue $type", error)
             }.getOrDefault(false)
-        if (queued) flush(context)
+        if (queued && pending != null) flush(context, pending)
     }
 
     /**
-     * Runs one expedited sync, giving up after [FLUSH_TIMEOUT_MILLIS].
+     * Runs one expedited sync, giving up after [FLUSH_TIMEOUT_MILLIS], and never runs two.
      *
-     * Started on its own dispatcher rather than the caller's: `Syncs.runNow` performs network
-     * and database work, and both callbacks that reach this are on the main thread.
+     * Two admin callbacks can arrive back to back (the request and the completion of a
+     * deactivation, or a repeated removal after a retried broadcast), and two overlapping
+     * syncs of the same queue is the race the sync gate exists to prevent: both would upload
+     * the same batch and both would trim it, and the second trim deletes events that were
+     * never in its envelope. [UserSpaceAdminState.syncOnce] keeps one in flight and makes a
+     * second caller wait for it rather than start another.
+     *
+     * Runs off the main thread and finishes [pending] when it settles: the platform keeps the
+     * process alive while the pending result is open, which is the whole reason a receiver may
+     * do this work at all after returning.
+     *
+     * @return the job, so a test can wait for it. A timeout is not a lost event: the row is
+     *   already in the queue and the next scheduled run settles it.
      */
-    fun flush(context: Context) {
+    fun flush(
+        context: Context,
+        pending: BroadcastReceiver.PendingResult,
+    ): Job {
         val appContext = context.applicationContext
-        scope.launch {
-            val finished =
-                withTimeoutOrNull(FLUSH_TIMEOUT_MILLIS) {
+        return FLUSH_SCOPE.launch {
+            try {
+                UserSpaceAdminState.syncOnce(FLUSH_TIMEOUT_MILLIS) {
                     runCatching { Syncs.runNow(appContext) }
                         .onFailure { error -> Log.i(TAG, "expedited sync did not finish: ${error.message}") }
                 }
-            if (finished == null) {
-                Log.i(TAG, "expedited sync still running after ${FLUSH_TIMEOUT_MILLIS}ms; the queue keeps it")
+            } finally {
+                runCatching { pending.finish() }
             }
         }
     }
+
+    private val FLUSH_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private const val TAG = "PD_ADMIN"
 }
