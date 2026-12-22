@@ -143,9 +143,11 @@ class UnusableSessionTest {
             0,
             Regex("DeviceStore\\(context\\)\\.save\\(").findAll(pairing).count(),
         )
+        // pair() and rePair() are the two writers here: recovery saves from its own decision
+        // object (RecoveryAttempt), and every write goes through the guard.
         assertEquals(
             "pairing saves its enrollment through the guard",
-            1,
+            2,
             Regex("DeviceStore\\(context\\)\\.savePaired\\(").findAll(pairing).count(),
         )
 

@@ -413,7 +413,7 @@ class DeviceStore(
         val name = deviceName.trim()
         if (name.isEmpty()) return
         AtomicFileStore.withLock(file) {
-            val current = load() ?: return@withLock
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock
             saveLocked(current.copy(deviceName = name), base = current.generation)
         }
     }
@@ -618,7 +618,7 @@ class DeviceStore(
         policyRevision: Int,
     ) {
         AtomicFileStore.withLock(file) {
-            val current = load() ?: return@withLock
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock
             // A successful sync is the only proof that a previous problem is over. The
             // revision comes from the same response, so "set up" and "recording" can be
             // told apart on the next launch without asking the server again.
@@ -644,7 +644,7 @@ class DeviceStore(
         epochMillis: Long = System.currentTimeMillis(),
     ) {
         AtomicFileStore.withLock(file) {
-            val current = load() ?: return@withLock
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock
             saveLocked(
                 current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis),
                 base = current.generation,
@@ -671,7 +671,7 @@ class DeviceStore(
         expiresAt: Long,
     ) {
         AtomicFileStore.withLock(file) {
-            val current = load() ?: return@withLock
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock
             // Never trade a renewable session for one that is not. A refresh answer that
             // omits the token (or a caller that passes null) must keep the stored one:
             // dropping it would leave a session that dies at the access token's expiry,
@@ -735,7 +735,7 @@ class DeviceStore(
         expiresAt: Long,
     ): Enrollment? =
         AtomicFileStore.withLock(file) {
-            val current = loadLocked() ?: return@withLock null
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock null
             if (current.deviceId != deviceId || current.familyId != familyId) {
                 Log.w(
                     DEVICE_STORE_TAG,
@@ -766,7 +766,7 @@ class DeviceStore(
                 Log.w(DEVICE_STORE_TAG, "the enrollment changed during recovery; nothing was written")
                 return@withLock null
             }
-            loadLocked()
+            loadLockedWithOutcome().enrollment
         }
 
     /**
@@ -780,7 +780,7 @@ class DeviceStore(
         val candidate = graduationAt.trim()
         if (candidate.isBlank() || !validGraduationDate(candidate)) return false
         return AtomicFileStore.withLock(file) {
-            val current = load() ?: return@withLock false
+            val current = loadLockedWithOutcome().enrollment ?: return@withLock false
             if (current.graduationAt.isNotBlank()) return@withLock false
             saveLocked(current.copy(graduationAt = candidate), base = current.generation) != null
         }
