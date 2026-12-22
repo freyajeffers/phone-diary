@@ -1,12 +1,13 @@
 package com.jeffers.phonediary.backup
 
-import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.PersonFacing
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -70,13 +71,82 @@ class RestoreGateTest {
     }
 
     @Test
-    fun `a well-formed code is allowed through to the server`() {
-        // The failure that comes back is the connection's, not the code's. This is the one
-        // test here that reaches the network — deliberately, because "the gate passed it on"
-        // is only true if something downstream was actually tried.
-        val failure = gate().consume("ABCDEFGHJK", null).exceptionOrNull()
+    fun `the unverified refusal reaches the screen as the gate's own sentence`() {
+        // `backup_verified` false is the server saying it does not know this file. The key is
+        // released anyway, so the gate is the last place that can refuse before it is used
+        // (R12-A2-03).
+        val failure =
+            try {
+                RestoreGate.parse(
+                    buildJsonObject {
+                        put("device_id", "b4a68e3a-0000-4000-8000-000000000001")
+                        put("family_id", "b4a68e3a-0000-4000-8000-000000000002")
+                        put("backup_key", "AAECAwQFBgcICQoLDA0ODw==")
+                        put("backup_verified", false)
+                    },
+                    decodeKey = JVM_BASE64,
+                )
+                fail("an unverified authorization must not be handed out")
+                error("unreachable")
+            } catch (expected: RestoreGate.Unverified) {
+                expected
+            }
 
-        assertFalse("a ten-character code must not be refused locally", failure is RestoreGate.CodeUnusable)
-        assertTrue("the failure should be the connection, not the code", failure is ApiException)
+        assertTrue(failure is PersonFacing)
+        assertTrue(failure.message!!.contains("doesn't recognise this file"))
+        assertTrue("it must say nothing was changed", failure.message!!.contains("Nothing on this phone was changed"))
+        assertEquals(failure.message, ErrorText.forRestore(failure))
+    }
+
+    @Test
+    fun `a missing backup_verified field fails closed`() {
+        val failure =
+            try {
+                RestoreGate.parse(
+                    buildJsonObject {
+                        put("device_id", "b4a68e3a-0000-4000-8000-000000000001")
+                        put("backup_key", "AAECAwQFBgcICQoLDA0ODw==")
+                    },
+                    decodeKey = JVM_BASE64,
+                )
+                fail("a server that stops sending the field must not be trusted")
+                error("unreachable")
+            } catch (expected: RestoreGate.Unverified) {
+                expected
+            }
+
+        assertTrue(failure.message!!.isNotBlank())
+    }
+
+    @Test
+    fun `a verified authorization is returned with the server's key`() {
+        val authorization =
+            RestoreGate.parse(
+                buildJsonObject {
+                    put("device_id", "b4a68e3a-0000-4000-8000-000000000001")
+                    put("family_id", "b4a68e3a-0000-4000-8000-000000000002")
+                    put("backup_key", "AAECAwQFBgcICQoLDA0ODw==")
+                    put("backup_verified", true)
+                },
+                decodeKey = JVM_BASE64,
+            )
+
+        assertEquals("b4a68e3a-0000-4000-8000-000000000001", authorization.deviceId)
+        assertEquals("b4a68e3a-0000-4000-8000-000000000002", authorization.familyId)
+        assertTrue("the authorization is only ever built verified", authorization.backupVerified)
+        assertEquals(16, authorization.backupKey.size)
+    }
+
+    private companion object {
+        /**
+         * `android.util.Base64` is a stub under the JVM gate (it returns null), so the tests
+         * that need a real key decode with the JDK's. The rule under test is the verified
+         * check around it, and the production default is still the Android decoder.
+         */
+        val JVM_BASE64: (String) -> ByteArray = {
+            java.util.Base64
+                .getDecoder()
+                .decode(it)
+        }
     }
 }

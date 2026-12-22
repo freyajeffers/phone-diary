@@ -3,6 +3,7 @@ package com.jeffers.phonediary.backup
 import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.data.PersonFacing
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -27,6 +28,12 @@ import kotlinx.serialization.json.put
  * itself — the key this call releases is the only thing that opens it — so the steps
  * after it ([BackupService.verify] then [BackupService.apply]) are ordered to leave the
  * phone untouched if the payload turns out not to be this device's.
+ *
+ * [consume] also refuses to hand back an authorization the server did not mark as
+ * verified (R12-A2-03): the key is released with `backup_verified = false` when the
+ * server does not recognise the file as one this device wrote, and an authorization is
+ * the only thing a restore acts on. Refusing here means no caller can spend the key on
+ * an unverified file even if it forgets the check `BackupService.verify` also makes.
  */
 class RestoreGate(
     private val api: PhoneDiaryApi,
@@ -49,6 +56,18 @@ class RestoreGate(
      * nothing, and there is no action in it.
      */
     class CodeUnusable(
+        message: String,
+    ) : Exception(message),
+        PersonFacing
+
+    /**
+     * The server released a key without recognising the file it is for.
+     *
+     * [PersonFacing] for the same reason as [CodeUnusable] is: by the time this is
+     * thrown the code has been spent, so the sentence has to say both what went wrong
+     * and that nothing was changed.
+     */
+    class Unverified(
         message: String,
     ) : Exception(message),
         PersonFacing
@@ -93,20 +112,7 @@ class RestoreGate(
                     },
                 )
 
-            val deviceId =
-                result["device_id"]?.jsonPrimitive?.contentOrNull
-                    ?: error("The server did not say which device this restore is for.")
-
-            val key =
-                result["backup_key"]?.jsonPrimitive?.contentOrNull
-                    ?: error("The server did not release a backup key for this restore.")
-
-            Authorization(
-                deviceId = deviceId,
-                familyId = result["family_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                backupKey = android.util.Base64.decode(key, android.util.Base64.NO_WRAP),
-                backupVerified = result["backup_verified"]?.jsonPrimitive?.contentOrNull?.toBoolean() ?: false,
-            )
+            parse(result)
         }
 
     companion object {
@@ -118,5 +124,51 @@ class RestoreGate(
 
         /** Same normalisation as a pairing code: people type spaces, dashes, lowercase. */
         fun normalize(raw: String): String = PairingCode.normalize(raw)
+
+        /**
+         * The server's answer to a spent code, checked before it becomes an [Authorization].
+         *
+         * Separate from [consume] because the rule that matters here is a decision about a
+         * document, and the Keystore half of [consume] cannot run on the JVM: this is the half
+         * a test can hold to. [decodeKey] is a seam for the same reason as
+         * [DeviceKeyVault.Aead] — `android.util.Base64` is a stub under the JVM gate, so a
+         * test supplies the JDK decoder while production keeps the Android one.
+         *
+         * `backup_verified` is the server's answer to "is this file one this device wrote".
+         * It arrives with the key, so this is the last place that can refuse before anything
+         * is decrypted or applied with it (R12-A2-03). The default is false, not true: a
+         * server that stops sending the field must fail closed.
+         *
+         * @throws Unverified when the server released the key without recognising the file.
+         */
+        internal fun parse(
+            result: JsonObject,
+            decodeKey: (String) -> ByteArray = { key ->
+                android.util.Base64.decode(key, android.util.Base64.NO_WRAP)
+            },
+        ): Authorization {
+            val deviceId =
+                result["device_id"]?.jsonPrimitive?.contentOrNull
+                    ?: error("The server did not say which device this restore is for.")
+
+            val key =
+                result["backup_key"]?.jsonPrimitive?.contentOrNull
+                    ?: error("The server did not release a backup key for this restore.")
+
+            val verified = result["backup_verified"]?.jsonPrimitive?.contentOrNull?.toBoolean() ?: false
+            if (!verified) {
+                throw Unverified(
+                    "The server doesn't recognise this file as one this phone wrote, so " +
+                        "nothing was restored. Nothing on this phone was changed.",
+                )
+            }
+
+            return Authorization(
+                deviceId = deviceId,
+                familyId = result["family_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                backupKey = decodeKey(key),
+                backupVerified = true,
+            )
+        }
     }
 }
