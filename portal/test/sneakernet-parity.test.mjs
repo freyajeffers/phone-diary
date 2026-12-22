@@ -184,6 +184,39 @@ test("a policy bundle carries the six fields a phone verifies", () => {
   ]);
 });
 
+test("a v2 policy bundle carries the bytes its signature covers, and a v1 one does not", () => {
+  // After the cutover the signature covers `signed_payload`, not `canonical`. A bundle that
+  // carried the signature without it could never be verified by the phone.
+  const policy = {
+    revision: 7,
+    canonical: '{"rules":{}}',
+    sha256: "abc",
+    key_id: "local-dev-1",
+    signing_key: "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n",
+    signature: "c2ln",
+  };
+  const v2 = JSON.parse(
+    policyBundleBody({
+      policy,
+      familyId: "family-1",
+      deviceId: "device-1",
+      createdAt: "now",
+      envelopeVersion: 2,
+      signedPayload: "UERfUE9MSUNZX1YxAA==",
+    }),
+  );
+  assert.equal(v2.policy.envelope_version, 2);
+  assert.equal(v2.policy.signed_payload, "UERfUE9MSUNZX1YxAA==");
+
+  // v1 stays the six-field document: an older phone must not see fields it cannot read,
+  // and the phone's own default is v1.
+  const v1 = JSON.parse(
+    policyBundleBody({ policy, familyId: "family-1", deviceId: "device-1", createdAt: "now" }),
+  );
+  assert.equal("envelope_version" in v1.policy, false);
+  assert.equal("signed_payload" in v1.policy, false);
+});
+
 test("a document that is not a bundle is refused, whatever it parses as", () => {
   assert.throws(() => readBundle('{"format":"something-else","kind":"events"}'), NotBundleError);
   assert.throws(() => readBundle("not json at all"), NotBundleError);
