@@ -34,6 +34,10 @@ echo "== parent push copy (calm, deep-linked, 3072-byte budget) =="
 node supabase/functions/_shared/notify-push-copy.test.mjs
 
 echo
+echo "== W01-10B acceptance: copy parity, budget, deep links, wake, validation order =="
+node --test supabase/functions/notify-push/notify-push-copy.test.mjs
+
+echo
 
 echo "== push outcome persistence tests =="
 node supabase/functions/notify-push/dispatch.test.mjs
