@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Android recovery consumes codes in place, with no privileged session (KB-S0-4A4)
+
+- `EnrollmentService.recover` no longer talks to the RPC itself. It signs in with this phone's own device session (the stored one when it can still be renewed, otherwise a fresh anonymous account), then hands the decision to `recoverExistingDevice` in `core-data`. Nothing in the path mints, asks for or holds a parent session, and a device has no service-role credential to hold.
+- `PhoneDiaryApi.consumeDeviceRecovery` calls `rpc_consume_device_recovery_v2` with the code, this install's unchanged `install_id`, the nickname, the public key and its fingerprint. It does not raise for an unusable code: v2 answers `{ok:false, code, reason}`, and the envelope is decoded once, into the typed `RecoveryRefusal` (in `RecoveryAttempt.kt`) that the screen and the tests both switch on.
+- `DeviceStore.applyRecovery` re-binds a recovery as a compare-and-swap read-modify-write of exactly the fields the RPC changes on its side: the session, the signing key, the name and the cleared sync problem. The device row, family, cached policy revision, graduation latch, acknowledgements and the rest of the record survive, and a server answer naming a different device or family than the stored one is refused instead of written, so a diary can never move under another device's identity. It is not `save()`: a whole-document write would undo a concurrent rotation.
+- Refusals change nothing locally and each says what to do next: expired, revoked/superseded, consumed, unknown code, device missing, install-id mismatch, cross-family or ambiguous install id, key conflict, already-bound caller. None of the sentences suggests clearing the phone or removing the device, because that would destroy the continuity the code exists to restore.
+- Tests: `RecoveryServiceTest` (a real HTTP server and the real encrypted store: a successful recovery keeps every local fact, expired and revoked codes change nothing, a cross-family answer is refused), `RecoveryAttemptTest` (what the phone sends, every refusal token mapped, a refusal never read as success), `DeviceStoreRecoveryTest` (in-place re-bind, refusal on a mismatched identity, an unrenewable session refused before any write), `ErrorTextTest` (one sentence per refusal) and `PreviousEnrollmentWipeTest` (recovery never runs the pairing wipe; no main source names a service-role credential).
+
 ## [0.33.0] — 2026-12-21
 
 ### Screen snapshot producer & renderer fixes (SS-FIX-01..04, PR #40)
