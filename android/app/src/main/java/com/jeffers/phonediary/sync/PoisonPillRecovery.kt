@@ -30,12 +30,20 @@ internal suspend fun isolateAndRecover(
             probeBatch(api, part)
         }
 
+    // The probes are real syncs, so whatever they carried is on the server already. That is
+    // true of every answer, not only of the one that quarantines: leaving accepted rows
+    // queued on an inconclusive or unblamed pass means the next pass re-sends what the
+    // server has and the queue never shrinks. Settling here is the difference between a
+    // search that makes progress and one that only re-orders.
+    val settled = events.settle(isolation.accepted.map { event -> event.eventId })
+
     return when (val recovery = PoisonPill.recoveryFor(isolation)) {
         PoisonPill.Recovery.RetryInconclusive -> {
             Log.w(
                 "PD_SYNC",
                 "a batch of ${stored.size} was refused; isolation stopped after " +
-                    "${isolation.probes} probes without a verdict, so nothing was dropped",
+                    "${isolation.probes} probes without a verdict, so nothing was dropped " +
+                    "(settled $settled uploaded)",
             )
             SyncWorker.recordResult("batch refused; isolation inconclusive after ${isolation.probes} probes")
             ListenableWorker.Result.retry()
@@ -56,15 +64,14 @@ internal suspend fun isolateAndRecover(
             Log.w(
                 "PD_SYNC",
                 "a batch of ${stored.size} was refused but every event passed alone; " +
-                    "not dropping any (${isolation.probes} probes)",
+                    "not dropping any (${isolation.probes} probes, settled $settled uploaded)",
             )
             SyncWorker.recordResult("batch refused, no single event to blame")
             ListenableWorker.Result.retry()
         }
         is PoisonPill.Recovery.Quarantine -> {
-            // The probes uploaded what they carried, so those rows are done with: settling
-            // them is what makes a search pass shrink the queue instead of re-sending it.
-            val settled = events.settle(isolation.accepted.map { event -> event.eventId })
+            // The accepted rows are already settled above; the named ones go to the shelf
+            // with a receipt, and are never deleted.
             val quarantined = events.quarantine(recovery.rejected)
             Log.w(
                 "PD_SYNC",

@@ -1385,8 +1385,14 @@ package is never released, an unreadable one is neither, a lost suspension is pl
 pause-everything inventory keeps the floor out), `UserSpaceAdminStateTest` (the cache is
 corrected in both directions, the deactivation race cases, one sync at a time, timeout,
 failure), `LauncherPackagesTest` (Settings is never home, the query fallback), `QueueQuarantineTest` (a refused row is
-kept, so is the receipt, and the table trims to 200), `PoisonPillTest` / `PoisonPillRecoveryTest`
-(dead-letter path, quarantine after the probe ceiling, settle-after-upload), `AdminReceiptsTest`
+kept, so is the receipt, and the table trims to 200; the same row twice is one letter and one receipt; a
+refused receipt is shelved but never summarised by another; every event ends on the shelf or in the queue;
+the state is entered by a refusal and left when a batch settles, with the letters kept),
+`QueueQuarantineTransitionTest` (the pure transition rules: a no-op pass changes nothing, a receipt-only pass
+keeps the last receipt id, settling resets the streak), `PoisonPillTest` / `PoisonPillRecoveryTest`
+(dead-letter path, quarantine after the probe ceiling, settle-after-upload), `QuarantineHealthCardTest` (the
+child-facing copy says the rows were kept and the family told, and the card is drawn only in the state),
+`AdminReceiptsTest`
 (the two queued types are the two the server's vocabulary holds, activation never leaves the
 phone, the flush fits the leash), `RestoreBoundsTest` (a restore without `backupVerified` is
 refused, a stream longer than the cap never allocates it, entry counts are bounded),
