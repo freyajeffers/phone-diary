@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.34.0] — 2026-12-22
+
 ### The admin invariants are enforced, not assumed (KB-S0-1B2, t_dffd3114)
 - `20261222120000_s0_1b2_admin_invariants.sql` closes three rules the earlier sweep only half enforced. A break-glass seed was locked against `update` but not against `delete` or `truncate` (both succeeded on the live schema, and delete-then-insert replaced the seed outright); `device_breakglass_keys` now refuses both under ENABLE ALWAYS guards, and a seed is retired through the new `revoked_at`/`revoked_reason` columns (audited, single-use, un-revokable) rather than deleted, so the paper copy can still be matched to its fingerprint. New `rpc_revoke_breakglass_seed_v1(device, reason)` is the parent-facing door, and `rpc_derive_breakglass_code_v1` refuses a revoked seed.
 - `pd_take_two_of_two` trusted `state = 'approved'`, a column nothing constrained: one approval plus `update ... set state = 'approved'` consumed as a two-key authorization. It now selects only authorizations backed by two distinct approver rows signed with two distinct *active custody keys* of the household, so one person with two keys or two rows carrying one key no longer counts.
