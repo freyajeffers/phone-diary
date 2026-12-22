@@ -50,6 +50,10 @@ object ZeroTouchPairing {
             ApiError.STALE_REVISION,
             ApiError.AUTH_SESSION_INVALID,
             ApiError.AUTH_SESSION_UNUSABLE,
+            // A refused refresh means the stored token family is gone; this worker signs
+            // in anonymously at the start of every attempt, so the next attempt would
+            // present the same burned token. Abandon rather than retry it.
+            ApiError.AUTH_REFRESH_FAILED,
             -> ZeroTouchStep.ABANDON
 
             // An expired session is recoverable: this worker signs in anonymously at the

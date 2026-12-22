@@ -162,6 +162,13 @@ class PhoneDiaryApi(
     @Volatile
     var session: Session? = null
 
+    /**
+     * One rotation, shared by every caller that presents the same refresh token.
+     *
+     * [failure] is the refusal the leader got from the auth endpoint, kept so that a
+     * follower is told the same thing the leader was: a rotation that failed because the
+     * token family was revoked must not reach the next caller as a generic network retry.
+     */
     private class RefreshFlight(
         val refreshToken: String,
         val accessToken: String,
@@ -170,12 +177,15 @@ class PhoneDiaryApi(
 
         @Volatile
         var result: Session? = null
+
+        @Volatile
+        var failure: ApiException? = null
     }
 
     private companion object {
         // Refresh well before expiry so a background pause, radio wake-up, or slow TLS
         // handshake cannot turn a still-recoverable session into an expired request.
-        private const val PROACTIVE_REFRESH_LEAD_SECONDS = 15 * 60L
+        internal const val PROACTIVE_REFRESH_LEAD_SECONDS = 15 * 60L
 
         // GoTrue rotates refresh tokens. Every API instance in this process may have
         // restored the same persisted token, so both the in-flight request and the newest
@@ -184,7 +194,29 @@ class PhoneDiaryApi(
         // and persisted the token.
         private val refreshFlightsLock = Any()
         private val refreshFlights = mutableMapOf<String, RefreshFlight>()
-        private val latestSessions = mutableMapOf<String, Session>()
+
+        // A rotated refresh token is single-use (60 s reuse grace). The session a rotation
+        // produced is kept under BOTH the token it replaced (so a late restore of the old
+        // enrollment finds the successor) and the token it issued (so the next rotation
+        // knows which session it supersedes). Bounded and oldest-first, because the
+        // fallback for an evicted entry is a re-read of the disk, never a lost session.
+        private const val MAX_REMEMBERED_SESSIONS = 16
+
+        private val latestSessions = LinkedHashMap<String, Session>()
+
+        /** Keeps one session under [key], evicting the oldest entries past the cap. */
+        private fun rememberSession(
+            key: String,
+            value: Session,
+        ) {
+            latestSessions.remove(key)
+            latestSessions[key] = value
+            val oldest = latestSessions.keys.iterator()
+            while (latestSessions.size > MAX_REMEMBERED_SESSIONS && oldest.hasNext()) {
+                oldest.next()
+                oldest.remove()
+            }
+        }
     }
 
     private val sessionRegistryKey: String
@@ -221,8 +253,20 @@ class PhoneDiaryApi(
                         current.refreshToken == session.refreshToken &&
                         current.expiresAtEpochSeconds >= session.expiresAtEpochSeconds -> current
                     else -> {
-                        latestSessions[sessionRegistryKey] = session
-                        session
+                        // A restored session is the newest thing this process knows about
+                        // only when it is newer than what it replaces; registering an older
+                        // one would make the next 401 rotation present a token GoTrue has
+                        // already burned (reuse detection revokes the whole family).
+                        if (current == null ||
+                            current.refreshToken != session.refreshToken ||
+                            session.expiresAtEpochSeconds >= current.expiresAtEpochSeconds
+                        ) {
+                            rememberSession(sessionRegistryKey, session)
+                            session.refreshToken?.let { refresh ->
+                                rememberSession("$sessionRegistryKey\u0000$refresh", session)
+                            }
+                        }
+                        latestSessions[sessionRegistryKey] ?: session
                     }
                 }
             }
@@ -586,12 +630,24 @@ class PhoneDiaryApi(
      * classified it as "re-authenticate" — a verdict that only re-pairing can satisfy.
      * The phone looked paired, the portal showed a policy, and the diary simply stopped.
      *
-     * GoTrue rotates refresh tokens. Calls from overlapping workers or API instances must
-     * therefore share one network request; otherwise the first response invalidates the
-     * token the second request is still trying to rotate.
+     * Callers do not rotate: GoTrue does, and it does it exactly once. Every caller that
+     * presents the same refresh token therefore shares ONE network request (the
+     * [RefreshFlight]); a second request with the same token would be reuse detection,
+     * which revokes the whole token family. Rotated pairs stay single-use (60 s grace),
+     * so both the token that was spent and the token that was issued map to the session
+     * that replaced them, and a late restore of an old enrollment is corrected rather
+     * than sent back to the server.
      *
-     * Returns null when there is nothing to refresh with, or when the server refuses;
-     * the caller then keeps the honest REAUTH_REQUIRED verdict.
+     * The rotated pair is adopted before it is published: the access and refresh tokens
+     * are stored together through [onSessionChanged] (one `DeviceStore.updateSession`),
+     * and a crash before that write leaves the previous, still-valid pair on disk. A
+     * refresh answer that is not itself renewable is never adopted.
+     *
+     * Returns null when there is nothing to refresh with. A refusal from the auth
+     * endpoint is thrown as [ApiError.AUTH_REFRESH_FAILED] (or, for an unreadable answer,
+     * [ApiError.AUTH_SESSION_INVALID]) rather than returned as null: "the tokens were
+     * rejected" and "we could not reach the server" lead to different next steps, and
+     * only the first one means the phone has to sign in again.
      */
     fun refreshSession(): Session? {
         val current = session ?: return null
@@ -613,47 +669,98 @@ class PhoneDiaryApi(
 
         if (!leader) {
             flight.complete.await()
-            val result = flight.result
-            if (result != null) adoptRefreshedSession(flight, result)
+            flight.failure?.let { throw it }
+            val result = flight.result ?: return null
+            adoptRefreshedSession(flight, result)
             return result
         }
 
         var result: Session? = null
+        var failure: ApiException? = null
         try {
             val body = buildJsonObject { put("refresh_token", flight.refreshToken) }.toString()
-            val raw =
-                runCatching {
-                    attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
-                }.getOrNull()
-            val renewed = raw?.let(::parseSession)
-            if (renewed != null) {
-                // A refresh answer may omit the refresh token; dropping the old one would
-                // make the *next* expiry unrecoverable.
-                val merged = renewed.copy(refreshToken = renewed.refreshToken ?: flight.refreshToken)
-                // A merged answer that is still unusable (a blank or malformed token in the
-                // response, or an answer with no access token) must not replace the session
-                // that is on disk: adopting it would trade a working token for a dead one.
-                if (merged.unusableException() == null) {
-                    result = merged
-                    adoptRefreshedSession(flight, merged)
+            try {
+                val raw = attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
+                val renewed = parseSession(raw)
+                if (renewed == null) {
+                    failure =
+                        ApiException(
+                            ApiError.AUTH_SESSION_INVALID,
+                            "the refresh answer carried no session",
+                        )
                 } else {
-                    Log.e("PD_AUTH", "refresh returned an unusable session; keeping the stored one")
+                    // A refresh answer may omit the refresh token; dropping the old one would
+                    // make the *next* expiry unrecoverable. GoTrue's rotation always issues a
+                    // new one, so an omitted one keeps the token just spent, which the 60 s
+                    // reuse grace still accepts.
+                    val merged = renewed.copy(refreshToken = renewed.refreshToken ?: flight.refreshToken)
+                    // A merged answer that is still unusable (a blank or malformed token in the
+                    // response, or an answer with no access token) must not replace the session
+                    // that is on disk: adopting it would trade a working token for a dead one.
+                    val unusable = merged.unusableException()
+                    if (unusable == null) {
+                        result = merged
+                        adoptRefreshedSession(flight, merged)
+                    } else {
+                        Log.e("PD_AUTH", "refresh returned an unusable session; keeping the stored one")
+                        failure = unusable
+                    }
                 }
+            } catch (e: ApiException) {
+                // The auth endpoint refused the refresh token itself (revoked family,
+                // expired, already used outside the grace window) or the network failed.
+                // Anything the server actually decided is a refusal of the token, reported
+                // as AUTH_REFRESH_FAILED so it cannot be mistaken for a plain 401 a retry
+                // might fix (GoTrue answers a spent token with 400 invalid_grant). Only a
+                // transport failure and a rate limit stay retryable as they are.
+                val refused =
+                    if (e.error != ApiError.UNKNOWN && e.error != ApiError.RATE_LIMITED) {
+                        ApiException(
+                            ApiError.AUTH_REFRESH_FAILED,
+                            "the refresh token was refused: ${e.message}",
+                            rawCode = e.rawCode,
+                            cause = e,
+                        )
+                    } else {
+                        e
+                    }
+                Log.e("PD_AUTH", "refresh failed: ${refused.error} (${refused.message})")
+                failure = refused
             }
-            return result
         } finally {
             // Publish before releasing waiters. Remove only this flight: a newer flight
             // cannot be allowed to erase it if session restoration raced this request.
             flight.result = result
+            flight.failure = failure
             flight.complete.countDown()
             synchronized(refreshFlightsLock) {
                 if (refreshFlights[flight.refreshToken] === flight) {
                     refreshFlights.remove(flight.refreshToken)
                 }
             }
+            // A rotation that produced nothing must not leave its token registered as the
+            // newest session, or a later restore would treat a dead lineage as current.
+            if (result == null) {
+                synchronized(refreshFlightsLock) {
+                    latestSessions.remove("$sessionRegistryKey\u0000${flight.refreshToken}")
+                }
+            }
         }
+        // The leader is told what the server said, exactly as a follower is: a refusal is
+        // an error with its own value, not a null that reads as "nothing to do".
+        failure?.let { throw it }
+        return result
     }
 
+    /**
+     * Takes [renewed] as this process's current session and hands the whole pair to the
+     * persistence callback in one call.
+     *
+     * One call, one document, one generation: [DeviceStore.updateSession] writes the
+     * access token, the refresh token and the expiry inside a single locked
+     * read-modify-write over an atomically renamed file, so no reader can observe a
+     * half-rotated pair and a crash leaves either the old pair or the new one.
+     */
     private fun adoptRefreshedSession(
         flight: RefreshFlight,
         renewed: Session,
@@ -664,8 +771,13 @@ class PhoneDiaryApi(
                 current.refreshToken == flight.refreshToken ||
                 renewed.expiresAtEpochSeconds >= current.expiresAtEpochSeconds
             ) {
-                latestSessions[sessionRegistryKey] = renewed
-                latestSessions["$sessionRegistryKey\u0000${flight.refreshToken}"] = renewed
+                rememberSession(sessionRegistryKey, renewed)
+                // Both ends of the lineage: the token just spent (a late restore of the old
+                // enrollment) and the token just issued (the next rotation's predecessor).
+                rememberSession("$sessionRegistryKey\u0000${flight.refreshToken}", renewed)
+                renewed.refreshToken?.let { issued ->
+                    rememberSession("$sessionRegistryKey\u0000$issued", renewed)
+                }
             }
         }
         // A waiting caller from another API instance still needs its local session and
@@ -713,13 +825,25 @@ class PhoneDiaryApi(
         try {
             val effectiveToken =
                 if (token != null && !path.startsWith("/auth/")) {
+                    // Rotate before the call when the token is inside the lead window, so
+                    // the request never races the expiry it is about to hit. A failure is
+                    // logged and swallowed on purpose: the request has not been made yet,
+                    // so a still-valid token must be allowed to try, and a dead one will
+                    // come back as a 401 and take the reactive path below. The session is
+                    // never cleared here.
                     val current = session
-                    if (current != null &&
-                        current.expiresAtEpochSeconds > 0L &&
-                        current.expiresAtEpochSeconds - System.currentTimeMillis() / 1_000L <=
-                        PROACTIVE_REFRESH_LEAD_SECONDS
-                    ) {
-                        refreshSession()
+                    if (current != null && current.refreshToken != null && current.expiresAtEpochSeconds > 0L) {
+                        val secondsLeft = current.expiresAtEpochSeconds - System.currentTimeMillis() / 1_000L
+                        if (secondsLeft <= PROACTIVE_REFRESH_LEAD_SECONDS) {
+                            runCatching { refreshSession() }
+                                .onFailure { failure ->
+                                    Log.w(
+                                        "PD_AUTH",
+                                        "the near-expiry refresh did not complete " +
+                                            "(${secondsLeft}s left): ${failure.message}",
+                                    )
+                                }
+                        }
                     }
                     session?.accessToken ?: token
                 } else {
@@ -737,13 +861,18 @@ class PhoneDiaryApi(
                     if (token != null && current?.accessToken != token) {
                         current
                     } else {
-                        refreshSession()
+                        // A failed refresh is not a second refusal: the original 401 stands,
+                        // and its own error is kept (a broken sign-in must not be relabelled
+                        // as a network failure here, nor the reverse).
+                        runCatching { refreshSession() }
+                            .onFailure { failure ->
+                                Log.w("PD_AUTH", "the 401 retry could not refresh: ${failure.message}")
+                            }.getOrNull()
                     }
                 if (renewed != null && renewed.unusableException() == null) {
                     attempt(method, path, body, renewed.accessToken)
                 } else {
-                    // Nothing renewable came back. The original refusal stands, unchanged:
-                    // a broken sign-in must not be relabelled as a network failure here.
+                    // Nothing renewable came back. The original refusal stands, unchanged.
                     throw e
                 }
             } else {

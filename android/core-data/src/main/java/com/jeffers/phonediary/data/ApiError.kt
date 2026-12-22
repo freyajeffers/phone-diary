@@ -15,6 +15,15 @@ enum class ApiError {
     // we could not read at all) because this one means the *server* handed back a broken
     // session: nothing about it improves by retrying, and the user has to pair again.
     AUTH_SESSION_UNUSABLE,
+
+    // The refresh itself was refused: the stored refresh token is spent, revoked or
+    // unknown, or the auth endpoint answered with no usable session. Distinct from
+    // UNAUTHENTICATED (a fresh 401 on a request that may still be retried) because here
+    // the renewable half of the session is gone: retrying with the same token can only
+    // fail again, and presenting it a second time is what trips GoTrue's reuse detection
+    // and revokes the whole token family.
+    AUTH_REFRESH_FAILED,
+
     FORBIDDEN, // PT403
     NOT_FOUND, // PT404
     CONFLICT_STATE, // PT409
@@ -56,6 +65,10 @@ fun ApiError.syncAction(): SyncAction =
         // A session the server itself handed back broken is not retried and does not
         // pretend the network failed: it is surfaced, with its own problem value.
         ApiError.AUTH_SESSION_UNUSABLE -> SyncAction.SURFACE_TO_USER
+        // Re-pairing is the only fix for a refresh token the server has burned, and a
+        // retry would present it again (reuse detection revokes the family). Same human
+        // action as an expired session, so it takes the same route.
+        ApiError.AUTH_REFRESH_FAILED -> SyncAction.RE_AUTHENTICATE
         ApiError.AUTH_SESSION_INVALID -> SyncAction.RE_AUTHENTICATE
         ApiError.RATE_LIMITED -> SyncAction.RETRY_LATER
         ApiError.UNAUTHENTICATED -> SyncAction.RE_AUTHENTICATE
@@ -87,7 +100,12 @@ fun ApiError.syncAction(): SyncAction =
 fun ApiError.syncProblem(): String? =
     when (this) {
         ApiError.AUTH_SESSION_UNUSABLE -> SyncProblem.SESSION_UNUSABLE
-        ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED -> SyncProblem.REAUTH_REQUIRED
+        // A refresh the server refused is an expired session, not a removed phone: the
+        // token family is gone, and re-pairing is what restores it.
+        ApiError.AUTH_REFRESH_FAILED,
+        ApiError.AUTH_SESSION_INVALID,
+        ApiError.UNAUTHENTICATED,
+        -> SyncProblem.REAUTH_REQUIRED
         // NOT_FOUND is not included: a content RPC can answer it for a missing row, and
         // filing that as "the family removed this phone" is the conflation the audit found.
         ApiError.FORBIDDEN -> SyncProblem.DEVICE_UNKNOWN
