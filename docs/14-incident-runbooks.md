@@ -91,37 +91,6 @@ parent's "who looked at this" and the portal line that served it are joinable.
 journalctl -u phone-diary-portal -o cat | jq -r 'select(.request_id=="0190…")'
 ```
 
-## RB-05 — Parent-authenticated recovery of an existing phone
-
-Use this for a reinstall, lost device session, or a debug/release switch where the parent
-wants to keep the existing phone's identity and history. Do **not** use the pairing-code
-flow, mint a parent session from an agent, or choose **Start over** unless a destructive
-reset was explicitly intended.
-
-1. Sign in to the portal as the parent and open the exact family and phone page. Confirm the
-   full device id, nickname, and model shown on the page; never select a phone by
-   `install_id` alone.
-2. Open **Recover this existing phone** and choose **Issue a recovery code**. The RPC
-   checks the parent role and exact family/device row, returns a single-use code for 15
-   minutes, and records `CREATE_DEVICE_RECOVERY_CODE` in the audit chain. Repeating the
-   action re-displays the still-valid code instead of minting another one.
-3. Read the target nickname/model, expiry and device id to the person holding that phone.
-   If the code was exposed or the target must change, choose **Revoke it and issue a new
-   code**; the old authorization is revoked and linked to its successor.
-4. On the phone, choose existing-device recovery and enter the code. The phone presents
-   its unchanged install identifier. The server consumes the code only when that identifier
-   matches the selected device; a duplicate or cross-family identifier is refused. The
-   server updates only the session/key binding and records `RECOVER_DEVICE`.
-5. Verify the device returns with the same `device_id`, family, policy revision/history and
-   acknowledgements. Recovery does not clear app data or replace the device row. A failed,
-   expired, revoked or already-consumed code is safe to retry only by issuing a new code.
-
-If the phone no longer has its original install identifier, this workflow intentionally
-stops. Use the separately documented parent-approved transfer/reset process; do not adopt
-an ambiguous identifier or delete the device row as a workaround.
-
----
-
 ## RB-01 — The backend is down, paused, or full
 
 **Symptoms:** `PD-ALERT-SUPABASE-DOWN`, `PD-ALERT-JOB-STALE`, `PD-ALERT-DB-PRESSURE`,
@@ -352,6 +321,195 @@ working account.
 
 5. **Close:** the parent reports a successful sign-in and a fresh passkey; check
    `/account/sessions` together and sign out any session that should not exist.
+
+---
+
+## RB-07 — Parent-authenticated recovery of an existing phone
+
+Use this for a reinstall, a lost device session, or a debug/release switch where the
+parent wants the existing phone's identity and history back. Do **not** use the
+pairing-code flow, mint a parent session from an agent, or choose **Start over** unless a
+destructive reset was explicitly intended.
+
+**What "recovery" means here.** The device row already exists on the server. Recovery
+re-binds the phone's session and signing key to that row. It creates no phone, clears no
+app data, and writes no policy, policy revision or acknowledgement.
+
+### RB-07.1 The normal flow, end to end
+
+1. **The parent signs in to the portal** and opens the exact phone: `/f/<family>/devices/<device_id>`.
+   The recovery panel is **Recover this existing phone**, above the Danger Zone. It asks
+   *"Which phone is being recovered?"* and lists the family's phones as radio buttons: each
+   row names the nickname, the model and enrollment state, and `device <device_id> · family <family_id>`.
+   There is deliberately no field that accepts a typed recovery code, because a code not
+   bound to a chosen device is a pairing code with a different label. A viewer sees a
+   sentence in place of the controls.
+2. **The parent selects the phone and presses "Issue a recovery code".** The server
+   (`rpc_create_device_recovery_code_v1`) checks that the session is a signed-in,
+   non-anonymous `owner` or `parent` of that family, and that the device is a row of that
+   family. A 15-minute, single-use code is shown beside the target facts (family, device id,
+   model, nickname), with its expiry as a sentence, a `<time>` and (with JavaScript on) a
+   countdown. It is shown once: the code travels in an HttpOnly cookie scoped to that one
+   device page (two minutes), never in the URL, so a reload hides it while the code itself
+   stays valid for its full 15 minutes. Audit: `CREATE_DEVICE_RECOVERY_CODE`.
+3. **Pressing the button again is idempotent.** While an unconsumed, unrevoked code is
+   live, the same code is shown again with the time it has left, headed **"This is the code
+   you already had"**. Nothing new is created. Audit: `REUSE_DEVICE_RECOVERY_CODE`.
+4. **If the code was exposed or the target must change:** **"Revoke it and issue a new code"**
+   revokes the old code (`REVOKE_DEVICE_RECOVERY_CODE`, reason `superseded`, linked through
+   `superseded_by`) and mints a new one. **"Revoke this code"** retires it and mints nothing.
+5. **Read the target nickname/model, the device id and the expiry to the person holding the
+   phone.** They should confirm the phone in their hand is the one named.
+6. **On the phone:** open Phone Diary setup, type the code (eight symbols, never
+   containing I, O, 0 or 1; separators and spaces are ignored), and choose the **Recover**
+   tab (a legacy hex code selects recovery by itself). The screen says what a recovery
+   code does before the button is pressed. Press **"Recover this phone now"**. (A code
+   typed under **Pair** is tried as pairing first, because the two kinds share one shape,
+   and only a `NOT_FOUND` answer sends it down the recovery path; a mistyped code can
+   never spend a recovery attempt against a device row.)
+7. **The phone presents only its own unchanged install identifier** (`install_id`, a
+   random per-installation UUID stored in the app's private preferences) and its hardware
+   key, using its own device session: the stored one when it can still be renewed,
+   otherwise a freshly signed-in anonymous account. It never asks for or holds a parent
+   session or a service-role key. The server (`rpc_consume_device_recovery_v2`) consumes
+   the code only if the identifier matches the selected device row.
+8. **On success** the server re-binds `user_id`, `nickname`, `nickname_set_by`,
+   `public_key_pem`, `key_fingerprint`, `enrollment_state='active'`, `revoked_at` and
+   `revoked_by` on the existing row. It does not touch `id`, `family_id`, `install_id`,
+   `child_profile_id`, `policy_state` or `last_policy_revision`, inserts and deletes
+   nothing, and writes no policy, revision or acknowledgement. Audit: `RECOVER_DEVICE`.
+   On the phone, `DeviceStore.applyRecovery` re-writes only the session, key and name as a
+   compare-and-swap against the stored record; the diary database, policy, usage, pause,
+   bonus, acknowledgements and receipts are untouched.
+9. **Verify:** the device page still shows the same device id, family and policy revision;
+   the phone opens its existing diary. Recovery is complete.
+
+If the phone no longer has its original install identifier (the app was uninstalled and
+reinstalled, which clears it), this workflow intentionally stops. Use the separately
+documented parent-approved transfer/reset process; do not adopt an ambiguous identifier or
+delete the device row as a workaround.
+
+### RB-07.2 What recovery is NOT
+
+> **Recovery is continuity, not pairing, and not a reset.**
+>
+> - **Not first-time pairing.** No device row is created. The code is bound to one
+>   `device_id`/`family_id` and cannot enrol a new phone or a phone of another family.
+>   Pairing (`rpc_enroll_device_v1`) is a different RPC with a different code.
+> - **Not destructive re-pairing.** The phone's local stores (diary, usage, policy,
+>   acknowledgements, pause, bonus, receipts) survive, because `EnrollmentService.recover`
+>   never runs the pairing wipe.
+> - **It never clears app data and never deletes or replaces the device row.** The row is
+>   updated in place; preservation is asserted by pgTAP `85_recovery_parent_auth.sql`,
+>   which snapshots the row, its policy state/revision, every revision by digest and its
+>   acknowledgements before recovery and compares them after.
+> - **Transfer and reset are separate, explicitly confirmed actions.**
+>   - **Start over** (Danger Zone) queues a `reset_device` command, after the phone's own
+>     name is typed to confirm. In a split-custody household it also needs a second
+>     parent's co-signature, prepared and signed on the custody page. The phone applies it
+>     by wiping its local state and pairing and acknowledging the command; the server row
+>     stays. This is the only action here that destroys a diary.
+>   - **Remove this phone** (`rpc_revoke_device_v1`) sets the row to `revoked` and cancels
+>     its queued commands. It keeps what is on the phone, but a `revoked` row cannot
+>     receive a recovery code (see RB-07.3) and its page drops the recovery controls.
+>   - **Moving the install to a different household** is a pairing-time custody change,
+>     not a recovery: the old household authorises it or removes the phone first
+>     (`rpc_enroll_device_v1`, `CONFLICT_STATE`).
+
+### RB-07.3 Troubleshooting
+
+**Where to look.** Everything below is in one place, the family's audit chain
+(`public.audit_log`, verified by `verify_audit_chain(family)`), which the portal exposes on
+**Proof & integrity** (`/f/<family>/audit`) with a downloadable bundle
+(`/f/<family>/audit/verify-bundle`, checkable offline with
+`node tools/verify-family-chain.mjs bundle.json`). The audit table is append-only; read it,
+never edit it.
+
+| Event | Written when |
+|---|---|
+| `CREATE_DEVICE_RECOVERY_CODE` | a parent issued (or, with `p_replace`, superseded and issued) a code |
+| `REUSE_DEVICE_RECOVERY_CODE` | a parent re-displayed the same live code |
+| `REVOKE_DEVICE_RECOVERY_CODE` | a parent revoked it, it was superseded, it expired and was retired, or a new code replaced it |
+| `RECOVER_DEVICE` | a phone consumed a code successfully |
+| `RECOVER_DEVICE_REJECTED` | a phone presented a code that could not be used; `detail.reason` names why |
+
+Read the chain for one phone (any operator SQL shell on the project's database, e.g.
+`docker exec -i supabase_db_phone-diary psql -U postgres` locally, or the dashboard's SQL
+editor against hosted). The same queries run as one file with the three values set:
+`docs/ops/recovery-ops.sql` (read-only; used for the output below):
+
+```sh
+docker exec -i supabase_db_phone-diary psql -U postgres \
+  -v family=<family_id> -v device=<device_id> -v install_id=<install_id> \
+  -f - < docs/ops/recovery-ops.sql
+```
+
+```sql
+-- every recovery event for one phone, newest first
+select created_at, action, actor_type,
+       detail ->> 'recovery_id' as recovery_id,
+       detail ->> 'reason'      as reason,
+       detail ->> 'install_id'  as install_id
+  from public.audit_log
+ where target_id = '<device_id>'
+   and action in ('CREATE_DEVICE_RECOVERY_CODE', 'REUSE_DEVICE_RECOVERY_CODE',
+                  'REVOKE_DEVICE_RECOVERY_CODE', 'RECOVER_DEVICE',
+                  'RECOVER_DEVICE_REJECTED')
+ order by created_at desc;
+
+-- the code rows themselves: live / consumed / revoked / expired
+select id, created_at, expires_at, consumed_at, revoked_at, revoked_reason,
+       superseded_by, reused_count
+  from public.device_recovery_authorizations
+ where device_id = '<device_id>'
+ order by created_at desc;
+
+-- then check the chain is intact: {"broken":0,...}
+select public.verify_audit_chain('<family_id>');
+```
+
+| The phone says (or the audit `reason` is) | What it means | What to do |
+|---|---|---|
+| `EXPIRED` / "That recovery code has expired" | past `expires_at` (15 min by default) | issue a new code from the same page and read it out promptly |
+| `REVOKED` / `SUPERSEDED` | a parent revoked it, or a newer code replaced it | show the newest code (the page shows it), or revoke-and-issue again |
+| `CONSUMED` | already used once | issue a new code |
+| `UNKNOWN_CODE` | never issued here, or the code was typed wrong | check the letters; issue a new code |
+| `INSTALL_ID_MISMATCH` / `INSTALL_ID_MISSING` | the phone's install record is not the selected device's | confirm the parent picked the right phone; if the app was reinstalled, the install id is gone and recovery cannot continue (RB-07.1's last paragraph) |
+| `CROSS_FAMILY_INSTALL_ID` | the presented install id belongs to a device in another family | nothing changed. Either the wrong phone/code pair is on the table, or this installation is enrolled elsewhere; check `select id, family_id, nickname, enrollment_state from public.devices where install_id = '<install_id>';` and use pairing-time transfer instead of recovery |
+| `AMBIGUOUS_INSTALL_ID` | more than one device row carries that install id | inspect the rows (query above) before anything else; do not delete a row to break the tie |
+| `KEY_CONFLICT` | the phone's key fingerprint already belongs to another phone in the family | check the household's phones; a Keystore reset that produced a duplicate key is a pairing/transfer question |
+| `CALLER_ALREADY_BOUND` | the phone's session already owns a different device row | that install is enrolled as another device; remove it there first or use transfer |
+| `DEVICE_MISSING` | the bound row no longer exists or moved family | check the device list; if the row was removed, re-pair |
+| `UNAUTHENTICATED` / `VALIDATION_FAILED` (on the phone: "wasn't a recovery code", "couldn't be signed in") | no usable session, or a malformed request (empty code, a name outside 1-60 characters, a short key or install id) | retry from the phone; check the code is eight symbols of `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` |
+| issuing answers `CONFLICT_STATE` | the device is `revoked` or `wiped` | a revoked phone is re-paired deliberately, not recovered; pair it again or restore the row first |
+| issuing answers `NOT_FOUND` | not a member of that family, or the device is not in it | check the parent's membership and the device id |
+| issuing answers `FORBIDDEN` / redirect `?state=refused` | anonymous session, or role below parent, or a stale target id | sign in as a real parent and pick the phone from the list |
+| redirect `?state=session` | the parent's session lapsed during the POST | sign in again and retry |
+| redirect `?state=failed` | the RPC failed for a reason the portal does not classify | check the portal log line for that request, then the chain; retry once |
+| the page's issue/replace buttons go dead | the countdown reached zero (scripts on) | the code is expired; issue again |
+| `CONFLICT_STATE` from the consume path ("install record doesn't match") | the code is bound to another device row | issue the code from the page of the phone in hand (RB-07.1 step 1) |
+| the recovery panel is the read-only sentence, not controls | the page is in read-only mode: signed in as a viewer, or the device is `revoked` | use a parent/owner session; a revoked phone is re-paired, not recovered |
+
+**Superseding a code on parental request.** Ask the parent to do it, from the device page,
+because it is their session that authorises it: **"Revoke it and issue a new code"**
+supersedes (old code revoked with reason `superseded`, linked to its successor, new code
+shown), and **"Revoke this code"** revokes without minting. An operator may run the same
+two RPCs as the parent's own session; there is no service-role shortcut by design
+(`rpc_create_device_recovery_code_v1` and `rpc_revoke_device_recovery_code_v1` are
+granted to `authenticated` only, and refused to `anon`, `service_role` and a signed-in
+anonymous device session):
+
+```sql
+-- supersede and reissue, as the parent (their session's token, not service_role)
+select public.rpc_create_device_recovery_code_v1('<family_id>', '<device_id>', 15, true);
+-- retire without issuing
+select public.rpc_revoke_device_recovery_code_v1('<family_id>', '<device_id>', 'parent asked');
+```
+
+**Never** for a recovery problem: delete the device row, clear the app's data, run
+**Start over**, or adopt another device's row. Every one of those destroys the continuity
+the recovery exists to restore, and none of them is needed: the code is replaceable, the
+row is not.
 
 ---
 

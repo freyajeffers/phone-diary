@@ -44,7 +44,7 @@ Section numbers (§) are global and stable across files. A reference like §19.4
 | [docs/11-activity-search.md](docs/11-activity-search.md) | §22 | search, retention, statistics, and consented `screen_text`/`pd.screen_snapshot.v1` transparency |
 | [docs/12-ux-remediation.md](docs/12-ux-remediation.md) | §23 | the UX review's six red findings, the three root causes behind them, and the phased fix |
 | [docs/13-guard-hardening.md](docs/13-guard-hardening.md) | §24 | what a child can switch off, what notices it, and the Device Owner path — including what it cannot do |
-| [docs/14-incident-runbooks.md](docs/14-incident-runbooks.md) | §13.17 | SLO catalogue, loopback dashboards, and the five incident runbooks |
+| [docs/14-incident-runbooks.md](docs/14-incident-runbooks.md) | §13.17 | SLO catalogue, loopback dashboards, and the seven incident runbooks |
 | [docs/15-threat-model.md](docs/15-threat-model.md) | §25 | trust boundaries, adversaries, the four-tier STRIDE model, the bypass taxonomy (including what is not defended) and the red-team gate |
 | [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) | — | public custody model: keys, two-key actions, the six links and the Operation SAS |
 | [docs/HONEST_LIMITS.md](docs/HONEST_LIMITS.md) | — | what verification proves, what it cannot prove, and what is not yet claimed |

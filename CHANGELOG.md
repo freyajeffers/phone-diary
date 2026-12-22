@@ -2,6 +2,11 @@
 
 ### Local seeding no longer rewrites signing-key material
 - `tools/dev-seed.sh` re-registers the policy signing key by deriving its public half from `supabase/functions/.env.local`. Its upsert named `public_key_pem`, which `guard_signing_key_transition` correctly refuses (`IMMUTABLE_COLUMNS`), so every re-seed over an existing row failed and `tools/check-ux.sh` reported `could not seed the local portal fixtures`. The upsert now restores only status/retirement; key material is never edited in place.
+### The recovery runbook is the operator's page, not a summary (t_749dd647)
+- `docs/14-incident-runbooks.md` RB-07 replaces the five-line RB-05 stub with the full parent-authenticated recovery procedure: the normal flow end to end (exact-device selection, idempotent issue/reuse, supersede and revoke, the phone consuming with its own session, what the success UPDATE does and does not touch), an explicit "what recovery is NOT" callout that separates it from first-time pairing, from destructive re-pairing, and from the co-signed reset/remove/transfer actions, and a troubleshooting section grounded in the five audit events and every refusal token the consume RPC can return.
+- The recovery runbook is now RB-07, after RB-06: it had been inserted as a second RB-05 ahead of RB-05 (bad F-Droid release), and nothing in the repo references runbook ids by number except this page.
+- New `docs/ops/recovery-ops.sql`: read-only queries for one device's recovery codes, the family's recovery audit events, `verify_audit_chain(family)`, and install-id ownership (the query behind a cross-family or ambiguous refusal). Verified against the local stack.
+- README and `docs/03-backend-operations.md` now say seven incident runbooks rather than five.
 
 ### Self-service device recovery in the portal (t_a4ebbae1)
 - The phone page's recovery panel now asks the parent to pick the exact device from a radio list of the family's phones, each row naming the family, device id, model and nickname. The posted target is resolved against that family before the RPC sees it, and there is no field that accepts a typed recovery code, so recovery cannot be used as a second pairing path.
