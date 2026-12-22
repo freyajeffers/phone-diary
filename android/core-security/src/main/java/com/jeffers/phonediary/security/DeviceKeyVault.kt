@@ -11,6 +11,47 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** The one transformation a wrapped secret is ever written with, shared by the vault and its AEAD. */
+private const val TRANSFORMATION = "AES/GCM/NoPadding"
+private const val IV_BYTES = 12
+private const val TAG_BITS = 128
+
+/**
+ * The production AEAD: a non-exportable Keystore key, StrongBox where the phone has it.
+ *
+ * A top-level class rather than a nested object so the vault's own surface stays the handful
+ * of decisions it is (detekt counts functions per type, and the cipher's two are not the
+ * vault's), and because it is genuinely a separate thing: the vault decides *which label* a
+ * value is bound to, this decides *how* it is encrypted.
+ */
+private class KeystoreAead(
+    private val key: () -> SecretKey,
+) : DeviceKeyVault.Aead {
+    override fun encrypt(
+        plaintext: ByteArray,
+        aad: ByteArray,
+    ): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        if (aad.isNotEmpty()) cipher.updateAAD(aad)
+        return cipher.iv + cipher.doFinal(plaintext)
+    }
+
+    override fun decrypt(
+        sealed: ByteArray,
+        aad: ByteArray,
+    ): ByteArray {
+        require(sealed.size > IV_BYTES) { "wrapped key is too short" }
+        val iv = sealed.copyOfRange(0, IV_BYTES)
+        val ciphertext = sealed.copyOfRange(IV_BYTES, sealed.size)
+
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
+        if (aad.isNotEmpty()) cipher.updateAAD(aad)
+        return cipher.doFinal(ciphertext)
+    }
+}
+
 /**
  * Wraps the device's Ed25519 private key with a Keystore key.
  *
@@ -25,13 +66,45 @@ import javax.crypto.spec.GCMParameterSpec
  * filesystem access needs code execution inside the app's sandbox to abuse the
  * key, not just a file copy.
  */
+private fun encode(sealed: ByteArray): String = Base64.getEncoder().encodeToString(sealed)
+
+private fun decode(value: String): ByteArray = Base64.getDecoder().decode(value)
+
+/** A slot name as the bytes the AEAD authenticates. */
+private fun label(aad: String): ByteArray = aad.toByteArray(Charsets.UTF_8)
+
 object DeviceKeyVault {
     private const val TAG = "PD_VAULT"
     private const val KEY_ALIAS = "pd_device_key_wrap"
     private const val KEYSTORE = "AndroidKeyStore"
-    private const val TRANSFORMATION = "AES/GCM/NoPadding"
-    private const val IV_BYTES = 12
-    private const val TAG_BITS = 128
+
+    /**
+     * One authenticated encryption, with the associated data that binds a ciphertext to its slot.
+     *
+     * The seam exists because Android Keystore does not exist on the JVM: a test cannot ask
+     * this phone's hardware key anything, so the *binding* rule ([seal]/[openTagged] and the
+     * label they hand the AEAD) is proven against a real AES-GCM key the test owns, and the
+     * Keystore half is left to the device test. Production never passes anything but
+     * [KeystoreAead] — the parameter is a test seam in the same shape as
+     * [DatabaseKeyVault]'s `wrap`/`unwrap`.
+     *
+     * [encrypt] returns `iv || ciphertext`, so a different implementation must keep that
+     * framing to stay compatible with the values already on the phone.
+     */
+    interface Aead {
+        fun encrypt(
+            plaintext: ByteArray,
+            aad: ByteArray,
+        ): ByteArray
+
+        fun decrypt(
+            sealed: ByteArray,
+            aad: ByteArray,
+        ): ByteArray
+    }
+
+    /** The production AEAD, over this object's Keystore key. */
+    private val keystore: Aead = KeystoreAead(::wrappingKey)
 
     /** True when the wrapped key can actually be unwrapped on this device. */
     fun isAvailable(): Boolean =
@@ -54,30 +127,12 @@ object DeviceKeyVault {
     fun wrapWithAad(
         plaintext: ByteArray,
         aad: String,
-    ): String {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, wrappingKey())
-        if (aad.isNotEmpty()) cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
-        val ciphertext = cipher.doFinal(plaintext)
-        val combined = cipher.iv + ciphertext
-        return Base64.getEncoder().encodeToString(combined)
-    }
+    ): String = encode(keystore.encrypt(plaintext, label(aad)))
 
     fun unwrapWithAad(
         wrappedBase64: String,
         aad: String,
-    ): ByteArray {
-        val combined = Base64.getDecoder().decode(wrappedBase64)
-        require(combined.size > IV_BYTES) { "wrapped key is too short" }
-
-        val iv = combined.copyOfRange(0, IV_BYTES)
-        val ciphertext = combined.copyOfRange(IV_BYTES, combined.size)
-
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(TAG_BITS, iv))
-        if (aad.isNotEmpty()) cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
-        return cipher.doFinal(ciphertext)
-    }
+    ): ByteArray = keystore.decrypt(decode(wrappedBase64), label(aad))
 
     /** The label used before domains existed: no bound data. */
     const val EMPTY_AAD = ""
@@ -113,7 +168,8 @@ object DeviceKeyVault {
     fun seal(
         plaintext: ByteArray,
         domain: String,
-    ): String = SEAL_PREFIX + domain + ":" + wrapWithAad(plaintext, domain)
+        aead: Aead = keystore,
+    ): String = SEAL_PREFIX + domain + ":" + encode(aead.encrypt(plaintext, label(domain)))
 
     /**
      * Opens a value written by [seal], and refuses one written for another slot.
@@ -127,16 +183,17 @@ object DeviceKeyVault {
     fun openTagged(
         value: String,
         domain: String,
+        aead: Aead = keystore,
     ): Opened {
         if (!value.startsWith(SEAL_PREFIX)) {
-            return Opened(unwrapWithAad(value, EMPTY_AAD), legacy = true)
+            return Opened(aead.decrypt(decode(value), label(EMPTY_AAD)), legacy = true)
         }
         val remainder = value.removePrefix(SEAL_PREFIX)
         val separator = remainder.indexOf(':')
         require(separator > 0) { "a domain-bound secret has no slot name" }
         val bound = remainder.substring(0, separator)
         if (bound != domain) throw WrongDomain(bound, domain)
-        return Opened(unwrapWithAad(remainder.substring(separator + 1), domain), legacy = false)
+        return Opened(aead.decrypt(decode(remainder.substring(separator + 1)), label(domain)), legacy = false)
     }
 
     /** True when [value] names its slot, i.e. it was written by a build that had domains. */
