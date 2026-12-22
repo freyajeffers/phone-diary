@@ -248,6 +248,9 @@ jobs:
         env:
           STAGED_DIR: ${{ runner.temp }}/staging
         run: |
+          # apksigner lives in the SDK's build-tools, not on PATH on a bare
+          # runner; the checker looks it up by name unless told where it is.
+          export PD_APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner"
           python3 tools/check-signing-allowlist.py --staged "$STAGED_DIR"
 
       - name: Collect the artifact and its checksum
