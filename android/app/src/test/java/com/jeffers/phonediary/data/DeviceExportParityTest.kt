@@ -78,6 +78,15 @@ class DeviceExportParityTest {
         val rows = vectors.objects("records").map { it.row() }
         val text = DeviceExport.build(rows, "device-1", "from", "to")
         assertTrue(text.startsWith(DeviceExport.CSV_BOM))
+        // The bytes, not just the character: EF BB BF at offset 0 of the file, which is
+        // what Excel sniffs. The bare body carries no mark, so a reader who strips the
+        // first line has no stray mark left in the middle of the csv.
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        assertArrayEquals(
+            byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()),
+            bytes.copyOfRange(0, 3),
+        )
+        assertTrue(!DeviceExport.body(rows).startsWith(DeviceExport.CSV_BOM))
         // A reader strips the first line and hashes the rest; the mark rides on that
         // line, so the hash still covers exactly the bytes left in the reader's hands.
         val file = text.removePrefix(DeviceExport.CSV_BOM)
@@ -103,6 +112,17 @@ class DeviceExportParityTest {
         for (case in vectors.objects("file_names")) {
             assertTrue(case.string("expected"), allowed.matches(case.string("expected")))
         }
+    }
+
+    @Test
+    fun `a format the route cannot pass still cannot carry a path`() {
+        // The extension is normalised, not trusted: a format of "../../etc/passwd" is a
+        // format string the route should never hand over, and it still may not smuggle
+        // a separator into the name. Same case as the portal's test of the same name.
+        val at = Instant.parse(vectors.objects("file_names").first().string("at"))
+        val name = DeviceExport.fileName("Maddie", "../../etc/passwd", at)
+        assertEquals(false, name.contains('/') || name.contains('\\'))
+        assertEquals("phone-diary-Maddie-2026-12-06T092211.etcpasswd", name)
     }
 
     private companion object {
