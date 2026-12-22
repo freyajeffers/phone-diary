@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### An erase that failed was reported as done, and a re-pair could publish over it (KB-S0-4B1 remainder, t_30b25ecd)
+- **`SecureErase` answers with a verdict, not a log line.** It returned `Boolean` and two of its three call sites discarded it, so "the overwrite failed and the file is still there" was indistinguishable from "the secret is gone" to every caller that treats erasure as a precondition. `eraseChecked` returns `EraseResult` (`ERASED` / `FAILED`), `erase` keeps the boolean shape for existing callers, and a directory is now refused instead of being passed to `delete()` — the one input where a careless `File` would have taken a subtree with it.
+- **`DeviceStore.clear()` is one locked, checked operation over every copy.** It erased the three documents inside the store's lock but ignored each result; it now retries a failed copy once and throws if one survives both attempts, because a partial clear is the single state where the phone reports "not paired" while a previous household's wrapped session is still on disk. The in-memory identity is dropped whatever happens.
+- **A re-pair does not publish over a failed erase.** `AtomicFileStore.replaceErasingOld` erased the old document and renamed the staged one into place regardless, which destroys the last chance to overwrite the old blocks (the rename releases them). A failed erase now drops the staged document and throws, leaving the old file exactly as it was for a retry.
+- **The push endpoint and its pending cleanup are erased, not unlinked.** Both `clear()` methods deleted Keystore-wrapped files; they now overwrite under their own lock like the rest of the identity-clearing paths.
+- **Keystore destruction is checked where it is the point of the wipe.** `DeviceKeyVault.destroy()` returns whether the entry is really gone, and `BackupService.clearLocalState()` refuses to call a reset done when it is not: files deleted and access kept is the worst half of both.
+- Tests: `DeviceStoreEraseTest` (12 cases: overwrite-before-unlink against a hard link, idempotent second erase, directory refused, all three copies erased, unrelated files kept, a directory where a copy should be, an interrupted write leaving the previous document and no staged leftovers, a failed erase not published over, clear racing save, concurrent clears and reads, usable again afterwards).
+- Verified: `./tools/check-android.sh` EXIT=0 (ktlint/detekt/lintDebug over six modules, :app:testDebugUnitTest, :app:assembleDebug, DPC manifest gate, gradle pins).
+
 ## [0.36.0] — 2026-12-22
 
 ## [0.35.1] — 2026-12-22
