@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.36.0] — 2026-12-22
+
 ## [0.35.1] — 2026-12-22
 
 ### The release versionCode carries the build date again, with a daily counter
