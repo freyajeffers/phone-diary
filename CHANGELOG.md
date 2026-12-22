@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### A dialog's window is checked before it is trusted, and its flag does not outlive the screen (KB-S0-4B2, R12-AN-02)
+- **The overlay defences assumed the window was ours.** `SecureWindow` hides other apps' overlays and drops obscured touches, but a dialog built from an application context, or one carrying a dead activity's token, is a different question: the token decides who may draw over it. `DialogWindowGuard` (`:core-security`) now checks that the window's context unwraps to an activity, that its token is that activity's, that its type is an application window rather than an overlay or sub-window, and clears `FLAG_NOT_TOUCH_MODAL`/`NOT_FOCUSABLE`/`NOT_TOUCHABLE`/`WATCH_OUTSIDE_TOUCH`. Only `Verdict.HARDENED` is safe to show.
+- **The activity was found by a cast that always failed.** Inside a dialog the context is a `ContextThemeWrapper`, so `LocalContext.current as? Activity` was null exactly where the check matters; it is now unwrapped through the wrappers. A window that cannot be brought into line has its content hidden rather than shown with a defence that silently did not apply.
+- **The open flag outlived its screen.** The re-pair confirmation, the screen-preview dialogs and the licence notice kept their flag in plain `remember`; they now use `rememberDialogOpenState`, which is saveable (a rotation keeps the question) and cleared when the lifecycle leaves `STARTED` (a backgrounded screen cannot re-show it after state loss).
+- Tests: `DialogWindowGuardTest` (Robolectric over real `Dialog`s: activity-backed, application context, theme-wrapped context, another activity's token, no token, overlay type, weak flags cleared, `FLAG_SECURE` kept), `DialogLifecycleContractTest` (no dialog from an application context, the helper checks before trusting, the flag is saveable and cleared on stop, no dialog gated on a plain-`remember` flag) and `DialogLoggingContractTest` (no `Log` call in a file that declares a dialog).
+- Verified: `./tools/check-android.sh` EXIT=0 (ktlint/detekt/lintDebug over six modules, 1,969 unit tests 0 failures 1 skipped, `assembleDebug`, DPC manifest gate 9 checks + 26 negative controls, gradle pins PASS).
+
 ## [0.37.0] — 2026-12-22
 
 ### Two releases shared one versionCode
