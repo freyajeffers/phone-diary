@@ -55,6 +55,11 @@ export async function postSneakernetPolicy(c) {
 
   const plaintext = policyBundleBody({
     policy,
+    // The envelope's own shape travels with it: a v2 signature covers the tagged bytes in
+    // signed_payload, not `canonical`, so a bundle without these two could not be verified
+    // by the phone at all.
+    envelopeVersion: policy.envelope_version ?? 1,
+    signedPayload: policy.signed_payload ?? null,
     familyId: family.id,
     deviceId,
     createdAt: new Date().toISOString(),

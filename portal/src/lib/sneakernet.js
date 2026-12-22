@@ -186,9 +186,22 @@ async function deriveKey(passphrase, salt, iterations) {
  * one. Both name the family and the device so the receiving side can refuse a bundle that
  * is not about the device in front of it.
  *
- * @param {{ policy: object, familyId: string, deviceId: string, createdAt: string }} options
+ * A policy names the shape of its own signature too: `envelope_version` and, for v2,
+ * `signed_payload` -- the exact tagged bytes the signature covers. The phone verifies the
+ * same way it does over HTTPS, and a v2 signature over the envelope cannot be checked
+ * against the body alone.
+ *
+ * @param {{ policy: object, familyId: string, deviceId: string, createdAt: string, envelopeVersion?: number, signedPayload?: string|null }} options
  */
-export function policyBundleBody({ policy, familyId, deviceId, createdAt }) {
+export function policyBundleBody({
+  policy,
+  familyId,
+  deviceId,
+  createdAt,
+  envelopeVersion = 1,
+  signedPayload = null,
+}) {
+  const envelope = Number(envelopeVersion) === 2 ? 2 : 1;
   return JSON.stringify({
     format: BUNDLE_FORMAT,
     version: BUNDLE_VERSION,
@@ -203,6 +216,9 @@ export function policyBundleBody({ policy, familyId, deviceId, createdAt }) {
       key_id: policy.key_id,
       signing_key: policy.signing_key,
       signature: policy.signature,
+      // Only written when it is a v2 envelope: a v1 bundle stays the six-field document
+      // older phones read, and the phone's default is v1.
+      ...(envelope === 2 ? { envelope_version: 2, signed_payload: signedPayload } : {}),
     },
   });
 }
