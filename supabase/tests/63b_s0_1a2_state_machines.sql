@@ -193,12 +193,30 @@ select extensions.is(
   1,
   'and the refusal is in the household chain, not silent');
 
--- Both keys approve the claim for the in-flight caller.
+-- Both keys approve the claim for the in-flight caller. The authorization is only a
+-- claim of approval: pd_take_two_of_two counts the approvals it rests on, so the two
+-- custody keys must actually be recorded, not just the state column set.
 insert into public.family_authorizations (
   family_id, action, target_user, state, approved_at, created_by)
 values ('f5000000-0000-0000-0000-000000000005', 'claim_same_email',
         'a0000000-0000-0000-0000-000000000008', 'approved', now(),
         'a0000000-0000-0000-0000-000000000007');
+
+insert into public.family_authorization_approvals
+  (authorization_id, family_id, user_id, key_fingerprint, signature)
+select a.id, 'f5000000-0000-0000-0000-000000000005',
+       'a0000000-0000-0000-0000-000000000007', 'kp-claim-a', repeat('a', 64)
+  from public.family_authorizations a
+ where a.family_id = 'f5000000-0000-0000-0000-000000000005'
+   and a.action = 'claim_same_email' and a.state = 'approved';
+
+insert into public.family_authorization_approvals
+  (authorization_id, family_id, user_id, key_fingerprint, signature)
+select a.id, 'f5000000-0000-0000-0000-000000000005',
+       'a0000000-0000-0000-0000-000000000002', 'kp-claim-b', repeat('b', 64)
+  from public.family_authorizations a
+ where a.family_id = 'f5000000-0000-0000-0000-000000000005'
+   and a.action = 'claim_same_email' and a.state = 'approved';
 
 set local role authenticated;
 set local request.jwt.claims =
@@ -303,6 +321,24 @@ insert into public.family_authorizations (
 values ('f1000000-0000-0000-0000-000000000001', 'add_parent', 'approved', now(),
         'a0000000-0000-0000-0000-000000000001');
 
+-- An authorization is only approved if two distinct custody keys approved it; the
+-- state column alone is a claim. Record both of this household's keys.
+insert into public.family_authorization_approvals
+  (authorization_id, family_id, user_id, key_fingerprint, signature)
+select a.id, 'f1000000-0000-0000-0000-000000000001',
+       'a0000000-0000-0000-0000-000000000001', 'kp-owner-a', repeat('a', 64)
+  from public.family_authorizations a
+ where a.family_id = 'f1000000-0000-0000-0000-000000000001'
+   and a.action = 'add_parent' and a.state = 'approved';
+
+insert into public.family_authorization_approvals
+  (authorization_id, family_id, user_id, key_fingerprint, signature)
+select a.id, 'f1000000-0000-0000-0000-000000000001',
+       'a0000000-0000-0000-0000-000000000002', 'kp-parent-b', repeat('b', 64)
+  from public.family_authorizations a
+ where a.family_id = 'f1000000-0000-0000-0000-000000000001'
+   and a.action = 'add_parent' and a.state = 'approved';
+
 set local role authenticated;
 set local request.jwt.claims =
   '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
@@ -332,6 +368,22 @@ insert into public.family_authorizations (
 values ('f1000000-0000-0000-0000-000000000001', 'demote_parent',
         'a0000000-0000-0000-0000-000000000002', 'approved', now(),
         'a0000000-0000-0000-0000-000000000002');
+
+insert into public.family_authorization_approvals
+  (authorization_id, family_id, user_id, key_fingerprint, signature)
+select a.id, 'f1000000-0000-0000-0000-000000000001',
+       'a0000000-0000-0000-0000-000000000001', 'kp-owner-a', repeat('a', 64)
+  from public.family_authorizations a
+ where a.family_id = 'f1000000-0000-0000-0000-000000000001'
+   and a.action = 'demote_parent' and a.state = 'approved';
+
+insert into public.family_authorization_approvals
+  (authorization_id, family_id, user_id, key_fingerprint, signature)
+select a.id, 'f1000000-0000-0000-0000-000000000001',
+       'a0000000-0000-0000-0000-000000000002', 'kp-parent-b', repeat('b', 64)
+  from public.family_authorizations a
+ where a.family_id = 'f1000000-0000-0000-0000-000000000001'
+   and a.action = 'demote_parent' and a.state = 'approved';
 
 set local role authenticated;
 set local request.jwt.claims =
@@ -447,6 +499,22 @@ insert into public.family_authorizations (
 values ('f1000000-0000-0000-0000-000000000001', 'device_key_swap',
         'd1000000-0000-0000-0000-000000000001', 'fp-new-proved-0001', 'approved', now(),
         'a0000000-0000-0000-0000-000000000001');
+
+insert into public.family_authorization_approvals
+  (authorization_id, family_id, user_id, key_fingerprint, signature)
+select a.id, 'f1000000-0000-0000-0000-000000000001',
+       'a0000000-0000-0000-0000-000000000001', 'kp-owner-a', repeat('a', 64)
+  from public.family_authorizations a
+ where a.family_id = 'f1000000-0000-0000-0000-000000000001'
+   and a.action = 'device_key_swap' and a.state = 'approved';
+
+insert into public.family_authorization_approvals
+  (authorization_id, family_id, user_id, key_fingerprint, signature)
+select a.id, 'f1000000-0000-0000-0000-000000000001',
+       'a0000000-0000-0000-0000-000000000002', 'kp-parent-b', repeat('b', 64)
+  from public.family_authorizations a
+ where a.family_id = 'f1000000-0000-0000-0000-000000000001'
+   and a.action = 'device_key_swap' and a.state = 'approved';
 
 set local role authenticated;
 set local request.jwt.claims =
