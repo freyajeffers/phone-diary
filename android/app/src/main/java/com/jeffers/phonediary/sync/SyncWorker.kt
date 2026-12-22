@@ -140,8 +140,23 @@ class SessionRefreshWorker(
             val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
             api.restoreSession(enrollment.toSession())
             api.persistSessionTo(store)
-            val refreshed = runCatching { api.refreshSession() }.getOrNull()
-            if (refreshed != null) Result.success() else Result.retry()
+            // A refused refresh is not a network failure: the refresh token is spent or
+            // revoked, and retrying it forever both hides that and presents a burned token
+            // again (GoTrue's reuse detection then revokes the family). Record the distinct
+            // problem and stop; re-pairing is the only fix, and the screen says so. A
+            // failure that is merely the network keeps the retry.
+            val outcome = runCatching { api.refreshSession() }
+            val error = outcome.exceptionOrNull()
+            if (error != null) {
+                Log.e("PD_SYNC", "the session refresh failed: ${error.message}")
+                val refusal = (error as? ApiException)?.error
+                if (refusal == null || refusal.syncAction() == SyncAction.RETRY_LATER) {
+                    return@withContext Result.retry()
+                }
+                store.markSyncProblem(refusal.syncProblem() ?: SyncProblem.REAUTH_REQUIRED)
+                return@withContext Result.success()
+            }
+            if (outcome.getOrNull() != null) Result.success() else Result.retry()
         }
 }
 

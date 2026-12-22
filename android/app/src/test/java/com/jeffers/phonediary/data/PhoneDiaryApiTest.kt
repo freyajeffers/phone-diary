@@ -337,7 +337,12 @@ class PhoneDiaryApiTest {
             val api = api(baseUrl)
             api.restoreSession(Session("old-access", "old-refresh", "user-id", 1L))
 
-            assertEquals("no renewable session came back", null, api.refreshSession())
+            // The refusal is its own error, not a bare null: the answer was unusable, and
+            // that is different from "there was nothing to refresh".
+            val refusal =
+                runCatching { api.refreshSession() }.exceptionOrNull() as? ApiException
+            assertEquals(ApiError.AUTH_SESSION_UNUSABLE, refusal?.error)
+            assertEquals("missing_refresh_token", refusal?.rawCode)
             // The stored session is untouched, so the next attempt can still rotate it.
             assertEquals("old-access", api.session?.accessToken)
             assertEquals("old-refresh", api.session?.refreshToken)

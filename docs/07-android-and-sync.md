@@ -238,6 +238,37 @@ Rules:
 - `429` is retryable with `Retry-After` or exponential backoff.
 - `401` triggers one refresh attempt, then surfaces "signed out" and stops.
 
+#### 15.3a Session rotation
+
+The access token lives an hour, so the client renews it *before* it expires rather than
+waiting for a 401. Both paths are kept, and both end in the same atomic write.
+
+- **Proactive.** Before any authenticated call, if the stored expiry is within 15 minutes
+  (`PhoneDiaryApi.PROACTIVE_REFRESH_LEAD_SECONDS`), the session is refreshed first. The
+  `SessionRefreshWorker` does the same on a 15-minute cadence with a 20-minute lead
+  (`SESSION_REFRESH_LEAD_SECONDS`), for a phone whose app is not being opened.
+- **Reactive.** A `401` still refreshes once and retries once. If the refresh is refused,
+  the original `401` is raised unchanged; the session is never cleared or downgraded.
+- **One rotation per refresh token.** GoTrue rotates the refresh token on every refresh,
+  and a second presentation of a spent token is reuse detection: it revokes the whole token
+  family. Every caller in the process that presents the same token therefore shares one
+  in-flight request (`RefreshFlight`), and the rotated session is remembered under both the
+  token that was spent and the token that was issued, so a late restore of an old
+  enrollment takes the successor instead of going back to the server.
+- **Atomic persistence.** The rotated access token, refresh token and expiry are handed to
+  `DeviceStore.updateSession` together, as one locked read-modify-write over an atomically
+  renamed file. There is no code path that writes one
+  without the other, and a crash between the auth response and the write leaves the
+  previous pair on disk, still valid.
+- **Rotation semantics.** `enable_refresh_token_rotation = true` with a 60-second
+  `refresh_token_reuse_interval` (`supabase/config.toml.example`): the refresh token is
+  single-use, and only that grace window accepts a duplicate. The client does not rely on
+  the window; it relies on the single flight.
+- **A refused refresh is its own error.** `ApiError.AUTH_REFRESH_FAILED` (mapped to
+  `REAUTH_REQUIRED`) means the server refused the refresh token. It is distinct from a
+  network failure, which stays retryable, and from `AUTH_SESSION_UNUSABLE`, which means the
+  stored session could never be renewed at all.
+
 ### 15.4 RPC call inventory (client side)
 
 | Client action | RPC |

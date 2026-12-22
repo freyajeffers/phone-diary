@@ -46,6 +46,8 @@ object ErrorText {
                         "This phone received an incomplete sign-in response. Check the connection and try pairing again."
                     ApiError.AUTH_SESSION_UNUSABLE ->
                         "The server gave this phone a sign-in it could not keep using, so pairing has to start over. Try again in a moment."
+                    ApiError.AUTH_REFRESH_FAILED ->
+                        "This phone's sign-in ran out and could not be renewed. Pair it again with a new code."
                     ApiError.UNAUTHENTICATED ->
                         "This phone couldn't be signed in. Check the connection and try again."
                     ApiError.FORBIDDEN ->
@@ -87,7 +89,7 @@ object ErrorText {
             ApiError.FORBIDDEN ->
                 "This phone isn't allowed to reconnect to that family. Ask the parent for a new code."
             ApiError.RATE_LIMITED -> "Too many attempts just now. Wait a minute, then try again."
-            ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED ->
+            ApiError.AUTH_REFRESH_FAILED, ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED ->
                 "This phone couldn't be signed in. Check the connection and try again."
             else -> "That didn't work. Check the connection and try again."
         }
@@ -99,7 +101,7 @@ object ErrorText {
      */
     fun forExport(error: Throwable?): String =
         when ((error as? ApiException)?.error) {
-            ApiError.FORBIDDEN, ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED ->
+            ApiError.FORBIDDEN, ApiError.AUTH_REFRESH_FAILED, ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED ->
                 "This phone's setup has expired, so the diary cannot be read. Pair this phone " +
                     "again, then save your copy."
             null -> "Could not save the file: ${error?.message ?: "unknown error"}"
@@ -147,6 +149,8 @@ object ErrorText {
                         "This phone received an incomplete sign-in response while restoring. Check the connection and try again."
                     ApiError.AUTH_SESSION_UNUSABLE ->
                         "The server gave this phone a sign-in it could not keep using, so the restore stopped. Ask a parent for a new code."
+                    ApiError.AUTH_REFRESH_FAILED ->
+                        "This phone's sign-in ran out while restoring and could not be renewed. Ask a parent for a new code."
                     ApiError.UNAUTHENTICATED ->
                         "This phone couldn't be signed in to restore. Check the connection and try again."
                     ApiError.RATE_LIMITED ->
@@ -214,6 +218,9 @@ object ErrorText {
                     ApiError.AUTH_SESSION_UNUSABLE ->
                         "This phone's sign-in could not be kept up to date, so the request could not be sent. " +
                             "Your limit still applies — ask a parent to pair the phone again."
+                    ApiError.AUTH_REFRESH_FAILED ->
+                        "This phone's sign-in ran out and could not be renewed, so the request could not be sent. " +
+                            "Your limit still applies — a parent can pair the phone again."
                     ApiError.UNAUTHENTICATED ->
                         "This phone's sign-in has expired, so the request couldn't be sent. " +
                             "Your limit still applies — a parent can pair the phone again."

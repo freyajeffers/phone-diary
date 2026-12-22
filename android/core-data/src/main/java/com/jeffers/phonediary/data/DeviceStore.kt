@@ -587,6 +587,19 @@ class DeviceStore(
         }
     }
 
+    /**
+     * Stores a rotated session as one atomic unit: the access token, the refresh token
+     * and the expiry are written together by one locked read-modify-write.
+     *
+     * There is deliberately no way to write one without the other. [refreshToken] null or
+     * blank keeps the stored one (a refresh answer may omit it); [accessToken] is what the
+     * caller will actually send, so a blank one is refused rather than stored.
+     *
+     * An answer that is *older* is refused (a slower rotation must not undo a newer one),
+     * and so is an identical one; a rotation that keeps the same expiry second but carries
+     * new tokens is accepted, because that is exactly what a refresh inside the token's
+     * last hour looks like.
+     */
     fun updateSession(
         accessToken: String,
         refreshToken: String?,
@@ -606,7 +619,11 @@ class DeviceStore(
                 )
                 return@withLock
             }
-            // Do not allow an older or identical refresh response to overwrite a newer rotated token.
+            if (accessToken.isBlank()) {
+                Log.e(DEVICE_STORE_TAG, "refusing to store a session with no access token")
+                return@withLock
+            }
+            // Do not allow an older refresh response to overwrite a newer rotated token.
             val identical = current.accessToken == accessToken && current.refreshToken == mergedRefresh
             val stale =
                 current.expiresAtEpochSeconds > 0L &&
