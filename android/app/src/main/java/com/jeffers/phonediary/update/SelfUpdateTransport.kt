@@ -9,6 +9,12 @@ package com.jeffers.phonediary.update
  * range, and a range of an APK is not the APK. Neither is a place to discover a signature
  * failure later, so the rule is stated once, as a value that can be tested without a socket.
  *
+ * A `200` is only accepted if it is also the *first* answer: [verdict] refuses any response
+ * the client reached by following a redirect, whatever its final status, so "a 200 after a
+ * 302" cannot be accepted by construction rather than by the absence of a redirect handler.
+ * The connections this app opens do not follow redirects at all
+ * (`instanceFollowRedirects = false` in `SelfUpdateRepository`), which is the first line.
+ *
  * The content type is checked because the thing that makes an APK safe here is the *pinned
  * signature inside it*, verified after the bytes land — but a response of any type can be
  * those bytes' worth of something else, and a `text/html` error page that happens to be
@@ -38,12 +44,21 @@ internal object SelfUpdateTransport {
      * @param status the response code
      * @param contentType the `Content-Type` header, parameters and all
      * @param accepted the media types this request may return
+     * @param redirectsFollowed how many redirects the client was made to follow anyway.
+     *   Zero for every connection this app opens (`instanceFollowRedirects = false`), and
+     *   the parameter exists so the rule stays a value: a `200` that was reached through a
+     *   chain is refused here even if a future client, a proxy or a platform quirk followed
+     *   one, because the archive would then have come from a URL this build never named.
      */
     fun verdict(
         status: Int,
         contentType: String?,
         accepted: Set<String>,
+        redirectsFollowed: Int = 0,
     ): Verdict {
+        if (redirectsFollowed > 0) {
+            return Verdict.Refuse("repository answer arrived through $redirectsFollowed redirect(s)")
+        }
         if (status in 300..399) return Verdict.Refuse("repository redirect refused (HTTP $status)")
         if (status != OK) return Verdict.Refuse("repository returned HTTP $status")
         val mediaType = mediaTypeOf(contentType)
