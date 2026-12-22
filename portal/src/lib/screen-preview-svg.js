@@ -204,13 +204,14 @@ function isRtl(node) {
   return ["rtl", "right-to-left"].includes(String(attr(a, "dir", "direction")).toLowerCase());
 }
 
-function gapMarkup(node, g, { showGaps, rtl, inWeb }) {
+function gapMarkup(node, g, { showGaps, rtl, inWeb, scale = 1 }) {
   if (!showGaps || rtl || inWeb) return "";
   const a = attrsOf(node.attrs ?? node);
   const dp = Math.max(0.01, number(attr(a, "dp", "density"), 1));
-  const leading = number(attr(a, "leadingGap", "leftGap", "gap"));
-  const right = number(attr(a, "rightGap"));
-  const rowH = number(attr(a, "rowH", "lineHeight", "h"), g.h);
+  // Gaps arrive in physical pixels like every other attribute; g is already scaled.
+  const leading = number(attr(a, "leadingGap", "leftGap", "gap")) * scale;
+  const right = number(attr(a, "rightGap")) * scale;
+  const rowH = number(attr(a, "rowH", "lineHeight"), g.h) * (attr(a, "rowH", "lineHeight") !== undefined ? scale : 1);
   // Only a real chat indent is drawn: too small is a margin, too large is a layout column,
   // a tight right edge means the row is full, and a tall row is not a bubble line.
   if (leading < 18 * dp || leading > 72 * dp || right <= 24 * dp || leading > rowH * 1.4) return "";
@@ -232,10 +233,21 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
   const scale = rawWidth > 480 ? 360 / rawWidth : 1;
   const round2 = (v) => Math.round(v * 100) / 100;
   const width = round2(rawWidth * scale);
-  const height = round2(rawHeight * scale);
   const theme = String(attr(rootAttrs, "theme", "appearance", "palette") || snapshot?.theme || "light").toLowerCase();
   const rtl = String(attr(rootAttrs, "direction", "dir", "localeDirection") || snapshot?.direction || "").toLowerCase() === "rtl";
   const nodes = allNodes(root).filter((node) => node !== root);
+  // The viewport must contain the system and keyboard bands too: the app window
+  // excludes the status bar and shrinks above the IME, so sizing from it alone drew
+  // both bands outside the frame.
+  const rawHeightWithBands =
+    nodes.reduce(
+      (bottom, node) =>
+        node.name === "sys" || node.name === "ime"
+          ? Math.max(bottom, geometry(node, node.parent).y + geometry(node, node.parent).h - rootY)
+          : bottom,
+      rawHeight,
+    );
+  const height = round2(Math.max(rawHeight, rawHeightWithBands) * scale);
   const clipDefs = [];
   const body = [];
   const painted = [];
@@ -318,7 +330,9 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
       const webLabel = label || firstText(node);
       if (webLabel) {
         body.push(`<rect class="screen-preview-webview-surface" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/>`);
-        if (!hasChildText) body.push(svgText(webLabel, round2(g.x + 6), round2(g.y + 28), "screen-preview-web-text"));
+        // An explicit label is the WebView's own; suppress only a fallback that a child
+        // already renders, so "Unique page title" is not lost to "Distinct page body".
+        if (!hasChildText || label) body.push(svgText(webLabel, round2(g.x + 6), round2(g.y + 28), "screen-preview-web-text"));
       } else {
         body.push(`<rect class="screen-preview-webview-placeholder" fill="url(#sp-webview-hatch)" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/>`);
       }
@@ -335,7 +349,7 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
     const className = ["screen-preview-node", isButton ? "screen-preview-control" : "", card ? "screen-preview-clickable-card" : ""].filter(Boolean).join(" ");
     const metadata = ` data-node-id="${safe(attr(a, "id"))}" data-package="${safe(attr(a, "pkg", "package"))}" data-event="${safe(attr(a, "e", "event"))}"`;
     body.push(`<rect class="${safe(className)}" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" rx="${safe(Math.min(8, g.h / 3))}"${metadata}${card ? ` aria-label="${safe(label || labels.card || "Open")}"` : ""}/>`);
-    body.push(gapMarkup(node, g, { showGaps, rtl: rtl || isRtl(node), inWeb }));
+    body.push(gapMarkup(node, g, { showGaps, rtl: rtl || isRtl(node), inWeb, scale }));
     if (clipped) {
       clipDefs.push(`<clipPath id="${safe(clipId)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
       body.push(`<g class="screen-preview-clipped-text" clip-path="url(#${safe(clipId)})">`);
