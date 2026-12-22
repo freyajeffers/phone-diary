@@ -173,32 +173,176 @@ ${code ? "" : `<form method="post" action="/f/${familyId}/devices/${device.id}/r
 </form>`}`;
 }
 
-/** @param {any} device @param {any} code @param {string} familyId @param {string} csrf */
-export function recoverySection(device, code, familyId, csrf) {
-  const model = code?.model || device.model || "";
-  const target = model ? `${device.nickname} (${model})` : device.nickname;
+/**
+ * The devices a parent can pick a recovery target from, as a real list.
+ *
+ * Every row carries the four facts that identify a device and nothing that would let
+ * two of them look the same: the family, the device id, the model and the nickname.
+ * The radio's value is the device id, so the POST names exactly one row; there is no
+ * text field to type a code into, and no "recover by code alone" shortcut, because a
+ * code that is not bound to a chosen device is a pairing code with a different label.
+ *
+ * @param {any[]} devices
+ * @param {string} familyId
+ * @returns {string}
+ */
+export function recoveryTargetChooser(devices, familyId) {
+  const rows = (Array.isArray(devices) ? devices : []).filter(Boolean);
+  if (rows.length === 0) return `<p class="meta">${t("body.w11b.device-danger.23")}</p>`;
+  return `<fieldset class="recovery-target">
+  <legend>${t("body.w11b.device-danger.24")}</legend>
+  ${rows
+    .map(
+      (d) => `<div class="recovery-target-row">
+    <label>
+      <input type="radio" name="target" value="${escapeHtml(d.id)}" required>
+      <strong>${escapeHtml(d.nickname || t("body.w11b.device-danger.25"))}</strong>
+      <span class="meta">${escapeHtml([d.model, d.enrollment_state].filter(Boolean).join(" · "))}</span>
+      <span class="meta">${t("body.w11b.device-danger.26", { device: escapeHtml(d.id), family: escapeHtml(familyId) })}</span>
+    </label>
+  </div>`,
+    )
+    .join("\n  ")}
+</fieldset>`;
+}
+
+/**
+ * One server state, said as one sentence, with the tone it deserves.
+ *
+ * The RPC answers with `reused` (the same live code came back) or not (a new one was
+ * minted), and a code can be expired, revoked or superseded, or refused because the
+ * phone's install id belongs to another family. Each of those is a different thing for
+ * the parent to do next, so each gets its own sentence rather than one generic "ok".
+ *
+ * @param {{status?: string, reason?: string}} state
+ * @returns {{tone: string, heading: string, detail: string}}
+ */
+export function recoveryStateCopy(state) {
+  const status = String(state?.status ?? "");
+  switch (status) {
+    case "reused":
+      return {
+        tone: "ok",
+        heading: t("body.w11b.device-danger.27"),
+        detail: t("body.w11b.device-danger.28"),
+      };
+    case "minted":
+      return {
+        tone: "ok",
+        heading: t("body.w11b.device-danger.22"),
+        detail: t("body.w11b.device-danger.29"),
+      };
+    case "expired":
+      return {
+        tone: "warn",
+        heading: t("body.w11b.device-danger.30"),
+        detail: t("body.w11b.device-danger.31"),
+      };
+    case "revoked":
+      return {
+        tone: "warn",
+        heading: t("body.w11b.device-danger.32"),
+        detail: t("body.w11b.device-danger.33"),
+      };
+    case "superseded":
+      return {
+        tone: "warn",
+        heading: t("body.w11b.device-danger.34"),
+        detail: t("body.w11b.device-danger.35"),
+      };
+    case "cross-family":
+      return {
+        tone: "bad",
+        heading: t("body.w11b.device-danger.36"),
+        detail: t("body.w11b.device-danger.37"),
+      };
+    case "refused":
+      return {
+        tone: "bad",
+        heading: t("body.w11b.device-danger.38"),
+        detail: t("body.w11b.device-danger.39"),
+      };
+    default:
+      return { tone: "", heading: "", detail: "" };
+  }
+}
+
+/**
+ * Recovering an existing phone: pick the exact device, get one code, verify it is the
+ * right one, and revoke it if it is not.
+ *
+ * Deliberately outside the Danger Zone and before it. Nothing here is destructive:
+ * the code reconnects a reinstall to the device row that already exists, and the row,
+ * its policy history and the phone's own stores survive. The destructive path is the
+ * separate "Start over" below, behind its own typed confirmation, and the copy here
+ * names the difference so the two are never read as one choice.
+ *
+ * @param {any} device the device whose page this is, or any member of the family
+ * @param {any} code the one-shot RPC answer, decoded by `decodeRecoveryCode`
+ * @param {string} familyId
+ * @param {string} csrf
+ * @param {{devices?: any[], state?: {status?: string, reason?: string}}} [opts]
+ */
+export function recoverySection(device, code, familyId, csrf, opts = {}) {
+  const model = code?.model || device?.model || "";
+  const nickname = code?.nickname || device?.nickname || "";
+  const target = model ? `${nickname} (${model})` : nickname;
   const expires = code?.expires_at || code?.expiresAt || "";
   const qr = code ? codeQr(code.code, `Recovery code for ${target}, as a square the Phone Diary app can scan.`) : "";
+  const copy = recoveryStateCopy(code ? { status: code.reused ? "reused" : "minted" } : opts.state ?? {});
+  // The parent's path is one device at a time, chosen from a list. On a device page the
+  // list is that device alone; the family overview offers every phone.
+  const choices = Array.isArray(opts.devices) && opts.devices.length !== 0 ? opts.devices : device ? [device] : [];
+  const chooser = recoveryTargetChooser(choices, familyId);
+  const countdown = code
+    ? `<p class="meta recovery-countdown" data-expires-at="${escapeHtml(expires)}">${t("body.w11b.device-danger.16")} ${escapeHtml(timeUntil(expires))} (${timeElement(expires, "exact expiry")}).<span data-countdown data-enhance-only hidden></span></p>`
+    : "";
+  // What the code is bound to, so the parent can check it against the phone in her hand
+  // before she reads it aloud. Computed last so the block sits beside the return.
+  const details = code
+    ? `<dl class="facts recovery-target-facts">
+      <div><dt>${t("body.w11b.device-danger.40")}</dt><dd>${escapeHtml(familyId)}</dd></div>
+      <div><dt>${t("body.w11b.device-danger.41")}</dt><dd>${escapeHtml(code.device_id || device?.id || "")}</dd></div>
+      <div><dt>${t("body.w11b.device-danger.42")}</dt><dd>${escapeHtml(model || "—")}</dd></div>
+      <div><dt>${t("body.w11b.device-danger.43")}</dt><dd>${escapeHtml(nickname || "—")}</dd></div>
+    </dl>`
+    : "";
+
   return `<h2>${t("body.w11b.device-danger.12")}</h2>
-<p>${t("body.w11b.device-danger.13")} ${t("body.w11b.device-danger.14")}</p>
-${code ? `<div id="device-recovery-code" class="notice ok" role="status">
-  <p><strong>${t("body.w11b.device-danger.22")}</strong></p>
-  <div class="pair">
+<p>${t("body.w11b.device-danger.13")}</p>
+<p class="meta">${t("body.w11b.device-danger.45")}</p>
+${copy.heading
+    ? `<div id="device-recovery-code" class="notice ${escapeHtml(copy.tone)}" role="status">
+  <p><strong>${escapeHtml(copy.heading)}</strong></p>
+  <p>${escapeHtml(copy.detail)}</p>
+  ${code
+    ? `<div class="pair">
     ${qr}
     <div class="pair-words">
       <p class="restore-code">${escapeHtml(code.code)}</p>
-      <p class="meta">${t("body.w11b.device-danger.15")} <strong>${escapeHtml(target)}</strong>; ${t("body.w11b.device-danger.16")} ${escapeHtml(timeUntil(expires))} (${timeElement(expires, "exact expiry")}).</p>
-      <p class="meta">${t("body.w11b.device-danger.17", { device: escapeHtml(device.id) })}</p>
+      ${countdown}
     </div>
   </div>
-</div>` : ""}
-<form method="post" action="/f/${familyId}/devices/${device.id}/recovery-code">
+  ${details}
+  <p class="meta">${t("body.w11b.device-danger.17", { device: escapeHtml(code.device_id || device?.id || "") })}</p>`
+    : ""}
+</div>`
+    : ""}
+<form method="post" action="/f/${familyId}/devices/${escapeHtml(device?.id ?? "")}/recovery-code" class="stack" data-recovery-form>
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  ${chooser}
   <button type="submit">${code ? t("body.w11b.device-danger.18") : t("body.w11b.device-danger.19")}</button>
 </form>
-${code ? `<form method="post" action="/f/${familyId}/devices/${device.id}/recovery-code" class="inline">
+${code
+    ? `<form method="post" action="/f/${familyId}/devices/${escapeHtml(device?.id ?? "")}/recovery-code" class="inline" data-recovery-replace>
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="replace" value="1">
   <button type="submit" class="secondary">${t("body.w11b.device-danger.20")}</button>
-</form>` : ""}`;
+</form>
+<form method="post" action="/f/${familyId}/devices/${escapeHtml(device?.id ?? "")}/recovery-code/revoke" class="inline" data-recovery-revoke>
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="confirm" value="revoke">
+  <button type="submit" class="secondary danger">${t("body.w11b.device-danger.46")}</button>
+</form>`
+    : ""}`;
 }

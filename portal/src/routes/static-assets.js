@@ -1,7 +1,7 @@
 // @ts-check
 // The stylesheet, icons, manifest and the two vendored scripts.
 
-import { PORTAL_AUTH_JS, PORTAL_COSIGN_JS, PORTAL_REFRESH_JS } from "../assets.js";
+import { PORTAL_AUTH_JS, PORTAL_COSIGN_JS, PORTAL_COUNTDOWN_JS, PORTAL_REFRESH_JS } from "../assets.js";
 import { SNAPSHOT_MODAL_JS } from "../assets/snapshot-modal.js";
 import { CSS } from "../views.js";
 import { readFileSync } from "node:fs";
@@ -84,6 +84,13 @@ export function getDeviceRefreshJs(c) {
   c.header("content-type", "text/javascript; charset=utf-8");
   c.header("cache-control", "no-store");
   return c.body(PORTAL_REFRESH_JS);
+}
+
+/** @param {any} c */
+export function getRecoveryCountdownJs(c) {
+  c.header("content-type", "text/javascript; charset=utf-8");
+  c.header("cache-control", "no-store");
+  return c.body(PORTAL_COUNTDOWN_JS);
 }
 
 /** @param {any} c */

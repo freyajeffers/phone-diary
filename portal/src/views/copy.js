@@ -53,6 +53,8 @@ const NOTICE_TONES = {
   "media-requested": "ok",
   "trust-recorded": "ok",
   "cosigned": "ok",
+  "recovery-revoked": "ok",
+  "recovery-superseded": "ok",
 };
 
 /** Every notice key, for the catalog-completeness gate. */

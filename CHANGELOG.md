@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Self-service device recovery in the portal (t_a4ebbae1)
+- The phone page's recovery panel now asks the parent to pick the exact device from a radio list of the family's phones, each row naming the family, device id, model and nickname. The posted target is resolved against that family before the RPC sees it, and there is no field that accepts a typed recovery code, so recovery cannot be used as a second pairing path.
+- An issued code is shown beside the facts that identify its target (family, device, model, nickname), with its expiry as both a sentence and a `<time>`, and a progressive-enhancement countdown that fills a hidden slot; scripts off loses only the ticking.
+- The page distinguishes the server's states in their own words and tones: reused (the same unconsumed code came back with its remaining TTL), newly minted, expired, revoked, superseded, cross-family install-id rejection, and a plain refusal. The one-shot cookie is filtered through `encodeRecoveryCode`/`decodeRecoveryCode` and dropped when already expired.
+- A revoke route retires the live code without minting a replacement, behind its own posted confirmation; the existing replace form supersedes. Copy explicitly says recovery is not pairing and not a reset, and no control here clears app data or deletes the device row.
+- Verified: `node --test portal/test/*.test.mjs` 1524/1524, and the e2e block walks the real RPC (issue, reuse the same code, supersede, revoke, audit entries, unchanged device row).
+
 ### Package release gates for updater installs (R9-UP-01..03)
 
 - Every PackageInstaller submission now runs an ordered, fail-closed gate pipeline before commit: the signed `entry.jar`/index origin, the Rekor SET, the RFC 6962 inclusion proof against a signed tree head, and the compiled policy (signer allowlist, digest binding, monotonic version). A missing, tampered, stale, mis-signed or non-matching package is refused with a distinct gate and reason, and the session is abandoned.

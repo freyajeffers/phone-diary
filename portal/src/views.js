@@ -17,6 +17,8 @@ export { deviceLiveFragment, unenrollCommandStatus } from "./views/device-summar
 export { accessDeniedPage, errorPage, notFoundPage, serverErrorPage } from "./views/errors.js";
 export { SIGN_OUT_SLOT, accountSubNav, layout, signOutForm, signOutPage } from "./views/frame.js";
 export { LIVE_REFRESH_SCRIPT_URL, liveRefreshScript, liveRefreshUrl } from "./views/live-refresh.js";
+export { COUNTDOWN_SCRIPT_URL, countdownScript } from "./views/live-refresh.js";
+export { recoveryStateCopy, recoveryTargetChooser } from "./views/device-danger.js";
 export { accountPage, browserLabel, passkeysPage, sessionsPage } from "./views/pages-account.js";
 export {
   familyUnavailablePage,

@@ -13,6 +13,7 @@ import {
   CONTROL_COOKIE_TTL_SECONDS,
   DEVICE_RECOVERY_CODE_COOKIE,
   RESTORE_CODE_COOKIE,
+  encodeRecoveryCode,
   encodeRestoreCode,
   restoreCodePath,
 } from "../lib/portal-controls.js";
@@ -26,6 +27,7 @@ import {
   readDiary,
   readExport,
   readScreenSnapshot,
+  revokeDeviceRecoveryCode,
   searchEvents,
   smsMessages,
   smsThreads,
@@ -656,27 +658,104 @@ export async function postDeviceRestoreCode(c) {
   }
 }
 
-/** @param {any} c */
-/** Issue or reuse a code bound to one existing device; never creates or replaces a device row. */
+/**
+ * The stable `?state=` key for a refused issuance, from the RPC's own error.
+ *
+ * The database's message never travels: a redirect is kept in history and in any
+ * Referer, and a refusal is not a sentence. The SQLSTATE is what decides which of the
+ * documented states this was.
+ *
+ * @param {any} error
+ * @returns {string}
+ */
+export function recoveryErrorState(error) {
+  const code = String(error?.code ?? "");
+  const message = String(error?.message ?? "");
+  if (code === "PT403" || message.includes("FORBIDDEN")) return "refused";
+  if (code === "PT404" || message.includes("NOT_FOUND")) return "refused";
+  if (code === "PT409" || message.includes("CONFLICT_STATE")) return "refused";
+  if (code === "PT401" || message.includes("UNAUTHENTICATED")) return "session";
+  return "failed";
+}
+
+/**
+ * Issue, reuse or supersede the one live recovery code for one existing device.
+ *
+ * The target is posted as a device id chosen from the list the page drew, and it is
+ * looked up in this family before the RPC sees it: a posted id that is not a phone of
+ * this household is a 404, not a request the database has to refuse. Nothing here
+ * writes, deletes or replaces a device row, a policy or an acknowledgement.
+ *
+ * @param {any} c
+ */
 export async function postDeviceRecoveryCode(c) {
   const client = c.get("client");
   /** @type {any} */
   const family = c.get("family");
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
   if (!device) return c.notFound();
+
+  // The selection is the target. No target field means the older single-device form was
+  // posted, which is this page's own device; a target naming another phone is accepted
+  // only if it is this family's, because the chooser is drawn from this family's list.
+  const targetId = String(formValue(c, "target") ?? "").trim();
+  const target = targetId
+    ? targetId === device.id
+      ? device
+      : await deviceInFamily(client, family, targetId)
+    : device;
+  if (!target) {
+    return c.redirect(`/f/${family.id}/devices/${device.id}?state=refused#device-recovery-code`, 303);
+  }
+
   const replace = String(formValue(c, "replace") ?? "") === "1";
   try {
-    const issued = await createDeviceRecoveryCode(client, family.id, device.id, replace);
-    setCookie(c, DEVICE_RECOVERY_CODE_COOKIE, JSON.stringify(issued), {
+    const issued = await createDeviceRecoveryCode(client, family.id, target.id, replace);
+    setCookie(c, DEVICE_RECOVERY_CODE_COOKIE, encodeRecoveryCode(issued), {
       httpOnly: true,
       sameSite: "Lax",
       path: `/f/${family.id}/devices/${device.id}`,
       secure: config.secureCookies,
       maxAge: CONTROL_COOKIE_TTL_SECONDS,
     });
-    return c.redirect(`/f/${family.id}/devices/${device.id}#device-recovery-code`, 303);
-  } catch {
-    return c.redirect(`/f/${family.id}/devices/${device.id}?error=recovery-failed`, 303);
+    return c.redirect(
+      `/f/${family.id}/devices/${device.id}${replace ? "?notice=recovery-superseded" : ""}#device-recovery-code`,
+      303,
+    );
+  } catch (error) {
+    return c.redirect(
+      `/f/${family.id}/devices/${device.id}?state=${recoveryErrorState(error)}#device-recovery-code`,
+      303,
+    );
+  }
+}
+
+/**
+ * Retire every live recovery code for one device, without minting a replacement.
+ *
+ * The confirmation is a posted field, not a browser dialog the server cannot see: the
+ * form that reaches here is the one drawn behind "Revoke this code", and a POST without
+ * it is refused the same way an expired CSRF token is.
+ *
+ * @param {any} c
+ */
+export async function postDeviceRecoveryRevoke(c) {
+  const client = c.get("client");
+  /** @type {any} */
+  const family = c.get("family");
+  const device = await deviceInFamily(client, family, c.req.param("deviceId"));
+  if (!device) return c.notFound();
+  if (String(formValue(c, "confirm") ?? "") !== "revoke") {
+    return c.redirect(`/f/${family.id}/devices/${device.id}?error=session#device-recovery-code`, 303);
+  }
+  try {
+    await revokeDeviceRecoveryCode(client, family.id, device.id, "parent-revoked");
+    return c.redirect(`/f/${family.id}/devices/${device.id}?notice=recovery-revoked#device-recovery-code`, 303);
+  } catch (error) {
+    return c.redirect(
+      `/f/${family.id}/devices/${device.id}?state=${recoveryErrorState(error)}#device-recovery-code`,
+      303,
+    );
   }
 }
 

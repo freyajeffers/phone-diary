@@ -369,6 +369,87 @@ curl -s -b "$RESTORE_JAR" "$BASE/f/$FAMILY/devices/$DEVICE?notice=ignored" | gre
   && bad "a consumed restore code was rendered again" || pass "the consumed code stayed one-time"
 rm -f "$RESTORE_JAR"
 
+echo "== existing-device recovery: pick the phone, read the code, keep the row =="
+# Recovery is continuity, not pairing: the parent names one existing device, the code
+# is bound to it, and issuing again while it is live returns the same code. Every
+# assertion below is against the real RPC, and the device row is read before and after
+# to prove nothing here creates, replaces or deletes one.
+RECOVERY_JAR=$(mktemp)
+cp "$JAR" "$RECOVERY_JAR"
+RECOVERY_DEVICE_BEFORE=$("${PSQL[@]}" "select nickname || '|' || model || '|' || enrollment_state || '|' || family_id from public.devices where id='$DEVICE'")
+RECOVERY_COUNT_BEFORE=$("${PSQL[@]}" "select count(*) from public.devices where family_id='$FAMILY'")
+RECOVERY_PAGE=$(curl -s -b "$RECOVERY_JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q 'Which phone is being recovered?' <<<"$RECOVERY_PAGE" && pass "the recovery panel asks which phone, as a list" || bad "no recovery target chooser"
+grep -q "name=\"target\" value=\"$DEVICE\"" <<<"$RECOVERY_PAGE" && pass "the chooser offers this phone by id" || bad "this phone is not in the chooser"
+grep -q "device $DEVICE · family $FAMILY" <<<"$RECOVERY_PAGE" && pass "each row names its device and family" || bad "no device/family facts in the chooser"
+grep -q 'name="code"' <<<"$RECOVERY_PAGE" && bad "the page accepts a typed recovery code" || pass "there is no recover-by-code-alone field"
+
+CSRF=$(awk '$6=="pd_csrf" {print $7}' "$RECOVERY_JAR" | tail -1)
+RECOVERY_HEAD=$(mktemp)
+RECOVERY_STATUS=$(curl -s -o /dev/null -D "$RECOVERY_HEAD" -w '%{http_code}' -b "$RECOVERY_JAR" -c "$RECOVERY_JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "target=$DEVICE" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/recovery-code")
+check "issuing a recovery code redirects" "$RECOVERY_STATUS" "303"
+RECOVERY_LOC=$(sed -n 's/^[Ll]ocation: *//p' "$RECOVERY_HEAD" | tr -d '\r' | head -1)
+[[ "$RECOVERY_LOC" == */devices/"$DEVICE"#device-recovery-code ]] && pass "to the recovery section" || bad "recovery redirect: $RECOVERY_LOC"
+[[ "$RECOVERY_LOC" == *"code="* ]] && bad "the recovery code is in the URL: $RECOVERY_LOC" || pass "the code is never in the URL"
+RECOVERY_COOKIE=$(sed -n 's/^[Ss]et-[Cc]ookie: *//p' "$RECOVERY_HEAD" | tr -d '\r' | grep 'pd_device_recovery_code' || true)
+[[ "$RECOVERY_COOKIE" == *"HttpOnly"* ]] && pass "the code arrives in an HttpOnly cookie" || bad "recovery cookie: ${RECOVERY_COOKIE%%;*}"
+[[ "$RECOVERY_COOKIE" == *"Path=/f/$FAMILY/devices/$DEVICE"* ]] && pass "scoped to that one device" || bad "recovery cookie path: ${RECOVERY_COOKIE%%;*}"
+rm -f "$RECOVERY_HEAD"
+
+read_recovery_code() {
+  python3 -c '
+import re, sys
+page = sys.stdin.read()
+code = re.search(r"class=\"restore-code\">\s*([A-Z0-9]+)", page)
+heading = re.search(r"id=\"device-recovery-code\"[^>]*>\s*<p><strong>([^<]+)", page)
+print((code.group(1) if code else "") + "|" + (heading.group(1) if heading else ""))
+'
+}
+RECOVERY_FIRST_PAGE=$(curl -s -b "$RECOVERY_JAR" -c "$RECOVERY_JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+RECOVERY_FIRST=$(read_recovery_code <<<"$RECOVERY_FIRST_PAGE")
+RECOVERY_CODE=${RECOVERY_FIRST%%|*}
+[ -n "$RECOVERY_CODE" ] && pass "the device page shows the code once (${RECOVERY_CODE:0:2}…)" || bad "no recovery code on the device page"
+# Either heading is honest on the first read: a fresh database mints, and a stack that
+# already has a live unconsumed code for this phone returns the same one. What must hold
+# is that the page names one of the two states rather than nothing.
+[[ "$RECOVERY_FIRST" == *"|Recovery code issued for this phone" || "$RECOVERY_FIRST" == *"|This is the code you already had" ]] \
+  && pass "and names its state (${RECOVERY_FIRST#*|})" || bad "first-code heading: ${RECOVERY_FIRST#*|}"
+grep -q 'recovery-target-facts' <<<"$RECOVERY_FIRST_PAGE" && pass "the code is shown beside its target facts" || bad "no target facts beside the code"
+grep -q "data-expires-at=" <<<"$RECOVERY_FIRST_PAGE" && pass "the expiry is machine-readable" || bad "no data-expires-at"
+grep -q "<time datetime=" <<<"$RECOVERY_FIRST_PAGE" && pass "and rendered as a <time>" || bad "no <time> for the expiry"
+grep -q 'This is not pairing' <<<"$RECOVERY_FIRST_PAGE" && pass "the copy distinguishes recovery from pairing" || bad "no not-pairing sentence"
+RECOVERY_AGAIN=$(curl -s -b "$RECOVERY_JAR" -c "$RECOVERY_JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q 'class="restore-code"' <<<"$RECOVERY_AGAIN" && bad "a reload showed the recovery code again" || pass "a reload shows no recovery code"
+
+# The repeated recovery: same unconsumed code, said as a reuse, same row.
+CSRF=$(awk '$6=="pd_csrf" {print $7}' "$RECOVERY_JAR" | tail -1)
+curl -s -o /dev/null -b "$RECOVERY_JAR" -c "$RECOVERY_JAR" --data-urlencode "csrf=$CSRF" \
+  --data-urlencode "target=$DEVICE" "$BASE/f/$FAMILY/devices/$DEVICE/recovery-code"
+RECOVERY_SECOND=$(read_recovery_code <<<"$(curl -s -b "$RECOVERY_JAR" -c "$RECOVERY_JAR" "$BASE/f/$FAMILY/devices/$DEVICE")")
+check "asking again returns the same unconsumed code" "${RECOVERY_SECOND%%|*}" "$RECOVERY_CODE"
+[[ "$RECOVERY_SECOND" == *"|This is the code you already had" ]] && pass "and says it was reused, not minted" || bad "second heading: ${RECOVERY_SECOND#*|}"
+
+# Revoke: the code stops working, no replacement is minted, and the row is untouched.
+CSRF=$(awk '$6=="pd_csrf" {print $7}' "$RECOVERY_JAR" | tail -1)
+REVOKE_LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$RECOVERY_JAR" -c "$RECOVERY_JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "confirm=revoke" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/recovery-code/revoke")
+[[ "$REVOKE_LOC" == *"notice=recovery-revoked"* ]] && pass "revoking lands on its own notice" || bad "revoke redirect: $REVOKE_LOC"
+REVOKED_ROWS=$("${PSQL[@]}" "select count(*) from public.device_recovery_authorizations where device_id='$DEVICE' and revoked_at is not null and consumed_at is null")
+[ "${REVOKED_ROWS:-0}" -ge 1 ] && pass "the code row is revoked" || bad "nothing was revoked"
+OPEN_ROWS=$("${PSQL[@]}" "select count(*) from public.device_recovery_authorizations where device_id='$DEVICE' and revoked_at is null and consumed_at is null")
+check "revoking minted no replacement" "$OPEN_ROWS" "0"
+REVOKE_AUDIT=$("${PSQL[@]}" "select count(*) from public.audit_log where family_id='$FAMILY' and action='REVOKE_DEVICE_RECOVERY_CODE'")
+[ "${REVOKE_AUDIT:-0}" -ge 1 ] && pass "and it is in the audit chain" || bad "no REVOKE_DEVICE_RECOVERY_CODE audit entry"
+
+RECOVERY_DEVICE_AFTER=$("${PSQL[@]}" "select nickname || '|' || model || '|' || enrollment_state || '|' || family_id from public.devices where id='$DEVICE'")
+check "the device row is exactly as it was" "$RECOVERY_DEVICE_AFTER" "$RECOVERY_DEVICE_BEFORE"
+RECOVERY_COUNT_AFTER=$("${PSQL[@]}" "select count(*) from public.devices where family_id='$FAMILY'")
+check "and no device was added or removed" "$RECOVERY_COUNT_AFTER" "$RECOVERY_COUNT_BEFORE"
+rm -f "$RECOVERY_JAR"
+
 echo "== issue a pause command =="
 CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
 QUEUED_BEFORE=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='pause' and state='queued';")

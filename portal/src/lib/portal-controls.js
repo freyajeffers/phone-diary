@@ -133,6 +133,84 @@ export function restoreCodeIsFresh(issued, now = Date.now()) {
 }
 
 /**
+ * A recovery code's one-shot payload, as the device page reads it back.
+ *
+ * The RPC answers with the code, its expiry, the device it is bound to and whether it
+ * was reused or newly minted. The cookie carries exactly that answer, filtered: a code
+ * is a credential, the target details are what the parent checks it against, and
+ * nothing else from the response needs to survive the redirect. `reused` is kept as a
+ * separate machine value rather than folded into a sentence, because the page has to
+ * say "this is the code you already had" and "this is a new code" differently.
+ *
+ * @param {any} issued the RPC's jsonb answer
+ * @returns {string} the JSON payload the one-shot cookie carries
+ */
+export function encodeRecoveryCode(issued) {
+  const reused = issued?.reused === true;
+  const seconds = Number(issued?.seconds_remaining);
+  return JSON.stringify({
+    code: String(issued?.code ?? ""),
+    expires_at: String(issued?.expires_at ?? ""),
+    family_id: String(issued?.family_id ?? ""),
+    device_id: String(issued?.device_id ?? ""),
+    model: String(issued?.model ?? ""),
+    nickname: String(issued?.nickname ?? ""),
+    recovery_id: String(issued?.recovery_id ?? ""),
+    reused,
+    // The hardened RPC returns it; the original one does not, and the page computes the
+    // countdown from expires_at anyway when it is absent.
+    seconds_remaining: Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : null,
+  });
+}
+
+/** A recovery code as the RPC draws it: one alphabet, no 0/O/1/I. */
+const RECOVERY_CODE_SHAPE = /^[A-Za-z0-9]{6,32}$/;
+
+/**
+ * Reads a recovery-code cookie back, refusing anything that is not the shape this portal
+ * wrote. A tampered or truncated cookie renders nothing rather than half a code.
+ *
+ * @param {string | undefined | null} raw
+ * @returns {{code: string, expires_at: string, family_id: string, device_id: string, model: string, nickname: string, recovery_id: string, reused: boolean, seconds_remaining: number | null} | null}
+ */
+export function decodeRecoveryCode(raw) {
+  const value = parseJsonObject(raw);
+  if (!value) return null;
+  const code = typeof value.code === "string" ? value.code.trim() : "";
+  if (!RECOVERY_CODE_SHAPE.test(code)) return null;
+  if (!isTimestamp(value.expires_at)) return null;
+  const text = (key) => (typeof value[key] === "string" ? value[key] : "");
+  const seconds = Number(value.seconds_remaining);
+  return {
+    code,
+    expires_at: value.expires_at,
+    family_id: text("family_id"),
+    device_id: text("device_id"),
+    model: text("model"),
+    nickname: text("nickname"),
+    recovery_id: text("recovery_id"),
+    reused: value.reused === true,
+    seconds_remaining: Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : null,
+  };
+}
+
+/**
+ * Whether a decoded recovery code may be shown now.
+ *
+ * Same rule as a restore code: an expired one is discarded before its bearer value
+ * reaches the rendered page. The clock is injectable so expiry is testable without
+ * sleeping.
+ *
+ * @param {{expires_at: string} | null | undefined} issued
+ * @param {number} [now]
+ * @returns {boolean}
+ */
+export function recoveryCodeIsFresh(issued, now = Date.now()) {
+  if (!issued || !isTimestamp(issued.expires_at) || !Number.isFinite(now)) return false;
+  return Date.parse(issued.expires_at) > now;
+}
+
+/**
  * @param {{token: string, expiresAt: string}} issued
  * @returns {string}
  */
