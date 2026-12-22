@@ -65,30 +65,71 @@ object ErrorText {
         }
 
     /**
-     * Text for a recovery code that was refused.
+     * Text for a recovery code that was refused, by the typed refusal the server's own
+     * envelope carried.
      *
      * Recovery is not pairing, and reusing the pairing sentences said the wrong thing: on a
      * CONFLICT_STATE the parent was told to remove the device, which destroys exactly the
      * continuity the recovery code exists to restore (14-incident-runbooks says never to).
-     * The refusal here is about the code or the install record, and that is what it says.
+     * Every sentence here says what is true of the code or of this install record and what
+     * to do next, and none of them suggests clearing this phone: a refusal never costs the
+     * local diary, policy or acknowledgements.
      */
-    fun forRecovery(error: Throwable?): String =
-        when ((error as? ApiException)?.error) {
-            ApiError.NOT_FOUND ->
-                "That code isn't one we know. It may have been used already, or replaced by a newer one — ask the parent for a fresh code."
-            ApiError.EXPIRED ->
+    fun forRecovery(refusal: RecoveryRefusal): String =
+        when (refusal) {
+            RecoveryRefusal.EXPIRED ->
                 "That recovery code has expired. Codes last 15 minutes — ask the parent for a fresh one."
-            ApiError.CONFLICT_STATE ->
+            RecoveryRefusal.REVOKED_OR_SUPERSEDED ->
+                "That recovery code was cancelled or replaced by a newer one. Ask the parent to issue a code again from this phone's page."
+            RecoveryRefusal.CONSUMED ->
+                "That recovery code has already been used. Each code works once — ask the parent for a fresh one."
+            RecoveryRefusal.UNKNOWN_CODE ->
+                "That code isn't one we know. Check the letters, and ask the parent for a fresh one if it still fails."
+            RecoveryRefusal.DEVICE_MISSING ->
+                "This phone's record is no longer in the family the code was for. Ask the parent to open this phone's page in the portal."
+            RecoveryRefusal.INSTALL_ID_NOT_THIS_DEVICE ->
+                "This code was issued for a different phone, or this phone's install record is duplicated. " +
+                    "Ask the parent to issue the code from this phone's own page in the portal."
+            RecoveryRefusal.INSTALL_ID_MISMATCH ->
                 "This phone's install record doesn't match the one that code was issued for. " +
                     "Ask the parent for a new code from this phone's page in the portal."
-            ApiError.VALIDATION_FAILED ->
+            RecoveryRefusal.KEY_CONFLICT ->
+                "This phone's key is already registered to another phone in the family. Ask the parent to check the household's phones in the portal."
+            RecoveryRefusal.CALLER_ALREADY_BOUND ->
+                "This phone is already connected as a different device. Ask the parent to check the household's phones in the portal."
+            RecoveryRefusal.INVALID_REQUEST ->
                 "That wasn't a recovery code. They are 8 characters, like ABCD-EFGH."
-            ApiError.PAYLOAD_TOO_LARGE -> "That was too long to be a recovery code."
-            ApiError.FORBIDDEN ->
-                "This phone isn't allowed to reconnect to that family. Ask the parent for a new code."
-            ApiError.RATE_LIMITED -> "Too many attempts just now. Wait a minute, then try again."
-            ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED ->
+            RecoveryRefusal.UNAUTHENTICATED ->
                 "This phone couldn't be signed in. Check the connection and try again."
+            RecoveryRefusal.OTHER ->
+                "That didn't work. Check the connection and try again."
+        }
+
+    /**
+     * Text for a recovery code that was refused, from whatever the caller caught.
+     *
+     * The typed refusal is the ordinary case; a transport failure or a session the server
+     * would not accept is classified the same way pairing's is, because those are the same
+     * failures.
+     */
+    fun forRecovery(error: Throwable?): String =
+        when (error) {
+            is RecoveryRefused ->
+                forRecovery(error.refusal)
+            is ApiException ->
+                when (error.error) {
+                    ApiError.UNAUTHENTICATED, ApiError.AUTH_SESSION_INVALID ->
+                        "This phone couldn't be signed in. Check the connection and try again."
+                    ApiError.AUTH_SESSION_UNUSABLE ->
+                        "The server gave this phone a sign-in it could not keep using, so recovery stopped. Try again in a moment."
+                    ApiError.RATE_LIMITED ->
+                        "Too many attempts just now. Wait a minute, then try again."
+                    ApiError.VALIDATION_FAILED ->
+                        "That wasn't a recovery code. They are 8 characters, like ABCD-EFGH."
+                    ApiError.PAYLOAD_TOO_LARGE -> "That was too long to be a recovery code."
+                    else -> "That didn't work. Check the connection and try again."
+                }
+            null -> "That didn't work. Check the connection and try again."
             else -> "That didn't work. Check the connection and try again."
         }
 

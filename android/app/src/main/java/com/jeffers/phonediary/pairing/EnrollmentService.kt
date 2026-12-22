@@ -13,6 +13,7 @@ import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.Session
 import com.jeffers.phonediary.data.SplitCustodyStore
 import com.jeffers.phonediary.data.encodedPrivateKey
+import com.jeffers.phonediary.data.recoverExistingDevice
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
@@ -20,10 +21,7 @@ import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.security.Ed25519
 import com.jeffers.phonediary.security.HardwareDeviceKeys
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import java.security.spec.PKCS8EncodedKeySpec
 
 /**
@@ -147,9 +145,17 @@ object EnrollmentService {
         }
 
     /**
-     * Reconnects a reinstall to the existing server device named by a parent recovery
-     * authorization. Unlike pair(), this never clears local policy, diary, usage, pause,
-     * bonus or receipt state: recovery is continuity, not first-time enrollment.
+     * Reconnects this install to the existing server device named by a parent recovery
+     * authorization, without a privileged session.
+     *
+     * The session used is this phone's own: the stored one when it can still be renewed,
+     * otherwise a fresh anonymous account. Nothing here mints, asks for or holds a parent
+     * session, and a device has no service-role key to hold.
+     *
+     * Unlike [pair], this never clears local policy, diary, usage, pause, bonus or receipt
+     * state: recovery is continuity, not first-time enrollment. On success only the
+     * session and signing key are re-bound, in place, on the same device row
+     * ([DeviceStore.applyRecovery]); on any refusal nothing local is touched at all.
      */
     fun recover(
         context: Context,
@@ -159,8 +165,20 @@ object EnrollmentService {
         session: Session? = null,
     ): Result<Enrollment> =
         runCatching {
+            val store = DeviceStore(context)
+            val previous = store.load()
             val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
-            val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
+            // Reuse the session this phone already has when it can still be renewed: a
+            // recovery is exactly the case where the server row exists and the local
+            // token may not, so a fresh anonymous account is the fallback, not the first
+            // choice. Either way it is a device session, never a parent's.
+            val signedIn =
+                session?.also { api.restoreSession(it) }
+                    ?: previous
+                        ?.toSession()
+                        ?.takeIf { it.missingToken() == null }
+                        ?.also { api.restoreSession(it) }
+                    ?: api.signInAnonymously()
             // Same rule as pair(): a caller-supplied session is checked before the
             // recovery code is spent.
             signedIn.unusableException()?.let { throw it }
@@ -168,50 +186,20 @@ object EnrollmentService {
                 HardwareDeviceKeys.create(
                     "pd_device_${InstallId.of(context).replace(Regex("[^A-Za-z0-9._-]"), "_")}",
                 )
-            val publicPem = HardwareDeviceKeys.publicKeyPem(hardware.publicKey)
-            val fingerprint = HardwareDeviceKeys.fingerprint(hardware.publicKey)
-            val result =
-                api.rpc(
-                    "rpc_consume_device_recovery_v2",
-                    buildJsonObject {
-                        put("p_code", code)
-                        put("p_nickname", nickname)
-                        put("p_public_key_pem", publicPem)
-                        put("p_key_fingerprint", fingerprint)
-                        put("p_install_id", InstallId.of(context))
-                    },
-                )
-            // v2 answers a refusal with {ok:false, code, reason} instead of raising, so
-            // the reason survives the HTTP layer. It is carried as the failure's message
-            // because the server's audit entry is the durable record; the screen shows
-            // the reason and never clears anything on a refusal.
-            if (result["ok"]?.jsonPrimitive?.contentOrNull == "false") {
-                error(
-                    result["reason"]?.jsonPrimitive?.contentOrNull
-                        ?: result["code"]?.jsonPrimitive?.contentOrNull
-                        ?: "recovery refused",
-                )
-            }
-            val enrollment =
-                Enrollment(
-                    deviceId =
-                        result["device_id"]?.jsonPrimitive?.content
-                            ?: error("server returned no device_id"),
-                    familyId = result["family_id"]?.jsonPrimitive?.content ?: "",
-                    familyName = result["family_name"]?.jsonPrimitive?.content ?: "",
-                    deviceName = nickname,
-                    keyFingerprint = fingerprint,
-                    publicKeyPem = publicPem,
+            val saved =
+                recoverExistingDevice(
+                    api = api,
+                    store = store,
+                    code = code,
+                    nickname = nickname,
+                    installId = InstallId.of(context),
+                    publicKeyPem = HardwareDeviceKeys.publicKeyPem(hardware.publicKey),
+                    keyFingerprint = HardwareDeviceKeys.fingerprint(hardware.publicKey),
                     hardwareKeyAlias = hardware.alias,
-                    wrappedPrivateKey =
-                        "",
-                    accessToken = signedIn.accessToken,
-                    refreshToken = signedIn.refreshToken,
-                    expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
+                    session = signedIn,
                 )
-            DeviceStore(context).savePaired(enrollment)
             UnifiedPushRegistrar.registerIfAvailable(context)
-            enrollment
+            saved
         }
 
     /**

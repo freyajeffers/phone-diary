@@ -853,6 +853,44 @@ class PhoneDiaryApi(
     }
 }
 
+/**
+ * Consumes one parent-issued recovery code with this install's own identity.
+ *
+ * The session is this phone's ordinary anonymous device account: nothing here mints,
+ * asks for, or carries a parent session, and there is no service-role key on a device
+ * to use. The server (docs/specs/device-recovery-rpc-contract.md §3) matches the
+ * presented `install_id` against the exact device the code was issued for and refuses
+ * cross-family or ambiguous adoption; on success it re-binds only the session and key.
+ *
+ * Unlike [PhoneDiaryApi.enrollDevice] this does not raise for an unusable code: v2
+ * answers `{ok:false, code, reason}` so the refusal can be audited, and the result is
+ * the typed [RecoveryOutcome] the screen switches on.
+ *
+ * Top-level like [myScreenSnapshots], so the client class stays within its function
+ * budget: this is one RPC and its decoding, not a new responsibility of the transport.
+ */
+fun PhoneDiaryApi.consumeDeviceRecovery(
+    code: String,
+    nickname: String,
+    publicKeyPem: String,
+    keyFingerprint: String,
+    installId: String,
+): RecoveryOutcome {
+    val result =
+        rpc(
+            "rpc_consume_device_recovery_v2",
+            buildJsonObject {
+                put("p_code", code)
+                put("p_nickname", nickname)
+                put("p_public_key_pem", publicKeyPem)
+                put("p_key_fingerprint", keyFingerprint)
+                put("p_install_id", installId)
+            },
+        )
+    return RecoveryBinding.from(result)?.let { RecoveryOutcome.Recovered(it) }
+        ?: RecoveryOutcome.Refused(RecoveryRefusal.from(result))
+}
+
 /** Lists active snapshots selected by the authenticated device session. */
 fun PhoneDiaryApi.myScreenSnapshots(limit: Int = 30): List<ScreenSnapshot> {
     require(limit > 0) { "limit must be positive" }
