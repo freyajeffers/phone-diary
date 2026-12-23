@@ -28,6 +28,12 @@ else
   bad "run.sh still masks a psql failure in the test pipe"
 fi
 
+if grep -Fq '127.0.0.1:${PORT}:5432' "$root/tools/migrate/run.sh"; then
+  ok "run.sh binds the throwaway database to loopback"
+else
+  bad "run.sh publishes the throwaway database beyond loopback"
+fi
+
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 python3 - "$root/tools/migrate/run.sh" "$tmp" <<'PY'
