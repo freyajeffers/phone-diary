@@ -335,6 +335,8 @@ not listed keeps its §5 status.
 | `R9-PT-06` | `closed` | `56705bbe` | static redirect error keys and explicit raw-mode gate; focused portal tests where dependencies are present |
 | `R9-PT-07` | `closed` | `56705bbe` | exact magiclink/email allowlist and per-email/IP mail backoff; mail-health tests pass |
 | `R9-PT-08` | `closed` | `56705bbe` | signing response validates signature/key_id/sha256/canonical |
+| `R9-AN-05` | `closed` | `50ba093b` | receiver registration is not exported; accessibility events exclude content-change flood |
+| `R9-AN-06` | `closed` | `50ba093b` | mock locations rejected on API 31+ and future fixes beyond one minute are stale |
 
 Verification note: the SQL proof runs under `tools/migrate/run.sh`, which now grants
 `SELECT ON auth.users` only to `postgres` and `service_role` (the test connection used to
@@ -343,7 +345,7 @@ revoke and made three assertions unprovable).
 
 Still open in this stream (each keeps its §5 acceptance criterion): `R9-PG-05`,
 `R9-CR-08`, `R9-VF-05`, `R9-CR-07`,
-`R9-AN-03`, `R9-AN-05`, `R9-AN-06`, `R9-UP-04`, `R9-UP-06`, `R9-UP-07`, `R9-UP-08`,
+`R9-AN-03`, `R9-UP-04`, `R9-UP-06`, `R9-UP-07`, `R9-UP-08`,
 `R9-VF-06`, `R9-WO-05`, `R9-WO-06`, `R9-WO-07`. `R9-AN-03` is still sequenced behind a
 server-signed `server_now_ms` (the sync answer carries `server_time`; the signature over it is the
 missing half).
