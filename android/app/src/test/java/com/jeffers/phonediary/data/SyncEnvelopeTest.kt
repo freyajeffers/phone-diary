@@ -56,7 +56,7 @@ class SyncEnvelopeTest {
         val json = strictJson.encodeToString(SyncEnvelope.serializer(), sample())
         val obj = Json.parseToJsonElement(json).jsonObject
         assertEquals(
-            setOf("cycle_id", "events", "usage", "heartbeat", "command_acks", "policy_ack", "proof"),
+            setOf("cycle_id", "events", "usage", "usage_truncated_package_count", "heartbeat", "command_acks", "policy_ack", "proof"),
             obj.keys,
         )
     }

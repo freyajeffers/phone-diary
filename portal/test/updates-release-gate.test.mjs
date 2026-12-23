@@ -451,6 +451,8 @@ function withFetch(handler) {
 const signedV2 = (expectedRevision = 3) => ({
   signature: "sig",
   key_id: "local-dev-1",
+  sha256: "envelope-digest",
+  body_sha256: "0".repeat(64),
   envelope_version: 2,
   expected_revision: expectedRevision,
   signed_payload: Buffer.from("PD_POLICY_V1\u0000{}").toString("base64"),

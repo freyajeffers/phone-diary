@@ -34,13 +34,20 @@ class DeviceKeyVaultSecurityLevelTest {
 
     @Test
     fun `an unknown level is never read as hardware`() {
-        assertEquals("only an explicit strong answer counts as one", DeviceKeyVault.SecurityLevel.SOFTWARE, DeviceKeyVault.securityLevelOf(-1))
+        assertEquals(
+            "only an explicit strong answer counts as one",
+            DeviceKeyVault.SecurityLevel.SOFTWARE,
+            DeviceKeyVault.securityLevelOf(-1),
+        )
         assertEquals(DeviceKeyVault.SecurityLevel.SOFTWARE, DeviceKeyVault.securityLevelOf(Int.MAX_VALUE))
     }
 
     @Test
     fun `a release build refuses the TEE, a debug build allows it`() {
-        assertTrue("StrongBox is always acceptable", DeviceKeyVault.permitted(DeviceKeyVault.SecurityLevel.STRONGBOX, allowFallback = false))
+        assertTrue(
+            "StrongBox is always acceptable",
+            DeviceKeyVault.permitted(DeviceKeyVault.SecurityLevel.STRONGBOX, allowFallback = false),
+        )
         assertFalse(
             "a release build on a TEE key is the silent downgrade R9-CR-09 names",
             DeviceKeyVault.permitted(DeviceKeyVault.SecurityLevel.TRUSTED_ENVIRONMENT, allowFallback = false),

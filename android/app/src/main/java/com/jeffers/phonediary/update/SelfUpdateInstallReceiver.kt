@@ -24,6 +24,7 @@ private const val TAG = "PD_UPDATE"
 
 /** Receives PackageInstaller's result and removes the verified temporary APK. */
 class SelfUpdateInstallReceiver : BroadcastReceiver() {
+    @Suppress("LongMethod")
     override fun onReceive(
         context: Context,
         intent: Intent,
@@ -45,7 +46,8 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         if (shouldRetainApk(status)) {
             val confirmationIntent =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    intent
+                        .getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                         ?.takeIf { intent.resolveActivityFlags(context) }
                 } else {
                     @Suppress("DEPRECATION")
@@ -269,7 +271,10 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
             if (path.isNullOrBlank()) return null
             val candidate = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
             if (!candidate.isFile) return null
-            val inside = roots.any { root -> runCatching { candidate.startsWith(root.canonicalFile) }.getOrDefault(false) }
+            val inside =
+                roots.any { root ->
+                    runCatching { candidate.startsWith(root.canonicalFile) }.getOrDefault(false)
+                }
             return candidate.takeIf { inside }
         }
 

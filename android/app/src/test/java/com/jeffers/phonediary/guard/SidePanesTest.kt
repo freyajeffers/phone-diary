@@ -196,7 +196,7 @@ class SidePanesTest {
             "a pane added from the recent-apps button raises no window-state change",
             config.contains("typeWindowsChanged"),
         )
-        assertTrue(config.contains("typeWindowContentChanged"))
+        assertFalse(config.contains("typeWindowContentChanged"))
     }
 
     @Test

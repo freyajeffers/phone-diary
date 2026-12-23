@@ -7,9 +7,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.junit.runner.RunWith
 
 /**
  * R9-AN-07, the notification half: a conversation is more than its last line, and an
@@ -66,11 +66,11 @@ class NotificationCommsTest {
                 .Builder(context, "messages")
                 .setSmallIcon(android.R.drawable.ic_dialog_email)
                 .setStyle(
-                    Notification.MessagingStyle("me")
+                    Notification
+                        .MessagingStyle("me")
                         .addMessage("first", 1_000, "them")
                         .addMessage("second", 2_000, "them"),
-                )
-                .build()
+                ).build()
 
         val lines = NotificationCollector.textLines(Notification.EXTRA_MESSAGES, notification.extras)
 

@@ -73,6 +73,7 @@ private fun decode(value: String): ByteArray = Base64.getDecoder().decode(value)
 /** A slot name as the bytes the AEAD authenticates. */
 private fun label(aad: String): ByteArray = aad.toByteArray(Charsets.UTF_8)
 
+@Suppress("TooManyFunctions")
 object DeviceKeyVault {
     private const val TAG = "PD_VAULT"
     private const val KEY_ALIAS = "pd_device_key_wrap"
@@ -234,6 +235,7 @@ object DeviceKeyVault {
      * falls back to the TEE. A key that the Keystore itself reports as software-backed is
      * refused in every build type, because that is not a fallback, it is a downgrade.
      */
+    @Suppress("TooGenericExceptionCaught")
     private fun wrappingKey(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { entry ->

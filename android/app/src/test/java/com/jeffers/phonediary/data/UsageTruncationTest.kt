@@ -19,12 +19,14 @@ import org.junit.Test
  * package that was never in front.
  */
 class UsageTruncationTest {
-    private fun bucket(packageName: String, seconds: Int) =
-        UsageBucket(
-            localDate = "2026-12-23",
-            packageName = packageName,
-            foregroundSeconds = seconds,
-        )
+    private fun bucket(
+        packageName: String,
+        seconds: Int,
+    ) = UsageBucket(
+        localDate = "2026-12-23",
+        packageName = packageName,
+        foregroundSeconds = seconds,
+    )
 
     @Test
     fun `a day under the cap reports no truncation`() {
@@ -61,7 +63,15 @@ class UsageTruncationTest {
                 usageTruncatedPackageCount = 4,
             )
         val encoded = SyncJson.encodeToString(SyncEnvelope.serializer(), truncated)
-        assertEquals(4, Json.parseToJsonElement(encoded).jsonObject["usage_truncated_package_count"]?.jsonPrimitive?.content?.toInt())
+        assertEquals(
+            4,
+            Json
+                .parseToJsonElement(encoded)
+                .jsonObject["usage_truncated_package_count"]
+                ?.jsonPrimitive
+                ?.content
+                ?.toInt(),
+        )
 
         val whole = SyncJson.encodeToString(SyncEnvelope.serializer(), SyncEnvelope(cycleId = "c"))
         assertNull(

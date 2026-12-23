@@ -31,6 +31,7 @@ import kotlin.concurrent.withLock
  * rotated token or a newer enrollment. The OS releases the file lock when the
  * process dies, so a crash cannot leave the store permanently locked.
  */
+@Suppress("TooManyFunctions")
 object AtomicFileStore {
     private val locks = ConcurrentHashMap<String, ReentrantLock>()
 
@@ -188,7 +189,11 @@ object AtomicFileStore {
             // loss after the move but before the parent's own metadata reached the disk
             // leaves the old document in place, which is the failure this ordering exists
             // to prevent. A filesystem that cannot sync a directory still has the rename.
-            runCatching { FileChannel.open(target.parentFile!!.toPath(), StandardOpenOption.READ).use { it.force(true) } }
+            runCatching {
+                FileChannel.open(target.parentFile!!.toPath(), StandardOpenOption.READ).use {
+                    it.force(true)
+                }
+            }
         }
     }
 

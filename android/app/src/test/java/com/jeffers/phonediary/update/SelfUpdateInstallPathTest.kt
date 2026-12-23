@@ -43,7 +43,11 @@ class SelfUpdateInstallPathTest {
     @Test
     fun `a traversal out of the tree is refused`() {
         setUp()
-        val secret = File(base, "files/diary.db").apply { parentFile.mkdirs(); writeText("diary") }
+        val secret =
+            File(base, "files/diary.db").apply {
+                parentFile.mkdirs()
+                writeText("diary")
+            }
         assertNull("a relative escape must not resolve to a deletable path", containable("$updates/../../../files/diary.db"))
         assertNull(containable(secret.path))
         assertEquals("and the file is still there", "diary", secret.readText())
@@ -61,7 +65,11 @@ class SelfUpdateInstallPathTest {
     @Test
     fun `a sibling that merely shares the prefix is not inside`() {
         setUp()
-        val sibling = File("$updates-evil/x.apk").apply { parentFile.mkdirs(); writeText("apk") }
+        val sibling =
+            File("$updates-evil/x.apk").apply {
+                parentFile.mkdirs()
+                writeText("apk")
+            }
         assertNull(containable(sibling.path))
     }
 

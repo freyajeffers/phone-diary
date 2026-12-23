@@ -59,8 +59,9 @@ class AtomicFileStoreDurabilityTest {
     fun `the move is followed by a directory sync`() {
         // Not observable from a JVM by inspecting the filesystem, so the ordering is
         // asserted where it is written: the finally block of moveIntoPlace.
-        val source = File("../core-data/src/main/java/com/jeffers/phonediary/data/AtomicFileStore.kt").takeIf { it.isFile }
-            ?: File("src/main/java/com/jeffers/phonediary/data/AtomicFileStore.kt")
+        val source =
+            File("../core-data/src/main/java/com/jeffers/phonediary/data/AtomicFileStore.kt").takeIf { it.isFile }
+                ?: File("src/main/java/com/jeffers/phonediary/data/AtomicFileStore.kt")
         val move = source.readText().substringAfter("private fun moveIntoPlace")
         assertTrue("the parent directory must be forced after the rename", move.contains("force(true)"))
         assertFalse("and only after the rename", move.substringBefore("Files.move").contains("force("))

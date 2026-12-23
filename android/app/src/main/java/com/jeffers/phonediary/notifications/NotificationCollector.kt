@@ -42,6 +42,7 @@ import java.util.UUID
 class NotificationCollector : NotificationListenerService() {
     private val capturePolicy by lazy { CaptureBlocklist(applicationContext) }
 
+    @Suppress("CyclomaticComplexMethod")
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
         val pkg = sbn.packageName ?: return
