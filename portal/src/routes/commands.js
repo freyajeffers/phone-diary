@@ -214,7 +214,7 @@ export async function postDeviceCommands(c) {
   const isUnenrollment = kind === "unenroll_device_owner";
   if (isUnenrollment) {
     if (String(device.info?.device_owner ?? "") !== "true") {
-      return c.redirect(`/f/${family.id}/devices/${deviceId}?error=This+phone+is+not+managed`, 303);
+      return c.redirect(`/f/${family.id}/devices/${deviceId}?error=not-managed`, 303);
     }
     if (String(formValue(c, "confirmation")).trim().toUpperCase() !== UNENROLL_CONFIRMATION) {
       return c.redirect(`/f/${family.id}/devices/${deviceId}?error=Type+UNENROLL+to+confirm`, 303);

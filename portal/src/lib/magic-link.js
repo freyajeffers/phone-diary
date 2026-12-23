@@ -8,7 +8,7 @@
  * portal only ever mints `magiclink`; the rest are the other links GoTrue can send for an
  * address it already knows.
  */
-const MAGIC_LINK_TYPES = new Set(["magiclink", "email", "recovery", "invite"]);
+const MAGIC_LINK_TYPES = new Set(["magiclink", "email"]);
 
 /**
  * The `type` a link claims, folded, or `""` when it names something this portal does not

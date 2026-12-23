@@ -42,7 +42,7 @@ test("HTTP signing failures do not return backend text", async () => {
 });
 
 test("a signed response is returned only when it contains a signature", async () => {
-  const signed = { signature: "sig", key_id: "key-1", sha256: "hash" };
+  const signed = { signature: "sig", key_id: "key-1", sha256: "hash", canonical: "{}" };
   const result = await requestPolicySignature({
     url: "https://example.test/sign-policy",
     request,

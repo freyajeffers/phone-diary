@@ -218,10 +218,14 @@ export async function postPolicy(c) {
   // never opened, and a CSRF bounce to /policy drops an advanced edit on the floor.
   // The raw box only exists on the advanced page, so a raw publish is an advanced edit.
   const section = String(formValue(c, "section") ?? "").trim();
-  const advanced = section === "advanced" || rawBody.length > 0;
+  const rawMode = String(formValue(c, "mode") ?? "").trim() === "raw";
+  const advanced = section === "advanced" || rawMode;
   const pagePath = advanced
     ? `/f/${family.id}/devices/${deviceId}/policy/advanced`
     : `/f/${family.id}/devices/${deviceId}/policy`;
+  if (rawBody.length > 0 && !rawMode) {
+    return c.redirect(`${pagePath}?error=raw-mode-required`, 303);
+  }
 
   const render = async (opts) => {
     const [device, policy, revision, installedApps, usedPackages, ack] = await Promise.all([

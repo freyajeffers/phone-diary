@@ -51,7 +51,8 @@ export async function requestPolicySignature({
     return { ok: false, reason: "unavailable" };
   }
 
-  if (!response.ok || typeof body?.signature !== "string" || body.signature.length === 0) {
+  const signedFields = ["signature", "key_id", "sha256", "canonical"];
+  if (!response.ok || signedFields.some((field) => typeof body?.[field] !== "string" || body[field].length === 0)) {
     return { ok: false, reason: "rejected" };
   }
   return { ok: true, signed: body };
