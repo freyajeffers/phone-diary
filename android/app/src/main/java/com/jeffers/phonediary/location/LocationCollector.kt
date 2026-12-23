@@ -187,6 +187,13 @@ class LocationCollector(
                         Log.w(TAG, "reading $provider failed: ${error.message}")
                         null
                     }
+                }.filterNot { fix ->
+                    if (android.os.Build.VERSION.SDK_INT >= 31 && fix.isMock) {
+                        Log.w(TAG, "mock location rejected from provider=${fix.provider}")
+                        false
+                    } else {
+                        true
+                    }
                 }.maxByOrNull { it.time }
 
         // A last-known fix can be hours old, which for this product is worse than no
@@ -348,7 +355,7 @@ class LocationCollector(
             maxAgeMs: Long = STALE_AFTER_MS,
         ): Boolean {
             if (fixTimeMillis <= 0) return false
-            if (nowMillis < fixTimeMillis) return false
+            if (nowMillis - fixTimeMillis < -60_000L) return true
             return nowMillis - fixTimeMillis > maxAgeMs
         }
 

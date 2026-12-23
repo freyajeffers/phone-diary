@@ -2,6 +2,7 @@ package com.jeffers.phonediary.guard
 
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -983,7 +984,7 @@ class AppGuardService : AccessibilityService() {
             }
         val result =
             runCatching {
-                registerReceiver(screenReceiver, filter)
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
                 screenReceiverRegistered = true
             }
         Log.i(TAG, "screen receiver registered=${result.isSuccess} ${result.exceptionOrNull() ?: ""}")
