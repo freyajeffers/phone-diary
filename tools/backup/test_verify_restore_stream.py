@@ -294,7 +294,10 @@ class VerifyRestoreStreamTest(unittest.TestCase):
         self.assertIn("intact artifact", result.stderr)
 
     def test_a_consumer_failure_on_a_corrupt_artifact_still_reports_65(self) -> None:
-        self.artifact.write_bytes(b"x" + self.payload[1:])
+        # XOR, not a fixed byte: if the first byte already were "x" the artifact
+        # would be intact and the drill would honestly report the consumer
+        # failure (exit 1) instead of a digest mismatch.
+        self.artifact.write_bytes(bytes([self.payload[0] ^ 0xFF]) + self.payload[1:])
         self._tool("age", "#!/usr/bin/env bash\ncat | head -c 1000\nexit 1\n")
 
         result = self.run_drill(str(self.artifact))
