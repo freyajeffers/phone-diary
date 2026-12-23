@@ -27,6 +27,8 @@ import com.jeffers.phonediary.guard.BlockCause
 import com.jeffers.phonediary.guard.BlockScreen
 import com.jeffers.phonediary.guard.BlockScreenState
 import com.jeffers.phonediary.screens.OwnerStatusDetails
+import com.jeffers.phonediary.screens.PairedTab
+import com.jeffers.phonediary.screens.PairedTabStrip
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -107,7 +109,7 @@ class PhoneDiaryVisualMatrixTest {
      * left it at, and a golden that depends on it would differ between hosts.
      */
     private fun renderMatrix(width: String) {
-        val surfaces = listOf(MatrixSurface.Kit, MatrixSurface.Guard, MatrixSurface.Status)
+        val surfaces = listOf(MatrixSurface.Kit, MatrixSurface.Guard, MatrixSurface.Status, MatrixSurface.Paired)
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(
@@ -126,6 +128,7 @@ class PhoneDiaryVisualMatrixTest {
                                 MatrixSurface.Kit -> KitPlate()
                                 MatrixSurface.Guard -> GuardPlate()
                                 MatrixSurface.Status -> StatusPlate()
+                                MatrixSurface.Paired -> PairedPlate()
                             }
                         }
                     }
@@ -189,6 +192,16 @@ class PhoneDiaryVisualMatrixTest {
         Kit("kit"),
         Guard("guard"),
         Status("status"),
+
+        /**
+         * The paired home's strip, at every theme and both font scales.
+         *
+         * The tab strip is the one new control this split added, and it is the one that has
+         * to survive 200% type: five labels in a row that clips loses a page instead of
+         * wrapping it. Painted on the same paper the screen uses, with each tab's selected
+         * state alternating so both states are in every image.
+         */
+        Paired("paired"),
     }
 
     private companion object {
@@ -305,5 +318,28 @@ private fun StatusPlate() {
                 readState = DeviceOwnerStatusReadState.CONFIRMED_OWNER,
             ),
         )
+    }
+}
+
+/**
+ * The paired home's tab strip, as the page a reader chooses from.
+ *
+ * Two strips, each with a different page selected, so one image holds both states of the one
+ * control that decides which page a reader sees. A `FlowRow` inside a fixed-width plate is
+ * exactly the case 200% type breaks if it is a `Row`, and the matrix's horizontal-overflow
+ * assertion is what turns that into a failure rather than a clipped picture.
+ */
+@Composable
+private fun PairedPlate() {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(PhoneDiarySpacing.Lg),
+        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xl),
+    ) {
+        PairedTabStrip(selected = PairedTab.Home, onSelect = {})
+        PairedTabStrip(selected = PairedTab.Diary, onSelect = {})
     }
 }
