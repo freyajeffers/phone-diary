@@ -88,7 +88,7 @@ android {
         // backwards against published builds, which F-Droid treats as no update at all.
         //noinspection HighAppVersionCode
         versionCode = phoneDiaryVersionCode
-        versionName = "0.38.2"
+        versionName = "0.38.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Supplied at build time, never committed:

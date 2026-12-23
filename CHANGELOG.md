@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.38.3] — 2026-12-23
+
+### The re-pair cancel test raced its own coroutine, and the 200% portal goldens were stale
+- `RePairCancelContractTest` read the pairing latch immediately after `PairingRun.Holder.start`, which launches the work on the scope: with `CoroutineScope(Job())` that read raced the launched body and failed intermittently on CI. The test now runs under `Dispatchers.Unconfined` and reads the latch through the run's own answer (`cancel()` returning `Stopped` proves an unspent latch), so it is deterministic; three consecutive runs pass.
+- The portal visual matrix's 200% goldens no longer matched the current pages, so `device-*` screenshots failed at both widths in every theme. Regenerated with `--update-snapshots` and verified by running the full matrix (all 72 renders pass).
+
 ### Review findings on the latest merged PRs (47, 51, 52), fixed forward
 - **Merge (PR 52).** `pd_merge_preflight` resolved devices per event row over the whole installation; it now resolves the two clusters from `devices` once and joins events by device id. `seq_offset` used a one-sided overlap test (an absorbed range entirely below the survivor's got a positive offset while `overlapping` was false); both answers now share the two-sided predicate. A chain deeper than `pd_resolve_device()`'s 16-hop bound silently truncated, so the oldest device's events vanished from the stream; the merge now refuses to create one (`PT409 MERGE_CHAIN_TOO_DEEP`), with the bound named once (`pd_resolution_max_depth()`). `pd_device_stream()` checked only family membership (viewers included) and returned another phone's events as its definer; it now applies the same boundary as the `device_events_read` policies. The merge record named `max(checkpoint_seq) + 1`, which the witness daemon's fetch-before-anchor workflow can make wrong; it now names the latest checkpoint that covers the entry's audit sequence (null when none does), predicted under the chain's row lock. A survivor adopted into another family by `rpc_enroll_device_v1` orphaned its family-scoped merge history; a guard refuses moving a merge survivor.
 - **Unenroll (PR 51).** The push handoff's `false` answer was discarded, so a cleanup that was never persisted was reported as success; it is now an error. Destroying the device wrapping key also made the diary database and the pending push cleanup unreadable; the key is kept while either still needs it. `revokeEnrollment` erased the identity even when owner teardown had retained ownership, leaving a managed phone the portal can no longer reach; it now keeps the identity until ownership is released. An early DNS resume left the break-glass window on disk, so its later expiry could cut short an unrelated captive-portal window; the record now ends with its pause.
@@ -24,7 +30,7 @@
 - Tests: `DeviceRePairTest` (a cancel inside the verify call saves nothing and spends no code; a cancel pressed from inside the save is refused and the save still lands; the latch is one-way), `RePairCancelTest` (the stored file is byte-identical after a cancel; a late cancel leaves the confirmed binding on disk), `RePairCancelContractTest` (the button exists, only while working, enabled only while cancellable, the kit control with a spoken label, and the live-region announcement).
 - Verified: `:app:testDebugUnitTest` 2024 tests, 0 failures, 1 skipped; `ktlintCheck detekt` EXIT=0.
 
-## [0.38.2] — 2026-12-23
+## [0.38.3] — 2026-12-23
 
 ### A policy signed by the hosted server was refused on the Samsung handset, and the provider is the difference
 - `PolicyVerifier.verify` asked only BouncyCastle's Ed25519 for a verdict, and on the Samsung SM-F741U that implementation parsed the pinned key and the signed payload but rejected a signature that verifies everywhere else (the platform provider, and a JVM harness over the same bytes, both accept it). A refused server signature means no policy is ever applied: revision 1 was acknowledged as `signature_invalid` on every sync.
