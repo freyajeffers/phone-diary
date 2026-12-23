@@ -18,7 +18,7 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { canonicalize } from "./verify-family-chain.mjs";
+import { canonicalize, mergeRecordSha256 } from "./verify-family-chain.mjs";
 
 export const GENESIS = "0".repeat(64);
 const POLICY_DOMAIN = "PD_POLICY_V1\u0000";
@@ -405,6 +405,45 @@ export function buildFixtureSet(options = {}) {
     witness: { total_checkpoints: checkpoints.length, truncated: false, checkpoints },
   };
 
+  // A phone that was re-enrolled: its old row was merged into `deviceId`. The absorbed
+  // row is a tombstone that names its survivor, and the record's digest is the server's
+  // own formula (pd_merge_record_sha256), recomputed by the verifier.
+  const absorbedId = "d0000000-0000-4000-8000-0000000000d2";
+  /** @type {Record<string, any>} */
+  const absorbedDevice = {
+    id: absorbedId,
+    nickname: "Freya's phone (old row)",
+    key_fingerprint: `sha256:${sha256Hex("absorbed-pem").slice(0, 16)}`,
+    public_key_pem: "-----BEGIN PUBLIC KEY-----absorbed-----END PUBLIC KEY-----",
+    attestation_level: "strongbox",
+    enrollment_state: "revoked",
+    tombstone_kind: "merged",
+    merged_into_device_id: deviceId,
+    app_version: "1.0.0",
+    apk_sha256: apkSha,
+    created_at: "2026-11-20T09:00:00.000000Z",
+  };
+  const mergeRecord = {
+    id: "f0000000-0000-4000-8000-0000000000m1".replace("m1", "01"),
+    survivor_device_id: deviceId,
+    absorbed_device_id: absorbedId,
+    survivor_seq_min: 1,
+    survivor_seq_max: 6,
+    absorbed_seq_min: 1,
+    absorbed_seq_max: 4,
+    seq_offset: 6,
+    overlapping: true,
+    absorbed_events: 3,
+    duplicate_events: 1,
+    duplicate_event_ids: [events[0].event_id],
+    checkpoint_seq: checkpoints.length,
+    merged_at: "2026-12-14T17:00:00.000000Z",
+    record_sha256: "",
+  };
+  mergeRecord.record_sha256 = mergeRecordSha256(mergeRecord);
+  valid.devices.push(absorbedDevice);
+  valid.merge_records = [mergeRecord];
+
   const pin = {
     v: 1,
     family_id: familyId,
@@ -473,6 +512,32 @@ export function variants() {
       codes: ["APK_HASH_MISMATCH"],
       exit: 1,
       why: "the running APK digest is not any pinned release hash",
+    };
+  }
+
+  // A merge record whose numbers were edited after the fact: the digest no longer
+  // recomputes, which is what an offline reader of the export can check.
+  {
+    const bundle = clone(valid);
+    bundle.merge_records[0].seq_offset += 1;
+    out["merge-record-edited"] = {
+      bundle,
+      codes: ["MERGE_RECORD_TAMPERED"],
+      exit: 1,
+      why: "a merge record's offset was edited after it was recorded",
+    };
+  }
+
+  // A merge record whose absorbed device is not a tombstone of its survivor: the
+  // alias was cleared (or the row re-pointed), so the merge names nothing.
+  {
+    const bundle = clone(valid);
+    bundle.devices[1].merged_into_device_id = null;
+    out["merge-alias-dangling"] = {
+      bundle,
+      codes: ["MERGE_ALIAS_DANGLING"],
+      exit: 1,
+      why: "the absorbed device no longer names its survivor",
     };
   }
 

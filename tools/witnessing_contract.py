@@ -148,6 +148,11 @@ VERIFIER_FINDINGS = (
     ("device_rollback", "a device's last_sync_seq decreased between checkpoints"),
     ("device_fork", "a device's last_sync_seq held while last_batch_sha256 changed"),
     ("daily_count_mismatch", "rows recounted for a whole UTC day differ from the checkpoint's daily_counts"),
+    ("merge_record_unreadable", "a merge_records[] entry is not an object"),
+    ("merge_record_tampered", "a merge record's record_sha256 != sha256 of its own numbers"),
+    ("merge_device_unknown", "a merge record names a device the bundle's alias map cannot resolve"),
+    ("merge_alias_dangling", "a merge record's absorbed device is not a merged tombstone of its survivor"),
+    ("merge_duplicate_count", "duplicate_events != the number of ids in duplicate_event_ids"),
 )
 
 VERIFIER_EXIT_VERIFIED = 0

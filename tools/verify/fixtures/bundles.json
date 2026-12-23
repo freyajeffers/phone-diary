@@ -62,6 +62,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -251,6 +258,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -486,6 +518,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -675,6 +714,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -876,6 +940,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -1065,6 +1136,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -1300,6 +1396,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -1474,6 +1577,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -1709,6 +1837,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -1898,6 +2033,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -2133,6 +2293,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -2322,6 +2489,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [],
       "summary": {
         "checkpoints": 4,
@@ -2569,6 +2761,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -2804,6 +3021,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -2993,6 +3217,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -3167,7 +3416,7 @@
         }
       ]
     },
-    "rekor_digest_swap": {
+    "merge_alias_dangling": {
       "attestation": {
         "apk_signer_sha256": "c62c1bd40002ed80377dfc4caf4547812f977d55d4afd3af2109ec91cbb898a0",
         "google_roots": [
@@ -3228,6 +3477,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -3417,6 +3673,943 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
+      "rekor_anchors": [
+        {
+          "checkpoint_seq": 3,
+          "entry": {
+            "body": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiJiNDc1MDE0NmE4MDMwNTgwYzk3YTRlNTQ2YjBjMTJhMWI4YmJkMjdiNTAwOThjYjRlMjE2YTUwNGY2MjFmYThiIn19LCJzaWduYXR1cmUiOnsiY29udGVudCI6IlptbDRkSFZ5WlMxemFXZHVZWFIxY21VPSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCUVZVSk1TVU1nUzBWWkxTMHRMUzBLVFVacmQwVjNXVWhMYjFwSmVtb3dRMEZSV1VsTGIxcEplbW93UkVGUlkwUlJaMEZGTlc5RFEwVnZhREZqV0dSVE1USjZhRk5NVTJZMk4zSk5kMDUyWWdwbVdVRlFlVzVVWW5wa2NUVllTak56WWt0WE4wWlJWV05aY0ZsWVJubFhWMGhpYlRKR09WcHBZVkJxVEhGd1ExVTFNa3hSVldWak5YUlJQVDBLTFMwdExTMUZUa1FnVUZWQ1RFbERJRXRGV1MwdExTMHRDZz09In19fX0=",
+            "integratedTime": 1797181200,
+            "logID": "747a52a31c2f2c69683718e778f074eb914061208af1cf7a19bd626e2912bfff",
+            "logIndex": 5000,
+            "verification": {
+              "signedEntryTimestamp": "MEQCIEd3aQTA8cw6nAmEtm91MBpfpoZ48NZK+LoavONHOKc+AiAfYnyvxbbgjcZWVLaJgKBpUlZDSKS8WBXF399Lvxz70A=="
+            }
+          }
+        },
+        {
+          "checkpoint_seq": 4,
+          "entry": {
+            "body": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiIxYTEyMDVhOTgzNWYzY2VhNGU3ZGMyZDFiNzY4YTQ5ZjE5YTQ5OTc5ZTUzNDQzN2VmZGZiYzgwYjgyZTc1NTYxIn19LCJzaWduYXR1cmUiOnsiY29udGVudCI6IlptbDRkSFZ5WlMxemFXZHVZWFIxY21VPSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCUVZVSk1TVU1nUzBWWkxTMHRMUzBLVFVacmQwVjNXVWhMYjFwSmVtb3dRMEZSV1VsTGIxcEplbW93UkVGUlkwUlJaMEZGTlc5RFEwVnZhREZqV0dSVE1USjZhRk5NVTJZMk4zSk5kMDUyWWdwbVdVRlFlVzVVWW5wa2NUVllTak56WWt0WE4wWlJWV05aY0ZsWVJubFhWMGhpYlRKR09WcHBZVkJxVEhGd1ExVTFNa3hSVldWak5YUlJQVDBLTFMwdExTMUZUa1FnVUZWQ1RFbERJRXRGV1MwdExTMHRDZz09In19fX0=",
+            "integratedTime": 1797184800,
+            "logID": "747a52a31c2f2c69683718e778f074eb914061208af1cf7a19bd626e2912bfff",
+            "logIndex": 5001,
+            "verification": {
+              "signedEntryTimestamp": "MEQCIC+ebr9xfe8RjRoJL86XEzkZzy0xt/i+bPt/2+FoIJmeAiAvJKAcTfkFV7ArQi8mR+nKHZuvcdufcumRPDj7oVLrbg=="
+            }
+          }
+        }
+      ],
+      "summary": {
+        "checkpoints": 4,
+        "devices": 2,
+        "events": 12
+      },
+      "witness_checkpoints": [
+        {
+          "checkpoint_seq": 1,
+          "checkpoint_sha256": "76912a26c7639036309dfb1ed8826e5212356b749d5f59298a66368c92da5498",
+          "object": {
+            "anchored_at": "2026-12-13T14:00:00Z",
+            "audit_head_hash": "d6c9206c027d44bae0b5b74c074a658f8cd989539731e7265989ccd2e343c020",
+            "audit_seq": 100,
+            "checkpoint_seq": 1,
+            "daily_counts": [
+              {
+                "day": "2026-12-11",
+                "events": 6
+              },
+              {
+                "day": "2026-12-12",
+                "events": 6
+              }
+            ],
+            "device_batch_heads": [],
+            "device_chains_merkle_root": "2c25b72128fbdd48c679e12e5735a5dffc3c04f88b3cb8ed03e0ff7f8e52bad8",
+            "family_id_sha256": "9f2c1d0a4b6e8c31",
+            "latest_policy_sha256": "f242f1627478c355dff5d12bc730f2b2608e7dd0da60a2ae3cc888dee20e2687",
+            "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+            "prev_checkpoint_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "rekor_status": "anchored",
+            "v": 2
+          }
+        },
+        {
+          "checkpoint_seq": 2,
+          "checkpoint_sha256": "f66b3ca95aecaa138c021d20d9cba81677c4e8353268ac4f8ad1994f3b13b9ed",
+          "object": {
+            "anchored_at": "2026-12-13T15:00:00Z",
+            "audit_head_hash": "5689fc411674474e30c75be00391d6c22be846358a7dd3baf05c288f66e0864b",
+            "audit_seq": 103,
+            "checkpoint_seq": 2,
+            "daily_counts": [
+              {
+                "day": "2026-12-11",
+                "events": 6
+              },
+              {
+                "day": "2026-12-12",
+                "events": 6
+              }
+            ],
+            "device_batch_heads": [
+              {
+                "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+                "last_batch_sha256": "2f320c269404974ec0c1cde3baceed89d5f47219f848681682467bc00543e816",
+                "last_sync_seq": 3
+              }
+            ],
+            "device_chains_merkle_root": "6395c78bb5ec3bb72ea11d09dbc2a8d0fbe6599c5d5f8ba7bd94f00a7a05c4d2",
+            "family_id_sha256": "9f2c1d0a4b6e8c31",
+            "latest_policy_sha256": "a9abbb22710fbf816a5a12587ad6a2bb37941a6a207e36a4d6390beb8531116f",
+            "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+            "prev_checkpoint_sha256": "76912a26c7639036309dfb1ed8826e5212356b749d5f59298a66368c92da5498",
+            "rekor_status": "anchored",
+            "v": 2
+          }
+        },
+        {
+          "checkpoint_seq": 3,
+          "checkpoint_sha256": "b4750146a8030580c97a4e546b0c12a1b8bbd27b50098cb4e216a504f621fa8b",
+          "object": {
+            "anchored_at": "2026-12-13T16:00:00Z",
+            "audit_head_hash": "55828bbee6325eb002ba935ced52ff1fecd476c0f1455031583b84865ce423b4",
+            "audit_seq": 106,
+            "checkpoint_seq": 3,
+            "daily_counts": [
+              {
+                "day": "2026-12-11",
+                "events": 6
+              },
+              {
+                "day": "2026-12-12",
+                "events": 6
+              }
+            ],
+            "device_batch_heads": [
+              {
+                "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+                "last_batch_sha256": "2f320c269404974ec0c1cde3baceed89d5f47219f848681682467bc00543e816",
+                "last_sync_seq": 3
+              },
+              {
+                "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+                "last_batch_sha256": "9ac8a44b5dfa8d26e7cbf862bf36fba2e2b6138fec312387b60e233eb05f772d",
+                "last_sync_seq": 3
+              }
+            ],
+            "device_chains_merkle_root": "462d81e4cddd3b6add52efb3a96abf0ceb9ef1693e639a9af9884d8706364eff",
+            "family_id_sha256": "9f2c1d0a4b6e8c31",
+            "latest_policy_sha256": "67b93526b88d76abc7e2a025821c1a40b2d7d8651282218a0b0ebe9ea721acb1",
+            "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+            "prev_checkpoint_sha256": "f66b3ca95aecaa138c021d20d9cba81677c4e8353268ac4f8ad1994f3b13b9ed",
+            "rekor_status": "anchored",
+            "v": 2
+          }
+        },
+        {
+          "checkpoint_seq": 4,
+          "checkpoint_sha256": "1a1205a9835f3cea4e7dc2d1b768a49f19a49979e534437efdfbc80b82e75561",
+          "object": {
+            "anchored_at": "2026-12-13T17:00:00Z",
+            "audit_head_hash": "0b1acb9cd5fb075cadd18e51ba27c32d93cf0e9ad3499ce67faf3c58c263b4a1",
+            "audit_seq": 109,
+            "checkpoint_seq": 4,
+            "daily_counts": [
+              {
+                "day": "2026-12-11",
+                "events": 6
+              },
+              {
+                "day": "2026-12-12",
+                "events": 6
+              }
+            ],
+            "device_batch_heads": [
+              {
+                "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+                "last_batch_sha256": "d885b50ad146204efdd1fb4984fe355f74435bc0639bef2195bcb056807f4e3b",
+                "last_sync_seq": 6
+              },
+              {
+                "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+                "last_batch_sha256": "745594b71bd6d9e4fbfc1f52947bfab0848f3d42e685fc4638c3b20d7b3b92e1",
+                "last_sync_seq": 6
+              }
+            ],
+            "device_chains_merkle_root": "8600402f652070767c64f411ba00e024ab16c99163f209186ccd35ef634e8707",
+            "family_id_sha256": "9f2c1d0a4b6e8c31",
+            "latest_policy_sha256": "0afac0742c18deb3ff92bd0c20e97bb2a6c3035edde872d25ad5f57e96fe453e",
+            "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+            "prev_checkpoint_sha256": "b4750146a8030580c97a4e546b0c12a1b8bbd27b50098cb4e216a504f621fa8b",
+            "rekor_status": "anchored",
+            "v": 2
+          }
+        }
+      ]
+    },
+    "merge_record_tampered": {
+      "attestation": {
+        "apk_signer_sha256": "c62c1bd40002ed80377dfc4caf4547812f977d55d4afd3af2109ec91cbb898a0",
+        "google_roots": [
+          "android-key-attestation-2022-rsa",
+          "key-attestation-ca1-2025-ec"
+        ]
+      },
+      "bundle_version": 1,
+      "device_sync_proofs": [
+        {
+          "batch_sha256": "efa73dac4452a53d352618ac518624d14a3df91cd3a7f0246fdbdacb908223fb",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_count": 3,
+          "local_seq_from": 1,
+          "local_seq_to": 3,
+          "proof_id": "proof-0-0",
+          "received_at": "2026-12-11T12:00:00Z",
+          "rows_sha256": "2f320c269404974ec0c1cde3baceed89d5f47219f848681682467bc00543e816"
+        },
+        {
+          "batch_sha256": "593d047fa03ebe63d1ef412ae21d427add3861e212d4e6411f00051ac3fb2394",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_count": 3,
+          "local_seq_from": 4,
+          "local_seq_to": 6,
+          "proof_id": "proof-0-1",
+          "received_at": "2026-12-12T12:00:00Z",
+          "rows_sha256": "d885b50ad146204efdd1fb4984fe355f74435bc0639bef2195bcb056807f4e3b"
+        },
+        {
+          "batch_sha256": "917df41d1b475e269fcccd8987f54de51f994cde95beb36989099835abaca761",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_count": 3,
+          "local_seq_from": 1,
+          "local_seq_to": 3,
+          "proof_id": "proof-1-0",
+          "received_at": "2026-12-11T12:00:00Z",
+          "rows_sha256": "9ac8a44b5dfa8d26e7cbf862bf36fba2e2b6138fec312387b60e233eb05f772d"
+        },
+        {
+          "batch_sha256": "197b60bf5e953f7396ea34b7e72493b94cc227b2d8f525c7380373f63bfb694e",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_count": 3,
+          "local_seq_from": 4,
+          "local_seq_to": 6,
+          "proof_id": "proof-1-1",
+          "received_at": "2026-12-12T12:00:00Z",
+          "rows_sha256": "745594b71bd6d9e4fbfc1f52947bfab0848f3d42e685fc4638c3b20d7b3b92e1"
+        }
+      ],
+      "devices": [
+        {
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "enrolled_at": "2026-11-01T00:00:00Z",
+          "label": "phone A"
+        },
+        {
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "enrolled_at": "2026-11-02T00:00:00Z",
+          "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
+        }
+      ],
+      "events": [
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 1,
+          "observed_at": "2026-12-11T08:00:00Z",
+          "payload": {
+            "latitude": -119.1234567,
+            "minutes": 5,
+            "package": "com.example.app0",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "notification",
+          "evicted": false,
+          "local_seq": 2,
+          "observed_at": "2026-12-11T09:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 6,
+            "package": "com.example.app1",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 3,
+          "observed_at": "2026-12-11T010:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 7,
+            "package": "com.example.app2",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 4,
+          "observed_at": "2026-12-12T08:00:00Z",
+          "payload": {
+            "latitude": -119.1234567,
+            "minutes": 5,
+            "package": "com.example.app0",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "notification",
+          "evicted": false,
+          "local_seq": 5,
+          "observed_at": "2026-12-12T09:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 6,
+            "package": "com.example.app1",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 6,
+          "observed_at": "2026-12-12T010:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 7,
+            "package": "com.example.app2",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 1,
+          "observed_at": "2026-12-11T08:00:00Z",
+          "payload": {
+            "latitude": -119.1234567,
+            "minutes": 5,
+            "package": "com.example.app0",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "notification",
+          "evicted": false,
+          "local_seq": 2,
+          "observed_at": "2026-12-11T09:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 6,
+            "package": "com.example.app1",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 3,
+          "observed_at": "2026-12-11T010:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 7,
+            "package": "com.example.app2",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 4,
+          "observed_at": "2026-12-12T08:00:00Z",
+          "payload": {
+            "latitude": -119.1234567,
+            "minutes": 5,
+            "package": "com.example.app0",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "notification",
+          "evicted": false,
+          "local_seq": 5,
+          "observed_at": "2026-12-12T09:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 6,
+            "package": "com.example.app1",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 6,
+          "observed_at": "2026-12-12T010:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 7,
+            "package": "com.example.app2",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-1"
+        }
+      ],
+      "exported_at": "2026-12-13T18:00:00Z",
+      "family": {
+        "family_id_sha256": "9f2c1d0a4b6e8c31",
+        "label": "Fixture family"
+      },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 7,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
+      "rekor_anchors": [
+        {
+          "checkpoint_seq": 3,
+          "entry": {
+            "body": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiJiNDc1MDE0NmE4MDMwNTgwYzk3YTRlNTQ2YjBjMTJhMWI4YmJkMjdiNTAwOThjYjRlMjE2YTUwNGY2MjFmYThiIn19LCJzaWduYXR1cmUiOnsiY29udGVudCI6IlptbDRkSFZ5WlMxemFXZHVZWFIxY21VPSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCUVZVSk1TVU1nUzBWWkxTMHRMUzBLVFVacmQwVjNXVWhMYjFwSmVtb3dRMEZSV1VsTGIxcEplbW93UkVGUlkwUlJaMEZGTlc5RFEwVnZhREZqV0dSVE1USjZhRk5NVTJZMk4zSk5kMDUyWWdwbVdVRlFlVzVVWW5wa2NUVllTak56WWt0WE4wWlJWV05aY0ZsWVJubFhWMGhpYlRKR09WcHBZVkJxVEhGd1ExVTFNa3hSVldWak5YUlJQVDBLTFMwdExTMUZUa1FnVUZWQ1RFbERJRXRGV1MwdExTMHRDZz09In19fX0=",
+            "integratedTime": 1797181200,
+            "logID": "747a52a31c2f2c69683718e778f074eb914061208af1cf7a19bd626e2912bfff",
+            "logIndex": 5000,
+            "verification": {
+              "signedEntryTimestamp": "MEQCIEd3aQTA8cw6nAmEtm91MBpfpoZ48NZK+LoavONHOKc+AiAfYnyvxbbgjcZWVLaJgKBpUlZDSKS8WBXF399Lvxz70A=="
+            }
+          }
+        },
+        {
+          "checkpoint_seq": 4,
+          "entry": {
+            "body": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiIxYTEyMDVhOTgzNWYzY2VhNGU3ZGMyZDFiNzY4YTQ5ZjE5YTQ5OTc5ZTUzNDQzN2VmZGZiYzgwYjgyZTc1NTYxIn19LCJzaWduYXR1cmUiOnsiY29udGVudCI6IlptbDRkSFZ5WlMxemFXZHVZWFIxY21VPSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCUVZVSk1TVU1nUzBWWkxTMHRMUzBLVFVacmQwVjNXVWhMYjFwSmVtb3dRMEZSV1VsTGIxcEplbW93UkVGUlkwUlJaMEZGTlc5RFEwVnZhREZqV0dSVE1USjZhRk5NVTJZMk4zSk5kMDUyWWdwbVdVRlFlVzVVWW5wa2NUVllTak56WWt0WE4wWlJWV05aY0ZsWVJubFhWMGhpYlRKR09WcHBZVkJxVEhGd1ExVTFNa3hSVldWak5YUlJQVDBLTFMwdExTMUZUa1FnVUZWQ1RFbERJRXRGV1MwdExTMHRDZz09In19fX0=",
+            "integratedTime": 1797184800,
+            "logID": "747a52a31c2f2c69683718e778f074eb914061208af1cf7a19bd626e2912bfff",
+            "logIndex": 5001,
+            "verification": {
+              "signedEntryTimestamp": "MEQCIC+ebr9xfe8RjRoJL86XEzkZzy0xt/i+bPt/2+FoIJmeAiAvJKAcTfkFV7ArQi8mR+nKHZuvcdufcumRPDj7oVLrbg=="
+            }
+          }
+        }
+      ],
+      "summary": {
+        "checkpoints": 4,
+        "devices": 2,
+        "events": 12
+      },
+      "witness_checkpoints": [
+        {
+          "checkpoint_seq": 1,
+          "checkpoint_sha256": "76912a26c7639036309dfb1ed8826e5212356b749d5f59298a66368c92da5498",
+          "object": {
+            "anchored_at": "2026-12-13T14:00:00Z",
+            "audit_head_hash": "d6c9206c027d44bae0b5b74c074a658f8cd989539731e7265989ccd2e343c020",
+            "audit_seq": 100,
+            "checkpoint_seq": 1,
+            "daily_counts": [
+              {
+                "day": "2026-12-11",
+                "events": 6
+              },
+              {
+                "day": "2026-12-12",
+                "events": 6
+              }
+            ],
+            "device_batch_heads": [],
+            "device_chains_merkle_root": "2c25b72128fbdd48c679e12e5735a5dffc3c04f88b3cb8ed03e0ff7f8e52bad8",
+            "family_id_sha256": "9f2c1d0a4b6e8c31",
+            "latest_policy_sha256": "f242f1627478c355dff5d12bc730f2b2608e7dd0da60a2ae3cc888dee20e2687",
+            "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+            "prev_checkpoint_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "rekor_status": "anchored",
+            "v": 2
+          }
+        },
+        {
+          "checkpoint_seq": 2,
+          "checkpoint_sha256": "f66b3ca95aecaa138c021d20d9cba81677c4e8353268ac4f8ad1994f3b13b9ed",
+          "object": {
+            "anchored_at": "2026-12-13T15:00:00Z",
+            "audit_head_hash": "5689fc411674474e30c75be00391d6c22be846358a7dd3baf05c288f66e0864b",
+            "audit_seq": 103,
+            "checkpoint_seq": 2,
+            "daily_counts": [
+              {
+                "day": "2026-12-11",
+                "events": 6
+              },
+              {
+                "day": "2026-12-12",
+                "events": 6
+              }
+            ],
+            "device_batch_heads": [
+              {
+                "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+                "last_batch_sha256": "2f320c269404974ec0c1cde3baceed89d5f47219f848681682467bc00543e816",
+                "last_sync_seq": 3
+              }
+            ],
+            "device_chains_merkle_root": "6395c78bb5ec3bb72ea11d09dbc2a8d0fbe6599c5d5f8ba7bd94f00a7a05c4d2",
+            "family_id_sha256": "9f2c1d0a4b6e8c31",
+            "latest_policy_sha256": "a9abbb22710fbf816a5a12587ad6a2bb37941a6a207e36a4d6390beb8531116f",
+            "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+            "prev_checkpoint_sha256": "76912a26c7639036309dfb1ed8826e5212356b749d5f59298a66368c92da5498",
+            "rekor_status": "anchored",
+            "v": 2
+          }
+        },
+        {
+          "checkpoint_seq": 3,
+          "checkpoint_sha256": "b4750146a8030580c97a4e546b0c12a1b8bbd27b50098cb4e216a504f621fa8b",
+          "object": {
+            "anchored_at": "2026-12-13T16:00:00Z",
+            "audit_head_hash": "55828bbee6325eb002ba935ced52ff1fecd476c0f1455031583b84865ce423b4",
+            "audit_seq": 106,
+            "checkpoint_seq": 3,
+            "daily_counts": [
+              {
+                "day": "2026-12-11",
+                "events": 6
+              },
+              {
+                "day": "2026-12-12",
+                "events": 6
+              }
+            ],
+            "device_batch_heads": [
+              {
+                "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+                "last_batch_sha256": "2f320c269404974ec0c1cde3baceed89d5f47219f848681682467bc00543e816",
+                "last_sync_seq": 3
+              },
+              {
+                "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+                "last_batch_sha256": "9ac8a44b5dfa8d26e7cbf862bf36fba2e2b6138fec312387b60e233eb05f772d",
+                "last_sync_seq": 3
+              }
+            ],
+            "device_chains_merkle_root": "462d81e4cddd3b6add52efb3a96abf0ceb9ef1693e639a9af9884d8706364eff",
+            "family_id_sha256": "9f2c1d0a4b6e8c31",
+            "latest_policy_sha256": "67b93526b88d76abc7e2a025821c1a40b2d7d8651282218a0b0ebe9ea721acb1",
+            "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+            "prev_checkpoint_sha256": "f66b3ca95aecaa138c021d20d9cba81677c4e8353268ac4f8ad1994f3b13b9ed",
+            "rekor_status": "anchored",
+            "v": 2
+          }
+        },
+        {
+          "checkpoint_seq": 4,
+          "checkpoint_sha256": "1a1205a9835f3cea4e7dc2d1b768a49f19a49979e534437efdfbc80b82e75561",
+          "object": {
+            "anchored_at": "2026-12-13T17:00:00Z",
+            "audit_head_hash": "0b1acb9cd5fb075cadd18e51ba27c32d93cf0e9ad3499ce67faf3c58c263b4a1",
+            "audit_seq": 109,
+            "checkpoint_seq": 4,
+            "daily_counts": [
+              {
+                "day": "2026-12-11",
+                "events": 6
+              },
+              {
+                "day": "2026-12-12",
+                "events": 6
+              }
+            ],
+            "device_batch_heads": [
+              {
+                "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+                "last_batch_sha256": "d885b50ad146204efdd1fb4984fe355f74435bc0639bef2195bcb056807f4e3b",
+                "last_sync_seq": 6
+              },
+              {
+                "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+                "last_batch_sha256": "745594b71bd6d9e4fbfc1f52947bfab0848f3d42e685fc4638c3b20d7b3b92e1",
+                "last_sync_seq": 6
+              }
+            ],
+            "device_chains_merkle_root": "8600402f652070767c64f411ba00e024ab16c99163f209186ccd35ef634e8707",
+            "family_id_sha256": "9f2c1d0a4b6e8c31",
+            "latest_policy_sha256": "0afac0742c18deb3ff92bd0c20e97bb2a6c3035edde872d25ad5f57e96fe453e",
+            "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+            "prev_checkpoint_sha256": "b4750146a8030580c97a4e546b0c12a1b8bbd27b50098cb4e216a504f621fa8b",
+            "rekor_status": "anchored",
+            "v": 2
+          }
+        }
+      ]
+    },
+    "rekor_digest_swap": {
+      "attestation": {
+        "apk_signer_sha256": "c62c1bd40002ed80377dfc4caf4547812f977d55d4afd3af2109ec91cbb898a0",
+        "google_roots": [
+          "android-key-attestation-2022-rsa",
+          "key-attestation-ca1-2025-ec"
+        ]
+      },
+      "bundle_version": 1,
+      "device_sync_proofs": [
+        {
+          "batch_sha256": "efa73dac4452a53d352618ac518624d14a3df91cd3a7f0246fdbdacb908223fb",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_count": 3,
+          "local_seq_from": 1,
+          "local_seq_to": 3,
+          "proof_id": "proof-0-0",
+          "received_at": "2026-12-11T12:00:00Z",
+          "rows_sha256": "2f320c269404974ec0c1cde3baceed89d5f47219f848681682467bc00543e816"
+        },
+        {
+          "batch_sha256": "593d047fa03ebe63d1ef412ae21d427add3861e212d4e6411f00051ac3fb2394",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_count": 3,
+          "local_seq_from": 4,
+          "local_seq_to": 6,
+          "proof_id": "proof-0-1",
+          "received_at": "2026-12-12T12:00:00Z",
+          "rows_sha256": "d885b50ad146204efdd1fb4984fe355f74435bc0639bef2195bcb056807f4e3b"
+        },
+        {
+          "batch_sha256": "917df41d1b475e269fcccd8987f54de51f994cde95beb36989099835abaca761",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_count": 3,
+          "local_seq_from": 1,
+          "local_seq_to": 3,
+          "proof_id": "proof-1-0",
+          "received_at": "2026-12-11T12:00:00Z",
+          "rows_sha256": "9ac8a44b5dfa8d26e7cbf862bf36fba2e2b6138fec312387b60e233eb05f772d"
+        },
+        {
+          "batch_sha256": "197b60bf5e953f7396ea34b7e72493b94cc227b2d8f525c7380373f63bfb694e",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_count": 3,
+          "local_seq_from": 4,
+          "local_seq_to": 6,
+          "proof_id": "proof-1-1",
+          "received_at": "2026-12-12T12:00:00Z",
+          "rows_sha256": "745594b71bd6d9e4fbfc1f52947bfab0848f3d42e685fc4638c3b20d7b3b92e1"
+        }
+      ],
+      "devices": [
+        {
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "enrolled_at": "2026-11-01T00:00:00Z",
+          "label": "phone A"
+        },
+        {
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "enrolled_at": "2026-11-02T00:00:00Z",
+          "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
+        }
+      ],
+      "events": [
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 1,
+          "observed_at": "2026-12-11T08:00:00Z",
+          "payload": {
+            "latitude": -119.1234567,
+            "minutes": 5,
+            "package": "com.example.app0",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "notification",
+          "evicted": false,
+          "local_seq": 2,
+          "observed_at": "2026-12-11T09:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 6,
+            "package": "com.example.app1",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 3,
+          "observed_at": "2026-12-11T010:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 7,
+            "package": "com.example.app2",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 4,
+          "observed_at": "2026-12-12T08:00:00Z",
+          "payload": {
+            "latitude": -119.1234567,
+            "minutes": 5,
+            "package": "com.example.app0",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "notification",
+          "evicted": false,
+          "local_seq": 5,
+          "observed_at": "2026-12-12T09:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 6,
+            "package": "com.example.app1",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 6,
+          "observed_at": "2026-12-12T010:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 7,
+            "package": "com.example.app2",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-0-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 1,
+          "observed_at": "2026-12-11T08:00:00Z",
+          "payload": {
+            "latitude": -119.1234567,
+            "minutes": 5,
+            "package": "com.example.app0",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "notification",
+          "evicted": false,
+          "local_seq": 2,
+          "observed_at": "2026-12-11T09:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 6,
+            "package": "com.example.app1",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 3,
+          "observed_at": "2026-12-11T010:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 7,
+            "package": "com.example.app2",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-0"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 4,
+          "observed_at": "2026-12-12T08:00:00Z",
+          "payload": {
+            "latitude": -119.1234567,
+            "minutes": 5,
+            "package": "com.example.app0",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "notification",
+          "evicted": false,
+          "local_seq": 5,
+          "observed_at": "2026-12-12T09:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 6,
+            "package": "com.example.app1",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-1"
+        },
+        {
+          "clock_state": "trusted",
+          "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "event_type": "app_usage",
+          "evicted": false,
+          "local_seq": 6,
+          "observed_at": "2026-12-12T010:00:00Z",
+          "payload": {
+            "latitude": null,
+            "minutes": 7,
+            "package": "com.example.app2",
+            "precision": "coarse"
+          },
+          "sync_proof_id": "proof-1-1"
+        }
+      ],
+      "exported_at": "2026-12-13T18:00:00Z",
+      "family": {
+        "family_id_sha256": "9f2c1d0a4b6e8c31",
+        "label": "Fixture family"
+      },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -3652,6 +4845,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -3841,6 +5041,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -4076,6 +5301,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -4265,6 +5497,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -4500,6 +5757,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -4689,6 +5953,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -4924,6 +6213,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -5113,6 +6409,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -5349,6 +6670,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -5538,6 +6866,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 4,
@@ -5699,6 +7052,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -5888,6 +7248,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 4,
@@ -6049,6 +7434,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -6238,6 +7630,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [],
       "summary": {
         "checkpoints": 4,
@@ -6448,6 +7865,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -6637,6 +8061,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -6872,6 +8321,13 @@
           "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
           "enrolled_at": "2026-11-02T00:00:00Z",
           "label": "phone B"
+        },
+        {
+          "device_id_sha256": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6",
+          "enrolled_at": "2026-10-20T00:00:00Z",
+          "label": "phone B (old row)",
+          "merged_into_device_id": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+          "tombstone_kind": "merged"
         }
       ],
       "events": [
@@ -7061,6 +8517,31 @@
         "family_id_sha256": "9f2c1d0a4b6e8c31",
         "label": "Fixture family"
       },
+      "merge_device_aliases": {
+        "d1000000-0000-4000-8000-0000000000b1": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+        "d1000000-0000-4000-8000-0000000000c1": "dc7691a91577077361146bd5590372b9496ff1d7f9dfeee0582f04721b4fe0b6"
+      },
+      "merge_records": [
+        {
+          "absorbed_device_id": "d1000000-0000-4000-8000-0000000000c1",
+          "absorbed_events": 3,
+          "absorbed_seq_max": 4,
+          "absorbed_seq_min": 1,
+          "checkpoint_seq": 4,
+          "duplicate_event_ids": [
+            "6b0e0d2a-0000-4000-8000-000000000001"
+          ],
+          "duplicate_events": 1,
+          "id": "e6000000-0000-4000-8000-0000000000a1",
+          "merged_at": "2026-12-13T13:30:00.000000Z",
+          "overlapping": true,
+          "record_sha256": "1ca66a572f4156949ea1b156fcaa3b412226a6ef36bc79b9b895d177693123b9",
+          "seq_offset": 6,
+          "survivor_device_id": "d1000000-0000-4000-8000-0000000000b1",
+          "survivor_seq_max": 6,
+          "survivor_seq_min": 1
+        }
+      ],
       "rekor_anchors": [
         {
           "checkpoint_seq": 3,
@@ -7244,7 +8725,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7268,7 +8749,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7293,7 +8774,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7318,7 +8799,7 @@
         "2026-12-11": 6,
         "2026-12-12": 5
       },
-      "devices": 2,
+      "devices": 3,
       "events": 11,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7343,7 +8824,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7368,7 +8849,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7415,7 +8896,57 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
+      "events": 12,
+      "evicted_events": 0,
+      "first_observed_at": "2026-12-11T08:00:00Z",
+      "highest_checkpoint_seq": 4,
+      "last_observed_at": "2026-12-12T09:00:00Z",
+      "lowest_checkpoint_seq": 1,
+      "per_device_event_counts": {
+        "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c": 6,
+        "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb": 6
+      },
+      "proofs": 4,
+      "rekor_log_indexes": [
+        5000,
+        5001
+      ],
+      "unanchored_clock_events": 0
+    },
+    "merge_alias_dangling": {
+      "anchored_checkpoints": 2,
+      "checkpoints": 4,
+      "daily_event_counts": {
+        "2026-12-11": 6,
+        "2026-12-12": 6
+      },
+      "devices": 3,
+      "events": 12,
+      "evicted_events": 0,
+      "first_observed_at": "2026-12-11T08:00:00Z",
+      "highest_checkpoint_seq": 4,
+      "last_observed_at": "2026-12-12T09:00:00Z",
+      "lowest_checkpoint_seq": 1,
+      "per_device_event_counts": {
+        "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c": 6,
+        "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb": 6
+      },
+      "proofs": 4,
+      "rekor_log_indexes": [
+        5000,
+        5001
+      ],
+      "unanchored_clock_events": 0
+    },
+    "merge_record_tampered": {
+      "anchored_checkpoints": 2,
+      "checkpoints": 4,
+      "daily_event_counts": {
+        "2026-12-11": 6,
+        "2026-12-12": 6
+      },
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7440,7 +8971,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7465,7 +8996,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7490,7 +9021,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7515,7 +9046,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7540,7 +9071,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7565,7 +9096,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7589,7 +9120,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7613,7 +9144,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7635,7 +9166,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7660,7 +9191,7 @@
         "2026-12-11": 6,
         "2026-12-12": 6
       },
-      "devices": 2,
+      "devices": 3,
       "events": 12,
       "evicted_events": 0,
       "first_observed_at": "2026-12-11T08:00:00Z",
@@ -7703,10 +9234,17 @@
       "empty_witness_checkpoints"
     ],
     "empty_devices": [
-      "empty_devices"
+      "empty_devices",
+      "merge_device_unknown"
     ],
     "forked_checkpoint": [
       "checkpoint_fork"
+    ],
+    "merge_alias_dangling": [
+      "merge_alias_dangling"
+    ],
+    "merge_record_tampered": [
+      "merge_record_tampered"
     ],
     "rekor_digest_swap": [
       "rekor_digest_mismatch"
@@ -7749,6 +9287,8 @@
     "empty_checkpoints": {},
     "empty_devices": {},
     "forked_checkpoint": {},
+    "merge_alias_dangling": {},
+    "merge_record_tampered": {},
     "rekor_digest_swap": {},
     "rewritten_audit": {},
     "row_device_mismatch": {},
@@ -7784,6 +9324,11 @@
     "empty_witness_checkpoints": "The bundle contains no witness checkpoints, so it proves nothing.",
     "genesis_mismatch": "The first checkpoint does not point at sixty-four zeroes.",
     "local_seq_gap": "A device's event stream has a gap.",
+    "merge_alias_dangling": "A merge record's absorbed device is not a tombstone of its survivor.",
+    "merge_device_unknown": "A merge record names a device the bundle does not list.",
+    "merge_duplicate_count": "A merge record's duplicate count disagrees with the ids it lists.",
+    "merge_record_tampered": "A merge record's numbers do not hash to the digest it claims.",
+    "merge_record_unreadable": "A merge record cannot be read.",
     "proof_row_count_mismatch": "A sync proof's row count disagrees with its events.",
     "proof_row_range_mismatch": "A sync proof's local_seq range disagrees with its events.",
     "proof_rows_mismatch": "A sync proof's rows do not hash to the digest it claims.",

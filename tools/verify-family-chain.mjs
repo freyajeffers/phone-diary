@@ -26,6 +26,10 @@
 //   Link 6  running-vs-pinned software parity: each phone's reported app digest against
 //           the release-gate hashes the latest signed policy pinned for this package.
 //           Missing either side is reported as unverified rather than passed.
+//   Link 7  merged phone entities: every merge record's digest recomputed from its own
+//           numbers, its devices present in the bundle, and the absorbed device a
+//           tombstone that resolves to its survivor. A record whose numbers were edited
+//           no longer hashes to record_sha256, and is refused.
 //
 // What a bundle alone cannot prove, and what --pin adds
 // -----------------------------------------------------
@@ -959,6 +963,98 @@ function verifyRelease(bundle, findings) {
 }
 
 // ---------------------------------------------------------------------------
+// Link 7 — merged phone entities
+// ---------------------------------------------------------------------------
+
+/**
+ * The server's digest of one merge record (`pd_merge_record_sha256`), recomputed from the
+ * exported numbers. The shared event ids are joined sorted with commas because jsonb's own
+ * text output is a Postgres rendering, not a portable one.
+ *
+ * @param {Record<string, any>} record
+ * @returns {string}
+ */
+export function mergeRecordSha256(record) {
+  const ids = (Array.isArray(record.duplicate_event_ids) ? record.duplicate_event_ids : [])
+    .map((/** @type {unknown} */ value) => String(value))
+    .sort()
+    .join(",");
+  const text =
+    "pd_merge_record_v1|" +
+    `${record.survivor_device_id}|${record.absorbed_device_id}|` +
+    `${Number(record.seq_offset ?? 0)}|${Number(record.absorbed_events ?? 0)}|` +
+    `${Number(record.duplicate_events ?? 0)}|${Number(record.checkpoint_seq ?? 0)}|` +
+    ids;
+  return sha256Hex(text);
+}
+
+/** @param {Record<string, any>} bundle @param {Finding[]} findings */
+function verifyMerges(bundle, findings) {
+  const records = Array.isArray(bundle.merge_records) ? bundle.merge_records : [];
+  const devices = new Map(
+    (Array.isArray(bundle.devices) ? bundle.devices : []).map((d) => [String(d.id), d]),
+  );
+
+  let verified = 0;
+  for (const record of records) {
+    if (record === null || typeof record !== "object" || Array.isArray(record)) {
+      add(findings, 7, "MERGE_RECORD_UNREADABLE", "fail", "a merge record is not an object");
+      continue;
+    }
+    const label = `merge ${record.id ?? "?"}`;
+    const expected = mergeRecordSha256(record);
+    if (record.record_sha256 !== expected) {
+      add(
+        findings,
+        7,
+        "MERGE_RECORD_TAMPERED",
+        "fail",
+        `${label}: record_sha256 ${String(record.record_sha256).slice(0, 16)}… does not recompute to ${expected.slice(0, 16)}…`,
+      );
+      continue;
+    }
+    const survivor = devices.get(String(record.survivor_device_id));
+    const absorbed = devices.get(String(record.absorbed_device_id));
+    if (!survivor || !absorbed) {
+      add(
+        findings,
+        7,
+        "MERGE_DEVICE_UNKNOWN",
+        "fail",
+        `${label}: names a device the bundle does not list`,
+      );
+      continue;
+    }
+    if (absorbed.tombstone_kind !== "merged" || String(absorbed.merged_into_device_id) !== String(record.survivor_device_id)) {
+      add(
+        findings,
+        7,
+        "MERGE_ALIAS_DANGLING",
+        "fail",
+        `${label}: the absorbed device is not a merged tombstone of its survivor (tombstone_kind=${JSON.stringify(absorbed.tombstone_kind)})`,
+      );
+      continue;
+    }
+    if (Number(record.duplicate_events ?? 0) !== (Array.isArray(record.duplicate_event_ids) ? record.duplicate_event_ids.length : 0)) {
+      add(findings, 7, "MERGE_DUPLICATE_COUNT", "fail", `${label}: duplicate_events disagrees with the ids it lists`);
+      continue;
+    }
+    verified += 1;
+  }
+
+  add(
+    findings,
+    7,
+    "MERGE_SUMMARY",
+    "info",
+    records.length === 0
+      ? "no phone rows were merged in this family"
+      : `${records.length} merge record(s), ${verified} verified`,
+  );
+  return { records: records.length, verified };
+}
+
+// ---------------------------------------------------------------------------
 // Pin — the out-of-band memory that defeats a full rewrite
 // ---------------------------------------------------------------------------
 
@@ -1100,6 +1196,7 @@ export function verifyBundle(bundle, options = {}) {
   const policies = verifyPolicies(shape, findings, options);
   const witness = verifyWitness(shape, findings);
   const release = verifyRelease(shape, findings);
+  const merges = verifyMerges(shape, findings);
   if (options.pin) verifyPin(shape, options.pin, findings);
 
   const exitCode = exitCodeFor(findings);
@@ -1115,6 +1212,7 @@ export function verifyBundle(bundle, options = {}) {
       policies,
       witness,
       release,
+      merges,
       pin_checked: Boolean(options.pin),
     },
   };
