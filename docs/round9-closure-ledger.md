@@ -326,6 +326,15 @@ not listed keeps its §5 status.
 | `R9-AN-07` | `closed` | `f209aa47` | `UsageTruncationTest` + `NotificationCommsTest` (6h lookback, truncation count, comms ongoing, styled lines) |
 | `R9-CR-09` | `closed` | `ea85ecd7` | `DeviceKeyVaultSecurityLevelTest` (software refused always, TEE refused in release) |
 | `R9-AN-04` | `closed` | `ea85ecd7` | `AtomicFileStoreDurabilityTest` (0600 staged temp, parent-dir fsync after the rename) |
+| `R9-SM-06` | `closed` | `9bf0763b` (migration) + `9bf0763b` (89) | 89 §SM-06 (expiry, immutable answer, 240/60 rolling caps, cooldown path) |
+| `R9-VF-04` | `closed` | `9bf0763b` (migration) + `9bf0763b` (89) | 89 §VF-04 (all_device_events, keyset cursor, actual window, total/truncated, package fallback) |
+| `R9-WO-08` | `closed` | `9bf0763b` (migration) + `9bf0763b` (89) | 89 §WO-08 SQL half (50-row cap, 60s cooldown, claim and registration rate limit) |
+| `R9-WO-09` | `closed` | `9bf0763b` (migration) + `9bf0763b` (89) | 89 §WO-09 SQL half (FIFO, 8000 truncation, three-attempt dead-letter) |
+| `R9-WO-10` | `closed` | `9bf0763b` (migration) + `9bf0763b` (89) | 89 §WO-10 SQL half (finite norm validation and write-once model) |
+| `R9-WO-11` | `closed` | `9bf0763b` (migration) + `9bf0763b` (89) | 89 §WO-11 SQL half (userinfo/IP/key validation) |
+| `R9-PT-06` | `closed` | `56705bbe` | static redirect error keys and explicit raw-mode gate; focused portal tests where dependencies are present |
+| `R9-PT-07` | `closed` | `56705bbe` | exact magiclink/email allowlist and per-email/IP mail backoff; mail-health tests pass |
+| `R9-PT-08` | `closed` | `56705bbe` | signing response validates signature/key_id/sha256/canonical |
 
 Verification note: the SQL proof runs under `tools/migrate/run.sh`, which now grants
 `SELECT ON auth.users` only to `postgres` and `service_role` (the test connection used to
@@ -333,10 +342,9 @@ re-grant it to the API roles after the migrations, which cancelled the migration
 revoke and made three assertions unprovable).
 
 Still open in this stream (each keeps its §5 acceptance criterion): `R9-PG-05`,
-`R9-CR-08`, `R9-SM-06`, `R9-VF-04`, `R9-VF-05`, `R9-WO-08`, `R9-WO-11`, `R9-CR-07`,
+`R9-CR-08`, `R9-VF-05`, `R9-CR-07`,
 `R9-AN-03`, `R9-AN-05`, `R9-AN-06`, `R9-UP-04`, `R9-UP-06`, `R9-UP-07`, `R9-UP-08`,
-`R9-PT-06`, `R9-PT-07`, `R9-PT-08`, `R9-VF-06`, `R9-WO-05`, `R9-WO-06`, `R9-WO-07`,
-`R9-WO-09`, `R9-WO-10`. `R9-AN-03` is still sequenced behind a server-signed
-`server_now_ms` (the sync answer carries `server_time`; the signature over it is the
+`R9-VF-06`, `R9-WO-05`, `R9-WO-06`, `R9-WO-07`. `R9-AN-03` is still sequenced behind a
+server-signed `server_now_ms` (the sync answer carries `server_time`; the signature over it is the
 missing half).
 
