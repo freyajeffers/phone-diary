@@ -203,7 +203,7 @@ ${usageDayNotice}
 ${usageTable}`,
   })}
 
-${readOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-heading">
+${viewReadOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-heading">
   <h2 id="manual-sync-heading">Check in now</h2>
   <p>Ask this phone to sync as soon as it can. The request contains no diary data; the phone fetches its data through its normal authenticated connection.</p>
   <form method="post" action="/f/${family.id}/devices/${device.id}/sync">

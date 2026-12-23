@@ -25,6 +25,20 @@ test("the device page exposes a CSRF-protected manual sync action", () => {
   assert.match(html, /data-refresh-url="\/f\/f1\/devices\/d1\/refresh"/);
 });
 
+// A removed phone is a historical record: the page already hides the Danger
+// Zone and the other controls for it, but the sync panel was gated on the
+// `readOnly` argument alone, so a revoked handset still offered "Request a
+// sync now". Its POST reaches rpc_request_sync_v1, which refuses a device whose
+// enrollment_state is not active with `PT409 CONFLICT_STATE`, and the parent is
+// told the generic "The sync request could not be queued." Both the button and
+// the form must be gone for any state the page renders read-only.
+test("a removed phone is not offered a sync it can never receive", () => {
+  const html = devicePage(base({ device: { ...base().device, enrollment_state: "revoked" } }));
+  assert.doesNotMatch(html, /action="\/f\/f1\/devices\/d1\/sync"/);
+  assert.doesNotMatch(html, /Request a sync now/);
+  assert.doesNotMatch(html, /id="manual-sync-heading"/);
+});
+
 test("live refresh keeps an empty report distinct from zero activity", () => {
   const html = deviceLiveFragment({
     device: { id: "d1", nickname: "Freya phone", model: "Pixel", last_seen_at: null, policy_state: "active" },

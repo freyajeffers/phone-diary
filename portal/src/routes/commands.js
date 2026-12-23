@@ -147,7 +147,15 @@ export async function postDeviceSync(c) {
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
   const back = `/f/${family.id}/devices/${deviceId}`;
-  if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
+  const device = await deviceInFamily(client, family, deviceId);
+  if (!device) return c.redirect(back, 303);
+  // The page no longer offers this form for a removed phone, but a tab opened
+  // before the removal still holds it. rpc_request_sync_v1 refuses a non-active
+  // device with PT409, and the generic "try again" sentence would be a lie for an
+  // action that can never succeed; say what actually happened and do not call it.
+  if (String(device.enrollment_state ?? "") === "revoked") {
+    return c.redirect(`${back}?error=already`, 303);
+  }
 
   try {
     await requestManualSync(client, deviceId);
