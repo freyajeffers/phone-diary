@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.40.0] — 2026-12-23
+
 ### The release workflow pinned versionCode's date to the last published build's day
 - `versionCode` is `YYYYMMDDNN` (date, then a counter that resets daily), but `signed-release.yml` computed the reader's answer and then overwrote the date with `${PD_PUBLISHED_VERSION_CODE:0:8}`. Once a day's counter was in use, the date could never advance: eight releases (`v0.36.0` to `v0.39.1`) all shipped as `20261222NN`, and the next one would have been `2026122209` instead of `2026122301`.
 - The step now keeps the reader's date (today in `PD_BUILD_TIMEZONE`), uses the published maximum only to stay monotonic, and skips codes whose APK already exists on GitHub. `tools/test_release_version_step.py` extracts the step from the workflow and replays it against recorded inputs; it fails on the old logic (date `20261222`, code `2026122209`) and passes on the new one (`2026122301`). It runs in CI and at the start of the release step.
