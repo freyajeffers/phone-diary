@@ -147,7 +147,7 @@ and the app reports what it actually holds.
 | `RECEIVE_BOOT_COMPLETED` | one `BOOT` event, which is what explains a gap in the diary |
 | `SCHEDULE_EXACT_ALARM` | bedtime and Focus Mode boundaries; falls back to an idle alarm |
 | `READ_CALL_LOG`, `READ_SMS` | the metadata row in §2 — never bodies, never raw peers |
-| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` (Android 13+), `READ_EXTERNAL_STORAGE` (Android 12 and below only, `maxSdkVersion="32"`) | the `file_system` category: a file's name, path, size, MIME type, modification time and a short hash of its first 64 KiB. File contents are never read past that sample and never sent. Opt-in per category, off by default |
+| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` (Android 13+), `READ_EXTERNAL_STORAGE` (Android 12 and below only, `maxSdkVersion="32"`), `MANAGE_EXTERNAL_STORAGE` (all-files access, Android 11+) | the `file_system` category: a file's name, path, size, MIME type and modification time, for the files in shared storage, Downloads, Documents and the media collections. File contents are never read and never sent. All-files access is granted only from Android's own "All files access" switch, and it is what makes the whole storage tree visible instead of only the media folders. Opt-in per category, off by default |
 | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | location samples, coarsened unless exact coordinates are consented to |
 | `REQUEST_INSTALL_PACKAGES` | the self-updater; ordinary installs use the visible confirmation flow |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | the per-app dialog the battery guidance opens; it exempts nothing by itself |
