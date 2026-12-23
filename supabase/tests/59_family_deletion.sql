@@ -55,7 +55,13 @@ insert into public.devices (
   ('c3000000-0000-0000-0000-000000000001', 'c2000000-0000-0000-0000-000000000001',
    'c1000000-0000-0000-0000-000000000004', 'Freya''s phone', 'key-a', 'fp-a', 'active'),
   ('c3000000-0000-0000-0000-000000000002', 'c2000000-0000-0000-0000-000000000002',
-   null, 'Neighbour phone', 'key-b', 'fp-b', 'active');
+   null, 'Neighbour phone', 'key-b', 'fp-b', 'active'),
+  -- A phone a parent already deleted (rpc_delete_child_entity_v1 leaves exactly this
+  -- shape: unbound, 'wiped', tombstoned). The family deletion below revokes every phone,
+  -- this one included, and must still complete: the tombstone guard allows the state to
+  -- move while refusing to re-bind or un-tombstone the row.
+  ('c3000000-0000-0000-0000-000000000003', 'c2000000-0000-0000-0000-000000000001',
+   null, 'Retired phone', 'key-c', 'fp-c', 'wiped');
 
 insert into public.device_events (
   family_id, device_id, event_id, event_type, observed_at, recorded_at,
@@ -608,7 +614,7 @@ select extensions.ok(
 
 select extensions.is(
   (select (body -> 'receipt' -> 'counts' ->> 'devices')::int from receipt_response),
-  1,
+  2,
   'the receipt counts what was removed');
 
 select extensions.is(
@@ -633,7 +639,7 @@ select extensions.throws_ok(
 
 -- Tampering is visible, which is the whole point of signing it.
 update public.deletion_receipts
-   set payload = replace(payload, '"devices": 1', '"devices": 0');
+   set payload = replace(payload, '"devices": 2', '"devices": 0');
 
 select extensions.is(
   (public.rpc_deletion_receipt_v1(
