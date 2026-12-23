@@ -4,6 +4,8 @@ import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.data.FocusRelease
 import com.jeffers.phonediary.data.FocusReleaseStore
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.security.BreakGlassState
+import com.jeffers.phonediary.security.BreakGlassVerdict
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,7 +69,7 @@ class BreakGlassFocusReleaseTest {
         val actions = RecordingActions()
         assertEquals(
             BreakGlassOutcome.APPLIED,
-            BreakGlassRedeemer(actions).apply("exit_focus", "com.android.chrome"),
+            BreakGlassRedeemer(actions, verify = accept("exit_focus")).apply("code", "exit_focus", "com.android.chrome"),
         )
         assertEquals(listOf("release:com.android.chrome"), actions.done)
     }
@@ -77,7 +79,7 @@ class BreakGlassFocusReleaseTest {
         // The real actions do both writes. This test states the pairing so neither half can
         // be dropped silently: the interface is the contract the device implementation meets.
         val actions = RecordingActions()
-        BreakGlassRedeemer(actions).apply("exit_focus", "")
+        BreakGlassRedeemer(actions, verify = accept("exit_focus")).apply("code", "exit_focus", "")
         assertEquals(listOf("release:"), actions.done)
     }
 
@@ -115,6 +117,11 @@ class BreakGlassFocusReleaseTest {
                 .contains("stopLockTask"),
         )
     }
+
+    private fun accept(scope: String): (String) -> BreakGlassVerdict =
+        {
+            BreakGlassVerdict.Accepted(scope, step = 1L, state = BreakGlassState())
+        }
 
     private class RecordingActions : BreakGlassActions {
         val done = mutableListOf<String>()
