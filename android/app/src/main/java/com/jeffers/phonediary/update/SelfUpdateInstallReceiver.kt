@@ -43,9 +43,14 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         }
         val statusStore = UpdateStatusStore(context)
         if (shouldRetainApk(status)) {
-            @Suppress("DEPRECATION")
             val confirmationIntent =
-                intent.getParcelableExtra(Intent.EXTRA_INTENT) as? Intent
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                        ?.takeIf { intent.resolveActivityFlags(context) }
+                } else {
+                    @Suppress("DEPRECATION")
+                    (intent.getParcelableExtra(Intent.EXTRA_INTENT) as? Intent)
+                }
             if (confirmationIntent == null) {
                 statusStore.recordOutcome(
                     checkedAtEpochMillis = System.currentTimeMillis(),
@@ -111,7 +116,7 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
             }
         }
         PendingUpdateCleanupWorker.cancel(context, sessionId)
-        path?.let { File(it).delete() }
+        deleteContainedApk(context, path)
     }
 
     private fun handleCuratedResult(
@@ -142,7 +147,28 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
             if (installed) attempts.recordSuccess(versionCode) else attempts.recordFailure(versionCode)
         }.onFailure { error -> Log.w(TAG, "curated attempt result could not be recorded", error) }
         PendingUpdateCleanupWorker.cancel(context, sessionId)
-        path?.let { File(it).delete() }
+        deleteContainedApk(context, path)
+    }
+
+    /**
+     * Deletes a staged APK, but only one that resolves inside the updater's own tree.
+     *
+     * [path] is an intent extra, so it is attacker-shaped until checked: the receiver is
+     * exported (the platform delivers PackageInstaller's result to it), and a bare
+     * `File(path).delete()` would obey `../../files/diary.db`. Containment is checked on
+     * the canonical path so `..` and a symlink are both resolved before the decision.
+     */
+    private fun deleteContainedApk(
+        context: Context,
+        path: String?,
+    ) {
+        val contained =
+            containedInstallPath(
+                path,
+                File(context.noBackupFilesDir, SelfUpdateCache.UPDATES_DIRECTORY),
+                File(context.cacheDir, SelfUpdateCache.LEGACY_CACHE_DIRECTORY),
+            ) ?: return
+        if (!contained.delete()) Log.w(TAG, "staged APK could not be deleted: ${contained.name}")
     }
 
     private fun handlePendingUserAction(
@@ -228,6 +254,37 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
     companion object {
         private const val UPDATE_CHANNEL_ID = "pd_updates"
         private const val UPDATE_NOTIFICATION_ID = 4301
+
+        /**
+         * [path] resolved inside one of [roots], or null.
+         *
+         * `File.startsWith(File)` compares whole path segments, so `updates-evil` is not
+         * inside `updates`; both sides are canonical so `..` and symlinks are resolved
+         * first. A blank path, or one that does not parse, is null (nothing to delete).
+         */
+        internal fun containedInstallPath(
+            path: String?,
+            vararg roots: File,
+        ): File? {
+            if (path.isNullOrBlank()) return null
+            val candidate = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+            if (!candidate.isFile) return null
+            val inside = roots.any { root -> runCatching { candidate.startsWith(root.canonicalFile) }.getOrDefault(false) }
+            return candidate.takeIf { inside }
+        }
+
+        /**
+         * True when the confirmation intent names a system activity.
+         *
+         * The intent is what the platform handed us, but it is also a parcelable we act
+         * on (`startActivity`), so it is resolved with `MATCH_SYSTEM_ONLY`: a package a user
+         * installed cannot claim the confirmation.
+         */
+        internal fun Intent.resolveActivityFlags(context: Context): Boolean =
+            context.packageManager.resolveActivity(
+                this,
+                android.content.pm.PackageManager.MATCH_SYSTEM_ONLY,
+            ) != null
 
         internal fun shouldRetainApk(status: Int): Boolean = status == PackageInstaller.STATUS_PENDING_USER_ACTION
 

@@ -39,10 +39,10 @@ internal object SelfUpdateCache {
     private const val PARTIAL_MAX_AGE_MS = 24L * 60 * 60 * 1000
     private const val VERIFIED_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
     private const val INDEX_SPOOL_MAX_AGE_MS = 60L * 60 * 1000
-    private const val UPDATES_DIRECTORY = "updates"
+    internal const val UPDATES_DIRECTORY = "updates"
 
     /** Where the pre-R12-AN-04 build put its archives, swept and migrated away from. */
-    private const val LEGACY_CACHE_DIRECTORY = "fdroid_updates"
+    internal const val LEGACY_CACHE_DIRECTORY = "fdroid_updates"
 
     /** `entry.jar` copies live here; the sweep and the spool read the same name. */
     const val INDEX_SPOOL_DIRECTORY = "fdroid_index"

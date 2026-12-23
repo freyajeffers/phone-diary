@@ -92,6 +92,16 @@ data class SyncEnvelope(
     @SerialName("cycle_id") val cycleId: String,
     val events: List<DeviceEvent> = emptyList(),
     val usage: List<UsageBucket> = emptyList(),
+    /**
+     * How many packages the usage cap left out of this envelope (R9-AN-07).
+     *
+     * `usage` is capped at [SyncLimits.MAX_USAGE_BUCKETS], and a cap with no signal is
+     * a day that reads as complete when it is not. Zero is the default and is not sent
+     * (`encodeDefaults = false`). It rides beside `usage` rather than inside a bucket
+     * because a bucket is a measured span: a synthetic "truncated" row would be a
+     * package that was never in front, and `rpc_ingest_usage_v1` reads only the array.
+     */
+    @SerialName("usage_truncated_package_count") val usageTruncatedPackageCount: Int = 0,
     val heartbeat: Heartbeat? = null,
     @SerialName("command_acks") val commandAcks: List<CommandAck> = emptyList(),
     @SerialName("policy_ack") val policyAck: PolicyAck? = null,

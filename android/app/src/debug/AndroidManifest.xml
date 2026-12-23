@@ -8,6 +8,10 @@
 
   DebugPairReceiver: lets device tests enrol and sync by broadcast instead of
   driving tap coordinates, and calls the same EnrollmentService the UI does.
+  It is exported so `adb shell am broadcast` works, and guarded by
+  android.permission.DUMP: only the shell (which holds it) can send, so a
+  third-party app on the device cannot pair it or flip a consent flag
+  (R9-AN-09). A release build has neither the receiver nor this manifest.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -16,7 +20,8 @@
         tools:replace="android:usesCleartextTraffic">
         <receiver
             android:name=".debug.DebugPairReceiver"
-            android:exported="true">
+            android:exported="true"
+            android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="com.jeffers.phonediary.DEBUG_PAIR" />
                 <action android:name="com.jeffers.phonediary.DEBUG_SYNC" />

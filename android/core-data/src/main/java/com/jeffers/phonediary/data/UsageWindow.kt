@@ -49,6 +49,14 @@ object UsageWindow {
      * `atStartOfDay(zone)` rather than `atTime(0, 0)` because a zone can skip midnight
      * on a daylight-saving switch: the day still starts, at the first instant that
      * exists, and asking for 00:00 there either throws or invents a wall time.
+     *
+     * The window reaches back past midnight by [LOOKBACK_MILLIS]. A foreground session
+     * that began before midnight and was still running after it has no resume inside
+     * today, so a window starting exactly at midnight saw only its pause and credited
+     * the app nothing: a child who used an app from 23:30 to 00:10 had that ten minutes
+     * after midnight dropped from their day. The extra events are clamped by
+     * [foregroundMillis] to the day itself, so the lookback can only restore a span that
+     * crosses the boundary, never count yesterday's time as today's (R9-AN-07).
      */
     fun of(
         now: Instant,
@@ -61,6 +69,9 @@ object UsageWindow {
             localDate = firstMoment.toLocalDate().toString(),
         )
     }
+
+    /** How far before [Bounds.startMillis] the platform is queried, for a span crossing midnight. */
+    const val LOOKBACK_MILLIS: Long = 6L * 60 * 60 * 1000
 
     /**
      * Foreground millis per package, counting only the part of each span inside [bounds].
