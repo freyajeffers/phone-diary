@@ -23,7 +23,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 grant usage on schema extensions to authenticated;
-select extensions.plan(46);
+select extensions.plan(52);
 
 -- --------------------------------------------------------------------------- fixtures
 insert into auth.users (id) values
@@ -192,15 +192,28 @@ select extensions.is(
   'the record names the shared event ids');
 -- The digest helper is service_role-only (the record's own arithmetic, not a read path)
 -- and the record table has no API-role grant at all, so the test reads both as the owner.
--- The values it feeds in are the ones the parent-facing answer already reported.
+-- The values it feeds in are the ones the parent-facing answer already reported, and the
+-- checkpoint is read from the record rather than assumed: a merge records the checkpoint
+-- that covers its audit entry, and none covers one nothing has witnessed yet.
 reset role;
 select extensions.is(
   (select record_sha256 from public.device_merge_records),
-  public.pd_merge_record_sha256(
+  (select public.pd_merge_record_sha256(
     'ad000000-0000-4000-8000-000000000002', 'ad000000-0000-4000-8000-000000000001',
-    3, 3, 2, 1,
-    '["ae000000-0000-4000-8000-000000000001", "ae000000-0000-4000-8000-000000000003"]'::jsonb),
+    3, 3, 2,
+    (select checkpoint_seq from public.device_merge_records),
+    '["ae000000-0000-4000-8000-000000000001", "ae000000-0000-4000-8000-000000000003"]'::jsonb)),
   'record_sha256 recomputes from the record''s own numbers');
+-- The record names a checkpoint only when one already covers its audit entry: the entry it
+-- writes is the next one in the chain, and no checkpoint has seen it yet.
+select extensions.is(
+  (select checkpoint_seq from public.device_merge_records), null::bigint,
+  'an uncovered audit entry records no checkpoint rather than the next one');
+select extensions.is(
+  (select audit_seq from public.witness_checkpoints
+   where checkpoint_seq = (select checkpoint_seq from public.device_merge_records)),
+  null::bigint,
+  'and no checkpoint claims it');
 reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"ac000000-0000-4000-8000-000000000001","role":"authenticated"}';
@@ -374,7 +387,46 @@ select extensions.throws_ok(
   'PT403', 'APPEND_ONLY',
   'an alias cannot be rewritten');
 
+-- The offset is recorded only for a real overlap. The preflight is service_role-only, so
+-- the test calls it as the owner on a pair whose ranges do not overlap at all: row 4 is
+-- 31..31 and row 5 is 31..31, but a pair entirely below the survivor is the case that used
+-- to get a positive offset while `overlapping` was false.
+select extensions.is(
+  (select public.pd_merge_preflight('ad000000-0000-4000-8000-000000000004',
+                                    'ad000000-0000-4000-8000-000000000008')
+   ->> 'seq_offset')::bigint,
+  0::bigint,
+  'a non-overlapping absorbed range records no offset');
+select extensions.is(
+  (select public.pd_merge_preflight('ad000000-0000-4000-8000-000000000004',
+                                    'ad000000-0000-4000-8000-000000000008')
+   ->> 'overlapping')::boolean,
+  false,
+  'and says it does not overlap');
+
 -- --------------------------------------------------------------------------- access
+-- A viewer is a family member, and the stream is still a diary read: it is refused for a
+-- phone that is not the caller's, exactly as device_events_read refuses the rows.
+reset role;
+insert into auth.users (id) values ('ac000000-0000-4000-8000-000000000003');
+insert into public.users (id, display_name) values
+  ('ac000000-0000-4000-8000-000000000003', 'Merge Viewer');
+insert into public.family_memberships (family_id, user_id, role, status) values
+  ('ab000000-0000-4000-8000-000000000001', 'ac000000-0000-4000-8000-000000000003', 'viewer', 'active');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"ac000000-0000-4000-8000-000000000003","role":"authenticated"}';
+
+select extensions.throws_ok(
+  $$select * from public.pd_device_stream('ad000000-0000-4000-8000-000000000002')$$,
+  'PT403', 'FORBIDDEN',
+  'a viewer cannot read another phone''s stream through the definer function');
+
+-- A parent still can (the boundary is the role, not the function's grant).
+set local request.jwt.claims = '{"sub":"ac000000-0000-4000-8000-000000000001","role":"authenticated"}';
+select extensions.is(
+  (select count(*)::int from public.pd_device_stream('ad000000-0000-4000-8000-000000000002')), 6,
+  'a parent still reads it');
+
 reset role;
 
 select extensions.ok(
