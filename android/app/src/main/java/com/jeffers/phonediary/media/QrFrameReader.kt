@@ -9,7 +9,6 @@ import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.Result
 import com.google.zxing.common.HybridBinarizer
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Turns a camera frame into the text of a QR square, and nothing else.
@@ -27,13 +26,20 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   cereal box is refused rather than returned as a "code".
  * - **Try, don't retry forever.** A frame that holds no square throws [NotFoundException]
  *   in the normal course of pointing a camera at a wall; [analyze] returns null for it.
- * - **First hit wins.** [onText] fires once; the sheet closes on it. A scanner that keeps
- *   calling back while the code is still in view would fill the field twice.
+ * - **Each square once.** [onText] fires for a decoded text, and not again for the same
+ *   one: a scanner that kept calling back while the code was still in view would fill the
+ *   field twice. It keeps looking afterwards, because a sheet that stays open -- a refused
+ *   code, a scan that lost a race -- must still be able to read the next square.
  */
 class QrFrameReader(
     private val onText: (String) -> Unit,
 ) : ImageAnalysis.Analyzer {
-    private val done = AtomicBoolean(false)
+    /**
+     * The last square reported. Frames are analyzed on the one executor the sheet owns, so
+     * this needs no synchronization; it is what keeps a square in view from being reported
+     * again on every frame while still letting a different one through.
+     */
+    private var reported: String? = null
     private val reader =
         MultiFormatReader().apply {
             setHints(
@@ -47,9 +53,10 @@ class QrFrameReader(
 
     override fun analyze(image: ImageProxy) {
         try {
-            if (done.get()) return
             val text = decodeLuminance(luminance(image), image.width, image.height) ?: return
-            if (done.compareAndSet(false, true)) onText(text)
+            if (text == reported) return
+            reported = text
+            onText(text)
         } finally {
             image.close()
         }

@@ -71,7 +71,6 @@ import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.RecoveryCode
 import com.jeffers.phonediary.defaultDeviceName
 import com.jeffers.phonediary.device.CapabilityReporter
-import com.jeffers.phonediary.media.QrScanSheet
 import com.jeffers.phonediary.pairing.EnrollmentService
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.BulletLine
@@ -229,18 +228,25 @@ fun OnboardingScreen(
     val legacyOnly = recoveryCode != null && RecoveryCode.isLegacyOnly(recoveryCode)
     val recoveryMode = recoveryTab || legacyOnly
     var scanning by remember { mutableStateOf(false) }
+    // What the scanner remembers between sheets: the codes already tried and the last
+    // refusal. Held here because the sheet leaves composition between an attempt and its
+    // result, and a square still in front of the camera must not be retried after a failure.
+    val scanSession = remember { ScanSession() }
+    val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
     if (scanning) {
-        QrScanSheet(
-            onText = { scanned ->
-                // The pairing QR is a phonediary://pair link; the recovery QR is the bare
-                // code. Pull the code out of a link and put the tabs on Pair for it, because
-                // on Recover a link is not a recovery code and the button would stay disabled.
-                val fromLink = PairingCode.fromUri(scanned)
-                if (fromLink != null) recoveryTab = false
-                code = (fromLink ?: PairingCode.stripToCode(scanned)).trim().take(MAX_TYPED_CHARS)
-                scanning = false
-            },
-            onDismiss = { scanning = false },
+        // A scanned pairing or recovery square is consumed as if Continue had been pressed:
+        // PairingScanner owns the decision (which tab it settles, whether it is spent at
+        // all) and closes the sheet once the attempt has started.
+        PairingScanner(
+            consented = consented,
+            configured = configured,
+            run = run,
+            session = scanSession,
+            onCode = { scanned -> code = scanned },
+            onTab = { recoveryTab = it },
+            onState = { state = it },
+            onPaired = onPaired,
+            onClose = { scanning = false },
         )
         return
     }
@@ -248,7 +254,6 @@ fun OnboardingScreen(
         if (recoveryMode) "Recovery code from the parent" else "Pairing code from the parent"
     val codeSupportingText =
         onboardingCodeSupportingText(recoveryMode, diagnosis.sentence, PairingCode.hint)
-    val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     // The block list is shown here because it is a rule about this phone's
     // owner, not a secret held over them.
@@ -412,8 +417,9 @@ fun OnboardingScreen(
 
             // The same code, photographed instead of typed: a 20-character recovery code is
             // read in a hurry off a phone screen, and the camera is the one input this phone
-            // has that does not mishear a letter. It only fills the field; the button below
-            // is still what pairs or recovers.
+            // has that does not mishear a letter. A good square is consumed at once -- the
+            // same submission the button below makes -- so a single-use code is not left
+            // waiting for a second tap.
             TextAction(label = "Scan the code instead", onClick = { scanning = true })
 
             // One control that says it is working: the kit's button owns its spinner, refuses

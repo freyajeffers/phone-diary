@@ -42,18 +42,22 @@ import java.util.concurrent.Executors
  *
  * What it is for: a parent shows a pairing, restore or recovery code on the portal, and
  * the person holding this phone points it at the screen instead of typing the code by
- * hand. What it is not: a decision. The text goes back to the field that asked for
- * it, and the field's own button is still what pairs or recovers, so a scanned code can
- * no more enrol this phone by itself than a typed one.
+ * hand. Whether a square is acted on is the caller's decision: the restore sheet fills a
+ * field and stops, while the setup sheet starts pairing on a good one.
  *
  * The camera is released when the sheet leaves composition ([DisposableEffect] unbinds
  * the provider), because a preview left running behind the setup screen is a camera light
- * nobody asked for. [onText] fires once: [QrFrameReader] stops after the first hit.
+ * nobody asked for. [onText] fires once per distinct square: [QrFrameReader] does not
+ * repeat one that stays in view, and keeps looking after a square the caller refused.
  */
 @Composable
 fun QrScanSheet(
     onText: (String) -> Unit,
     onDismiss: () -> Unit,
+    /** What a good square will do, when it is not only filling a field. */
+    note: String = "The code fills the field. Nothing is paired or recovered until you press the button there.",
+    /** Why the last square was refused; empty until one is. */
+    error: String = "",
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -159,9 +163,19 @@ fun QrScanSheet(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
-                    "The code fills the field. Nothing is paired or recovered until you press the button there.",
+                    note,
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (error.isNotEmpty()) {
+                    // The square was read but refused, so the sheet stays open: the camera
+                    // is still pointed at the parent's screen, and the sentence says which
+                    // part of it was wrong.
+                    Text(
+                        error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 TextButton(onClick = onDismiss) { Text("Type the code instead") }
             }
         }
