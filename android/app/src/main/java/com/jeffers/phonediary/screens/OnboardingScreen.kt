@@ -98,30 +98,17 @@ private const val CONSENT_LABEL =
  */
 private const val MAX_TYPED_CHARS = 200
 
-/**
- * The field's next value after an edit.
- *
- * Stripping a pasted message down to the code is a paste-time affordance, not something
- * to do on every keystroke: carving each character as it arrived turned "transfer the
- * files" into "TRANSFER" and then "TRANSFERhe files". Only a jump of more than one
- * character is a paste. Kept as a top-level function so the screen's own complexity
- * budget is not spent on it.
- */
-private fun fieldValueAfterEdit(
-    typed: String,
-    previous: String,
-): String {
-    val pasted = typed.length > previous.length + 1
-    val next = if (pasted) PairingCode.stripToCode(typed) else typed
-    return next.take(MAX_TYPED_CHARS)
-}
-
 private fun onboardingCodeSupportingText(
     recoveryMode: Boolean,
+    refusal: String,
     diagnosis: String,
     hint: String,
 ): String =
     when {
+        // A square that was read and refused is the most recent thing the person did, so
+        // it is said before anything about the field's leftovers -- otherwise a stale code
+        // still sitting there reads as "Will pair with ..." and the square looks accepted.
+        refusal.isNotEmpty() -> refusal
         recoveryMode -> "This is an existing-device recovery code. It keeps this phone's identity and local diary."
         diagnosis.isNotEmpty() -> diagnosis
         else -> hint
@@ -202,6 +189,9 @@ fun OnboardingScreen(
     // spend a recovery attempt on a typo). The tabs are for the legacy case too - a hex
     // token is recovery-only, and the tab says so before anything is submitted.
     var recoveryTab by rememberSaveable { mutableStateOf(false) }
+    // The last square that was read and refused, in the words to show under the field.
+    // Saved with the code: a rotation must not turn a refusal back into "Will pair with".
+    var refusal by rememberSaveable { mutableStateOf("") }
     var state by remember { mutableStateOf<PairState>(PairState.Idle) }
     val scope = rememberCoroutineScope()
     // The attempt in flight, held so Cancel has something to stop. It is the screen's own
@@ -218,6 +208,9 @@ fun OnboardingScreen(
         if (!prefillCode.isNullOrBlank()) {
             code = prefillCode
             recoveryTab = false
+            // A link is a fresh reading of the field: the last square's refusal is not
+            // about this code and must not stay under it.
+            refusal = ""
         }
     }
     val diagnosis = PairingCode.diagnose(code)
@@ -232,12 +225,13 @@ fun OnboardingScreen(
     if (scanning) {
         QrScanSheet(
             onText = { scanned ->
-                // The pairing QR is a phonediary://pair link; the recovery QR is the bare
-                // code. Pull the code out of a link and put the tabs on Pair for it, because
-                // on Recover a link is not a recovery code and the button would stay disabled.
-                val fromLink = PairingCode.fromUri(scanned)
-                if (fromLink != null) recoveryTab = false
-                code = (fromLink ?: PairingCode.stripToCode(scanned)).trim().take(MAX_TYPED_CHARS)
+                // Every kind of square goes through one reading: a pairing link, a bare
+                // code, or a zero-touch provisioning square, of which only the pairing
+                // code is ever taken. A refused square leaves the field alone and says why.
+                val field = scannedField(scanned, recoveryTab, MAX_TYPED_CHARS)
+                refusal = field.refusal
+                recoveryTab = field.recoveryTab
+                field.code?.let { code = it }
                 scanning = false
             },
             onDismiss = { scanning = false },
@@ -247,7 +241,7 @@ fun OnboardingScreen(
     val codeLabel =
         if (recoveryMode) "Recovery code from the parent" else "Pairing code from the parent"
     val codeSupportingText =
-        onboardingCodeSupportingText(recoveryMode, diagnosis.sentence, PairingCode.hint)
+        onboardingCodeSupportingText(recoveryMode, refusal, diagnosis.sentence, PairingCode.hint)
     val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     // The block list is shown here because it is a rule about this phone's
@@ -383,11 +377,18 @@ fun OnboardingScreen(
                 OutlinedTextField(
                     value = code,
                     // Room for a whole invite link: truncating one to twelve characters would
-                    // turn "you pasted the link" into a code that is silently wrong.
-                    onValueChange = { typed -> code = fieldValueAfterEdit(typed, code) },
+                    // turn "you pasted the link" into a code that is silently wrong. A paste
+                    // is read like a scan, so a pasted zero-touch square is refused with its
+                    // sentence rather than left as a long line in the field.
+                    onValueChange = { typed ->
+                        val field = fieldAfterEdit(typed, code, recoveryTab, MAX_TYPED_CHARS)
+                        refusal = field.refusal
+                        recoveryTab = field.recoveryTab
+                        code = field.code.orEmpty()
+                    },
                     label = { Text(codeLabel) },
                     singleLine = true,
-                    isError = !recoveryMode && diagnosis.isProblem,
+                    isError = !recoveryMode && (diagnosis.isProblem || refusal.isNotEmpty()),
                     supportingText = {
                         // Once something is wrong the sentence says which character to look
                         // at; before anything is typed it says what a code looks like,
