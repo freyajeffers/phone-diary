@@ -121,7 +121,7 @@ done
 # must explicitly receive the same grants that Supabase gives its API roles.
 docker exec -e PGOPTIONS='-c search_path=public,extensions' "$NAME" \
   psql -U postgres -q -v ON_ERROR_STOP=1 -c \
-  'grant usage on schema extensions to postgres, anon, authenticated, service_role; grant execute on all functions in schema extensions to postgres, anon, authenticated, service_role; grant usage on schema auth to postgres, anon, authenticated, service_role; grant select on auth.users to postgres, anon, authenticated, service_role;'
+  'grant usage on schema extensions to postgres, anon, authenticated, service_role; grant execute on all functions in schema extensions to postgres, anon, authenticated, service_role; grant usage on schema auth to postgres, anon, authenticated, service_role; grant select on auth.users to postgres, service_role;'
 
 for f in "$ROOT"/supabase/tests/*.sql; do
   echo "test   $(basename "$f")"
