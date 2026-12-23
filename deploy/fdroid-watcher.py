@@ -960,7 +960,10 @@ def summary_prompt(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
         "Supabase backend changes, and parent portal changes.\n"
         "- Use only facts in the changelog; never invent or generalize. If a change cannot be "
         "stated plainly, leave it out.\n"
-        "- Do not use internal class, function, SQL, table, or API names.\n"
+        "- Never use developer terms such as PRAGMA, SQLite, hook, signer, VPN, co-signed, "
+        "break-glass, DNS, redirect, HTTP 200, cache key, RLS, RPC, migration, or endpoint. "
+        "Say update downloads for cache or redirect behaviour, update security for signing "
+        "checks, emergency code for break-glass, and network pause for DNS.\n"
         "- Start directly with a verb such as Fixes, Adds, Resolves, Stops, or Improves. "
         "Do not write a heading, intro, or filler such as 'This release includes...' or "
         "'Addresses several changes:'.\n"
@@ -1078,7 +1081,12 @@ INTERNAL_SECTION_RE = re.compile(
 )
 INTERNAL_SUMMARY_RE = re.compile(
     r"\btests?\b|\btesting\b|\bverification\b|\bverified\b|\bCI\b|\bSupabase\b|"
-    r"\bportal\b|\bRLS\b|\bpgTAP\b|\bworkflow\b|\bwatcher\b|\bF-Droid\b",
+    r"\bportal\b|\bRLS\b|\bRPC\b|\bpgTAP\b|\bworkflow\b|\bwatcher\b|\bF-Droid\b|"
+    r"\bPRAGMA\b|\bSQLite\b|\bSQLCipher\b|\bSQL\b|\bhook\b|\bsigner\b|\bVPN\b|"
+    r"\bco-signed\b|\bbreak-glass\b|\bDNS\b|\bredirect\b|\bHTTP\s*200\b|\b200\b|"
+    r"\bmigration\b|\bendpoint\b|\bBouncyCastle\b|\bEd25519\b|\bpostKey\b|"
+    r"\bexecute\w*\b|\bmanifest\b|\bAPK\b|\bartifact\b|\bprovenance\b|\bkeystore\b|"
+    r"\bschema\b|\bJSON\b|\bAPI\b",
     re.IGNORECASE,
 )
 
@@ -1167,7 +1175,7 @@ def is_plain_summary(text: str, limit: int = CHANGELOG_LIMIT) -> bool:
         return False
     if re.match(r"^(?:phone\s+diary|f-droid|release|version|v?\d+(?:\.\d+)+)\b", text, re.I):
         return False
-    if re.search(r"\b(?:tests?|testing|verification|CI|Supabase|portal)\b", text, re.I):
+    if INTERNAL_SUMMARY_RE.search(text):
         return False
     return True
 

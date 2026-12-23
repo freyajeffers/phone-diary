@@ -913,6 +913,23 @@ class ChangelogSummaryTest(unittest.TestCase):
         self.assertEqual(answer, "Fixes diary startup bugs.")
         hermes.assert_called_once_with("release notes")
 
+    def test_summarizer_retries_with_hermes_when_summary_uses_developer_terms(self) -> None:
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps({"response": "Fixes the VPN signer and PRAGMA hook."}).encode()
+
+        with mock.patch.object(watcher.urllib.request, "urlopen", return_value=FakeResponse()), \
+             mock.patch.object(watcher, "ask_hermes", return_value="Fixes update security checks.") as hermes:
+            answer = watcher.summarize_notes("release notes")
+        self.assertEqual(answer, "Fixes update security checks.")
+        hermes.assert_called_once_with("release notes")
+
     def test_the_summarizer_posts_to_ollama_and_reads_the_answer(self) -> None:
         seen = {}
 
@@ -947,7 +964,8 @@ class ChangelogSummaryTest(unittest.TestCase):
         self.assertIn("Omit tests, test coverage, verification, CI, build tooling, documentation, refactors", prompt)
         self.assertIn("Supabase backend changes, and parent portal changes", prompt)
         self.assertIn("Use only facts in the changelog; never invent or generalize", prompt)
-        self.assertIn("Do not use internal class, function, SQL, table, or API names", prompt)
+        self.assertIn("Never use developer terms such as PRAGMA, SQLite, hook, signer, VPN", prompt)
+        self.assertIn("Say update downloads for cache or redirect behaviour", prompt)
         self.assertIn("Start directly with a verb such as Fixes, Adds, Resolves, Stops, or Improves", prompt)
         self.assertIn("Do not write a heading, intro, or filler", prompt)
         self.assertIn("No markdown, bullets, numbered lists, version numbers, release tags, repository names", prompt)
