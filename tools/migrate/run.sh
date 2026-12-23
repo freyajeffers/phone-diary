@@ -35,7 +35,7 @@ trap cleanup EXIT
 
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --rm --name "$NAME" -e POSTGRES_HOST_AUTH_METHOD=trust \
-  -p "${PORT}:5432" "$IMG" >/dev/null
+  -p "127.0.0.1:${PORT}:5432" "$IMG" >/dev/null
 
 printf 'waiting for postgres'
 ready=0
