@@ -64,6 +64,16 @@ data class UnenrollReport(
     val ownerCleared: Boolean,
     val restoredSystemApps: Int,
     val errors: List<String>,
+    /**
+     * True when the phone's own identity is gone as well: the enrollment erased, and the
+     * Keystore wrapping key destroyed with it.
+     *
+     * [ownerCleared] is about Device Owner policy; this is about the secrets. They fail
+     * separately (a baseline that cannot be restored keeps ownership, while the seed and the
+     * session can still be erased), and a caller that reported one as the other would tell a
+     * family their phone was unenrolled while its break-glass seed was still on disk.
+     */
+    val enrollmentCleared: Boolean = false,
 )
 
 enum class UnenrollStep {
@@ -189,7 +199,32 @@ object DeviceOwnerUnenroller {
         }
         val document = command.authorizationDocument()
         if (document == null || !authorizationVerifies(document, stored, binding)) return refusal()
-        return DeviceOwnerLifecycleCoordinator.withLock { teardown(context) }
+        val teardownReport = DeviceOwnerLifecycleCoordinator.withLock { teardown(context) }
+        return revokeEnrollment(context, teardownReport)
+    }
+
+    /**
+     * Revokes this phone's enrollment after the authorization above has already verified.
+     *
+     * The teardown is the same one a portal unenroll runs, and it is deliberately
+     * idempotent: a phone that was already released, or a command that arrives twice
+     * because the acknowledgement was lost, must end in the same state and must not fail
+     * the second time. [revokeEnrollment] then erases the identity half in the one order
+     * that cannot strand a secret.
+     *
+     */
+    fun revokeEnrollment(
+        context: Context,
+        report: UnenrollReport,
+    ): UnenrollReport {
+        val revocation = EnrollmentRevocation.revoke(context)
+        return UnenrollReport(
+            authorized = report.authorized,
+            ownerCleared = report.ownerCleared,
+            restoredSystemApps = report.restoredSystemApps,
+            errors = (report.errors + revocation).distinct(),
+            enrollmentCleared = revocation.isEmpty(),
+        )
     }
 
     /** One refusal for every cryptographic failure: which check failed is not the parent's business. */
