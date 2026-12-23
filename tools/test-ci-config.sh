@@ -481,8 +481,15 @@ if not re.fullmatch(asset_pattern, "com.jeffers.phonediary_2026122201.apk"):
         f"the versionCode asset pattern {asset_pattern!r} does not match "
         "com.jeffers.phonediary_2026122201.apk, so GitHub releases would never be seen"
     )
-if not re.search(r"CANDIDATE=\$\(\(10#\$\{PD_PUBLISHED_VERSION_CODE\} \+ 1\)\)", allocator_text):
-    raise SystemExit("the versionCode allocator must start one above the published maximum")
+# The allocator starts from the reader's code (today's date, day counter) and clamps
+# up inside the loop, so the published maximum only has to keep it monotonic. The
+# guard checks that clamp: a candidate at or below the published maximum is raised
+# to exactly one above it, or a release could reuse a code.
+if not re.search(
+    r'if \[ "\$CANDIDATE" -le "\$PD_PUBLISHED_VERSION_CODE" \]; then\s*\n\s*CANDIDATE=\$\(\(PD_PUBLISHED_VERSION_CODE \+ 1\)\)',
+    allocator_text,
+):
+    raise SystemExit("the versionCode allocator must keep its candidate above the published maximum")
 # The candidate loop must test the code against the asset listing the Python
 # half writes, not grep the raw response: the API returns compact JSON
 # ('"name":"x"'), so a probe written for '"name": "x"' matched nothing and the
