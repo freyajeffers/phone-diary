@@ -719,6 +719,93 @@ REQ_NAV=$(sed -n '/<nav aria-label="Family navigation">/,/<\/nav>/p' <<<"$REQS")
 grep -q "href=\"/f/$FAMILY/requests\" aria-current=\"page\">Requests" <<<"$REQ_NAV" \
   && pass "Requests marks itself as the current page" || bad "Requests is not marked current"
 
+echo "== a child entity can be merged into another phone, and deleted, from the device page =="
+# The card's two actions, against the real stack. A second phone is a fixture row of
+# this family (the seed has one), removed again at the end of this block; the seeded
+# phone is the survivor, so nothing later in this script loses its device.
+#
+# The audit chain is append-only and survives the run, so every count below is a delta
+# against a baseline: a second run of this script must assert the same one entry.
+ENTITY_DEVICE=d0d0d0d0-0000-0000-0000-0000000000d9
+ENTITY_DELETE_DEVICE=d0d0d0d0-0000-0000-0000-0000000000d8
+"${PSQL[@]}" "$REWIND delete from public.commands where device_id in ('$ENTITY_DEVICE','$ENTITY_DELETE_DEVICE');" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.device_aliases where device_id in ('$ENTITY_DEVICE','$ENTITY_DELETE_DEVICE');" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.devices where id in ('$ENTITY_DEVICE','$ENTITY_DELETE_DEVICE');" >/dev/null
+MERGE_AUDIT_BEFORE=$("${PSQL[@]}" "select count(*) from public.audit_log where family_id='$FAMILY' and action='MERGE_CHILD_ENTITIES' and detail->>'source'='$ENTITY_DEVICE';" | tr -d ' ')
+DELETE_AUDIT_BEFORE=$("${PSQL[@]}" "select count(*) from public.audit_log where family_id='$FAMILY' and action='DELETE_CHILD_ENTITY' and detail->>'source'='$ENTITY_DELETE_DEVICE';" | tr -d ' ')
+"${PSQL[@]}" "insert into public.devices (id, family_id, nickname, public_key_pem, key_fingerprint, enrollment_state, policy_state, install_id, created_at)
+  values ('$ENTITY_DEVICE', '$FAMILY', 'Old duplicate', 'entity-key', 'fp-e2e-entity', 'active', 'active', 'install-e2e-entity', now() - interval '2 days');" >/dev/null
+"${PSQL[@]}" "insert into public.commands (family_id, device_id, kind, expires_at, state)
+  values ('$FAMILY', '$ENTITY_DEVICE', 'pause', now() + interval '1 hour', 'queued');" >/dev/null
+
+ENTITY_BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$ENTITY_DEVICE")
+grep -q 'id="child-entity"' <<<"$ENTITY_BODY" && pass "the device page offers the delete/merge card" || bad "no child-entity card"
+grep -q "/devices/$ENTITY_DEVICE/merge-child-entity" <<<"$ENTITY_BODY" \
+  && pass "the merge form posts from this phone" || bad "no merge form"
+ENTITY_CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$ENTITY_BODY" | head -1)
+
+# A merge without the typed name changes nothing.
+ENTITY_WRONG=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$ENTITY_CSRF" -d "confirm=nope" -d "survivor=$DEVICE" \
+  "$BASE/f/$FAMILY/devices/$ENTITY_DEVICE/merge-child-entity")
+[[ "$ENTITY_WRONG" == *"error=confirm-name"* ]] && pass "a merge without the name is refused" || bad "wrong merge confirmation went to $ENTITY_WRONG"
+ENTITY_TOMBSTONE=$("${PSQL[@]}" "select coalesce(tombstone_kind,'') from public.devices where id='$ENTITY_DEVICE';" | tr -d ' ')
+check "the refused merge left the row alone" "$ENTITY_TOMBSTONE" ""
+
+# The real merge: the source is tombstoned, its identifiers become the survivor's
+# aliases, its queued command is cancelled, and exactly one audit entry names all three.
+ENTITY_MERGE=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$ENTITY_CSRF" -d "confirm=Old duplicate" -d "survivor=$DEVICE" \
+  "$BASE/f/$FAMILY/devices/$ENTITY_DEVICE/merge-child-entity")
+check "the merge redirects" "${ENTITY_MERGE%% *}" "303"
+check "to the survivor it kept" "${ENTITY_MERGE#* }" "$BASE/f/$FAMILY/devices/$DEVICE?notice=device-merged"
+check "the source row is a tombstone naming the survivor" \
+  "$("${PSQL[@]}" "select tombstone_kind || '|' || merged_into_device_id from public.devices where id='$ENTITY_DEVICE';" | tr -d ' ')" \
+  "merged|$DEVICE"
+check "its install id is an alias of the survivor" \
+  "$("${PSQL[@]}" "select count(*) from public.device_aliases where device_id='$ENTITY_DEVICE' and survivor_device_id='$DEVICE' and alias_kind='install_id' and alias_value='install-e2e-entity';" | tr -d ' ')" \
+  "1"
+check "its queued command was cancelled, not left deliverable" \
+  "$("${PSQL[@]}" "select state from public.commands where device_id='$ENTITY_DEVICE';" | tr -d ' ')" \
+  "cancelled"
+check "one audit entry names actor, source and survivor" \
+  "$("${PSQL[@]}" "select count(*) - $MERGE_AUDIT_BEFORE from public.audit_log where family_id='$FAMILY' and action='MERGE_CHILD_ENTITIES' and detail->>'source'='$ENTITY_DEVICE' and detail->>'survivor'='$DEVICE' and detail->>'actor' is not null;" | tr -d ' ')" \
+  "1"
+ENTITY_RETRY=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$ENTITY_CSRF" -d "confirm=Old duplicate" -d "survivor=$DEVICE" \
+  "$BASE/f/$FAMILY/devices/$ENTITY_DEVICE/merge-child-entity")
+[[ "$ENTITY_RETRY" == *"notice=device-already-tombstoned"* ]] && pass "a retry is idempotent and says so" || bad "retry went to $ENTITY_RETRY"
+check "and wrote no second audit entry" \
+  "$("${PSQL[@]}" "select count(*) - $MERGE_AUDIT_BEFORE from public.audit_log where family_id='$FAMILY' and action='MERGE_CHILD_ENTITIES' and detail->>'source'='$ENTITY_DEVICE';" | tr -d ' ')" \
+  "1"
+
+# A delete on a third row: tombstoned as deleted, with its own audit entry.
+"${PSQL[@]}" "insert into public.devices (id, family_id, nickname, public_key_pem, key_fingerprint, enrollment_state, policy_state, install_id, created_at)
+  values ('$ENTITY_DELETE_DEVICE', '$FAMILY', 'Lost phone', 'entity-key-2', 'fp-e2e-entity-2', 'active', 'active', 'install-e2e-entity-2', now() - interval '2 days');" >/dev/null
+DELETE_BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$ENTITY_DELETE_DEVICE")
+DELETE_CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$DELETE_BODY" | head -1)
+ENTITY_DELETE=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$DELETE_CSRF" -d "confirm=Lost phone" \
+  "$BASE/f/$FAMILY/devices/$ENTITY_DELETE_DEVICE/delete-child-entity")
+check "the delete redirects" "${ENTITY_DELETE%% *}" "303"
+check "to its own notice" "${ENTITY_DELETE#* }" "$BASE/f/$FAMILY/devices/$ENTITY_DELETE_DEVICE?notice=device-deleted#child-entity"
+check "the row is a deleted tombstone, detached from any account" \
+  "$("${PSQL[@]}" "select tombstone_kind || '|' || coalesce(user_id::text,'none') from public.devices where id='$ENTITY_DELETE_DEVICE';" | tr -d ' ')" \
+  "deleted|none"
+check "and it has its own audit entry" \
+  "$("${PSQL[@]}" "select count(*) - $DELETE_AUDIT_BEFORE from public.audit_log where family_id='$FAMILY' and action='DELETE_CHILD_ENTITY' and detail->>'source'='$ENTITY_DELETE_DEVICE';" | tr -d ' ')" \
+  "1"
+
+# The survivor still renders as a live phone (nothing above touched it).
+SURVIVOR_CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+check "the survivor's page still renders" "$SURVIVOR_CODE" "200"
+
+# The two fixture rows go. Their audit entries stay - the chain is append-only - which is
+# why the counts above are deltas.
+"${PSQL[@]}" "$REWIND delete from public.commands where device_id in ('$ENTITY_DEVICE','$ENTITY_DELETE_DEVICE');" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.device_aliases where device_id in ('$ENTITY_DEVICE','$ENTITY_DELETE_DEVICE');" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.devices where id in ('$ENTITY_DEVICE','$ENTITY_DELETE_DEVICE');" >/dev/null
+
 echo "== a phone can be removed from the family, and only deliberately =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Remove this phone" <<<"$BODY" && pass "the device page offers removal" || bad "no removal control"
