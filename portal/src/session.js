@@ -13,6 +13,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { config } from "./env.js";
+import { safeInternalFetch } from "./lib/safe-internal-fetch.js";
 import { requestIdHeaders } from "./lib/request-context.js";
 import { openPayload, sealPayload } from "./lib/session-seal.js";
 
@@ -149,14 +150,11 @@ export async function refreshSession(refreshToken) {
   /** @type {Response} */
   let res;
   try {
-    res = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+    res = await safeInternalFetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
       method: "POST",
       headers: { apikey: config.anonKey, "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken }),
-      // An auth server that accepts the connection and then says nothing is
-      // indistinguishable from one that is down, and both must end as `unreachable`
-      // rather than holding a page render open indefinitely.
-      signal: AbortSignal.timeout(8000),
+      timeoutMs: 8000,
     });
   } catch {
     return { status: "unreachable" };

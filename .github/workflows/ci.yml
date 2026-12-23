@@ -57,7 +57,9 @@ jobs:
 
       # Install from the repository lockfile so CI exercises the same CLI as local gates.
       - name: Install the locked Supabase CLI
-        run: npm ci --ignore-scripts
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
 
       # The real config.toml is local (gitignored); the tracked template holds the
       # stack this project expects, so CI materializes it before hashing or starting.
@@ -162,7 +164,9 @@ jobs:
           # that `browser.mjs` never launches.
           PUPPETEER_SKIP_DOWNLOAD: "1"
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-        run: npm ci --ignore-scripts
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
 
       # The visual matrix drives Playwright's own Chromium rather than the distro's Chrome:
       # a pixel comparison across browser builds fails on text rasterisation, and the goldens

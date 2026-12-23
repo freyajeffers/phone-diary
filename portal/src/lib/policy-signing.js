@@ -1,4 +1,5 @@
 import { POLICY_SIGN_TIMEOUT_MS } from "./policy-errors.js";
+import { safeInternalFetch } from "./safe-internal-fetch.js";
 
 /**
  * Call sign-policy without exposing transport or provider details to a parent.
@@ -30,11 +31,12 @@ export async function requestPolicySignature({
 
   let response;
   try {
-    response = await fetchImpl(url, {
+    response = await safeInternalFetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(request),
-      signal: AbortSignal.timeout(bound),
+      fetchImpl,
+      timeoutMs: bound,
     });
   } catch (err) {
     // AbortSignal.timeout rejects with a DOMException named `TimeoutError`, and nothing
