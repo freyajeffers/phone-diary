@@ -48,9 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
@@ -62,6 +64,8 @@ import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
+import com.jeffers.phonediary.data.PairingAttempt
+import com.jeffers.phonediary.data.PairingCancelled
 import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.RecoveryCode
@@ -71,18 +75,13 @@ import com.jeffers.phonediary.media.QrScanSheet
 import com.jeffers.phonediary.pairing.EnrollmentService
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.BulletLine
-import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
-import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
 import com.jeffers.phonediary.ui.minimumTouchTarget
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The consent a child ticks before pairing. It states the agreement rather than asking
@@ -151,10 +150,13 @@ private const val PRIVACY_GUARANTEE =
     "You can see everything that is recorded. The app cannot record audio or video, cannot " +
         "read passwords, and cannot take screenshots."
 
-private sealed interface PairState {
+internal sealed interface PairState {
     data object Idle : PairState
 
     data object Working : PairState
+
+    /** The person pressed Cancel and the attempt stopped before the code was spent. */
+    data object Cancelled : PairState
 
     data class Done(
         val enrollment: Enrollment,
@@ -202,6 +204,10 @@ fun OnboardingScreen(
     var recoveryTab by rememberSaveable { mutableStateOf(false) }
     var state by remember { mutableStateOf<PairState>(PairState.Idle) }
     val scope = rememberCoroutineScope()
+    // The attempt in flight, held so Cancel has something to stop. It is the screen's own
+    // state rather than the coroutine scope's: a cancel has to be refused once the code is
+    // spent, and that decision belongs to the run, not to whoever remembers the job.
+    val run = remember { PairingRun.holder(scope) }
 
     val context = LocalContext.current
     // A link can arrive while this screen is already up, so the field follows the code it
@@ -411,37 +417,22 @@ fun OnboardingScreen(
             TextAction(label = "Scan the code instead", onClick = { scanning = true })
 
             // One control that says it is working: the kit's button owns its spinner, refuses
-            // a second press while the first is in flight, and is the only thing in the row,
-            // so at 200% font scale the spinner cannot wrap away from the label it belongs to.
-            PdActionFlow {
-                PdPrimaryButton(
-                    label =
-                        if (recoveryMode) {
-                            "Recover this phone now"
-                        } else {
-                            "Continue"
-                        },
-                    enabled =
-                        consented &&
-                            configured &&
-                            if (recoveryMode) recoveryCode != null else sendable != null,
-                    loading = state is PairState.Working,
-                    onClick = {
-                        val toSend = sendable ?: recoveryCode ?: return@PdPrimaryButton
-                        state = PairState.Working
-                        scope.launch {
-                            val result =
-                                withContext(Dispatchers.IO) {
-                                    submitCode(context, toSend, consented, recoveryMode)
-                                }
-                            state = result
-                            // Switch screens immediately; waiting for the next launch is what
-                            // made a successful pairing look like a failure.
-                            (result as? PairState.Done)?.let { onPaired(it.enrollment) }
-                        }
-                    },
-                )
-            }
+            // a second press while the first is in flight, and the cancel beside it is the
+            // way out. Both live in their own composable, because the screen is already at
+            // Detekt's complexity ceiling and this pair is where the cancel decision lives.
+            PairingActions(
+                recoveryMode = recoveryMode,
+                enabled =
+                    consented &&
+                        configured &&
+                        if (recoveryMode) recoveryCode != null else sendable != null,
+                code = sendable ?: recoveryCode,
+                consented = consented,
+                state = state,
+                run = run,
+                onState = { state = it },
+                onPaired = onPaired,
+            )
             PairStateMessage(state)
 
             if (!configured) {
@@ -484,6 +475,27 @@ private fun PairStateMessage(state: PairState) {
                 "Paired. This phone is part of the family now, and the parent can see what it records. " +
                     "Recording starts on the next sync.",
                 style = MaterialTheme.typography.bodyMedium,
+            )
+        is PairState.Cancelled ->
+            Text(
+                "Cancelled. Nothing on this phone changed, and the code was not used up unless " +
+                    "this phone had already reached the server.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        is PairState.Working ->
+            // The busy state is a live region so a screen reader hears both that something
+            // is happening and that there is a way out of it -- the Cancel button beside
+            // this line is the control, not the announcement.
+            Text(
+                "Working. This can be cancelled.",
+                modifier =
+                    Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                        contentDescription = "Working. This can be cancelled."
+                    },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         is PairState.Failed ->
             Text(
@@ -562,29 +574,37 @@ private fun CodeKindNote(recoveryMode: Boolean) {
  * first because recovery names an existing device row: a mistyped code must not spend a
  * recovery attempt against it. A legacy hex code is recovery-only and goes straight there.
  */
-private fun submitCode(
+internal fun submitCode(
     context: Context,
     code: String,
     globalConsentAccepted: Boolean,
     recoveryOnly: Boolean,
+    attempt: PairingAttempt = PairingAttempt(),
 ): PairState {
-    if (recoveryOnly) return recoverDevice(context, code, globalConsentAccepted)
+    if (recoveryOnly) {
+        // Recovery re-binds the stored record too, so it is under the same latch: once
+        // this returns true a cancel is refused and the attempt finishes.
+        if (!attempt.beginCommit()) return PairState.Cancelled
+        return recoverDevice(context, code, globalConsentAccepted)
+    }
     // A phone that already holds an enrollment is re-pairing, not pairing: ask the
     // server whether the device it remembers still exists before this code is spent on
     // anything. The answer decides between reconnecting that same row and stopping with
     // a reason -- never between that row and a new one.
     if (DeviceStore(context).load() != null) {
-        val rePaired = rePairDevice(context, code, globalConsentAccepted)
+        val rePaired = rePairDevice(context, code, globalConsentAccepted, attempt)
+        if (rePaired is PairState.Cancelled) return rePaired
         // A recovery code and a pairing code have the same shape, and a recovery
         // authorization lives outside the device row, so re-pairing answers NOT_FOUND
         // for a perfectly good recovery code. Same fallback as the unpaired path --
         // but only for NOT_FOUND: an identity-verification refusal is terminal.
         return if (rePaired is PairState.Failed && rePaired.notFound) {
-            recoverDevice(context, code, globalConsentAccepted)
+            if (!attempt.beginCommit()) PairState.Cancelled else recoverDevice(context, code, globalConsentAccepted)
         } else {
             rePaired
         }
     }
+    if (!attempt.beginCommit()) return PairState.Cancelled
     val first = pairDevice(context, code, globalConsentAccepted)
     return if (first is PairState.Failed && first.notFound) {
         recoverDevice(context, code, globalConsentAccepted)
@@ -598,13 +618,18 @@ private fun submitCode(
  *
  * A refused re-pair keeps the old enrollment readable, so its failure is reported and
  * nothing is cleared. Success replaces the same device row's session/key binding.
+ *
+ * [attempt] is the cancel latch the screen holds. A cancel before the code is spent comes
+ * back as [PairState.Cancelled] and nothing was written; a cancel after it is refused by
+ * the save itself, so this returns the success and the screen keeps it.
  */
 private fun rePairDevice(
     context: Context,
     code: String,
     globalConsentAccepted: Boolean,
+    attempt: PairingAttempt = PairingAttempt(),
 ): PairState =
-    EnrollmentService.rePair(context, code, defaultDeviceName()).fold(
+    EnrollmentService.rePair(context, code, defaultDeviceName(), attempt = attempt).fold(
         onSuccess = { enrollment ->
             ConsentPreferences(context).setGlobalConsentAccepted(globalConsentAccepted)
             // The row is the same one, so the inventory fingerprint stays valid: what the
@@ -614,6 +639,7 @@ private fun rePairDevice(
             PairState.Done(enrollment)
         },
         onFailure = { error ->
+            if (error is PairingCancelled) return@fold PairState.Cancelled
             android.util.Log.w("PD_PAIR", "re-pairing failed: ${error.message}", error)
             PairState.Failed(
                 ErrorText.forRePair(error),

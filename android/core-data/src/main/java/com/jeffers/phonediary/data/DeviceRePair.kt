@@ -25,7 +25,91 @@ data class RePairRequest(
 class RePairExchange(
     val verify: (installId: String, deviceId: String, familyId: String?) -> DeviceIdentity,
     val enroll: (RePairRequest) -> JsonObject,
+    /**
+     * Writes the binding the server just confirmed, and returns what it stored.
+     *
+     * It lives here rather than after [RePair.run] because the ordering *is* the contract
+     * this file tests: once the code has been spent, the save runs whatever a cancel has
+     * asked for. Defaulted so the decision-table tests can leave it out.
+     */
+    val save: (Enrollment) -> Enrollment = { it },
 )
+
+/**
+ * One pairing attempt in flight, and the one question Cancel has to answer: has the code
+ * been spent yet?
+ *
+ * The attempt is a latch, not a flag. Before [beginCommit] a cancel stops the attempt;
+ * from the moment the server is about to be asked to spend the code, a cancel is refused
+ * and the save that follows always runs. Both decisions are taken under one lock, so no
+ * interleaving exists where the screen says "cancelled" while the phone writes the new
+ * enrollment -- which is the failure this type exists to prevent.
+ */
+class PairingAttempt {
+    private val lock = Any()
+    private var cancelled = false
+    private var committed = false
+
+    /**
+     * The person pressed Cancel.
+     *
+     * @return true only for the press that stops the attempt -- it will stop at its next
+     *   checkpoint. False once the code has been committed to the server's answer (the
+     *   caller must then let it finish) and false for a second press on an attempt that is
+     *   already stopping.
+     */
+    fun cancel(): Boolean =
+        synchronized(lock) {
+            when {
+                committed || cancelled -> false
+                else -> {
+                    cancelled = true
+                    true
+                }
+            }
+        }
+
+    /** Throws [PairingCancelled] when a cancel has been honoured. */
+    fun checkActive() {
+        synchronized(lock) {
+            if (cancelled) throw PairingCancelled()
+        }
+    }
+
+    /**
+     * The point of no return, taken immediately before the code is spent.
+     *
+     * @return false when a cancel got there first: nothing may be enrolled or saved then.
+     */
+    fun beginCommit(): Boolean =
+        synchronized(lock) {
+            if (cancelled) {
+                false
+            } else {
+                committed = true
+                true
+            }
+        }
+
+    /** True once a cancel has been honoured; a committed attempt can never become this. */
+    val isCancelled: Boolean
+        get() = synchronized(lock) { cancelled }
+
+    /** True while [cancel] would still succeed: nothing has been committed yet. */
+    val canCancel: Boolean
+        get() = synchronized(lock) { !committed && !cancelled }
+}
+
+/**
+ * A pairing the person stopped before the server was asked to spend the code.
+ *
+ * It is a [kotlinx.coroutines.CancellationException] on purpose: the attempt is abandoned
+ * mid-flight, and the coroutine machinery treats that as cancellation rather than as a
+ * crash to report. It is a distinct type so the screen can tell it from a network failure
+ * and say that nothing changed, and so nothing downstream mistakes it for a retryable
+ * error with a server-side cause.
+ */
+class PairingCancelled : kotlinx.coroutines.CancellationException("the pairing was cancelled")
 
 /** How a re-pair attempt ended. */
 sealed interface RePairOutcome {
@@ -113,6 +197,15 @@ object RePair {
      * new row was made, which is reported as a failure rather than saved over the old
      * enrollment.
      *
+     * [attempt] is the cancel latch. It is checked after the server answers and before the
+     * code is spent: a cancel up to that instant throws [PairingCancelled] and writes
+     * nothing, so the phone keeps the enrollment it had. [PairingAttempt.beginCommit] is
+     * taken immediately before the enroll call, and from then on the attempt cannot be
+     * cancelled -- the save is part of the same committed region, because the server has
+     * already bound the row and a "cancelled" phone that did not save would be one whose
+     * server and disk disagree. The cancel is therefore never raced against the save; it is
+     * refused by it.
+     *
      * @param previous the enrollment this phone already holds; its device id is the one
      *   that must be reused, and its family is what the verify step is scoped to.
      */
@@ -120,6 +213,7 @@ object RePair {
         previous: Enrollment,
         request: RePairRequest,
         exchange: RePairExchange,
+        attempt: PairingAttempt = PairingAttempt(),
     ): Result<RePairOutcome> =
         runCatching {
             require(request.deviceId == previous.deviceId) {
@@ -130,6 +224,8 @@ object RePair {
             }
             val identity =
                 exchange.verify(request.installId, request.deviceId, request.familyId)
+            // A cancel while the server was answering: stop before anything is written.
+            attempt.checkActive()
             val decision = decide(identity)
             if (decision.action == RePairAction.SURFACE_AND_STOP) {
                 return@runCatching RePairOutcome.Refused(
@@ -139,6 +235,9 @@ object RePair {
                 )
             }
 
+            // The point of no return: the code is about to be spent, so a cancel from here
+            // on is refused and this attempt finishes its save.
+            if (!attempt.beginCommit()) throw PairingCancelled()
             val answer = exchange.enroll(request)
             val returnedDeviceId =
                 answer["device_id"]?.jsonPrimitive?.contentOrNull
@@ -164,6 +263,8 @@ object RePair {
                     syncProblem = "",
                     syncProblemAtEpochMillis = 0,
                 )
-            RePairOutcome.Reconnected(enrollment, identity)
+            // Inside the committed region on purpose: the save is what makes the server's
+            // binding true on this phone, so no cancel may be honoured between the two.
+            RePairOutcome.Reconnected(exchange.save(enrollment), identity)
         }
 }

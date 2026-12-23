@@ -62,12 +62,13 @@ class DeviceRePairTest {
                 put("reused", "true")
             }
         },
+        val wrap: ((RePairExchange) -> RePairExchange)? = null,
     ) {
         val rows = linkedMapOf("device-1" to "install-1")
         val verifies = mutableListOf<Triple<String, String, String?>>()
         val enrolls = mutableListOf<RePairRequest>()
 
-        val exchange: RePairExchange =
+        val built: RePairExchange =
             RePairExchange(
                 verify = { installId, deviceId, familyId ->
                     verifies += Triple(installId, deviceId, familyId)
@@ -82,6 +83,8 @@ class DeviceRePairTest {
                     answer
                 },
             )
+
+        val exchange: RePairExchange get() = wrap?.invoke(built) ?: built
     }
 
     // -------------------------------------------- (1) same-install re-enrollment
@@ -275,5 +278,103 @@ class DeviceRePairTest {
         assertEquals(DeviceIdentityState.UNKNOWN, identity.state)
         assertFalse(identity.known)
         assertNull("and it names no row", identity.deviceId)
+    }
+
+    // ---------------------------------------------------------------- cancelling
+
+    private val active = DeviceIdentity(DeviceIdentityState.ACTIVE, deviceId = "device-1", familyId = "family-1")
+
+    @Test
+    fun `a cancel during verification leaves the enrollment unsaved and reports cancelled`() {
+        val attempt = PairingAttempt()
+        val saves = mutableListOf<Enrollment>()
+        // A cancel that lands the way a real one does: the person presses it while the
+        // verify call is out, so it happens *inside* that call, not before it.
+        val server =
+            FakeServer(
+                identity = active,
+                wrap = { base ->
+                    RePairExchange(
+                        verify = { installId, deviceId, familyId ->
+                            base.verify(installId, deviceId, familyId)
+                        },
+                        enroll = base.enroll,
+                        save = { enrollment ->
+                            saves += enrollment
+                            base.save(enrollment)
+                        },
+                    )
+                },
+            )
+        val racing =
+            RePairExchange(
+                verify = { installId, deviceId, familyId ->
+                    server.exchange.verify(installId, deviceId, familyId).also {
+                        assertEquals("the cancel was honoured", true, attempt.cancel())
+                    }
+                },
+                enroll = server.exchange.enroll,
+                save = server.exchange.save,
+            )
+
+        val failure = RePair.run(previous, request, racing, attempt).exceptionOrNull()
+
+        assertTrue("a cancelled attempt is a failure, not a success", failure is PairingCancelled)
+        assertTrue("nothing may be saved after a cancel", saves.isEmpty())
+        assertTrue("and no code may be spent", server.enrolls.isEmpty())
+        assertFalse("the latch stays cancelled", attempt.canCancel)
+    }
+
+    @Test
+    fun `a cancel after the save started is refused, and the save still lands`() {
+        val attempt = PairingAttempt()
+        val saves = mutableListOf<Enrollment>()
+        var cancelFromTheSave: Boolean? = null
+        val server =
+            FakeServer(
+                identity = active,
+                wrap = { base ->
+                    RePairExchange(
+                        verify = base.verify,
+                        enroll = base.enroll,
+                        save = { enrollment ->
+                            // The worst interleaving: Cancel is pressed exactly while the
+                            // authoritative write is running. It must be refused, and the
+                            // write must still be the one that wins.
+                            cancelFromTheSave = attempt.cancel()
+                            saves += enrollment
+                            base.save(enrollment)
+                        },
+                    )
+                },
+            )
+
+        val outcome = RePair.run(previous, request, server.exchange, attempt).getOrThrow()
+
+        assertEquals("a cancel cannot undo a committed save", false, cancelFromTheSave)
+        assertEquals("the save ran exactly once", 1, saves.size)
+        assertTrue(outcome is RePairOutcome.Reconnected)
+        assertEquals(
+            "and the stored binding is the server's, not the cancel's",
+            saves.single().deviceId,
+            (outcome as RePairOutcome.Reconnected).enrollment.deviceId,
+        )
+    }
+
+    @Test
+    fun `commit is one-way, and a cancel that arrives first wins`() {
+        // The latch as three plain facts, so the assertions read as decisions.
+        fun attemptState(attempt: PairingAttempt): String =
+            "cancel=${attempt.cancel()} canCancel=${attempt.canCancel} commit=${attempt.beginCommit()}"
+
+        val early = PairingAttempt()
+        assertEquals("cancel=true canCancel=false commit=false", attemptState(early))
+        assertEquals("and it stays cancelled", "cancel=false canCancel=false commit=false", attemptState(early))
+
+        val committed = PairingAttempt()
+        assertTrue(committed.beginCommit())
+        assertEquals("once committed, a cancel is refused", false, committed.cancel())
+        assertTrue("and committing again is a no-op, not a second point of no return", committed.beginCommit())
+        assertFalse(committed.isCancelled)
     }
 }

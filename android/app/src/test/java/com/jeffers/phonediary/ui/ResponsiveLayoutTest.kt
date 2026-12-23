@@ -233,7 +233,10 @@ class ResponsiveLayoutTest {
 
     @Test
     fun `the pairing row and the transfer pair wrap`() {
-        val setup = codeOnly(sourceOf("screens/OnboardingScreen.kt"))
+        // The pairing action and its Cancel are a flow in PairingActions.kt (moved out of
+        // the screen for its function budget), so the count is read from both files: the
+        // rule is one action row per place an action is drawn, not one per file name.
+        val setup = codeOnly(sourceOf("screens/OnboardingScreen.kt") + sourceOf("screens/PairingActions.kt"))
         val pairing = Regex("""\bPdActionFlow\s*\{""").findAll(setup).count()
         assertTrue(
             "the pairing row stops fitting first on the setup screen, so it must be a flow (found $pairing)",
