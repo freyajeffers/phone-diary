@@ -22,17 +22,24 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Filesystem metadata only: the file_system category inventories names, paths,
-         sizes, MIME types, modification times and a head-sample hash. File contents are
-         never read past the sample and never transmitted. Android 13 split the one
-         storage grant into three media grants; READ_EXTERNAL_STORAGE is capped at API 32
-         so it is never requested on a phone that would refuse it. Declaring a permission
-         grants nothing: the child opts in per category, and Android asks separately. -->
+         sizes, MIME types and modification times. File contents are never read and never
+         transmitted. Android 13 split the one storage grant into three media grants;
+         READ_EXTERNAL_STORAGE is capped at API 32 so it is never requested on a phone that
+         would refuse it. MANAGE_EXTERNAL_STORAGE is the all-files grant from API 30:
+         without it the inventory sees only the media collections, so Downloads, Documents
+         and other shared folders are silently invisible. It is special access, never a
+         runtime prompt: the child turns it on from this app's page in Settings ("All
+         files access") and nothing here grants it. Declaring a permission grants nothing:
+         the child opts in per category, and Android asks separately. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <!-- Ordinary installs use PackageInstaller's visible confirmation flow. This does not
          grant silent installation; USER_ACTION_REQUIRED remains mandatory off-owner. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

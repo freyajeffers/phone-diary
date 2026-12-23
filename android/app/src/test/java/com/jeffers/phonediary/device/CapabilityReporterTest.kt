@@ -37,9 +37,10 @@ class CapabilityReporterTest {
         notificationAccess: Boolean = true,
         accessibility: Boolean = true,
         callLogState: String = "denied",
+        fileSystemState: String = "denied",
     ): Map<String, String> =
         CapabilityReporter
-            .describe(location, usageAccess, notificationAccess, accessibility, callLogState)
+            .describe(location, usageAccess, notificationAccess, accessibility, callLogState, fileSystemState)
             .associate {
                 val obj = it.jsonObject
                 obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
@@ -100,6 +101,7 @@ class CapabilityReporterTest {
                 "notification_access",
                 "accessibility",
                 "call_log",
+                "file_system",
                 // R10-05: this build can verify a tagged envelope, which is what makes a v2
                 // policy safe to hand it. It travels with the optional set, because a server
                 // that predates the name refuses the whole call it arrives in.
@@ -111,7 +113,7 @@ class CapabilityReporterTest {
 
     @Test
     fun `each capability carries a state the server accepts`() {
-        val granted = report(grantedLocation, callLogState = "granted")
+        val granted = report(grantedLocation, callLogState = "granted", fileSystemState = "granted")
         // `envelope_v2` is always granted — it is a statement about this build, not a
         // permission — so it is removed before the all-denied phone is compared.
         assertEquals(setOf("granted"), (granted - "envelope_v2").values.toSet())
@@ -182,6 +184,7 @@ class CapabilityReporterTest {
                 "notification_access" to "granted",
                 "accessibility" to "granted",
                 "call_log" to "denied",
+                "file_system" to "denied",
                 "envelope_v2" to "granted",
             ),
             report(
@@ -196,6 +199,14 @@ class CapabilityReporterTest {
                 accessibility = true,
             ),
         )
+    }
+
+    @Test
+    fun `file system access is reported as its own capability, granted only when the grant is held`() {
+        // The server refuses a file_system consent row until this name has been reported
+        // granted within the last 24 hours, so a missing grant must be said, not omitted.
+        assertEquals("denied", report(grantedLocation)["file_system"])
+        assertEquals("granted", report(grantedLocation, fileSystemState = "granted")["file_system"])
     }
 
     @Test

@@ -42,6 +42,16 @@ class ConsentPermissionPlanTest {
         // The set is decided per call, not frozen when the object was first touched:
         // on this host (API 33+) that is the three granular media grants.
         assertEquals(StoragePermissions.forSdk(android.os.Build.VERSION.SDK_INT), plan.runtimePermissions)
+        // All-files access has no runtime prompt: where the platform has it, the plan names
+        // the Settings page that holds the switch, so the consent screen has one action.
+        assertEquals(
+            if (StoragePermissions.allFilesSupported()) {
+                "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"
+            } else {
+                null
+            },
+            plan.settingsAction,
+        )
     }
 
     @Test

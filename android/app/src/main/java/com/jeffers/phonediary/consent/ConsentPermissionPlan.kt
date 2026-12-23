@@ -115,6 +115,19 @@ object ConsentPermissionPlan {
 
     private fun ConsentPermission.copyForStorageSdk(): ConsentPermission {
         val forSdk = StoragePermissions.current()
-        return copy(runtimePermissions = forSdk, requiredRuntimePermissions = forSdk)
+        // All-files access is special access with no runtime prompt: on API 30+ the only
+        // way to hold it is the switch on this app's Settings page, so the plan names that
+        // page as the settings action. Below API 30 there is no such grant and the media
+        // read is the whole ask, so the action stays null and the prompt is shown.
+        return copy(
+            runtimePermissions = forSdk,
+            requiredRuntimePermissions = forSdk,
+            settingsAction =
+                if (StoragePermissions.allFilesSupported()) {
+                    "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"
+                } else {
+                    null
+                },
+        )
     }
 }
