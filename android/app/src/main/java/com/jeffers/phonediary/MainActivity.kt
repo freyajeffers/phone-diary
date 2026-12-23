@@ -29,6 +29,7 @@ import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.device.FoldPostureReporter
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.screens.MainScreen
+import com.jeffers.phonediary.screens.PairedTabRequest
 import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
@@ -61,6 +62,18 @@ class MainActivity : ComponentActivity() {
      * screen but can never enrol a phone by itself.
      */
     private var incomingCode by mutableStateOf<String?>(null)
+
+    /**
+     * A page a launch intent asked for, and a number that makes each arrival a new request.
+     *
+     * Held here for the same reason [incomingCode] is: the intent arrives twice in the two
+     * ways an intent can (a cold start and [onNewIntent]), and the screen has to hear about
+     * the second one even though it is already composed. The number is what tells the screen
+     * "this is a new request" rather than "this is the same default again" across a rotation.
+     */
+    private var incomingTab by mutableStateOf<PairedTabRequest?>(null)
+
+    private var tabRequestSerial = 0L
 
     override fun onResume() {
         super.onResume()
@@ -101,6 +114,9 @@ class MainActivity : ComponentActivity() {
         // tapped it. Filling the field is the whole of it — the consent tick and the
         // button are still the only things that can pair this phone.
         PairingCode.fromUri(intent.data?.toString().orEmpty())?.let { incomingCode = it }
+        // A notice tapped while the app is open: the screen is already composed, so the
+        // request has to arrive as state with a new serial rather than as a new composition.
+        readTabRequest(intent)
         runCatching { DeviceOwnerScheduleCoordinator.applyToActivity(this) }
             .onFailure { error -> Log.w("PD_DEVICE_OWNER", "focus command reconciliation failed", error) }
     }
@@ -128,6 +144,7 @@ class MainActivity : ComponentActivity() {
         // intent would overwrite whatever had been typed over the prefilled code.
         if (savedInstanceState == null) {
             incomingCode = PairingCode.fromUri(intent?.data?.toString().orEmpty())
+            readTabRequest(intent)
         }
 
         // Android 13+ will not post the watchdog notice without this. Asked once, and only
@@ -148,10 +165,24 @@ class MainActivity : ComponentActivity() {
         setContent {
             PhoneDiaryTheme {
                 AppSurface {
-                    MainScreen(prefillCode = incomingCode)
+                    MainScreen(prefillCode = incomingCode, tabRequest = incomingTab)
                 }
             }
         }
+    }
+
+    /**
+     * Turns a launch intent's tab extra into a new request, or leaves the last one alone.
+     *
+     * A serial rather than the tab alone: `PairedScreen` saves the page it is showing, so
+     * after a rotation the effect that applies a request would run again for the same tab and
+     * pull the reader back to the diary after they had moved on. Only an intent that actually
+     * names a tab increments it.
+     */
+    private fun readTabRequest(intent: android.content.Intent?) {
+        val requested = PairedTabRequest.from(intent, serial = tabRequestSerial + 1) ?: return
+        tabRequestSerial = requested.serial
+        incomingTab = requested
     }
 }
 

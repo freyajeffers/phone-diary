@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.MainActivity
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGate
+import com.jeffers.phonediary.screens.PairedTabRequest
 
 /**
  * The notice that says, on the phone itself, that something private is being read.
@@ -82,7 +83,11 @@ object ConsentEscalation {
             PendingIntent.getActivity(
                 context,
                 0,
-                Intent(context, MainActivity::class.java),
+                // Opens the diary page: the notice says this phone is sharing something with
+                // the family, and the diary is where what was recorded is listed. The action
+                // also keeps this PendingIntent distinct from the media-capture service's
+                // (same component, same request code) under FLAG_UPDATE_CURRENT.
+                PairedTabRequest.openDiary(Intent(context, MainActivity::class.java)),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         val notification =

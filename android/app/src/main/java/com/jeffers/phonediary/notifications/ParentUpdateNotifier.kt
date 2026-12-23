@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.MainActivity
+import com.jeffers.phonediary.screens.PairedTabRequest
 import com.jeffers.phonediary.ui.R
 import java.time.ZoneId
 import java.util.Locale
@@ -258,7 +259,10 @@ private object ParentUpdateNotificationPoster {
                 PendingIntent.getActivity(
                     context,
                     message.notificationId,
-                    Intent(context, MainActivity::class.java),
+                    // A notice is about the diary, so it opens on the diary page. The action
+                    // is what keeps this PendingIntent distinct from the media-capture
+                    // service's (same component, same request code) under FLAG_UPDATE_CURRENT.
+                    PairedTabRequest.openDiary(Intent(context, MainActivity::class.java)),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
             val notification =

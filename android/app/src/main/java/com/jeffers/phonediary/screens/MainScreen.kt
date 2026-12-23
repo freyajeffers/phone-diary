@@ -43,7 +43,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun MainScreen(prefillCode: String?) {
+fun MainScreen(
+    prefillCode: String?,
+    tabRequest: PairedTabRequest? = null,
+) {
     val appContext = LocalContext.current.applicationContext
     var loaded by remember { mutableStateOf(DeviceStore(appContext).loadWithOutcome()) }
     var enrollment by remember { mutableStateOf(loaded.enrollment) }
@@ -104,6 +107,9 @@ fun MainScreen(prefillCode: String?) {
             LaunchedEffect(paired.deviceId) { SyncScheduler.syncNow(appContext) }
             PairedScreen(
                 enrollment = paired,
+                // A page a notice asked for (the diary). Passed through rather than handled
+                // here: the screen owns which page it shows, and this is only the value.
+                tabRequest = tabRequest,
                 // A managed phone may not re-pair from its own screen: the wipe this performs
                 // leaves Device Owner in place, so the handset would keep a policy it could no
                 // longer fetch and a family it could no longer reach (R9-AN-01). The gate is
