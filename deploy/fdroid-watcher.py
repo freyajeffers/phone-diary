@@ -1002,6 +1002,48 @@ def normalize_summary(answer: str) -> str:
     return " ".join(text.split()).strip()
 
 
+def user_facing_source(notes: str) -> str:
+    """Condense markdown release notes to their user-facing change headings.
+
+    Release bodies carry section headings for every change, followed by long
+    implementation prose and test/CI/portal detail. The headings alone give the
+    local model the facts the store listing needs without the noise it tends to
+    copy. Sections whose heading names tests, verification, CI, the portal,
+    Supabase, the F-Droid watcher, or other developer-only work are omitted.
+    """
+    headings = [
+        re.sub(r"^###\s+", "", line).strip()
+        for line in notes.splitlines()
+        if line.startswith("### ")
+    ]
+    kept: list[str] = []
+    for heading in headings:
+        if INTERNAL_SECTION_RE.search(heading):
+            continue
+        heading = re.sub(r"\s*\([^)]*(?:KB-|R\d-|t_)[^)]*\)\s*$", "", heading).strip()
+        heading = re.sub(r"[*_`]+", "", heading).strip()
+        if heading and heading not in kept:
+            kept.append(heading)
+    if kept:
+        return "\n".join(f"- {heading}" for heading in kept)
+    return notes
+
+
+INTERNAL_SECTION_RE = re.compile(
+    r"\bf-?droid\b|\bwatcher\b|\btests?\b|\btesting\b|\bcoverage\b|\bverification\b|"
+    r"\bverified\b|\bCI\b|\bportal\b|\bsupabase\b|\bmigration\b|\bRLS\b|\bpgTAP\b|"
+    r"\bworkflow\b|\bdocs?\b|\bdocumentation\b|\blint\b|\bdetekt\b|\bgradle\b|"
+    r"\bpull\s+requests?\b|\bPRs?\b|\breview\s+findings?\b|\bgoldens?\b|"
+    r"\bassertions?\b|\bprovenance\b|\brelease\s+pipeline\b|\bcoroutine\b",
+    re.IGNORECASE,
+)
+INTERNAL_SUMMARY_RE = re.compile(
+    r"\btests?\b|\btesting\b|\bverification\b|\bverified\b|\bCI\b|\bSupabase\b|"
+    r"\bportal\b|\bRLS\b|\bpgTAP\b|\bworkflow\b|\bwatcher\b|\bF-Droid\b",
+    re.IGNORECASE,
+)
+
+
 def summarize_notes(notes: str, model: str = SUMMARY_MODEL) -> str | None:
     """A short summary of notes from the local Ollama model, or None if it cannot answer.
 
@@ -1013,7 +1055,14 @@ def summarize_notes(notes: str, model: str = SUMMARY_MODEL) -> str | None:
         prompt = summary_prompt(text)
         request = urllib.request.Request(
             f"{OLLAMA_URL}/api/generate",
-            data=json.dumps({"model": model, "prompt": prompt, "stream": False}).encode("utf-8"),
+            data=json.dumps(
+                {
+                    "model": model,
+                    "prompt": prompt,
+                    "stream": False,
+                    "options": {"temperature": 0, "seed": 0},
+                }
+            ).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
         try:
@@ -1023,15 +1072,19 @@ def summarize_notes(notes: str, model: str = SUMMARY_MODEL) -> str | None:
             log("SUMMARY-ERR", f"{model}: {error}")
             return None
         answer = normalize_summary(answer)
+        if INTERNAL_SUMMARY_RE.search(answer):
+            log("SUMMARY-REJECT", f"{model}: internal-only wording in summary")
+            return None
         return answer or None
 
-    chunks = [notes[i : i + 6000] for i in range(0, len(notes), 6000)]
+    source = user_facing_source(notes)
+    chunks = [source[i : i + 6000] for i in range(0, len(source), 6000)]
     if len(chunks) == 1:
-        return ask(notes) or ask_hermes(notes)
+        return ask(source) or ask_hermes(source)
     partials = [part for chunk in chunks if (part := ask(chunk))]
     if not partials:
-        return ask_hermes(notes)
-    return ask("\n".join(partials)) or ask_hermes(notes)
+        return ask_hermes(source)
+    return ask("\n".join(partials)) or ask_hermes(source)
 
 
 def ask_hermes(notes: str, timeout: int = 600) -> str | None:
@@ -1107,6 +1160,10 @@ def changelog_text(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
     return clipped + "…\n"
 
 
+def changelog_path(package: str, version_code: int) -> Path:
+    return FDROID_ROOT / "metadata" / package / "en-US" / "changelogs" / f"{version_code}.txt"
+
+
 def write_release_notes(
     package: str, version_name: str, version_code: int, notes: str
 ) -> bool:
@@ -1120,9 +1177,8 @@ def write_release_notes(
     if ensure_metadata_build(package, version_name, version_code):
         changed = True
 
-    changelog_dir = FDROID_ROOT / "metadata" / package / "en-US" / "changelogs"
-    changelog_dir.mkdir(parents=True, exist_ok=True)
-    target = changelog_dir / f"{version_code}.txt"
+    target = changelog_path(package, version_code)
+    target.parent.mkdir(parents=True, exist_ok=True)
     formatted = changelog_text(notes)
     if not target.is_file():
         target.write_text(formatted, encoding="utf-8")
@@ -1290,7 +1346,13 @@ def check_github_releases(repos: list[str] | None = None) -> int:
                                     f"release {release.get('tag_name')} cannot replace it",
                                 )
                                 continue
-                            if write_release_notes(pkg, vname, vcode, notes):
+                            # An existing changelog is a completed note, not a cache
+                            # to regenerate every poll. Re-summarizing on each pass
+                            # burned the model and starved new releases of ingestion.
+                            if (
+                                not changelog_path(pkg, vcode).is_file()
+                                and write_release_notes(pkg, vname, vcode, notes)
+                            ):
                                 log(
                                     "CHANGELOG-UPDATED",
                                     f"release notes added for {pkg} {vcode}; running fdroid update",

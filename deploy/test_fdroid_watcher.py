@@ -736,6 +736,31 @@ class GitHubReleaseIngestTest(unittest.TestCase):
             self.assertTrue(target.is_file())
             self.assertEqual(target.read_text(encoding="utf-8"), notes + "\n")
 
+    def test_existing_changelog_is_not_regenerated_on_each_poll(self) -> None:
+        self.with_tools()
+        apk_name = "com.jeffers.phonediary_2026121301.apk"
+        (self.repo / apk_name).write_bytes(b"existing-bytes")
+        target = self.tmp / "metadata" / "com.jeffers.phonediary" / "en-US" / "changelogs" / "2026121301.txt"
+        target.parent.mkdir(parents=True)
+        target.write_text("Existing friendly notes.\n", encoding="utf-8")
+        notes = "- A long release body that would be summarized again"
+        release = {
+            "tag_name": "v0.30.1",
+            "draft": False,
+            "body": notes,
+            "assets": [
+                {"name": apk_name, "browser_download_url": "http://example.com/a.apk"},
+            ],
+        }
+        with mock.patch.object(watcher, "fetch_github_releases", return_value=[release]), \
+             mock.patch.object(watcher, "FDROID_ROOT", self.tmp), \
+             mock.patch.object(watcher, "apk_version_name", return_value="0.30.1"), \
+             mock.patch.object(watcher, "write_release_notes") as writer:
+            count = watcher.check_github_releases(["test/repo"])
+        self.assertEqual(count, 0)
+        writer.assert_not_called()
+        self.assertEqual(target.read_text(encoding="utf-8"), "Existing friendly notes.\n")
+
     def test_check_github_releases_writes_release_notes_on_new_ingest(self) -> None:
         self.with_tools()
         apk_name = "com.jeffers.phonediary_2026121301.apk"
@@ -818,6 +843,42 @@ class ChangelogSummaryTest(unittest.TestCase):
             text = watcher.changelog_text("x" * 2000)
         self.assertLessEqual(len(text), 500)
 
+    def test_summary_source_keeps_only_user_facing_headings(self) -> None:
+        notes = (
+            "## Phone Diary 0.39.1\n\n"
+            "### The F-Droid watcher's \"What's new\" is written for people, not developers\n"
+            "- Watcher tests pass.\n\n"
+            "### The paired home is five tabs, a scan is spent at once, and errors are one dialog (t_abc12345)\n"
+            "- Implementation detail.\n\n"
+            "### The re-pair cancel test raced its own coroutine, and the portal goldens were stale\n"
+            "- Tests pass.\n\n"
+            "### Errors are one dialog for a blocking failure and inline text for a field mistake\n"
+        )
+        source = watcher.user_facing_source(notes)
+        self.assertIn("- The paired home is five tabs", source)
+        self.assertIn("- Errors are one dialog", source)
+        self.assertNotIn("watcher", source)
+        self.assertNotIn("test", source.lower())
+        self.assertNotIn("portal", source)
+        self.assertNotIn("t_abc12345", source)
+
+    def test_summarizer_retries_with_hermes_when_summary_mentions_tests_or_portal(self) -> None:
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps({"response": "Adds tests and updates the portal."}).encode()
+
+        with mock.patch.object(watcher.urllib.request, "urlopen", return_value=FakeResponse()), \
+             mock.patch.object(watcher, "ask_hermes", return_value="Fixes diary startup bugs.") as hermes:
+            answer = watcher.summarize_notes("release notes")
+        self.assertEqual(answer, "Fixes diary startup bugs.")
+        hermes.assert_called_once_with("release notes")
+
     def test_the_summarizer_posts_to_ollama_and_reads_the_answer(self) -> None:
         seen = {}
 
@@ -840,6 +901,7 @@ class ChangelogSummaryTest(unittest.TestCase):
             self.assertEqual(watcher.summarize_notes("long text", model="m1"), "Short answer.")
         self.assertTrue(seen["url"].endswith("/api/generate"))
         self.assertEqual(seen["body"]["model"], "m1")
+        self.assertEqual(seen["body"]["options"], {"temperature": 0, "seed": 0})
         self.assertEqual(seen["body"]["prompt"], watcher.summary_prompt("long text"))
 
     def test_summary_rules_ask_for_user_facing_present_tense_prose_and_full_budget(self) -> None:
