@@ -59,7 +59,12 @@ internal fun startPairing(
                     if (error is PairingCancelled) {
                         PairState.Cancelled
                     } else {
-                        PairState.Failed(ErrorText.forPairing(error))
+                        PairState.Failed(
+                            message = ErrorText.forPairing(error),
+                            // The dialog's button follows the sentence: Retry only when
+                            // trying the same code again is what the sentence advises.
+                            retryable = isRetryable(error),
+                        )
                     }
                 }
             onState(result)

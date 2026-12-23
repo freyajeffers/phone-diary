@@ -49,6 +49,7 @@ Section numbers (§) are global and stable across files. A reference like §19.4
 | [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) | — | public custody model: keys, two-key actions, the six links and the Operation SAS |
 | [docs/HONEST_LIMITS.md](docs/HONEST_LIMITS.md) | — | what verification proves, what it cannot prove, and what is not yet claimed |
 | [docs/ops/postgres-portability-runbook.md](docs/ops/postgres-portability-runbook.md) | §13.23 | what a move off hosted Supabase replaces, in order, without re-enrolling a phone |
+| [docs/18-error-surfacing.md](docs/18-error-surfacing.md) | §26 | the rule for where an error appears: dialog for a blocking failure, inline for a field mistake |
 | [docs/ux-review-0.3.0.md](docs/ux-review-0.3.0.md) | §23.13 | the re-run that closes the review: three new defects, all fixed |
 
 ## Reading order
