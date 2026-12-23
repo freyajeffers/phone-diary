@@ -196,7 +196,7 @@ test("a managed phone offers all four actions, each behind its own confirmation"
 });
 
 // A merge needs somewhere to merge into: with a second phone in the family the merge
-// form appears, names it, and a tombstoned row is neither offered nor rendered.
+// form appears, names it, and neither a tombstoned row nor a revoked one is offered.
 test("the merge form lists the family's other phones, and only live ones", () => {
   const html = devicePage(
     base({
@@ -204,6 +204,7 @@ test("the merge form lists the family's other phones, and only live ones", () =>
         { id: "d1", nickname: "Freya phone" },
         { id: "d2", nickname: "Spare phone", model: "Pixel 6" },
         { id: "d3", nickname: "Gone phone", tombstone_kind: "merged" },
+        { id: "d4", nickname: "Removed phone", enrollment_state: "revoked" },
       ],
     }),
   );
@@ -212,6 +213,9 @@ test("the merge form lists the family's other phones, and only live ones", () =>
   assert.match(zone, /<option value="d2">Spare phone \(Pixel 6\)<\/option>/);
   assert.doesNotMatch(zone, /<option value="d1"/, "a phone cannot be merged into itself");
   assert.doesNotMatch(zone, /<option value="d3"/, "a tombstone is not a survivor");
+  // Revoked is excluded too: nothing reactivates a survivor, so both phones would stop
+  // syncing while the notice said the kept one was open.
+  assert.doesNotMatch(zone, /<option value="d4"/, "a revoked phone is not a survivor");
   assert.doesNotMatch(zone, /no other phone in this family/);
 });
 

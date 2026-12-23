@@ -51,8 +51,10 @@ export function childEntitySection({ csrf, familyId, device, familyDevices = [] 
   if (tombstone !== "") return "";
 
   const rows = Array.isArray(familyDevices) ? familyDevices : [];
+  // A revoked phone cannot be the survivor: nothing reactivates it, so both rows would stop
+  // syncing. Tombstones are excluded for the same reason, one step further.
   const others = rows.filter((d) => {
-    return d && d.id !== device.id && !d.tombstone_kind;
+    return d && d.id !== device.id && !d.tombstone_kind && d.enrollment_state !== "revoked";
   });
   const name = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.remove);
 

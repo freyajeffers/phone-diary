@@ -221,9 +221,13 @@ async function getDevicePageUnsafe(c) {
   // ?state= is the refusal or outcome the POST could not put in a cookie: expired,
   // revoked, superseded, cross-family, or a plain refusal.
   const recoveryState = { status: String(c.req.query("state") ?? "") };
-  // What the delete/merge card may offer: every other phone of this family, live rows
-  // included even when revoked (a revoked row can be the survivor of a merge), read in
-  // one query rather than reusing the overview's filtered list.
+  // What the delete/merge card may offer: every other phone of this family, read in one
+  // query rather than reusing the overview's filtered list.
+  //
+  // Revoked rows are not merge targets. rpc_merge_child_entities_v1 only tombstones the
+  // source; it never reactivates the survivor, so merging into a removed phone would leave
+  // both unable to sync, and the success notice would claim the kept phone is now open.
+  // Until a reactivation flow exists, a revoked phone is excluded here rather than offered.
   const mergeTargets = await familyPhonesForMerge(client, family.id).catch(() => []);
 
   // "Today" means today where the phone is, not where the server is. A phone that has
