@@ -45,6 +45,9 @@ internal fun StoredPolicy.toRow(): PolicyRow {
             canonical = canonical,
             body = body,
             appliedAt = appliedAtEpochMillis,
+            signedPayload = signedPayloadBase64,
+            signature = signatureBase64,
+            envelopeVersion = envelopeVersion,
         )
     return row
 }
@@ -58,6 +61,9 @@ internal fun PolicyRow.toStoredPolicy(): StoredPolicy {
             canonical = canonical,
             body = body,
             appliedAtEpochMillis = appliedAt,
+            signedPayloadBase64 = signedPayload,
+            signatureBase64 = signature,
+            envelopeVersion = envelopeVersion,
         )
     return policy
 }

@@ -185,6 +185,13 @@ object PolicyAcceptance {
                 canonical = delivery.canonical,
                 body = delivery.canonical,
                 appliedAtEpochMillis = System.currentTimeMillis(),
+                // What the signature covered and the signature itself, so the Diary page can
+                // check it again rather than trust that this function once did (see
+                // DiaryAudit). Storing the delivery's own bytes, not a re-encoding of them:
+                // a re-encoding is what a verifier would check instead of what was signed.
+                signedPayloadBase64 = delivery.signedPayloadBase64,
+                signatureBase64 = delivery.signature,
+                envelopeVersion = delivery.envelopeVersion,
             ),
         )
         return Outcome.Applied(delivery.revision)

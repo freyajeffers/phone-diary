@@ -31,6 +31,27 @@ data class EventRow(
     @ColumnInfo(name = "notification_key") val notificationKey: String?,
     @ColumnInfo(name = "content_hash") val contentHash: String?,
     val payload: String,
+    /**
+     * SHA-256 of [payload], written with the row and rewritten whenever the payload is.
+     *
+     * [contentHash] cannot serve this purpose: it is the *collector's* digest of the content it
+     * captured (a 16-hex prefix for a notification, a hash over text plus snapshot for a screen),
+     * so it is not a hash of the text this table stores and cannot be recomputed from the row.
+     * This one is exactly `sha256(payload)`, which is what makes it checkable long after the
+     * fact by anyone holding the row. Null for a row written before the column existed.
+     */
+    @ColumnInfo(name = "payload_sha256") val payloadSha256: String? = null,
+    /**
+     * This row's place in the queue's chain: `sha256(previous link | seq | event_id)`.
+     *
+     * The chain covers identity, not content, on purpose. A notification update legitimately
+     * rewrites the payload of a queued row in place ([EventDao.replace]) and the rows after it
+     * were chained over the row as it was, so a chain over the payload would break on every
+     * ordinary chat message. Identity does not change under that update, so the chain answers
+     * the question it can answer exactly: was a row removed, duplicated, reordered or renamed?
+     * Content is [payloadSha256]'s question. Null for a row written before the column existed.
+     */
+    @ColumnInfo(name = "chain_hash") val chainHash: String? = null,
 )
 
 /**
@@ -49,6 +70,20 @@ data class PolicyRow(
     val canonical: String,
     val body: String,
     @ColumnInfo(name = "applied_at") val appliedAt: Long,
+    /**
+     * The envelope the signature was made over, base64, exactly as it arrived.
+     *
+     * Kept so the signature can be checked again later instead of taken on trust from the
+     * fact that it was checked once: `PolicyAcceptance` verifies before storing, and the
+     * Diary audit re-verifies the stored bytes against the compiled pin. Null for a policy
+     * stored before this column existed, or one that came through the retired v1 shape
+     * (which signs the body text itself).
+     */
+    @ColumnInfo(name = "signed_payload") val signedPayload: String? = null,
+    /** Base64 Ed25519 signature over [signedPayload] (v2) or over [canonical] (v1). */
+    val signature: String? = null,
+    /** 1 or 2, the shape the signature was made in; 0 when the row predates the columns. */
+    @ColumnInfo(name = "envelope_version") val envelopeVersion: Int = 0,
 ) {
     companion object {
         const val SINGLE_POLICY = 1
@@ -67,6 +102,14 @@ data class CaptureRow(
     @ColumnInfo(name = "recorded_at") val recordedAt: Long,
     val type: String,
     val label: String,
+    /**
+     * SHA-256 over the row's own fields, joined by U+0000: `recorded_at`, `type`, `label`.
+     *
+     * The receipt has no other stored digest, so this is what makes a line checkable long
+     * after it was written: a label edited in the file no longer matches. Null for a row
+     * written before the column existed.
+     */
+    @ColumnInfo(name = "digest") val digest: String? = null,
 )
 
 /** Small named facts about the database itself, such as which migrations have run. */
@@ -107,4 +150,6 @@ data class DeadLetterRow(
     @ColumnInfo(name = "quarantined_at") val quarantinedAt: Long,
     val security: Int,
     val payload: String,
+    /** SHA-256 of [payload] as stored, so a copy edited on the shelf is visible. */
+    @ColumnInfo(name = "payload_sha256") val payloadSha256: String? = null,
 )

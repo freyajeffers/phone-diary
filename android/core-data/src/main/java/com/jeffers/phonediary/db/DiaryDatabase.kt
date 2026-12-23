@@ -107,7 +107,29 @@ object DiaryDatabase {
      * holds the queue, the policy in force and the child's receipt: a destructive fallback
      * would "fix" a schema mismatch by deleting a child's diary.
      */
-    val MIGRATIONS: List<Migration> = listOf(AddDeadLetters)
+    val MIGRATIONS: List<Migration> = listOf(AddDeadLetters, AddAuditColumns)
+
+    /**
+     * Version 3: the columns the Diary page's audit reads.
+     *
+     * `events` gains the content digest and the chain link, `dead_letters` the payload digest,
+     * `captures` the receipt digest, and `policy` keeps the envelope and signature it was
+     * accepted with. Every one is nullable or defaulted, so an existing row migrates as
+     * "not recorded" and the audit says so instead of calling it broken.
+     */
+    internal object AddAuditColumns : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `events` ADD COLUMN `payload_sha256` TEXT")
+            db.execSQL("ALTER TABLE `events` ADD COLUMN `chain_hash` TEXT")
+            db.execSQL("ALTER TABLE `dead_letters` ADD COLUMN `payload_sha256` TEXT")
+            db.execSQL("ALTER TABLE `captures` ADD COLUMN `digest` TEXT")
+            db.execSQL("ALTER TABLE `policy` ADD COLUMN `signed_payload` TEXT")
+            db.execSQL("ALTER TABLE `policy` ADD COLUMN `signature` TEXT")
+            db.execSQL(
+                "ALTER TABLE `policy` ADD COLUMN `envelope_version` INTEGER NOT NULL DEFAULT 0",
+            )
+        }
+    }
 
     /** Version 2: the shelf of events the server refused (R12-A1-05). */
     internal object AddDeadLetters : Migration(1, 2) {

@@ -50,10 +50,10 @@ object LegacyMigration {
         val captures = read(capturesFile, ::decodeCaptures)
 
         database.runInTransaction {
-            events?.forEach { database.events().insert(it.toRow()) }
+            events?.forEach { event -> DiaryWrites.append(database, event.toRow()) }
             database.events().trim(SyncLimits.MAX_EVENTS)
             policy?.let { database.policy().put(it.toRow()) }
-            captures?.forEach { database.captures().insert(it.toRow()) }
+            captures?.forEach { record -> DiaryWrites.recordCapture(database, record.toRow()) }
             database.meta().put(MetaRow(MARKER, "1"))
         }
 

@@ -21,6 +21,17 @@ data class StoredPolicy(
     val canonical: String,
     val body: String,
     val appliedAtEpochMillis: Long,
+    /**
+     * The envelope the signature covered, base64, and the signature itself.
+     *
+     * Optional so every policy written before these fields existed still decodes: the audit
+     * reports such a row as "not signed" rather than as broken, because a row that cannot
+     * carry a signature is not a row whose signature failed.
+     */
+    val signedPayloadBase64: String? = null,
+    val signatureBase64: String? = null,
+    /** 1: the body text is signed. 2: the tagged envelope is. 0: not recorded. */
+    val envelopeVersion: Int = 0,
 )
 
 /**

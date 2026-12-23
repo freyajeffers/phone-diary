@@ -20,6 +20,9 @@ internal fun PairedDiaryTab(enrollment: Enrollment) {
         // at rather than the parent's portal.
         ChildReceipt(active = !enrollment.placeIsInQuestion())
 
+        // Every row that receipt describes, checked row by row with the arithmetic shown.
+        DiaryAuditCard(enrollment)
+
         // What is recorded, and the child's own copy of it.
         DiaryCopyCard(enrollment)
     }

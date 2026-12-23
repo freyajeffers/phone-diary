@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.jeffers.phonediary.db.DeadLetterRow
 import com.jeffers.phonediary.db.DiaryDatabase
+import com.jeffers.phonediary.db.DiaryWrites
 import com.jeffers.phonediary.db.MetaRow
 import com.jeffers.phonediary.db.PhoneDiaryDatabase
 import com.jeffers.phonediary.db.contentHash
@@ -11,6 +12,7 @@ import com.jeffers.phonediary.db.encoded
 import com.jeffers.phonediary.db.notificationKey
 import com.jeffers.phonediary.db.toEvent
 import com.jeffers.phonediary.db.toRow
+import com.jeffers.phonediary.security.Sha256
 import java.time.Instant
 import java.util.UUID
 
@@ -76,7 +78,7 @@ class EventStore private constructor(
                 // carries are the same number — a batch that had to renumber would prove
                 // nothing about the order the phone recorded things in.
                 val stamped = stamp(event).copy(localSeq = allocateLocalSeq(db))
-                db.events().insert(stamped.toRow())
+                DiaryWrites.append(db, stamped.toRow())
                 makeRoom(db)
             }
         }
@@ -122,7 +124,6 @@ class EventStore private constructor(
                 val db = requireDatabase()
                 var wrote = false
                 db.runInTransaction {
-                    val events = db.events()
                     val threads = db.threads()
                     val rows = threads.rowsForKey(notificationKey)
                     val stamped = stamp(event)
@@ -136,11 +137,17 @@ class EventStore private constructor(
                         ThreadAppend.Action.UNCHANGED -> Unit
                         ThreadAppend.Action.REPLACE_OLDEST -> {
                             val existing = rows.first()
-                            events.replace(existing.seq, stamped.eventType, stamped.contentHash(), stamped.encoded)
+                            DiaryWrites.replaceContent(
+                                db,
+                                existing.seq,
+                                stamped.eventType,
+                                stamped.contentHash(),
+                                stamped.encoded,
+                            )
                             wrote = true
                         }
                         ThreadAppend.Action.APPEND -> {
-                            events.insert(stamped.copy(localSeq = allocateLocalSeq(db)).toRow())
+                            DiaryWrites.append(db, stamped.copy(localSeq = allocateLocalSeq(db)).toRow())
                             if (plan.evict > 0) threads.deleteOldestForKey(notificationKey, plan.evict)
                             makeRoom(db)
                             wrote = true
@@ -253,7 +260,7 @@ class EventStore private constructor(
                     ),
                 localSeq = localSeq,
             )
-        db.events().insert(summary.toRow())
+        DiaryWrites.append(db, summary.toRow())
         Log.w(TAG, "queue overflow: $evicted events evicted, $kept kept")
     }
 
@@ -309,6 +316,7 @@ class EventStore private constructor(
                                 quarantinedAt = quarantinedAt,
                                 security = if (event.eventType in QueueQuarantine.PROTECTED_TYPES) 1 else 0,
                                 payload = event.encoded,
+                                payloadSha256 = Sha256.hex(event.encoded),
                             ),
                         )
                     }
@@ -452,7 +460,7 @@ class EventStore private constructor(
                     ),
                 localSeq = localSeq,
             )
-        db.events().insert(summary.toRow())
+        DiaryWrites.append(db, summary.toRow())
         Log.w(TAG, "queue quarantine: ${letters.size} event(s) set aside, $kept kept")
     }
 

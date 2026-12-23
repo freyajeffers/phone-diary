@@ -42,6 +42,9 @@ object PinnedSigningKeys {
     /** The ids this build pinned, for diagnostics that never print key material. */
     fun keyIds(): Set<String> = keys.keys.toSet()
 
+    /** The pins as a map, for a verifier that has to try each id. Ids to PEMs. */
+    fun all(): Map<String, String> = keys
+
     /**
      * Installs the pins. Called once at process start; a second call replaces the first
      * rather than adding to it, so a test can clear the pins with an empty map.
