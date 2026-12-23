@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rKcGlcMyZEyIxcmbqz+gYNp6Pc4VrhiOYW0eVw7uV4I='; style-src 'sha256-/0XqwUusHZMBricGO7YDMs+K77Cv6PuIoJdtjhHvNeg='; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-YehXvDL8nbDuAG5a7WCK9pjoqhwofIxpCK4uaVjZE04='; style-src 'sha256-/0XqwUusHZMBricGO7YDMs+K77Cv6PuIoJdtjhHvNeg='; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
 <title>Phone Diary — standalone verifier</title>
 <style>
 :root { color-scheme: light dark; }* { box-sizing: border-box; }body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; max-width: 56rem; color: #16171a; background: #fbfaf8; }h1 { font-size: 1.5rem; margin: 0 0 .25rem; }h2 { font-size: 1.15rem; margin: 1.6rem 0 .5rem; }h3 { font-size: 1rem; margin: 1.1rem 0 .3rem; }p { margin: .5rem 0; }.meta { color: #52525b; font-size: .85rem; }.verdict { font-size: 1.15rem; font-weight: 600; margin: 1rem 0; }.verdict:empty { display: none; }.link { border: 1px solid #d9d9d9; border-radius: .5rem; padding: .75rem .9rem; margin: .5rem 0; }.link.ok { border-color: #5c8a6b; }.link.fail { border-color: #a4161a; }.link.warn { border-color: #b7791f; }.badge { font-size: .8rem; font-weight: 600; letter-spacing: .02em; }.ok .badge { color: #0b5f33; }.fail .badge { color: #a4161a; }.warn .badge { color: #8a5a00; }code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }pre { overflow-x: auto; background: #f1efe9; padding: .5rem .6rem; border-radius: .4rem; }.sas-words { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; padding: 0; margin: .5rem 0; }.sas-word { font: 600 .95rem ui-monospace, monospace; padding: .2rem .5rem; border: 1px solid #cfcbc0; border-radius: .35rem; font-variant-numeric: tabular-nums; }#pd-drop { border: 2px dashed #b7b3a9; border-radius: .6rem; padding: 1.5rem 1rem; text-align: center; margin: 1rem 0; background: #f4f1ea; }#pd-drop.over { border-color: #0b5f33; background: #eef5ef; }label.pd-pick { display: inline-block; min-height: 48px; line-height: 48px; padding: 0 1.1rem; border-radius: .4rem; background: #16171a; color: #fbfaf8; font-weight: 600; cursor: pointer; }label.pd-pick:focus-within { outline: 3px solid #0b5f33; outline-offset: 2px; }input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }button { min-height: 44px; padding: 0 1rem; border-radius: .4rem; border: 1px solid #16171a; background: transparent; font: inherit; cursor: pointer; }textarea, input[type=text] { width: 100%; font: .85rem ui-monospace, monospace; padding: .4rem; border: 1px solid #b7b3a9; border-radius: .35rem; background: #fff; color: #16171a; }details { margin: .75rem 0; }summary { cursor: pointer; font-weight: 600; }a { color: #1d4ed8; }@media (prefers-color-scheme: dark) {body { color: #f2efe9; background: #16171a; }.meta { color: #a8a8b3; }.link { border-color: #3a3a42; }pre { background: #1f2024; }.sas-word { border-color: #4a4a55; }#pd-drop { background: #1f2024; border-color: #4a4a55; }label.pd-pick { background: #f2efe9; color: #16171a; }button { border-color: #f2efe9; color: inherit; }textarea, input[type=text] { background: #1f2024; color: #f2efe9; border-color: #4a4a55; }a { color: #93c5fd; }}
@@ -177,22 +177,18 @@ async function verifyBundle(bundle) {
     add(0, "BUNDLE_UNSUPPORTED", "fail", "not a phone-diary verification bundle v1");
     return { findings, facts: null };
   }
-  const audit = asObject(shape.audit);
-  const entries = Array.isArray(audit && audit.entries) ? audit.entries : null;
+  const audit = asObject(shape.audit); const entries = Array.isArray(audit && audit.entries) ? audit.entries : null;
   if (!entries) { add(0, "BUNDLE_MALFORMED", "fail", "the bundle has no audit entries array"); return { findings, facts: null }; }
   const facts = { family: asObject(shape.family) || {}, audit: {}, devices: Array.isArray(shape.devices) ? shape.devices : [], policies: [], witness: {}, release: {}, rekor: [] };
 
   // Link 1 — audit chain
-  const chain = asObject(audit.chain) || { seq: 0, head_hash: GENESIS };
-  const chainSeq = Number(chain.seq);
+  const chain = asObject(audit.chain) || { seq: 0, head_hash: GENESIS }; const chainSeq = Number(chain.seq);
   const head = typeof chain.head_hash === "string" ? chain.head_hash : "";
   if (entries.length === 0) {
     if (chainSeq === 0 && head === GENESIS) add(1, "AUDIT_CHAIN_VERIFIED", "info", "the family chain is empty with a genesis head");
     else add(1, "AUDIT_EMPTY_BUT_HEAD_CLAIMS_ENTRIES", "fail", "the family chain claims " + chainSeq + " entries but the bundle carries none");
   } else {
-    let prev = String(entries[0].prev_hash || "");
-    const firstPrev = prev;
-    let broken = 0;
+    let prev = String(entries[0].prev_hash || ""); const firstPrev = prev; let broken = 0;
     for (const entry of entries) {
       // The row names the formula its hash was written with: version 1 is the historical
       // payload (no actor_type/target_type), version 2 covers them behind a tag.
@@ -217,8 +213,7 @@ async function verifyBundle(bundle) {
   // Link 2 — per-device event chains
   const chains = Array.isArray(shape.device_chains) ? shape.device_chains : [];
   for (const chainRow of chains) {
-    const deviceId = String(chainRow.device_id || "?");
-    const rows = Array.isArray(chainRow.rows) ? chainRow.rows : [];
+    const deviceId = String(chainRow.device_id || "?"); const rows = Array.isArray(chainRow.rows) ? chainRow.rows : [];
     const windowInfo = asObject(chainRow.window) || {};
     if (rows.length === 0) continue;
     if (String(windowInfo.anchor_prev_hash ?? rows[0].prev_hash ?? "") !== rows[0].prev_hash) add(2, "DEVICE_WINDOW_ANCHOR_MISMATCH", "fail", "device " + deviceId + ": the declared window anchor does not match the first row");
@@ -245,11 +240,8 @@ async function verifyBundle(bundle) {
   }
 
   // Link 3 — signed upload batches
-  const proofs = Array.isArray(shape.sync_proofs) ? shape.sync_proofs : [];
-  const proofsById = new Map(proofs.map((p) => [p.id, p]));
-  const devicesById = new Map(facts.devices.map((d) => [d.id, d]));
-  const counts = new Map();
-  const linkedDevices = new Set();
+  const proofs = Array.isArray(shape.sync_proofs) ? shape.sync_proofs : []; const proofsById = new Map(proofs.map((p) => [p.id, p]));
+  const devicesById = new Map(facts.devices.map((d) => [d.id, d])); const counts = new Map(); const linkedDevices = new Set();
   for (const chainRow of chains) {
     for (const row of Array.isArray(chainRow.rows) ? chainRow.rows : []) {
       if (!row.sync_proof_id) continue;
@@ -349,8 +341,7 @@ async function verifyBundle(bundle) {
   add(4, "POLICY_SUMMARY", "info", policies.length + " revisions (" + verifiedPolicies + " server signatures verified; custody " + (enforced ? "enforced" : "not enforced") + ")");
 
   // Link 5 — witness checkpoints
-  const witness = asObject(shape.witness) || {};
-  const checkpoints = Array.isArray(witness.checkpoints) ? witness.checkpoints : [];
+  const witness = asObject(shape.witness) || {}; const checkpoints = Array.isArray(witness.checkpoints) ? witness.checkpoints : [];
   if (checkpoints.length === 0) add(5, "WITNESS_ABSENT", "warn", "the bundle carries no witness checkpoints");
   else {
     let prevCheckpoint = String(checkpoints[0].previous_sha256 || "");
@@ -374,13 +365,9 @@ async function verifyBundle(bundle) {
     const index = asObject(anchor)?.log_index;
     if (index !== undefined && index !== null && /^\d+$/.test(String(index))) facts.rekor.push({ seq: anchor.checkpoint_seq ?? null, index: String(index) });
   }
-
   // Link 6 — running-vs-pinned APK digest parity
-  const release = asObject(shape.release) || {};
-  const releaseDevices = Array.isArray(release.devices) ? release.devices : [];
-  const releaseFacts = [];
-  if (releaseDevices.length === 0) add(6, "RELEASE_UNREPORTED", "warn", "the bundle carries no running-APK digest or pinned release gate");
-  let releaseVerified = 0;
+  const release = asObject(shape.release) || {}; const releaseDevices = Array.isArray(release.devices) ? release.devices : []; const releaseFacts = [];
+  if (releaseDevices.length === 0) add(6, "RELEASE_UNREPORTED", "warn", "the bundle carries no running-APK digest or pinned release gate"); let releaseVerified = 0;
   for (const entry of releaseDevices) {
     const deviceId = String(entry.device_id || "?");
     const running = typeof entry.apk_sha256 === "string" ? entry.apk_sha256.toLowerCase() : "";
@@ -393,15 +380,29 @@ async function verifyBundle(bundle) {
   if (releaseDevices.length > 0) add(6, "RELEASE_SUMMARY", "info", releaseDevices.length + " device(s): " + releaseVerified + " matched a pinned release hash");
   facts.release = { devices: releaseFacts };
 
+  // Link 7 — merged phone entities: a merge record's digest over its own numbers, and the
+  // absorbed row a tombstone that names its survivor.
+  const mergeAliases = asObject(shape.merge_device_aliases) || {};
+  for (const record of Array.isArray(shape.merge_records) ? shape.merge_records : []) {
+    if (!asObject(record)) { add(7, "MERGE_RECORD_UNREADABLE", "fail", "a merge record is not an object"); continue; }
+    const mergeIds = (Array.isArray(record.duplicate_event_ids) ? record.duplicate_event_ids : []).map(String).sort().join(",");
+    const mergeText = "pd_merge_record_v1|" + [record.survivor_device_id, record.absorbed_device_id, Number(record.seq_offset || 0), Number(record.absorbed_events || 0), Number(record.duplicate_events || 0), Number(record.checkpoint_seq || 0)].join("|") + "|" + mergeIds;
+    if (record.record_sha256 !== await sha256Hex(mergeText)) { add(7, "MERGE_RECORD_TAMPERED", "fail", "merge " + record.id + ": record_sha256 does not recompute from its numbers"); continue; }
+    const survivorKey = String(mergeAliases[String(record.survivor_device_id)] ?? record.survivor_device_id);
+    const absorbedKey = String(mergeAliases[String(record.absorbed_device_id)] ?? record.absorbed_device_id);
+    const survivor = devicesById.get(survivorKey); const absorbed = devicesById.get(absorbedKey);
+    if (!survivor || !absorbed) { add(7, "MERGE_DEVICE_UNKNOWN", "fail", "merge " + record.id + ": names a device the bundle does not list"); continue; }
+    if (absorbed.tombstone_kind !== "merged" || String(absorbed.merged_into_device_id) !== survivorKey) { add(7, "MERGE_ALIAS_DANGLING", "fail", "merge " + record.id + ": the absorbed device is not a merged tombstone of its survivor"); continue; }
+    if (Number(record.duplicate_events || 0) !== (Array.isArray(record.duplicate_event_ids) ? record.duplicate_event_ids.length : 0)) add(7, "MERGE_DUPLICATE_COUNT", "fail", "merge " + record.id + ": duplicate_events disagrees with the ids it lists");
+  }
+
   return { findings, facts };
 }
 
 function render(outcome) {
   const linksEl = byId("pd-links"); const factsEl = byId("pd-facts"); const verdictEl = byId("pd-verdict");
   linksEl.replaceChildren(); factsEl.replaceChildren(); verdictEl.textContent = ""; verdictEl.className = "verdict";
-  const findings = outcome.findings;
-  const fails = findings.filter((f) => f.severity === "fail");
-  const warns = findings.filter((f) => f.severity === "warn");
+  const findings = outcome.findings; const fails = findings.filter((f) => f.severity === "fail"); const warns = findings.filter((f) => f.severity === "warn");
   if (!outcome.facts) {
     verdictEl.textContent = "Could not read this bundle";
     verdictEl.classList.add("fail");
@@ -412,24 +413,23 @@ function render(outcome) {
     verdictEl.textContent = "Not verified — " + fails.length + " problem(s) found";
     verdictEl.classList.add("fail");
   }
-  const names = ["Bundle", "Audit chain", "Device event chains", "Signed upload batches", "Signed policies", "Witness checkpoints", "APK hash parity"];
-  for (let link = 0; link <= 6; link += 1) {
+  const names = ["Bundle", "Audit chain", "Device event chains", "Signed upload batches", "Signed policies", "Witness checkpoints", "APK hash parity", "Merged phone entities"];
+  for (let link = 0; link <= 7; link += 1) {
     const own = findings.filter((f) => f.link === link);
     if (own.length === 0) continue;
-    const fail = own.some((f) => f.severity === "fail");
-    const warn = own.some((f) => f.severity === "warn");
+    const fail = own.some((f) => f.severity === "fail"); const warn = own.some((f) => f.severity === "warn");
     const box = make("section", undefined, "link " + (fail ? "fail" : warn ? "warn" : "ok"));
     box.appendChild(make("h2", (link === 0 ? "Bundle" : "Link " + link) + " — " + names[link]));
     box.appendChild(make("p", fail ? "FAILED" : warn ? "CHECKED WITH NOTES" : "VERIFIED", "badge"));
     for (const finding of own) box.appendChild(make("p", finding.code + ": " + finding.message, "meta"));
     linksEl.appendChild(box);
   }
-  if (!outcome.facts) return;
-  const facts = outcome.facts;
+  if (!outcome.facts) return; const facts = outcome.facts;
   factsEl.appendChild(make("h2", "What the bundle says"));
   const list = make("ul");
   if (facts.audit.entries !== undefined) list.appendChild(make("li", "Family: " + String(facts.family.name || "(unnamed)") + " · audit head " + String(facts.audit.head || "") + " (seq " + facts.audit.seq + ", " + facts.audit.entries + " entries)"));
-  for (const device of facts.devices) list.appendChild(make("li", "Device " + String(device.nickname || device.id) + " · key fingerprint " + String(device.key_fingerprint || "unknown") + " · attestation " + String(device.attestation_level || "unknown")));
+  // A merged row is a tombstone, not a phone: say so, and name where it went.
+  for (const device of facts.devices) list.appendChild(make("li", "Device " + String(device.nickname || device.id) + " · key fingerprint " + String(device.key_fingerprint || "unknown") + " · attestation " + String(device.attestation_level || "unknown") + (device.tombstone_kind ? " · " + String(device.tombstone_kind) + " tombstone" + (device.merged_into_device_id ? ", merged into " + String(device.merged_into_device_id) : "") : "")));
   factsEl.appendChild(list);
   if (facts.witness.checkpoints) {
     factsEl.appendChild(make("h2", "Witness"));
