@@ -205,10 +205,12 @@ class PdErrorDialogTest {
 
     @Test
     fun `the device settings screen surfaces its failures through the same dialog`() {
-        val paired = codeOnly(mainSource("java/com/jeffers/phonediary/screens/DeviceNameCard.kt"))
+        // The rename card lives in its own file since the paired home was split into tabs;
+        // the rule is about the card, not about which file it happens to be in.
+        val rename = codeOnly(mainSource("java/com/jeffers/phonediary/screens/DeviceNameCard.kt"))
         val sync = codeOnly(mainSource("java/com/jeffers/phonediary/screens/SyncNowSection.kt"))
 
-        assertTrue("a failed rename is blocking", paired.contains("PdErrorDialog("))
+        assertTrue("a failed rename is blocking", rename.contains("PdErrorDialog("))
         assertTrue("a refused check-in is blocking", sync.contains("PdErrorDialog("))
     }
 

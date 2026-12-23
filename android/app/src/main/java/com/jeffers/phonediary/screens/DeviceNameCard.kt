@@ -49,10 +49,10 @@ internal fun DeviceNameCard(enrollment: Enrollment) {
     var saving by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var saveState by remember { mutableStateOf("") }
-    // The failure, as the dialog the rule asks for: a save that did not happen is a blocking
-    // failure, while the field's own empty state is the inline case. Held separately from
-    // [saveState] so the callout can keep saying what happened while the dialog is up, and
-    // so dismissing the dialog leaves the card readable rather than blank.
+    // The failure, as the dialog docs/18-error-surfacing.md asks for: a save that did not
+    // happen is a blocking failure, while the field's own empty state is the inline case.
+    // Held separately from [saveState] so the callout can keep saying what happened while
+    // the dialog is up, and so dismissing it leaves the card readable rather than blank.
     var saveFailed by remember { mutableStateOf<String?>(null) }
 
     PdCard(title = "What this phone is called") {
@@ -94,12 +94,12 @@ internal fun DeviceNameCard(enrollment: Enrollment) {
                             }
                         }
                     saved = outcome.isSuccess
+                    saveFailed = outcome.exceptionOrNull()?.let { ErrorText.forRename(it) }
                     saveState =
                         outcome.fold(
                             onSuccess = { "Saved." },
                             onFailure = { ErrorText.forRename(it) },
                         )
-                    saveFailed = outcome.exceptionOrNull()?.let { ErrorText.forRename(it) }
                     saving = false
                 }
             },
