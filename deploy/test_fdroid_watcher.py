@@ -819,9 +819,18 @@ class ChangelogSummaryTest(unittest.TestCase):
         self.assertEqual(seen["body"]["model"], "m1")
         self.assertIn("long text", seen["body"]["prompt"])
 
-    def test_a_dead_summarizer_returns_none(self) -> None:
-        with mock.patch.object(watcher.urllib.request, "urlopen", side_effect=OSError("refused")):
+    def test_a_dead_summarizer_falls_through_to_hermes_then_gives_up(self) -> None:
+        # The local model is preferred, but a dead one must not be the end: the
+        # one-shot Hermes call is tried, and only when both fail does it return None.
+        with mock.patch.object(watcher.urllib.request, "urlopen", side_effect=OSError("refused")), \
+             mock.patch.object(watcher, "ask_hermes", return_value=None) as hermes:
             self.assertIsNone(watcher.summarize_notes("text"))
+        hermes.assert_called_once_with("text")
+
+    def test_the_hermes_answer_is_used_when_the_local_model_is_dead(self) -> None:
+        with mock.patch.object(watcher.urllib.request, "urlopen", side_effect=OSError("refused")), \
+             mock.patch.object(watcher, "ask_hermes", return_value="Hermes said this."):
+            self.assertEqual(watcher.summarize_notes("text"), "Hermes said this.")
 
 
 if __name__ == "__main__":
