@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.38.1] — 2026-12-23
+
 ### The phone's diary opens again: a PRAGMA that returns no row aborted every open
 - `DiaryDatabase`'s SQLCipher `postKey` hook ran `PRAGMA temp_store = MEMORY` through `executeForLong`, which throws `SQLiteDoneException` when the statement returns no row. The hook runs before the first page of every open, so the encrypted database could not be opened at all in 0.38.0, on a fresh install as well as an upgrade: no diary read, no policy accepted, no receipt written. It now uses `execute`, the call `cipher_memory_security` already uses, and the redundant WAL checkpoint (which also returns a row and belonged to the wipe, not to `postKey`) is gone.
 - `EncryptedDatabaseOnDeviceTest` could not run: a backticked test name containing `(` and `)` cannot be represented in dex, so the instrumentation APK never built. Its per-test cleanup also left the wrapped key behind when it removed the database, which made the next test fail closed on purpose-built state. Both fixed, and the suite now passes on a handset.
