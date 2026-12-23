@@ -5,6 +5,7 @@ import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.pairedHomeSource
 import com.jeffers.phonediary.screens.BackupNotice
 import com.jeffers.phonediary.screens.liveRegionFor
 import com.jeffers.phonediary.screens.restoreCodeHint
@@ -31,7 +32,7 @@ import org.junit.Test
 class BackupAccessibilityTest {
     private fun mainActivity(): String = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
 
-    private fun pairedScreen(): String = mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt")
+    private fun pairedScreen(): String = pairedHomeSource()
 
     private fun transferFlow(): String = mainSource("java/com/jeffers/phonediary/screens/TransferBackupFlow.kt")
 
@@ -152,7 +153,7 @@ class BackupAccessibilityTest {
     fun `the child's copy is a live region on the same floor`() {
         // The export is the sixth card of the child home — "Your copy of this diary" — and the
         // recovery controls belong to the screen that draws all six.
-        val copy = functionBody(pairedScreen(), "private fun DiaryCopyCard(")
+        val copy = functionBody(pairedScreen(), "fun DiaryCopyCard(")
 
         assertTrue(copy.contains("BackupNoticeLine(notice = exportNotice)"))
         assertTrue("reading a whole diary takes long enough to say so", copy.contains("BackupNotice.working("))
@@ -164,8 +165,9 @@ class BackupAccessibilityTest {
         // The two recovery controls on the screen: pairing again, which is the way out of a
         // phone whose setup lapsed, as a primary action and behind its own confirmation. Both
         // are drawn only when the caller offered a callback, because a managed phone may not
-        // re-pair itself (R9-AN-01).
-        val screen = functionBody(pairedScreen(), "fun PairedScreen(")
+        // re-pair itself (R9-AN-01). They live on the Settings page now, so the whole home is
+        // read rather than the file the single screen used to be.
+        val screen = pairedScreen()
         assertTrue(
             "the primary re-pair button must open the confirmation, never re-pair directly",
             screen.contains("PrimaryAction(label = \"Pair this phone again\", onClick = { confirmingState.show() })"),

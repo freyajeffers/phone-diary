@@ -380,7 +380,7 @@ class PhoneDiaryComponentsTest {
 
     @Test
     fun `the paired screen says its state in one banner and its consequence in one button`() {
-        val paired = screen("screens/PairedScreen.kt")
+        val paired = screen("screens/PairedHomeTab.kt")
         assertTrue(paired.contains("PdStatusBanner("))
         // The export/clear control moved with the flow into its own file in W02-26; the
         // destructive confirm is still the kit's danger button and still says what it does.
