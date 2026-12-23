@@ -92,9 +92,17 @@ class OnboardingAccessibilityTest {
             "a bullet glyph belongs in BulletLine, where it is hidden from TalkBack",
             screen.contains("\"•"),
         )
+        // The pairing controls moved to PairingActions.kt (the screen's function budget);
+        // their floor and semantics are pinned where they now live, and this keeps the
+        // screen itself from re-growing a second copy.
+        val actions = functionBody(mainSource("java/com/jeffers/phonediary/screens/PairingActions.kt"), "internal fun PairingActions(")
         assertTrue(
             "the screen's primary action is the kit's button, which carries the floor",
-            screen.contains("PdPrimaryButton("),
+            actions.contains("PdPrimaryButton("),
+        )
+        assertTrue(
+            "and the cancel is the kit's outlined button, which carries it too",
+            actions.contains("PdSecondaryButton("),
         )
         assertTrue(
             "the quiet action should carry the touch floor too",
@@ -120,17 +128,17 @@ class OnboardingAccessibilityTest {
 
     @Test
     fun `pairing says it is working in the button rather than beside it`() {
-        val screen = functionBody(mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt"), "fun OnboardingScreen(")
+        val actions = functionBody(mainSource("java/com/jeffers/phonediary/screens/PairingActions.kt"), "internal fun PairingActions(")
 
         // The kit's button owns the busy state: one control that disables itself and draws
         // its own spinner, instead of a button plus a second spinner the eye has to pair up.
         assertTrue(
             "the pairing button must say it is working through the kit's loading state",
-            screen.contains("loading = state is PairState.Working"),
+            actions.contains("loading = state is PairState.Working"),
         )
         assertFalse(
             "a spinner beside the button is a second way of saying the same thing",
-            screen.contains("CircularProgressIndicator("),
+            actions.contains("CircularProgressIndicator("),
         )
     }
 

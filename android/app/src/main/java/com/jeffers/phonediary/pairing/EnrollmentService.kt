@@ -8,6 +8,8 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.InstallId
+import com.jeffers.phonediary.data.PairingAttempt
+import com.jeffers.phonediary.data.PairingCancelled
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.RePair
@@ -229,6 +231,11 @@ object EnrollmentService {
      * when the household did not change: the server may reuse this device row under a
      * different family, and then the previous family's queue, policy and custody state
      * are cleared exactly as [pair] does ([shouldClearFamilyStores]).
+     *
+     * Cancellation is the [attempt] latch, checked between the network steps and refused
+     * once the code is about to be spent ([RePair.run]). A cancelled attempt throws
+     * [PairingCancelled] and writes nothing -- neither `device.json` nor a family store --
+     * because the cleanup below only runs after the server confirmed the binding.
      */
     fun rePair(
         context: Context,
@@ -236,6 +243,7 @@ object EnrollmentService {
         nickname: String,
         supabaseUrl: String = BuildConfig.SUPABASE_URL,
         session: Session? = null,
+        attempt: PairingAttempt = PairingAttempt(),
     ): Result<Enrollment> =
         runCatching {
             val previous =
@@ -244,6 +252,9 @@ object EnrollmentService {
             val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
             val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
             signedIn.unusableException()?.let { throw it }
+            // Network step one is behind us; a cancel from here stops before the code is
+            // spent or the hardware key is touched.
+            attempt.checkActive()
 
             val hardware =
                 HardwareDeviceKeys.ensure(
@@ -261,6 +272,7 @@ object EnrollmentService {
                     deviceId = previous.deviceId,
                     familyId = previous.familyId,
                 )
+            val store = DeviceStore(context)
             val exchange =
                 RePairExchange(
                     verify = { installId, deviceId, familyId ->
@@ -285,42 +297,45 @@ object EnrollmentService {
                                 ),
                         )
                     },
+                    // The save is the committed region's last step: RePair.run refuses a
+                    // cancel once the code has been spent, so this always runs on the
+                    // success path.
+                    save = { enrollment ->
+                        val toStore =
+                            enrollment.copy(
+                                hardwareKeyAlias = hardware.alias,
+                                accessToken = signedIn.accessToken,
+                                refreshToken = signedIn.refreshToken,
+                                expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
+                            )
+                        // The server may reuse this device row while moving it to the family
+                        // named by the code, so the same device id does not guarantee the same
+                        // household: run the transfer cleanup whenever the family changed.
+                        val previousStored = store.load()
+                        if (previousStored != null && shouldClearFamilyStores(previousStored, toStore)) {
+                            check(markPendingFamilyClear(context)) { "could not record pending family cleanup" }
+                            check(PushEndpointCleanup.prepareForIdentityClear(context, previousStored)) {
+                                "could not persist cleanup for the previous push identity"
+                            }
+                            clearPreviousFamilyStores(context)
+                            clearPendingFamilyClear(context)
+                        }
+                        // Authoritative save: the binding the server just made must replace a
+                        // generation a background sync may have written while this was in
+                        // flight, and a stale-generation no-op must not read as success.
+                        store.replaceEnrollmentAuthoritatively(toStore)
+                        UnifiedPushRegistrar.registerIfAvailable(context)
+                        toStore
+                    },
                 )
-            when (val outcome = RePair.run(previous, request, exchange).getOrThrow()) {
+            when (val outcome = RePair.run(previous, request, exchange, attempt).getOrThrow()) {
                 is RePairOutcome.Refused -> {
                     // Recorded so the home screen keeps saying why, then surfaced as the
                     // failure the setup screen shows: nothing was paired and no code spent.
                     DeviceStore(context).markSyncProblem(outcome.problem)
                     throw RefusedRePair(outcome.sentence, verified = outcome.verified)
                 }
-                is RePairOutcome.Reconnected -> {
-                    val enrollment =
-                        outcome.enrollment.copy(
-                            hardwareKeyAlias = hardware.alias,
-                            accessToken = signedIn.accessToken,
-                            refreshToken = signedIn.refreshToken,
-                            expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
-                        )
-                    // The server may reuse this device row while moving it to the family
-                    // named by the code, so the same device id does not guarantee the same
-                    // household: run the transfer cleanup whenever the family changed.
-                    val store = DeviceStore(context)
-                    val previousStored = store.load()
-                    if (previousStored != null && shouldClearFamilyStores(previousStored, enrollment)) {
-                        check(markPendingFamilyClear(context)) { "could not record pending family cleanup" }
-                        check(PushEndpointCleanup.prepareForIdentityClear(context, previousStored)) {
-                            "could not persist cleanup for the previous push identity"
-                        }
-                        clearPreviousFamilyStores(context)
-                        clearPendingFamilyClear(context)
-                    }
-                    // Authoritative save: the binding the server just made must replace a
-                    // generation a background sync may have written while this was in
-                    // flight, and a stale-generation no-op must not read as success.
-                    store.replaceEnrollmentAuthoritatively(enrollment)
-                    UnifiedPushRegistrar.registerIfAvailable(context)
-                    enrollment
-                }
+                is RePairOutcome.Reconnected -> outcome.enrollment
             }
         }
 
