@@ -78,9 +78,10 @@ class PairedTabsContractTest {
     }
 
     @Test
-    fun `the diary page draws the receipt and the copy card`() {
+    fun `the diary page draws the receipt, the audit and the copy card`() {
         val diary = sourceOf("screens/PairedDiaryTab.kt")
         assertTrue(diary.contains("ChildReceipt("))
+        assertTrue("the row-by-row audit is on the page the user asked for it", diary.contains("DiaryAuditCard("))
         assertTrue(diary.contains("DiaryCopyCard("))
         val page = functionBody(sourceOf("screens/PairedTabs.kt"), "fun PairedTabPage(")
         assertTrue("each page scrolls on its own, under a strip that stays put", page.contains("verticalScroll("))
