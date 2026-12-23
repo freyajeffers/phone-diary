@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.pairedHomeSource
 import com.jeffers.phonediary.screens.BackupNotice
 import com.jeffers.phonediary.screens.importEnabled
 import com.jeffers.phonediary.screens.importNotice
@@ -103,7 +104,7 @@ class TransferBackupFlowTest {
 
     @Test
     fun `the child export asks for an explicit window and labels the file with the returned one`() {
-        val paired = mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt")
+        val paired = pairedHomeSource()
 
         assertTrue("the export passes an explicit start", paired.contains("from = DiaryExport.ALL_DIARY_START"))
         assertTrue("the export passes the explicit ceiling", paired.contains("limit = DiaryExport.MAX_LIMIT"))

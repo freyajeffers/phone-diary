@@ -49,6 +49,35 @@ internal fun mainSource(relativePath: String): String = mainSourceFile(relativeP
 /** [mainSource] under its older name, kept because most call sites already say this. */
 internal fun mainSourceInAnyModule(relativePath: String): String = mainSource(relativePath)
 
+/**
+ * Every file the paired home is drawn from, after the tab split.
+ *
+ * The home used to be one 909-line file, and a contract test that named it stopped seeing
+ * the screen the moment a page moved out. Naming the set once keeps those tests about what
+ * the home draws rather than about which file it happens to be in. The list is explicit
+ * rather than a directory walk so that a file added to the split is a decision, and
+ * `PairedTabsContractTest` is what fails when a page is missing from it.
+ */
+private val pairedHomeFiles =
+    listOf(
+        "PairedTabs.kt",
+        "PairedScreen.kt",
+        "PairedHomeTab.kt",
+        "PairedDiaryTab.kt",
+        "PairedRecordedTab.kt",
+        "PairedSettingsTab.kt",
+        "PairedAboutTab.kt",
+        "ChildReceipt.kt",
+        "DeviceNameCard.kt",
+        "DiaryCopyCard.kt",
+    )
+
+/** The paired home's whole source, as one string. */
+internal fun pairedHomeSource(): String =
+    pairedHomeFiles.joinToString("\n") { name ->
+        mainSource("java/com/jeffers/phonediary/screens/$name")
+    }
+
 /** Every main Kotlin file in the app, across every module. */
 internal fun allMainSources(): List<File> =
     mainSourceModules

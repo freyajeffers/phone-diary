@@ -4,13 +4,14 @@ import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.db.StorageState
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.pairedHomeSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Contract for the child-facing explanation when encrypted local storage is unavailable. */
 class StorageHealthCardTest {
-    private val pairedSource = codeOnly(mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt"))
+    private val pairedSource = codeOnly(pairedHomeSource())
     private val cardSource = codeOnly(mainSource("java/com/jeffers/phonediary/screens/StorageHealthCard.kt"))
     private val mainScreenSource = codeOnly(mainSource("java/com/jeffers/phonediary/screens/MainScreen.kt"))
 

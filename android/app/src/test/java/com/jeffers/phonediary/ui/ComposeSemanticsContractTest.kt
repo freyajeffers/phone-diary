@@ -5,6 +5,7 @@ import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.mainSourceFile
+import com.jeffers.phonediary.screens.PairedTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -281,46 +282,78 @@ class ComposeSemanticsContractTest {
     // -----------------------------------------------------------------------
 
     @Test
-    fun `the child home is six cards, in the order a child reads them`() {
-        val screen = functionBody(sourceOf("screens/PairedScreen.kt"), "fun PairedScreen(")
+    fun `the child home draws every card on exactly one page`() {
+        // The home is five pages now, so "the order a child reads them" is two contracts: the
+        // order of the pages, and each card drawn once. The cards are named as the page files
+        // draw them; a card that moved to two pages would be a duplicate, and one that moved
+        // to none is the failure the old single-file test existed to catch.
+        val files =
+            listOf(
+                "PairedHomeTab.kt",
+                "PairedDiaryTab.kt",
+                "PairedRecordedTab.kt",
+                "PairedSettingsTab.kt",
+                "PairedAboutTab.kt",
+            )
         val cards =
             listOf(
-                // 1. What state this phone is in.
+                // Home: what state this phone is in, what is left, whether a limit stops it.
                 "PdStatusBanner(",
-                // 2. What is left today.
                 "LimitsSection(",
-                // 3. Whether a limit can stop anything yet.
                 "GuardSection(",
-                // 4. What has been recorded.
+                "SyncNowSection(",
+                "PairedNoticeCards(",
+                // Diary: what has been recorded, and the child's copy of it.
                 "ChildReceipt(",
-                // 5. What this phone is called.
-                "DeviceNameCard(",
-                // 6. What is recorded, and the child's own copy of it.
                 "DiaryCopyCard(",
+                // Recorded: what the phone can prove about it.
+                "ProofAndPrivacyCard(",
+                // Settings: the name, the transfer flow, the sneakernet, management, consent.
+                "DeviceNameCard(",
+                "BackupSection(",
+                "SneakernetSection(",
+                "DeviceOwnerStatusScreen(",
+                "UserSpaceAdminSection(",
+                "ConsentAccessSection(",
+                // About: the attribution.
+                "LicenceCard(",
             )
-        val positions = cards.map { card -> screen.indexOf(card) }
+        val sources = files.associateWith { file -> sourceOf("screens/$file") }
+        cards.forEach { card ->
+            val holders = sources.filterValues { source -> source.contains(card) }.keys
+            assertEquals("$card must be drawn on exactly one page", 1, holders.size)
+        }
+
+        // And the pages are reachable in one order, with Diary among them.
+        val strip = functionBody(sourceOf("screens/PairedScreen.kt"), "fun PairedScreen(")
+        val order =
+            listOf(
+                "PairedTab.Home ->",
+                "PairedTab.Diary ->",
+                "PairedTab.Recorded ->",
+                "PairedTab.Settings ->",
+                "PairedTab.About ->",
+            )
+        val positions = order.map { page -> strip.indexOf(page) }
         assertTrue(
-            "the paired screen does not draw ${cards.filterIndexed { index, _ -> positions[index] < 0 }}",
+            "the paired screen does not draw ${order.filterIndexed { index, _ -> positions[index] < 0 }}",
             positions.none { it < 0 },
         )
-        assertEquals(
-            "the six cards are drawn in the order a child reads them, not the order they were built in",
-            positions.sorted(),
-            positions,
-        )
+        assertEquals("the pages are drawn in the order the strip lists them", positions.sorted(), positions)
     }
 
     @Test
     fun `every card on the child home is the kit's card`() {
         val main = sourceOf("screens/PairedScreen.kt")
         listOf(
-            "private fun ChildReceipt(" to "the receipt",
-            "private fun DeviceNameCard(" to "the name",
-            "private fun DiaryCopyCard(" to "the copy",
-        ).forEach { (signature, what) ->
+            "screens/ChildReceipt.kt" to "fun ChildReceipt(",
+            "screens/DeviceNameCard.kt" to "fun DeviceNameCard(",
+            "screens/DiaryCopyCard.kt" to "fun DiaryCopyCard(",
+        ).forEach { (file, signature) ->
+            val what = signature.removePrefix("fun ").removeSuffix("(")
             assertTrue(
                 "$what is a card with its own heading rather than a heading in a column",
-                functionBody(main, signature).contains("PdCard(title = "),
+                functionBody(sourceOf(file), signature).contains("PdCard(title = "),
             )
         }
         assertTrue(
@@ -329,7 +362,31 @@ class ComposeSemanticsContractTest {
         )
         assertTrue(
             "the status header is the kit's banner",
-            functionBody(main, "fun PairedScreen(").contains("PdStatusBanner("),
+            functionBody(sourceOf("screens/PairedHomeTab.kt"), "fun PairedHomeTab(").contains("PdStatusBanner("),
+        )
+        // The host itself draws no card: it is the strip and one page at a time.
+        val host = functionBody(main, "fun PairedScreen(")
+        assertFalse("the tab host draws a card of its own", host.contains("PdCard("))
+        assertTrue("the host draws the strip", host.contains("PairedTabStrip("))
+    }
+
+    @Test
+    fun `the tab strip is a selectable group of tabs that wraps and keeps the floor`() {
+        val strip = functionBody(sourceOf("screens/PairedTabs.kt"), "fun PairedTabStrip(")
+        assertTrue("TalkBack has to hear a tab list, not five texts", strip.contains("selectableGroup()"))
+        assertTrue("a tab is selectable with the Tab role", strip.contains("role = Role.Tab"))
+        assertTrue("and says whether it is the selected one", strip.contains("selected = isSelected"))
+        assertTrue("a finger presses a tab, so it carries the 48dp floor", strip.contains("minimumTouchTarget()"))
+        assertTrue("at 200% type a row clips; a flow row wraps", strip.contains("FlowRow("))
+        assertFalse("no fixed-width row of tabs", strip.contains("TabRow("))
+        assertTrue(
+            "selected is said by more than colour",
+            strip.contains("FontWeight.SemiBold") && strip.contains("TextDecoration.Underline"),
+        )
+        assertEquals(
+            "the tab set is the five pages, and Diary is one of them",
+            listOf("Home", "Diary", "Recorded", "Settings", "About"),
+            PairedTab.entries.map { it.label },
         )
     }
 
@@ -359,7 +416,7 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the receipt collapses and says which way it is`() {
-        val receipt = functionBody(sourceOf("screens/PairedScreen.kt"), "private fun ChildReceipt(")
+        val receipt = functionBody(sourceOf("screens/ChildReceipt.kt"), "fun ChildReceipt(")
         assertTrue("one control, and it is a kit control", receipt.contains("PdSecondaryButton("))
         assertTrue(
             "a screen reader hears the state rather than having to try the control",

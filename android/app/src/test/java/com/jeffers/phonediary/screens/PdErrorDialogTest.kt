@@ -205,7 +205,7 @@ class PdErrorDialogTest {
 
     @Test
     fun `the device settings screen surfaces its failures through the same dialog`() {
-        val paired = codeOnly(mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt"))
+        val paired = codeOnly(mainSource("java/com/jeffers/phonediary/screens/DeviceNameCard.kt"))
         val sync = codeOnly(mainSource("java/com/jeffers/phonediary/screens/SyncNowSection.kt"))
 
         assertTrue("a failed rename is blocking", paired.contains("PdErrorDialog("))
@@ -234,7 +234,7 @@ class PdErrorDialogTest {
         val screens =
             listOf(
                 "java/com/jeffers/phonediary/screens/OnboardingScreen.kt",
-                "java/com/jeffers/phonediary/screens/PairedScreen.kt",
+                "java/com/jeffers/phonediary/screens/DeviceNameCard.kt",
                 "java/com/jeffers/phonediary/screens/SyncNowSection.kt",
             )
         screens.forEach { path ->

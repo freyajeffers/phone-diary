@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.screens
 
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.pairedHomeSource
 import com.jeffers.phonediary.ui.PhoneDiaryPalette
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,7 +10,7 @@ import org.junit.Test
 class ScreenPreviewAccessibilityContractTest {
     private val canvas = mainSource("java/com/jeffers/phonediary/screens/ScreenPreviewCanvas.kt")
     private val model = mainSource("java/com/jeffers/phonediary/screens/ScreenPreviewModel.kt")
-    private val screen = mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt")
+    private val screen = pairedHomeSource()
     private val accessibility = mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibility.kt")
 
     @Test

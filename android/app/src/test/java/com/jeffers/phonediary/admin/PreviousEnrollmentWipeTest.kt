@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.admin
 
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.pairedHomeSource
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,7 +57,9 @@ class PreviousEnrollmentWipeTest {
     /** The screen draws the action from the callback, so a null callback is the absence itself. */
     @Test
     fun `the screen only draws the action the caller offered`() {
-        val screen = mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt")
+        // The action moved to the Settings page in the tab split; the rule is about the
+        // screen, so the whole home is read rather than the file it used to be in.
+        val screen = pairedHomeSource()
 
         assertTrue(screen.contains("onPairAgain: (() -> Unit)? = null"))
         assertTrue(screen.contains("if (blocking && rePair != null)"))

@@ -2,6 +2,7 @@ package com.jeffers.phonediary.screens
 
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.pairedHomeSource
 import com.jeffers.phonediary.stringResources
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,9 +59,11 @@ class LicenceAttributionTest {
 
     @Test
     fun `the child's home screen offers the licences`() {
-        val paired = codeOnly(mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt"))
+        // About is one page of the tabbed home; the attribution is offered on the home
+        // wherever the card is drawn, so the whole split is read.
+        val paired = codeOnly(pairedHomeSource())
         assertTrue(
-            "PairedScreen does not draw LicenceCard(), so the attribution is packaged and unreachable",
+            "the paired home does not draw LicenceCard(), so the attribution is packaged and unreachable",
             Regex("""\bLicenceCard\s*\(""").containsMatchIn(paired),
         )
     }

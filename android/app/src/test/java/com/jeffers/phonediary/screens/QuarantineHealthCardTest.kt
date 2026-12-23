@@ -4,6 +4,7 @@ import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.data.QueueQuarantine
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.pairedHomeSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,7 +19,7 @@ import org.junit.Test
  * that quietly turns "kept on this phone" into "lost" fails the JVM gate.
  */
 class QuarantineHealthCardTest {
-    private val pairedSource = codeOnly(mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt"))
+    private val pairedSource = codeOnly(pairedHomeSource())
     private val cardSource = codeOnly(mainSource("java/com/jeffers/phonediary/screens/QuarantineHealthCard.kt"))
 
     private fun health(
