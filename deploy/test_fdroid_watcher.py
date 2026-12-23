@@ -771,5 +771,58 @@ class GitHubReleaseIngestTest(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), notes + "\n")
 
 
+class ChangelogSummaryTest(unittest.TestCase):
+    """F-Droid shows 500 characters of what's new; the file must say everything within that."""
+
+    def test_short_notes_are_written_verbatim(self) -> None:
+        self.assertEqual(watcher.changelog_text("Two fixes"), "Two fixes\n")
+
+    def test_long_notes_are_summarized_locally(self) -> None:
+        long_notes = "- " + "A very long changelog entry. " * 40
+        with mock.patch.object(watcher, "summarize_notes", return_value="The release fixes the guard and the preview.") as summarizer:
+            text = watcher.changelog_text(long_notes)
+        summarizer.assert_called_once()
+        self.assertEqual(text, "The release fixes the guard and the preview.\n")
+
+    def test_an_overlong_summary_is_shortened_by_sentences(self) -> None:
+        summary = ("First sentence. Second sentence that pushes it over. ") * 12
+        with mock.patch.object(watcher, "summarize_notes", return_value=summary):
+            text = watcher.changelog_text("- a long entry\n" * 60)
+        self.assertLessEqual(len(text), 500)
+
+    def test_no_summarizer_still_yields_a_bounded_text(self) -> None:
+        with mock.patch.object(watcher, "summarize_notes", return_value=None):
+            text = watcher.changelog_text("x" * 2000)
+        self.assertLessEqual(len(text), 500)
+
+    def test_the_summarizer_posts_to_ollama_and_reads_the_answer(self) -> None:
+        seen = {}
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps({"response": "  Short answer.  "}).encode()
+
+        def fake_urlopen(request, timeout=None):
+            seen["url"] = request.full_url
+            seen["body"] = json.loads(request.data.decode())
+            return FakeResponse()
+
+        with mock.patch.object(watcher.urllib.request, "urlopen", side_effect=fake_urlopen):
+            self.assertEqual(watcher.summarize_notes("long text", model="m1"), "Short answer.")
+        self.assertTrue(seen["url"].endswith("/api/generate"))
+        self.assertEqual(seen["body"]["model"], "m1")
+        self.assertIn("long text", seen["body"]["prompt"])
+
+    def test_a_dead_summarizer_returns_none(self) -> None:
+        with mock.patch.object(watcher.urllib.request, "urlopen", side_effect=OSError("refused")):
+            self.assertIsNone(watcher.summarize_notes("text"))
+
+
 if __name__ == "__main__":
     unittest.main()
