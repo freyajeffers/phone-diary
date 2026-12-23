@@ -203,14 +203,17 @@ enforces the seven facts a Device Owner capable build must carry:
 | DPC-05 | no `android:testOnly="true"` — such an APK is refused with `INSTALL_FAILED_TEST_ONLY` |
 | DPC-06 | minSdk 33, targetSdk 36 |
 | DPC-07 | signed by the pinned certificate and not debuggable |
+| DPC-08 | `HIDE_OVERLAY_WINDOWS` is declared, so `setHideOverlayWindows` is not a silent no-op |
+| DPC-09 | the ordinary-install `UserSpaceAdmin` receiver exists, exported under `BIND_DEVICE_ADMIN` |
+| DPC-10 | `MANAGE_EXTERNAL_STORAGE` is declared, so the all-files grant can be turned on |
 
 `tools/check-android.sh` and the Android CI job run it against the debug APK with
-`--allow-debug`, which skips only DPC-07 (CI has no release key); the other six still run,
+`--allow-debug`, which skips only DPC-07 (CI has no release key); the other nine still run,
 including the testOnly rejection, because a debug build is debuggable but must never be
 test-only. `tools/build-release.sh` runs the same script with no flags on the signed
-artifact, so a release cannot reach the repository unless all seven hold.
+artifact, so a release cannot reach the repository unless all ten hold.
 `tools/test-verify-dpc-manifest.sh` drives the gate through stub aapt2/apksigner tools and
-proves all twenty-one accept/reject cases, so a check that stops rejecting is caught by the
+proves all twenty-seven accept/reject cases, so a check that stops rejecting is caught by the
 gate's own gate.
 
 ### 20.5 Versioning
