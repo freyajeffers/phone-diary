@@ -1,6 +1,11 @@
 ## [Unreleased]
 
-## [0.38.1] — 2026-12-23
+## [0.38.2] — 2026-12-23
+
+### A policy signed by the hosted server was refused on the Samsung handset, and the provider is the difference
+- `PolicyVerifier.verify` asked only BouncyCastle's Ed25519 for a verdict, and on the Samsung SM-F741U that implementation parsed the pinned key and the signed payload but rejected a signature that verifies everywhere else (the platform provider, and a JVM harness over the same bytes, both accept it). A refused server signature means no policy is ever applied: revision 1 was acknowledged as `signature_invalid` on every sync.
+- The check now tries the BouncyCastle instance first and, only if it refuses, the platform Ed25519 provider (mandatory at `minSdk` 33). A genuinely bad signature fails both, so nothing is loosened; the fallback is what makes a valid one acceptable on an OEM image whose BC build is broken for verification.
+- Verified on the handset: the rebuilt release APK acknowledged revision 1 as `applied` and subsequent syncs accepted events with zero rejections.
 
 ### The phone's diary opens again: a PRAGMA that returns no row aborted every open
 - `DiaryDatabase`'s SQLCipher `postKey` hook ran `PRAGMA temp_store = MEMORY` through `executeForLong`, which throws `SQLiteDoneException` when the statement returns no row. The hook runs before the first page of every open, so the encrypted database could not be opened at all in 0.38.0, on a fresh install as well as an upgrade: no diary read, no policy accepted, no receipt written. It now uses `execute`, the call `cipher_memory_security` already uses, and the redundant WAL checkpoint (which also returns a row and belonged to the wipe, not to `postKey`) is gone.
