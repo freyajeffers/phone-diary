@@ -48,6 +48,10 @@ class EncryptedDatabaseOnDeviceTest {
         listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
             File("${context.getDatabasePath(name).path}$suffix").delete()
         }
+        // The key is per database: a wrapped key left behind without its file
+        // makes the next database in this process fail closed ("database exists
+        // but pd_db_key.bin does not"), which is the rule, not a test failure.
+        DatabaseKeyVault.delete(context)
     }
 
     @Test
@@ -116,7 +120,7 @@ class EncryptedDatabaseOnDeviceTest {
     }
 
     @Test
-    fun `a missing or unreadable wrapped key is fail-closed on the device keystore (R12-A2-08)`() {
+    fun `a missing or unreadable wrapped key is fail-closed on the device keystore R12-A2-08`() {
         val keyFile = File(context.noBackupFilesDir, DatabaseKeyVault.FILE_NAME)
         val original = if (keyFile.exists()) keyFile.readBytes() else null
         try {

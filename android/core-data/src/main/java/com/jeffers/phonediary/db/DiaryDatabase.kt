@@ -221,10 +221,13 @@ object DiaryDatabase {
         override fun postKey(connection: SQLiteConnection) {
             connection.execute("PRAGMA cipher_memory_security = ON", emptyArray(), null)
             connection.executeForLong("PRAGMA secure_delete = ON", emptyArray(), null)
-            connection.executeForLong("PRAGMA temp_store = MEMORY", emptyArray(), null)
-            // Truncate committed WAL pages before the first application query so deleted diary
-            // rows are not retained in an old sidecar after a reset or checkpoint.
-            connection.executeForLong("PRAGMA wal_checkpoint(TRUNCATE)", emptyArray(), null)
+            // temp_store returns no row when set, so executeForLong would throw; the
+            // library already ships with TEMP_STORE=2, and this keeps it explicit.
+            connection.execute("PRAGMA temp_store = MEMORY", emptyArray(), null)
+            // No WAL checkpoint here: postKey runs before the first page is read, the
+            // connection has no WAL yet, and `PRAGMA wal_checkpoint` answers with a
+            // result row, which executeForLong rejects by throwing and would abort
+            // every open. A reset deletes the WAL sidecar with the database (see wipe).
         }
     }
 }

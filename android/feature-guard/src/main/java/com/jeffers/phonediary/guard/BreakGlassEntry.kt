@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.security.BootCount
 import com.jeffers.phonediary.security.BreakGlass
+import com.jeffers.phonediary.security.BreakGlassState
 import com.jeffers.phonediary.security.BreakGlassStore
 import com.jeffers.phonediary.security.BreakGlassVerdict
 import com.jeffers.phonediary.ui.PdPrimaryButton
@@ -134,7 +135,7 @@ class BreakGlassEntry(
         return when (verdict) {
             is BreakGlassVerdict.Accepted ->
                 if (recorded) {
-                    apply(verdict.scope, packageName)
+                    apply(typed, verdict, packageName)
                 } else {
                     Outcome(false, context.getString(R.string.break_glass_not_recorded))
                 }
@@ -153,20 +154,32 @@ class BreakGlassEntry(
         }
 
     private fun apply(
-        scope: String,
+        typed: String,
+        verdict: BreakGlassVerdict.Accepted,
         packageName: String,
     ): Outcome {
-        val redeemer = BreakGlassRedeemer(DeviceBreakGlassActions(context), breakGlassRecorder(context))
+        val redeemer =
+            BreakGlassRedeemer(
+                actions = DeviceBreakGlassActions(context),
+                record = breakGlassRecorder(context),
+                // The verdict the screen already acted on, re-presented as the gate's answer.
+                // The redeemer checks it is Accepted and that it names the scope it is
+                // applying, so no effect can be reached with a name alone: the accepted
+                // digits have to be the ones being redeemed, in this call.
+                verify = { candidate ->
+                    if (candidate == typed) verdict else BreakGlassVerdict.WrongCode(BreakGlassState())
+                },
+            )
         val outcome =
-            runCatching { redeemer.apply(scope, packageName) }
-                .onFailure { error -> Log.w("PD_BREAKGLASS", "redeeming $scope failed", error) }
+            runCatching { redeemer.apply(typed, verdict.scope, packageName) }
+                .onFailure { error -> Log.w("PD_BREAKGLASS", "redeeming ${verdict.scope} failed", error) }
                 .getOrDefault(BreakGlassOutcome.UNAVAILABLE)
         return when (outcome) {
             // A real code for a scope this screen will never perform: the digits were right,
             // and the sentence says so rather than telling a parent she mistyped (R12-A8-07).
             BreakGlassOutcome.PORTAL_ONLY -> Outcome(false, context.getString(R.string.break_glass_unenroll))
             BreakGlassOutcome.UNAVAILABLE -> Outcome(false, context.getString(R.string.break_glass_unavailable))
-            BreakGlassOutcome.APPLIED -> Outcome(true, context.getString(sentenceFor(scope)))
+            BreakGlassOutcome.APPLIED -> Outcome(true, context.getString(sentenceFor(verdict.scope)))
         }
     }
 

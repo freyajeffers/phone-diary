@@ -52,6 +52,14 @@ NONCES = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99]
 FAMILY = "9f2c1d0a4b6e8c31"
 DEVICE_A = hashlib.sha256(b"device-a").hexdigest()
 DEVICE_B = hashlib.sha256(b"device-b").hexdigest()
+#: The old row of phone B, merged into it (a re-enrolment leaves two rows for one phone).
+DEVICE_C = hashlib.sha256(b"device-c").hexdigest()
+#: The device list carries salted digests, and the merge record names raw device ids.
+#: The map is deliberately NOT the identity: a verifier that compared the two without
+#: translating would pass only while the two spellings happened to coincide.
+DEVICE_B_RAW = "d1000000-0000-4000-8000-0000000000b1"
+DEVICE_C_RAW = "d1000000-0000-4000-8000-0000000000c1"
+MERGE_ID = "e6000000-0000-4000-8000-0000000000a1"
 EXPORTED_AT = "2026-12-13T18:00:00Z"
 NOW = "2026-12-13T19:00:00Z"
 
@@ -151,6 +159,25 @@ def make_entry(digest: str, log_index: int, integrated_time: int, nonce: int) ->
 
 
 # --------------------------------------------------------------------------- the bundle
+
+
+def merge_record_sha256(
+    survivor: str,
+    absorbed: str,
+    seq_offset: int,
+    absorbed_events: int,
+    duplicate_events: int,
+    checkpoint_seq: int,
+    duplicate_event_ids: list[str],
+) -> str:
+    """The server's merge-record digest, exactly as bundle.py recomputes it."""
+    ids = ",".join(sorted(str(value) for value in duplicate_event_ids))
+    text = (
+        "pd_merge_record_v1|"
+        f"{survivor}|{absorbed}|{seq_offset}|{absorbed_events}|"
+        f"{duplicate_events}|{checkpoint_seq}|{ids}"
+    )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _iso_day(offset_days: int) -> str:
@@ -267,7 +294,27 @@ def build_valid() -> dict:
         "devices": [
             {"device_id_sha256": DEVICE_A, "label": "phone A", "enrolled_at": "2026-11-01T00:00:00Z"},
             {"device_id_sha256": DEVICE_B, "label": "phone B", "enrolled_at": "2026-11-02T00:00:00Z"},
+            # phone B was re-enrolled: this old row is a tombstone merged into B.
+            {"device_id_sha256": DEVICE_C, "label": "phone B (old row)",
+             "enrolled_at": "2026-10-20T00:00:00Z",
+             "tombstone_kind": "merged", "merged_into_device_id": DEVICE_B},
         ],
+        "merge_records": [
+            {"id": MERGE_ID,
+             "survivor_device_id": DEVICE_B_RAW, "absorbed_device_id": DEVICE_C_RAW,
+             "survivor_seq_min": 1, "survivor_seq_max": 6,
+             "absorbed_seq_min": 1, "absorbed_seq_max": 4,
+             "seq_offset": 6, "overlapping": True,
+             "absorbed_events": 3, "duplicate_events": 1,
+             "duplicate_event_ids": ["6b0e0d2a-0000-4000-8000-000000000001"],
+             "checkpoint_seq": 4,
+             "merged_at": "2026-12-13T13:30:00.000000Z",
+             "record_sha256": merge_record_sha256(
+                 DEVICE_B_RAW, DEVICE_C_RAW, 6, 3, 1, 4, ["6b0e0d2a-0000-4000-8000-000000000001"])},
+        ],
+        # The export's map from a raw device id (what a merge record names) to the salted
+        # digest the device list carries. A verifier cannot compare the two otherwise.
+        "merge_device_aliases": {DEVICE_B_RAW: DEVICE_B, DEVICE_C_RAW: DEVICE_C},
         "witness_checkpoints": checkpoints,
         "device_sync_proofs": proofs,
         "events": events,
@@ -312,6 +359,17 @@ def variants(valid: dict) -> dict[str, tuple[dict, list[str], dict]]:
     """(bundle, expected finding codes, verifier options) for each case."""
     cases: dict[str, tuple[dict, list[str], dict]] = {}
     cases["valid"] = (valid, [], {})
+
+    # A merge record whose numbers were edited after the fact: its digest no longer
+    # recomputes, which is exactly what an offline reader can check.
+    merge_edited = copy.deepcopy(valid)
+    merge_edited["merge_records"][0]["seq_offset"] += 1
+    cases["merge_record_tampered"] = (merge_edited, ["merge_record_tampered"], {})
+
+    # A merge that names nothing: the absorbed device stopped pointing at its survivor.
+    merge_dangling = copy.deepcopy(valid)
+    merge_dangling["devices"][2]["merged_into_device_id"] = DEVICE_A
+    cases["merge_alias_dangling"] = (merge_dangling, ["merge_alias_dangling"], {})
 
     dropped = copy.deepcopy(valid)
     target = next(proof for proof in dropped["device_sync_proofs"] if proof["proof_id"] == "proof-0-1")
@@ -399,7 +457,9 @@ def variants(valid: dict) -> dict[str, tuple[dict, list[str], dict]]:
 
     empty_devices = copy.deepcopy(valid)
     empty_devices["devices"] = []
-    cases["empty_devices"] = (empty_devices, ["empty_devices"], {})
+    # The merge record still names two devices, so it is also unresolvable: deleting the
+    # device list must not turn the merge check into a silent pass.
+    cases["empty_devices"] = (empty_devices, ["empty_devices", "merge_device_unknown"], {})
 
     summary_lie = copy.deepcopy(valid)
     summary_lie["summary"] = {"events": 999999, "checkpoints": 99, "devices": 7, "note": "ignore me"}

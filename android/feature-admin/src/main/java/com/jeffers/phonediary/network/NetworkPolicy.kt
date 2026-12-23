@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -19,6 +20,7 @@ import com.jeffers.phonediary.admin.DeviceOwnerPrivateDnsBaseline
 import com.jeffers.phonediary.admin.DeviceOwnerVpnBaseline
 import com.jeffers.phonediary.admin.PhoneDiaryAdmin
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.guard.DnsPause
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -85,6 +87,7 @@ object NetworkTeardownPolicy {
         )
 }
 
+@Suppress("TooManyFunctions") // one named operation per Device Owner DNS write, plus their pure predicates
 object PrivateDnsManager {
     /**
      * The first attempt at putting the locked host back. Ten minutes is inside the 5–15 minute
@@ -240,6 +243,8 @@ object PrivateDnsManager {
             return true
         }
         val bounded = minutes.coerceIn(1, (CEILING_MS / 60_000L).toInt())
+        val budget = bounded * 60_000L
+        val started = SystemClock.elapsedRealtime()
         val applied = runBlocking(Dispatchers.IO) { applyPrivateDnsOnIo(context, null, preserveFallbackHost = true) }
         if (!applied) {
             CaptureLog.forContext(context).record(
@@ -252,15 +257,42 @@ object PrivateDnsManager {
             .edit()
             .putString(HOST, host)
             .putBoolean(FALLBACK_ACTIVE, true)
-            .putLong(FALLBACK_STARTED, android.os.SystemClock.elapsedRealtime())
-            .putLong(FALLBACK_BUDGET, bounded * 60_000L)
+            .putLong(FALLBACK_STARTED, started)
+            .putLong(FALLBACK_BUDGET, budget)
             .apply()
         CaptureLog.forContext(context).record(
             "DO_PRIVATE_DNS_BREAKGLASS",
             "Private DNS opened for $bounded minutes on an offline parent code",
         )
-        enqueuePrivateDnsRestore(context, bounded * 60_000L)
+        enqueuePrivateDnsRestore(context, budget)
         return true
+    }
+
+    /**
+     * Puts the locked host back and forgets the window, for a pause that has ended.
+     *
+     * The deadline decides, not this function: it is called when [DnsPauseStore] says the
+     * window is closed (or was armed on another boot), so the only thing left to do is the
+     * restore.
+     *
+     * @return true when the phone is locked again (or was never open), false when the
+     *   restore was attempted and failed. A phone that is not an owner answers false: the
+     *   write is impossible, not unnecessary.
+     */
+    fun resumeBreakGlassPause(context: Context): Boolean {
+        if (!DeviceOwnerGuard.isOwner(context)) return false
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!preferences.getBoolean(FALLBACK_ACTIVE, false)) return true
+        val host = preferences.getString(HOST, null)
+        if (host.isNullOrBlank()) return true
+        val restored = runBlocking(Dispatchers.IO) { applyPrivateDnsOnIo(context, host, preserveFallbackHost = false) }
+        if (restored) {
+            CaptureLog.forContext(context).record(
+                "DO_PRIVATE_DNS_BREAKGLASS_RESUMED",
+                "The break-glass window ended; Private DNS is locked again",
+            )
+        }
+        return restored
     }
 
     /**
@@ -485,6 +517,12 @@ class PrivateDnsRestoreWorker(
     override suspend fun doWork(): Result =
         withContext(Dispatchers.IO) {
             if (!DeviceOwnerGuard.isOwner(applicationContext)) return@withContext Result.success()
+            // A break-glass window is the one downgrade with a deadline of its own. When it is
+            // over, the locked host goes back now instead of waiting out the captive-portal
+            // ceiling below (R12-A8-07).
+            if (DnsPause.resumeExpiredIfDue(applicationContext)) {
+                restorePrivateDnsForWorker(applicationContext)
+            }
             // The ceiling decides, not the network. A captive portal that never validates can
             // hold a phone downgraded forever if the only exit is `Result.retry()` behind a
             // validated-network check (R10-NET-02).

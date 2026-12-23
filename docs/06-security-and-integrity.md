@@ -1467,6 +1467,21 @@ bounded downgrade path a captive portal uses (monotonic start, restore worker, c
 the sentence that sends the owner to the portal instead of "that code did not match". Every
 redemption writes a `BREAKGLASS_REDEEMED` receipt, refusals included.
 
+The pause is not a timer. Its window is a record (`DnsPauseStore`): the monotonic start, the
+`BOOT_COUNT` it was measured on, and the code's own budget, written synchronously before the
+DNS release is attempted and never widened by a second code. Anything that can read the
+record can ask what is left of it, so the restore worker and the process start agree on when
+the pause is over without either holding a callback, and a window from an earlier boot is
+taken (its clock restarted) rather than honoured. Redemption itself is gated on a
+`BreakGlassVerdict.Accepted` for exactly the scope being applied: the scope name is not a
+credential, and a caller that forgets the verifier gets a refusal rather than an effect.
+
+An unenroll ends the identity as well as the ownership: after the Device Owner teardown,
+`EnrollmentRevocation` binds the push endpoint for cleanup while the old identity can still
+authenticate it, erases the break-glass seed, the custody keys and the DNS window, erases the
+enrollment document, and destroys the wrapping key last. `UnenrollReport.enrollmentCleared`
+is the answer to that half, kept apart from `ownerCleared` because they fail separately.
+
 **Two deadlines that outlived their boot (R12-CR-07/09).** `elapsedRealtime` restarts at
 zero on reboot, so a break-glass lockout armed on a day-long uptime became a multi-day
 lockout after a restart. The lockout now persists the `BOOT_COUNT` it was measured on

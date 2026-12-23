@@ -164,6 +164,23 @@
     return sha256Hex(jcs(value));
   }
 
+  // The server's merge-record digest (pd_merge_record_sha256). The shared event ids are
+  // joined sorted with commas: jsonb's text output is a Postgres rendering, not a
+  // portable one, so export and verifier agree on an explicit form.
+  function svMergeRecordSha256(record) {
+    var ids = (Array.isArray(record.duplicate_event_ids) ? record.duplicate_event_ids : [])
+      .map(function (value) { return String(value); })
+      .sort()
+      .join(",");
+    return sha256Hex(
+      "pd_merge_record_v1|" +
+        String(record.survivor_device_id) + "|" + String(record.absorbed_device_id) + "|" +
+        Number(record.seq_offset || 0) + "|" + Number(record.absorbed_events || 0) + "|" +
+        Number(record.duplicate_events || 0) + "|" + Number(record.checkpoint_seq || 0) + "|" +
+        ids
+    );
+  }
+
   /* ------------------------------------------------------------------ base64, hex */
 
   function b64ToBytes(value) {
@@ -501,7 +518,12 @@
     batch_head_mismatch: "A device's rows do not hash to the value the witness recorded.",
     device_rollback: "A device's stream went backwards between checkpoints.",
     device_fork: "Two different batches claim the same position in a device's stream.",
-    daily_count_mismatch: "The rows in the bundle disagree with the daily count the witness recorded."
+    daily_count_mismatch: "The rows in the bundle disagree with the daily count the witness recorded.",
+    merge_record_unreadable: "A merge record cannot be read.",
+    merge_record_tampered: "A merge record's numbers do not hash to the digest it claims.",
+    merge_device_unknown: "A merge record names a device the bundle does not list.",
+    merge_alias_dangling: "A merge record's absorbed device is not a tombstone of its survivor.",
+    merge_duplicate_count: "A merge record's duplicate count disagrees with the ids it lists."
   };
 
   function find(findings, code, detail) {
@@ -820,6 +842,41 @@
           "daily_count_mismatch",
           day + ": rows " + (derivedDaily[day] || 0) + " vs witness " + witnessed[day]
         );
+      }
+    });
+
+    // Merged phone entities: the record's digest is the server's own formula over its
+    // numbers, so an edited offset or count stops matching. What a reader can still check
+    // is that the absorbed row is a tombstone naming its survivor: a merge that points
+    // nowhere is not a merge.
+    (Array.isArray(bundle.merge_records) ? bundle.merge_records : []).forEach(function (record) {
+      if (!record || typeof record !== "object" || Array.isArray(record)) {
+        find(findings, "merge_record_unreadable");
+        return;
+      }
+      if (record.record_sha256 !== svMergeRecordSha256(record)) {
+        find(findings, "merge_record_tampered", String(record.id));
+        return;
+      }
+      var aliases = bundle.merge_device_aliases || {};
+      var survivorKey = aliases[String(record.survivor_device_id)];
+      var absorbedKey = aliases[String(record.absorbed_device_id)];
+      var survivor = survivorKey === undefined ? null : deviceDigests[survivorKey];
+      var absorbed = absorbedKey === undefined ? null : deviceDigests[absorbedKey];
+      if (!survivor || !absorbed) {
+        find(findings, "merge_device_unknown", String(record.id));
+        return;
+      }
+      if (
+        absorbed.tombstone_kind !== "merged" ||
+        String(absorbed.merged_into_device_id) !== String(survivorKey)
+      ) {
+        find(findings, "merge_alias_dangling", String(record.id));
+        return;
+      }
+      var ids = Array.isArray(record.duplicate_event_ids) ? record.duplicate_event_ids : [];
+      if (Number(record.duplicate_events || 0) !== ids.length) {
+        find(findings, "merge_duplicate_count", String(record.id));
       }
     });
 

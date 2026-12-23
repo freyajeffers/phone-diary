@@ -933,6 +933,109 @@ def ensure_metadata_build(package: str, version_name: str, version_code: int) ->
     return True
 
 
+CHANGELOG_LIMIT = 500
+# The summarizer is local: unless configured otherwise, the Ollama instance on
+# this host. Nothing in the notes leaves the machine.
+OLLAMA_URL = os.environ.get("PD_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+SUMMARY_MODEL = os.environ.get("PD_SUMMARY_MODEL", "qwen2.5:1.5b")
+
+
+def summarize_notes(notes: str, model: str = SUMMARY_MODEL) -> str | None:
+    """A short summary of notes from the local Ollama model, or None if it cannot answer.
+
+    A release body can be tens of thousands of characters, which a small local
+    model cannot read in one pass inside a useful timeout: it is summarized in
+    chunks first, then those partial summaries are summarized together.
+    """
+    def ask(text: str) -> str | None:
+        prompt = (
+            "Summarize this app release changelog for the F-Droid store listing. "
+            "Keep the most important user-visible changes, in plain sentences, "
+            f"under {CHANGELOG_LIMIT - 40} characters. No heading, no markdown.\n\n"
+            + text
+        )
+        request = urllib.request.Request(
+            f"{OLLAMA_URL}/api/generate",
+            data=json.dumps({"model": model, "prompt": prompt, "stream": False}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                answer = json.loads(response.read().decode("utf-8")).get("response", "")
+        except Exception as error:  # noqa: BLE001 - a summarizer failure must not stop ingestion
+            log("SUMMARY-ERR", f"{model}: {error}")
+            return None
+        answer = " ".join(answer.split())
+        return answer or None
+
+    chunks = [notes[i : i + 6000] for i in range(0, len(notes), 6000)]
+    if len(chunks) == 1:
+        return ask(notes) or ask_hermes(notes)
+    partials = [part for chunk in chunks if (part := ask(chunk))]
+    if not partials:
+        return ask_hermes(notes)
+    return ask("\n".join(partials)) or ask_hermes(notes)
+
+
+def ask_hermes(notes: str, timeout: int = 600) -> str | None:
+    """The last resort for notes the local model cannot finish: one-shot Hermes.
+
+    The local model is preferred (it is free and offline), but a release body
+    that times out even when chunked would otherwise be hard-truncated. Hermes
+    runs once with a single prompt and its answer is reduced to one paragraph.
+    """
+    hermes = shutil.which("hermes")
+    if not hermes:
+        return None
+    prompt = (
+        "Summarize this app release changelog for an F-Droid store listing in "
+        f"under {CHANGELOG_LIMIT - 60} characters of plain prose. No heading, no "
+        "markdown, no lists. Reply with the summary only.\n\n" + notes
+    )
+    try:
+        result = subprocess.run(
+            [hermes, "-z", prompt],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        log("SUMMARY-ERR", f"hermes: {error}")
+        return None
+    if result.returncode:
+        log("SUMMARY-ERR", f"hermes exited {result.returncode}: {(result.stderr or '').strip()[-200:]}")
+        return None
+    answer = " ".join(result.stdout.split())
+    return answer or None
+
+
+def changelog_text(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
+    """The changelog body F-Droid will display, never longer than limit characters.
+
+    F-Droid shows what's new in a 500-character window and truncates the rest, so
+    the long release body is summarized (locally) rather than pasted: the first
+    summary that fits wins, then progressively shorter cuts of it, and the raw
+    notes only as a last, hard-truncated resort. Entry points are dropped first
+    because a cut mid-entry reads worse than fewer complete sentences.
+    """
+    text = notes.strip()
+    if len(text) <= limit:
+        return text + "\n"
+    summary = summarize_notes(text)
+    candidates = [summary] if summary else []
+    if summary:
+        sentences = re.split(r"(?<=[.!?])\s+", summary)
+        while len(sentences) > 1:
+            sentences = sentences[:-1]
+            candidates.append(" ".join(sentences))
+    for candidate in candidates:
+        if candidate and len(candidate) <= limit - 1:
+            return candidate + "\n"
+    clipped = (candidates[0] if candidates else text)[: limit - 2].rstrip()
+    return clipped + "…\n"
+
+
 def write_release_notes(
     package: str, version_name: str, version_code: int, notes: str
 ) -> bool:
@@ -949,7 +1052,7 @@ def write_release_notes(
     changelog_dir = FDROID_ROOT / "metadata" / package / "en-US" / "changelogs"
     changelog_dir.mkdir(parents=True, exist_ok=True)
     target = changelog_dir / f"{version_code}.txt"
-    formatted = notes.strip() + "\n"
+    formatted = changelog_text(notes)
     if not target.is_file():
         target.write_text(formatted, encoding="utf-8")
         log("CHANGELOG-WRITTEN", target)

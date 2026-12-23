@@ -40,6 +40,7 @@ Why the checks are shaped the way they are
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import sys
 from dataclasses import dataclass, field
@@ -155,6 +156,11 @@ SENTENCES = {
     "device_rollback": "A device's stream went backwards between checkpoints.",
     "device_fork": "Two different batches claim the same position in a device's stream.",
     "daily_count_mismatch": "The rows in the bundle disagree with the daily count the witness recorded.",
+    "merge_record_unreadable": "A merge record cannot be read.",
+    "merge_record_tampered": "A merge record's numbers do not hash to the digest it claims.",
+    "merge_device_unknown": "A merge record names a device the bundle does not list.",
+    "merge_alias_dangling": "A merge record's absorbed device is not a tombstone of its survivor.",
+    "merge_duplicate_count": "A merge record's duplicate count disagrees with the ids it lists.",
 }
 
 
@@ -192,6 +198,7 @@ def verify_bundle(
 
     checkpoints = [item for item in bundle.get("witness_checkpoints") or [] if isinstance(item, dict)]
     devices = [item for item in bundle.get("devices") or [] if isinstance(item, dict)]
+    devices_by_id = {str(item.get("device_id_sha256")): item for item in devices}
     proofs = [item for item in bundle.get("device_sync_proofs") or [] if isinstance(item, dict)]
     events = [item for item in bundle.get("events") or [] if isinstance(item, dict)]
 
@@ -424,7 +431,60 @@ def verify_bundle(
                 Finding("daily_count_mismatch", f"{day}: rows {daily.get(day, 0)} vs witness {count}")
             )
 
+    # -- merged phone entities --------------------------------------------
+    # A re-enrolled phone leaves two rows; a merge records which one became the other.
+    # The record's digest is the server's own formula over its numbers, so an edited
+    # offset or event count stops matching. What a reader can then still check is that
+    # the absorbed row is a tombstone naming its survivor: a merge that points nowhere
+    # is not a merge.
+    for record in bundle.get("merge_records") or []:
+        if not isinstance(record, dict):
+            findings.append(Finding("merge_record_unreadable"))
+            continue
+        if record.get("record_sha256") != merge_record_sha256(record):
+            findings.append(Finding("merge_record_tampered", str(record.get("id"))))
+            continue
+        # Merge records name devices by their raw id (they are an internal record); the
+        # exported device list is salted digests. `merge_device_aliases` is the exporter's
+        # map from one to the other, and a record whose ids it cannot map is unreadable
+        # here rather than silently unchecked.
+        aliases = bundle.get("merge_device_aliases") or {}
+        survivor_key = aliases.get(str(record.get("survivor_device_id")))
+        absorbed_key = aliases.get(str(record.get("absorbed_device_id")))
+        survivor = devices_by_id.get(str(survivor_key)) if survivor_key is not None else None
+        absorbed = devices_by_id.get(str(absorbed_key)) if absorbed_key is not None else None
+        if survivor is None or absorbed is None:
+            findings.append(Finding("merge_device_unknown", str(record.get("id"))))
+            continue
+        if (
+            absorbed.get("tombstone_kind") != "merged"
+            or str(absorbed.get("merged_into_device_id")) != str(survivor_key)
+        ):
+            findings.append(Finding("merge_alias_dangling", str(record.get("id"))))
+            continue
+        ids = record.get("duplicate_event_ids")
+        if int(record.get("duplicate_events") or 0) != (len(ids) if isinstance(ids, list) else 0):
+            findings.append(Finding("merge_duplicate_count", str(record.get("id"))))
+
     return result
+
+
+def merge_record_sha256(record: dict) -> str:
+    """The server's digest of one merge record (`pd_merge_record_sha256`).
+
+    The shared event ids are joined sorted with commas: jsonb's own text output is a
+    Postgres rendering, not a portable one, so the export and this recomputation agree
+    on an explicit form instead.
+    """
+    ids = sorted(str(value) for value in (record.get("duplicate_event_ids") or []))
+    text = (
+        "pd_merge_record_v1|"
+        f"{record.get('survivor_device_id')}|{record.get('absorbed_device_id')}|"
+        f"{int(record.get('seq_offset') or 0)}|{int(record.get('absorbed_events') or 0)}|"
+        f"{int(record.get('duplicate_events') or 0)}|{int(record.get('checkpoint_seq') or 0)}|"
+        + ",".join(ids)
+    )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def load(path: str | Path) -> dict:
