@@ -21,6 +21,9 @@ import com.jeffers.phonediary.admin.DeviceOwnerVpnBaseline
 import com.jeffers.phonediary.admin.PhoneDiaryAdmin
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.guard.DnsPause
+import com.jeffers.phonediary.guard.endBreakGlassPauseEarly
+import com.jeffers.phonediary.security.BootCount
+import com.jeffers.phonediary.security.DnsPauseStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -282,7 +285,26 @@ object PrivateDnsManager {
     fun resumeBreakGlassPause(context: Context): Boolean {
         if (!DeviceOwnerGuard.isOwner(context)) return false
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (!preferences.getBoolean(FALLBACK_ACTIVE, false)) return true
+        // The break-glass record ends with this pause, whichever way it ends. The callback
+        // path reaches here as soon as the network validates, not at the code's deadline, and
+        // a record left behind would later cut short an unrelated captive-portal window.
+        val endedEarly =
+            endBreakGlassPauseEarly(
+                DnsPauseStore(context),
+                SystemClock.elapsedRealtime(),
+                BootCount.read(context),
+            )
+        if (endedEarly) {
+            CaptureLog.forContext(context).record(
+                "DO_PRIVATE_DNS_BREAKGLASS_RESUMED",
+                "The break-glass window ended early; its record is cleared",
+            )
+        }
+        if (!preferences.getBoolean(FALLBACK_ACTIVE, false)) {
+            // Nothing to put back: the callback's restore already did it. The record is gone,
+            // so a later fallback's expiry cannot fire on this pause's behalf.
+            return true
+        }
         val host = preferences.getString(HOST, null)
         if (host.isNullOrBlank()) return true
         val restored = runBlocking(Dispatchers.IO) { applyPrivateDnsOnIo(context, host, preserveFallbackHost = false) }

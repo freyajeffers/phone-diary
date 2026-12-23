@@ -106,3 +106,27 @@ fun resumeExpiredIfDue(
     resume()
     return true
 }
+
+/**
+ * Ends the break-glass record because its pause ended early, and answers whether there was one.
+ *
+ * [resumeExpiredIfDue] is the deadline's path; this is the other way a pause ends: the
+ * validated-network callback puts the locked host back as soon as the network is usable, well
+ * before the code's window would run out. The shared fallback flag is then clear, but the
+ * record is not, and a later captive-portal fallback can reopen the phone while that old
+ * record is still pending -- whose expiry would then restore the locked host in the middle of
+ * the unrelated window (cutting short a sign-in page that belongs to a different pause).
+ *
+ * Clearing it here makes the record mean "a break-glass pause is still open": once it is gone,
+ * nothing can fire on its behalf.
+ */
+fun endBreakGlassPauseEarly(
+    store: DnsPauseStore,
+    nowElapsedMs: Long,
+    nowBootCount: Long,
+): Boolean {
+    val window = store.load() ?: return false
+    store.clear()
+    // Only a window that had time left is "ended early"; an expired one is the deadline's.
+    return window.isOpen(nowElapsedMs, nowBootCount)
+}

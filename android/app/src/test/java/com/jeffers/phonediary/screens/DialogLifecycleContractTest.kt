@@ -67,8 +67,13 @@ class DialogLifecycleContractTest {
     fun `the open flag of a dialog is cleared when the screen stops`() {
         val helper = codeOnly(mainSource("java/com/jeffers/phonediary/screens/SecureDialogs.kt"))
         assertTrue("the flag must survive a rotation", helper.contains("rememberSaveable"))
-        assertTrue("and be cleared on the way to the background", helper.contains("repeatOnLifecycle"))
-        assertTrue(helper.contains("Lifecycle.State.STARTED"))
+        // ON_STOP, not repeatOnLifecycle: its block is suspended when the lifecycle leaves
+        // STARTED, so code after it never runs on the way to the background.
+        assertTrue("and be cleared on the way to the background", helper.contains("Lifecycle.Event.ON_STOP"))
+        assertTrue(
+            "a suspended block cannot clear the flag",
+            !helper.contains("repeatOnLifecycle"),
+        )
     }
 
     @Test

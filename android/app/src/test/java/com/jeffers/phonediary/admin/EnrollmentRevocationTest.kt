@@ -56,8 +56,16 @@ class EnrollmentRevocationTest {
         assertTrue(source.contains("runCatching { BreakGlassStore(context).destroy() }"))
         assertTrue(source.contains("onFailure { errors += \"breakglass_seed\" }"))
         assertTrue(source.contains(".onFailure { errors += \"custody_keys\" }"))
-        assertTrue(source.contains("if (!runCatching { DeviceKeyVault.destroy() }.getOrDefault(false)) errors += \"device_wrapping_key\""))
-        assertTrue("the enrollment erase has its own failure branch", source.contains("errors += \"enrollment:"))
+        // The push handoff answers false when it could not persist the cleanup; that is a
+        // failure the caller has to hear, not one to pass over.
+        assertTrue(source.contains("if (!bound) errors += \"push_cleanup\""))
+        // The wrapping key opens the diary database and the pending cleanup as well, so it
+        // is destroyed only when none of them still needs it.
+        assertTrue(source.contains("keepsWrappingKey(context, pushCleanupPending = \"push_cleanup\" in errors)"))
+        assertTrue(source.contains("DatabaseKeyVault.exists(context)"))
+        assertTrue(source.contains("if (!wrappingKeyStillNeeded &&"))
+        assertTrue(source.contains("\"device_wrapping_key\""))
+        assertTrue("the enrollment erase has its own failure branch", source.contains("enrollment:"))
     }
 
     @Test
@@ -78,5 +86,12 @@ class EnrollmentRevocationTest {
             body.contains("(report.errors + revocation).distinct()"),
         )
         assertTrue(body.contains("enrollmentCleared = revocation.isEmpty()"))
+        // The identity is erased only after ownership is really released: it is what lets a
+        // still-managed phone be reached again.
+        assertTrue(
+            "a retained owner keeps the identity",
+            body.contains("if (!report.ownerCleared)"),
+        )
+        assertTrue(body.contains("enrollment_retained_until_owner_released"))
     }
 }

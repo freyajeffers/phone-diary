@@ -66,4 +66,28 @@ class DnsPauseResumeTest {
         assertFalse(resumeExpiredIfDue(store, start + window.budgetMs, boot, resume))
         assertEquals(0, resumes)
     }
+
+    @Test
+    fun `a pause that ends early takes its record with it`() {
+        // The network validated before the code's window ran out, so the callback restored
+        // the host. The record must go too: left behind, its later expiry would restore the
+        // locked host in the middle of an unrelated captive-portal window.
+        store.save(window, start, boot)
+        assertTrue(endBreakGlassPauseEarly(store, start + 1, boot))
+        assertNull(store.load())
+        // A subsequent window (a captive portal's) is then the only thing that can end.
+        assertFalse(resumeExpiredIfDue(store, start + 2, boot, resume))
+        assertEquals(0, resumes)
+    }
+
+    @Test
+    fun `a window at its deadline is cleared here too, and the host is restored once`() {
+        // remaining() is zero at the deadline, so the window is not "open" and this path
+        // clears it like the deadline path would; whatever runs next finds nothing left.
+        store.save(window, start, boot)
+        assertFalse(endBreakGlassPauseEarly(store, start + window.budgetMs, boot))
+        assertNull(store.load())
+        assertFalse(resumeExpiredIfDue(store, start + window.budgetMs, boot, resume))
+        assertEquals(0, resumes)
+    }
 }

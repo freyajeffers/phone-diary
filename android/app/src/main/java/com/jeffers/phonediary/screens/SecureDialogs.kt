@@ -3,7 +3,6 @@ package com.jeffers.phonediary.screens
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -13,8 +12,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.security.DialogWindowGuard
 import com.jeffers.phonediary.security.SecureWindow
 
@@ -82,18 +81,24 @@ fun secureDialogProperties(usePlatformDefaultWidth: Boolean = true): DialogPrope
  * Compose state survives a configuration change, but the window it was drawn in does not, and
  * a flag that outlives the composition that set it can re-show a question on a screen it no
  * longer belongs to. The state is saveable (a rotation keeps the question open) and cleared
- * when the lifecycle reaches `STOPPED` (a backgrounded screen does not re-show it, and a
- * process restored after state loss starts closed).
+ * on `ON_STOP` (a backgrounded screen does not re-show it, and a process restored after state
+ * loss starts closed).
  */
 @Composable
 fun rememberDialogOpenState(initiallyOpen: Boolean = false): DialogOpenState {
     val open = rememberSaveable { mutableStateOf(initiallyOpen) }
     val lifecycle = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycle, open) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {}
-        // Returning means the lifecycle left STARTED: the screen is no longer visible, so a
-        // dialog it owns must not be waiting to re-appear.
-        open.value = false
+    // observe ON_STOP directly, and keep observing: repeatOnLifecycle's block is suspended
+    // (not returned from) when the lifecycle falls below STARTED, so a block that ends there
+    // never runs its cleanup. A rotation also passes through ON_STOP, which is why the flag
+    // is saveable: it is cleared here and restored from the saved bundle.
+    DisposableEffect(lifecycle, open) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) open.value = false
+            }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
     return DialogOpenState(open)
 }

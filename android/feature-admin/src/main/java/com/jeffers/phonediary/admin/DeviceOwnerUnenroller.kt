@@ -217,6 +217,17 @@ object DeviceOwnerUnenroller {
         context: Context,
         report: UnenrollReport,
     ): UnenrollReport {
+        // The identity is what lets the portal reach this phone again: performSyncOnce()
+        // returns immediately without it, and unenrollRemote() rejects a request without it.
+        // So it is erased only once ownership is really gone -- otherwise a phone that is
+        // still managed would be left with no way to finish (owner teardown retained the
+        // role because a baseline was unavailable or a restore failed).
+        if (!report.ownerCleared) {
+            return report.copy(
+                errors = report.errors + "enrollment_retained_until_owner_released",
+                enrollmentCleared = false,
+            )
+        }
         val revocation = EnrollmentRevocation.revoke(context)
         return UnenrollReport(
             authorized = report.authorized,

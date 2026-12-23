@@ -503,6 +503,38 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
     var previewsLoading by remember { mutableStateOf(false) }
     var previewsError by remember { mutableStateOf(false) }
     var previews by remember { mutableStateOf<List<ScreenSnapshot>>(emptyList()) }
+    var previewsLoaded by remember { mutableStateOf(false) }
+    // Loading is a property of the dialog being open, not of the tap that opened it: after a
+    // rotation the flag is restored while this data is not, so the click alone would leave a
+    // restored dialog showing "no previews" without ever asking. `previewsLoaded` keeps an
+    // empty successful answer from re-fetching on every recomposition.
+    LaunchedEffect(previewsOpen, previewsLoaded) {
+        if (!previewsOpen || previewsLoaded) return@LaunchedEffect
+        previewsLoading = true
+        previewsError = false
+        val result =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    PhoneDiaryApi(
+                        BuildConfig.SUPABASE_URL,
+                        BuildConfig.SUPABASE_ANON_KEY,
+                    ).also { it.restoreSession(enrollment.toSession()) }
+                        .myScreenSnapshots(limit = 30)
+                }
+            }
+        result.fold(
+            onSuccess = { rows ->
+                previews = rows.filterNot { it.isExpired() }
+                previewsError = false
+            },
+            onFailure = {
+                previews = emptyList()
+                previewsError = true
+            },
+        )
+        previewsLoaded = true
+        previewsLoading = false
+    }
     var selectedPreview by remember { mutableStateOf<ScreenSnapshot?>(null) }
     var selectedLoading by remember { mutableStateOf(false) }
     var selectedError by remember { mutableStateOf(false) }
@@ -611,33 +643,11 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
         PrimaryAction(
             label = stringResource(R.string.screen_previews_action),
             onClick = {
+                // Opening (or re-opening) always fetches again: the effect above does the
+                // work, keyed on the dialog being open.
+                previewsLoaded = false
                 previewsOpenState.show()
-                previewsLoading = true
-                previewsError = false
                 selectedPreview = null
-                scope.launch {
-                    val result =
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                PhoneDiaryApi(
-                                    BuildConfig.SUPABASE_URL,
-                                    BuildConfig.SUPABASE_ANON_KEY,
-                                ).also { it.restoreSession(enrollment.toSession()) }
-                                    .myScreenSnapshots(limit = 30)
-                            }
-                        }
-                    result.fold(
-                        onSuccess = { rows ->
-                            previews = rows.filterNot { it.isExpired() }
-                            previewsError = false
-                        },
-                        onFailure = {
-                            previews = emptyList()
-                            previewsError = true
-                        },
-                    )
-                    previewsLoading = false
-                }
             },
         )
         Text(
