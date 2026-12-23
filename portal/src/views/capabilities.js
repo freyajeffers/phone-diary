@@ -13,6 +13,7 @@ export const collectionLabels = Object.freeze({
   location: "Approximate location",
   screen_text: "Text visible on the screen",
   location_precise: "Precise location (GPS-level detail)",
+  file_system: "File names and storage details",
 });
 
 /** @param {string} category */
@@ -34,6 +35,7 @@ export const permissionGapExplanations = Object.freeze({
   notification_text: "Android notification access is not enabled for this app",
   location: "the location permission is switched off for this app",
   location_precise: "the location permission is switched off for this app",
+  file_system: "the all-files access setting is switched off for this app",
 });
 
 /** @param {string[]} categories @param {any[]} capabilities */
@@ -93,6 +95,12 @@ export function collectionPermissionRemedy(categories, capabilities) {
   });
   if (switchOff) {
     return "Turn Location on for the phone itself, then reload here after the phone's next check-in. The app already holds the permission; the phone's Location switch is what is off.";
+  }
+  // All-files access is special access, not a permission dialog: Android offers it only
+  // as a switch on the app's own Settings page, so "allow in Android" would open a prompt
+  // that does not exist for it.
+  if (categories.includes("file_system") && states.get("file_system") !== "granted") {
+    return "Ask the child to open Phone Diary → Collection access → Allow all files access, turn on “All files access” for Phone Diary in Android Settings, and come back to the app. Nothing is read until it is on; reload here after the phone's next check-in.";
   }
   return "Ask the child to open Phone Diary → Collection access, choose Allow in Android, complete the Android Settings screen, and return to the app. Nothing is recorded until the permission is on; reload here after the phone's next check-in.";
 }
@@ -178,6 +186,7 @@ export const capabilitySentence = {
   notification_text: "notification text — notification access is switched off",
   accessibility: "which apps are open, and any blocking — the accessibility service is switched off",
   screen_text: "screen text — the accessibility service is switched off",
+  file_system: "file details — “All files access” is switched off for this app in Android settings",
 };
 
 /** @type {Record<string, string>} */
@@ -189,6 +198,7 @@ export const requiredCapability = {
   notifications: "notification_access",
   screen: "accessibility",
   screen_text: "accessibility",
+  file_system: "file_system",
 };
 
 /**

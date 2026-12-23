@@ -8,6 +8,7 @@ import android.os.Process
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.jeffers.phonediary.StoragePermissions
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import kotlinx.serialization.json.JsonArray
@@ -62,6 +63,17 @@ object CapabilityReporter {
      */
     const val ENVELOPE_V2 = "envelope_v2"
 
+    /**
+     * What this phone can actually collect, as the capability rows the server gates consent
+     * on.
+     *
+     * `file_system` is `granted` only when the all-files grant (or, below API 30, the SDK's
+     * read grant) is actually held: the server gates a `file_system` consent row on this
+     * name being granted within the last 24 hours, so reporting a state the phone does not
+     * have would let a consent be recorded for a phone that cannot read anything. `denied`
+     * is the honest answer when the access is missing; there is no `limited` here because
+     * the all-files grant is all-or-nothing for the inventory's roots.
+     */
     fun snapshot(context: Context): JsonArray =
         describe(
             location = LocationAccess.read(context),
@@ -69,6 +81,7 @@ object CapabilityReporter {
             notificationAccess = hasNotificationAccess(context),
             accessibility = hasAccessibility(context),
             callLogState = callLogState(context),
+            fileSystemState = if (StoragePermissions.isGranted(context)) "granted" else "denied",
         )
 
     /**
@@ -82,6 +95,7 @@ object CapabilityReporter {
         notificationAccess: Boolean,
         accessibility: Boolean,
         callLogState: String = "denied",
+        fileSystemState: String = "denied",
     ): JsonArray =
         buildJsonArray {
             add(capability("location", location.locationState))
@@ -93,6 +107,10 @@ object CapabilityReporter {
             add(capability("notification_access", state(notificationAccess)))
             add(capability("accessibility", state(accessibility)))
             add(capability("call_log", callLogState))
+            // File metadata: the all-files grant the inventory walks with. Its
+            // `checked_at` is written by the report itself (one row per name, upserted),
+            // which is what keeps the server's 24-hour gate honest.
+            add(capability("file_system", fileSystemState))
             add(capability(ENVELOPE_V2, "granted"))
             // Ownership travels in the device's `info`, not here: capabilities are grants the
             // phone reports as they change, and ownership is a fixed attribute of the handset
@@ -162,6 +180,10 @@ object CapabilityReporter {
         put("state", state)
     }
 
+    /**
+     * The usage-access decision. `ops` is passed in rather than read here so the branch is
+     * one place: a null service is the same answer as a denied op.
+     */
     private fun hasUsageAccess(context: Context): Boolean {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
         val mode =

@@ -221,6 +221,39 @@ test("ar-XB mirrors brackets and isolates the run", () => {
   assert.ok(value.startsWith("\u2067") && value.endsWith("\u2069"));
 });
 
+// ---------------------------------------------------------------------------
+// Disclosure copy
+// ---------------------------------------------------------------------------
+
+test("the file-sharing consent names the wider scope before a parent accepts it", () => {
+  // A parent consenting to file sharing is consenting to everything the phone can
+  // enumerate, not only the media folders a narrow storage grant exposed. The copy has to
+  // say so, in both languages, and the metadata boundary has to survive the wider scope.
+  const en = translateFor("en", "body.w11b.policy-forms.file-system-mirror");
+  const es = translateFor("es", "body.w11b.policy-forms.file-system-mirror");
+  // The English root names, and their Spanish spellings, in the same order.
+  const roots = [
+    ["shared storage", "almacenamiento compartido"],
+    ["Downloads", "Descargas"],
+    ["Documents", "Documentos"],
+  ];
+  for (const [locale, sentence] of [["en", en], ["es", es]]) {
+    for (const [english, spanish] of roots) {
+      const word = locale === "en" ? english : spanish;
+      assert.ok(sentence.includes(word), `${locale} copy must name ${word}: ${sentence}`);
+    }
+  }
+  assert.match(en, /by name and size/);
+  // The label stays the metadata promise: a wider inventory is still names and sizes.
+  assert.match(translateFor("en", "body.w11b.policy-forms.file-system-label"), /File names and storage details/);
+  assert.match(translateFor("es", "body.w11b.policy-forms.file-system-label"), /Nombres de archivos/);
+});
+
+test("the disclosure-copy check can fail (negative control)", () => {
+  assert.equal(translateFor("en", "no.such.disclosure.key"), "⟦no.such.disclosure.key⟧");
+  assert.doesNotMatch(translateFor("en", "shell.skip"), /shared storage/);
+});
+
 test("pseudo catalogs are generated per locale, not shared", () => {
   assert.notDeepEqual(catalogFor("en-XA"), catalogFor("ar-XB"));
   assert.deepEqual(catalogFor("en"), en);

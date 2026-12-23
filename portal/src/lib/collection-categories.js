@@ -30,5 +30,5 @@ export const COLLECTION_CATEGORIES = Object.freeze([
   ["call_log", POLICY_COLLECTION_FORM_TOKENS.call_log, "Call history (needs the child's consent)",
     "which calls were made or received, and when"],
   ["file_system", POLICY_COLLECTION_FORM_TOKENS.file_system, "File names and storage details (needs the child's consent)",
-    "which files are on it, by name and size"],
+    "which files are on it, by name and size — from shared storage, Downloads, Documents and the media folders"],
 ]);

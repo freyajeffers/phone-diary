@@ -67,6 +67,23 @@ class StoragePermissionsTest {
     }
 
     @Test
+    fun `all-files access is the grant where the platform has it, and the read grant below it`() {
+        // API 30+: the all-files grant alone decides. Holding the media read while
+        // Downloads and Documents stay unreadable must not count as granted.
+        assertTrue(StoragePermissions.decide(sdkInt = 33, hasAllFiles = true, hasRuntimeRead = { false }))
+        assertEquals(false, StoragePermissions.decide(sdkInt = 33, hasAllFiles = false, hasRuntimeRead = { true }))
+        assertEquals(false, StoragePermissions.decide(sdkInt = 30, hasAllFiles = false, hasRuntimeRead = { true }))
+        // Below API 30 there is no all-files grant to give: the read permission is the
+        // whole answer, and the all-files flag is ignored rather than trusted.
+        assertTrue(StoragePermissions.decide(sdkInt = 29, hasAllFiles = false, hasRuntimeRead = { true }))
+        assertEquals(false, StoragePermissions.decide(sdkInt = 29, hasAllFiles = true, hasRuntimeRead = { false }))
+        // The support floor itself is API 30, not 29.
+        assertEquals(false, StoragePermissions.allFilesSupported(29))
+        assertTrue(StoragePermissions.allFilesSupported(30))
+        assertTrue(StoragePermissions.allFilesSupported(36))
+    }
+
+    @Test
     fun `the manifest declares every permission the plan can request and caps the legacy one`() {
         val manifest = mainSource("AndroidManifest.xml")
         StoragePermissions.MEDIA_PERMISSIONS.forEach { permission ->
@@ -79,6 +96,31 @@ class StoragePermissionsTest {
                 "<uses-permission\\s+android:name=\"android\\.permission\\.READ_EXTERNAL_STORAGE\"" +
                     "\\s+android:maxSdkVersion=\"32\"\\s*/>",
             ).containsMatchIn(manifest),
+        )
+        // The all-files declaration is what makes the Settings switch grantable at all;
+        // without it the inventory silently shrinks to the media collections.
+        assertTrue(
+            "the manifest must declare MANAGE_EXTERNAL_STORAGE",
+            manifest.contains("android:name=\"android.permission.MANAGE_EXTERNAL_STORAGE\""),
+        )
+    }
+
+    @Test
+    fun `the file category opens the all-files page, and every other category keeps its plan's action`() {
+        // The file switch lives on Android's all-files page, not in a runtime dialog; the
+        // other special-access categories (usage, accessibility, notifications) keep the
+        // page their own plan names.
+        assertEquals(
+            "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
+            StoragePermissions.settingsActionFor("file_system", "android.settings.USAGE_ACCESS_SETTINGS"),
+        )
+        assertEquals(
+            "android.settings.USAGE_ACCESS_SETTINGS",
+            StoragePermissions.settingsActionFor("usage", "android.settings.USAGE_ACCESS_SETTINGS"),
+        )
+        assertEquals(
+            "android.settings.ACCESSIBILITY_SETTINGS",
+            StoragePermissions.settingsActionFor("screen", "android.settings.ACCESSIBILITY_SETTINGS"),
         )
     }
 }

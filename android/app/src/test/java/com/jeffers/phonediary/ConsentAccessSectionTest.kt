@@ -252,16 +252,27 @@ class ConsentAccessSectionTest {
             source
                 .substringAfter("ConsentPreferences.CATEGORY_FILE_SYSTEM to", "")
                 .substringBefore(")\n    )")
+                // The sentence is written as concatenated literals; glue them so a phrase
+                // that wraps across a line break is still one phrase to match.
+                .replace(Regex("\"\\s*\\+\\s*\""), "")
 
         // Both halves of the promise have to be in the sentence a child reads: what is
         // collected, and the boundary she is trusting. An inventory of names without the
         // second half reads like a reader of contents.
-        listOf("names", "paths", "sizes", "types", "modification times", "hash").forEach { fact ->
+        listOf("names", "paths", "sizes", "types", "modification times").forEach { fact ->
             assertTrue("the file details row must name $fact", row.contains(fact))
+        }
+        // The wider scope is stated where the child consents to it, not only in the parent
+        // portal: she is agreeing to the roots the all-files grant opens.
+        listOf("shared storage", "Downloads", "Documents", "media collections").forEach { root ->
+            assertTrue("the file details row must name $root", row.contains(root))
         }
         assertTrue(
             "and it must say the contents are not read or sent",
             row.contains("contents are never read or sent"),
         )
+        // No hash is promised because none is produced: hashing a file means reading it,
+        // and the inventory reads metadata only (FileInventory.Entry has no digest field).
+        assertFalse("the row must not promise a hash the inventory does not produce", row.contains("hash"))
     }
 }

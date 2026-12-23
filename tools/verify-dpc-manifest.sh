@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DPC manifest gate: the nine facts a Device-Owner-capable Phone Diary APK must carry.
+# DPC manifest gate: the ten facts a Device-Owner-capable Phone Diary APK must carry.
 #
 # Why this exists: the Device Owner role is what lets the app put a switched-off
 # accessibility service back, so a release whose admin receiver or Android 12+
@@ -58,10 +58,11 @@ usage: tools/verify-dpc-manifest.sh [--apk PATH] [--allow-debug] [--expect-signe
   --allow-debug            CI mode: skip the signing/not-debuggable check (DPC-07)
   --expect-signer SHA256   pinned certificate digest (default: the published key)
 
-Nine checks, DPC-01..DPC-09: package identity, admin receiver continuity, both Android
+Ten checks, DPC-01..DPC-10: package identity, admin receiver continuity, both Android
 12+ provisioning handlers, android:testOnly absent, SDK levels, release signing, the
-HIDE_OVERLAY_WINDOWS permission the anti-tapjacking defence needs, and the ordinary-install
-admin receiver that makes Android ask before the app is removed or switched off.
+HIDE_OVERLAY_WINDOWS permission the anti-tapjacking defence needs, the ordinary-install
+admin receiver that makes Android ask before the app is removed or switched off, and the
+all-files access the file inventory is granted. --allow-debug skips only DPC-07.
 USAGE
 }
 
@@ -284,7 +285,18 @@ else
   report 09 PASS "$USER_ADMIN_RECEIVER exported under BIND_DEVICE_ADMIN"
 fi
 
-total=9
+# DPC-10 the all-files access. The file inventory reads shared storage, Downloads and
+# Documents through MANAGE_EXTERNAL_STORAGE; without the declaration the grant can never be
+# turned on in Settings, and the inventory silently falls back to the media collections
+# while the consent screen promises every file. A declaration is not a grant -- the child
+# still enables it -- so this asserts only that it is there to be granted.
+if grep -Fq 'android.permission.MANAGE_EXTERNAL_STORAGE' <<<"$TREE"; then
+  report 10 PASS 'MANAGE_EXTERNAL_STORAGE is declared'
+else
+  report 10 FAIL 'MANAGE_EXTERNAL_STORAGE is missing; the all-files grant could never be enabled'
+fi
+
+total=10
 if [[ "$failures" -gt 0 ]]; then
   echo "DPC manifest: FAIL — $failures of $total checks failed for $APK" >&2
   exit 1

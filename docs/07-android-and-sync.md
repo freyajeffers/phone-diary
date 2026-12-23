@@ -57,6 +57,7 @@ Use clear ownership boundaries. A feature may call a domain repository, but UI c
 | Location | fine/coarse runtime permission; background only if justified | location | request only if selected | snapshots mark unavailable |
 | Sensors | normal/special hardware access as applicable | sensors | explain sampled values | unavailable fields; no fake zeros |
 | Domain controls | `VpnService.prepare()` and user approval | domain filtering | disclose VPN, request when selected | domain controls off |
+| File metadata | `MANAGE_EXTERNAL_STORAGE` (API 30+, granted only from Settings), media read below it | file_system | explain the full scope, open the all-files Settings page, recheck on return | inventory stays empty; the card names the missing switch |
 | Camera | `CAMERA` runtime permission | video/photo | request only when media module selected | media request fails safely |
 | Microphone | `RECORD_AUDIO` runtime permission | audio/video | request only when media module selected | media request fails safely |
 | Screenshot | MediaProjection user consent | screenshot | request at action time if Android requires it | request expires/fails; no capture |

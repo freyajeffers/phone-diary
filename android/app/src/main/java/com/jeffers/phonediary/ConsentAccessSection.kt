@@ -136,8 +136,8 @@ private val CONSENT_LABELS =
         ConsentPreferences.CATEGORY_FILE_SYSTEM to
             (
                 "File details (metadata only)" to
-                    "File names, paths, sizes, types, modification times and a short hash of each file's " +
-                    "beginning. File contents are never read or sent."
+                    "File names, paths, sizes, types and modification times for the files in shared " +
+                    "storage, Downloads, Documents and the media collections. File contents are never read or sent."
             ),
     )
 
@@ -245,7 +245,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         }
         if (plan.settingsAction != null && !isCapabilityGranted(state.rows, category)) {
             pendingPermissionCategory = category
-            context.startActivity(Intent(plan.settingsAction))
+            context.startActivity(Intent(StoragePermissions.settingsActionFor(category, plan.settingsAction)))
             return
         }
         busyCategory = category

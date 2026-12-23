@@ -222,16 +222,24 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
 }
 
 /**
- * The media-access prompt for the `file_system` category, with Android's own two answers.
+ * The file-access prompt for the `file_system` category, with Android's own two answers.
  *
- * The first press asks Android for the set [StoragePermissions] names for this SDK. After a
- * refusal the platform can answer in two ways that look identical from here: a permission
- * that may be asked again (the dialog reappears) and one the user dismissed with "don't ask
- * again" (the request returns immediately, denied, forever). Android exposes the difference
- * through `shouldShowRequestPermissionRationale`, which is also false *before* the first
- * ask — so the app remembers that it asked once, and only then reads a false rationale as
- * permanent. That is the same distinction the notification card draws by checking whether
- * the runtime grant exists at all; here the platform cannot be asked without the memory.
+ * On API 30+ the category needs the all-files grant, which is not a runtime permission:
+ * Android has no dialog for it, and the only switch is on this app's own page in Settings
+ * ("All files access"). So the button opens that page and the card re-reads the grant on
+ * resume, exactly as the usage-access and accessibility rows do for their special access.
+ * Below API 30 there is no all-files grant, and the card falls back to the SDK's read
+ * permission prompt.
+ *
+ * After a refusal the platform can answer in two ways that look identical from here: a
+ * permission that may be asked again (the dialog reappears) and one the user dismissed with
+ * "don't ask again" (the request returns immediately, denied, forever). Android exposes the
+ * difference through `shouldShowRequestPermissionRationale`, which is also false *before*
+ * the first ask — so the app remembers that it asked once, and only then reads a false
+ * rationale as permanent. That is the same distinction the notification card draws by
+ * checking whether the runtime grant exists at all; here the platform cannot be asked
+ * without the memory. For the Settings path there is no rationale to read: the switch is
+ * either on or off, and the page is always the right place to change it.
  *
  * The label and the press stay one decision, as on the other cards: "Open app settings" is
  * only ever drawn when the press opens app settings.
@@ -252,17 +260,20 @@ private fun FileSystemPermissionCard(onReturn: () -> Unit) {
             onReturn()
         }
 
-    val missing =
+    val runtimeMissing =
         StoragePermissions.current().filter { permission ->
             ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
         }
     val activity = context as? Activity
     val showsRationale =
         activity != null &&
-            missing.any { permission ->
+            runtimeMissing.any { permission ->
                 ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
             }
     val openSettings = StoragePermissions.next(askedBefore = askedBefore, showsRationale = showsRationale)
+    // The all-files grant decides the card where the platform has it: the media grants can
+    // be held while Downloads and Documents stay unreadable.
+    val needsAllFiles = StoragePermissions.allFilesSupported() && !StoragePermissions.hasAllFilesAccess()
 
     PdStatusBanner(
         tone = PdBadgeTone.Warn,
@@ -272,19 +283,33 @@ private fun FileSystemPermissionCard(onReturn: () -> Unit) {
             PdPrimaryButton(
                 label =
                     stringResource(
-                        if (openSettings == StoragePermissions.Next.OPEN_SETTINGS) {
-                            R.string.guard_file_system_settings_action
-                        } else {
-                            R.string.guard_file_system_action
+                        when {
+                            needsAllFiles -> R.string.guard_file_system_all_files_action
+                            openSettings == StoragePermissions.Next.OPEN_SETTINGS ->
+                                R.string.guard_file_system_settings_action
+                            else -> R.string.guard_file_system_action
                         },
                     ),
                 onClick = {
-                    if (openSettings == StoragePermissions.Next.OPEN_SETTINGS) {
-                        context.startActivity(appDetailsIntent(context))
-                    } else {
-                        askedPreferences.edit().putBoolean(KEY_STORAGE_PERMISSION_ASKED, true).apply()
-                        askedBefore = true
-                        launcher.launch(missing.toTypedArray())
+                    when {
+                        needsAllFiles -> {
+                            val intent =
+                                StoragePermissions.allFilesSettingsIntent(context.packageName)
+                            runCatching { context.startActivity(intent) }
+                                .onFailure {
+                                    runCatching {
+                                        context.startActivity(StoragePermissions.allFilesSettingsFallbackIntent())
+                                    }
+                                }
+                        }
+                        openSettings == StoragePermissions.Next.OPEN_SETTINGS -> {
+                            context.startActivity(appDetailsIntent(context))
+                        }
+                        else -> {
+                            askedPreferences.edit().putBoolean(KEY_STORAGE_PERMISSION_ASKED, true).apply()
+                            askedBefore = true
+                            launcher.launch(runtimeMissing.toTypedArray())
+                        }
                     }
                 },
             )
@@ -309,10 +334,7 @@ internal fun readHomePermissionState(context: Context): HomePermissionState =
         restrictedSettingsMayApply = InstallSource.restrictedSettingsMayApplyNow(context),
         fileSystemConsentOn =
             ConsentPreferences(context).categoryOptedIn(ConsentPreferences.CATEGORY_FILE_SYSTEM),
-        fileSystemGranted =
-            StoragePermissions.current().all { permission ->
-                ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-            },
+        fileSystemGranted = StoragePermissions.isGranted(context),
     )
 
 private fun readAccessibilityGranted(context: Context): Boolean =

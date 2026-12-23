@@ -19,8 +19,9 @@
     <string name="guard_notifications_action">Permitir notificaciones</string>
     <string name="guard_notifications_settings_action">Abrir ajustes de notificaciones</string>
     <string name="guard_file_system_title">El acceso a archivos está desactivado</string>
-    <string name="guard_file_system_sentence">Activaste los detalles de archivos, pero Android todavía no ha dado acceso. Phone Diary solo guarda detalles de los archivos —nombre, ruta, tamaño, tipo, fecha de modificación y un hash corto del inicio— y nunca lee ni envía lo que contienen.</string>
+    <string name="guard_file_system_sentence">Activaste los detalles de archivos, pero Android todavía no ha dado acceso. Phone Diary solo guarda detalles de los archivos —nombre, ruta, tamaño, tipo, fecha de modificación— en el almacenamiento que cubre el acceso, y nunca lee ni envía lo que contienen.</string>
     <string name="guard_file_system_action">Permitir acceso a archivos</string>
+    <string name="guard_file_system_all_files_action">Permitir acceso a todos los archivos</string>
     <string name="guard_file_system_settings_action">Abrir ajustes de la app</string>
     <string name="restricted_settings_title">Si el interruptor está en gris</string>
     <string name="restricted_settings_intro">Android 13 y versiones posteriores ocultan el acceso a Accesibilidad y a Notificaciones a las apps que no vienen de Play Store. Este teléfono instaló Phone Diary de otra forma, así que permítelo una vez:</string>
