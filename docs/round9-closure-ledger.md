@@ -310,4 +310,33 @@ Sequencing constraints that are not blocks but must be respected:
 
 - Audit row parse: 63 rows, `Counter({'P1': 30, 'P0': 28, 'P2': 5})`.
 - Per-id reference count in this tree (`git grep <id> -- .`): 32 ids referenced (mostly P0s closed in Sprint-0, plus `R9-AN-08`, `R9-AN-09`, `R9-CR-07`, `R9-PT-06`), 31 not referenced. An id being referenced is never by itself treated as "closed": e.g. `R9-CR-07` is referenced only by a comment saying the Low-S rule is *not* applied here, and `R9-AN-09` only by a "Hardening Applied" header whose debug-receiver item is still open.
-- Statuses were decided from the concrete API/file probes quoted in each item's Evidence line, not from changelog prose.
+## 8. Closure progress (this stream's runs)
+
+Statuses below only move when a commit with a passing regression test exists; everything
+not listed keeps its §5 status.
+
+| Item | Status now | Commit | Proof |
+| :--- | :--- | :--- | :--- |
+| `R9-PG-04` | `closed` | `66f30ac4` + `e041c30a` | 88 §PG-04 (no definer `pd_*`/guard executable by anon or PUBLIC; a parent RPC still works revoked) |
+| `R9-PG-06` | `closed` | `66f30ac4` + `e041c30a` | 88 §PG-06 (no `pg_temp` anywhere, `pg_catalog` first, no API role reads `auth.users`) |
+| `R9-CR-05` | `closed` | `66f30ac4` + `e041c30a` | 88 §CR-05 (`pd_jcs` vectors incl. the `1e-7` switch; v2 RPC hashes JCS bytes, v1 unchanged) |
+| `R9-CR-06` | `closed` | `66f30ac4` + `e041c30a` | 88 §CR-06 (NULL ≠ `''`, a `|` cannot move a boundary, the chain still verifies) |
+| `R9-UP-05` | `closed` | `f209aa47` | `SelfUpdateInstallPathTest` (traversal refused, legacy cache kept, typed parcelable + `MATCH_SYSTEM_ONLY`) |
+| `R9-AN-09` | `closed` | `f209aa47` | `DebugReceiverPermissionTest` (debug receiver requires `android.permission.DUMP`; release has neither) |
+| `R9-AN-07` | `closed` | `f209aa47` | `UsageTruncationTest` + `NotificationCommsTest` (6h lookback, truncation count, comms ongoing, styled lines) |
+| `R9-CR-09` | `closed` | `ea85ecd7` | `DeviceKeyVaultSecurityLevelTest` (software refused always, TEE refused in release) |
+| `R9-AN-04` | `closed` | `ea85ecd7` | `AtomicFileStoreDurabilityTest` (0600 staged temp, parent-dir fsync after the rename) |
+
+Verification note: the SQL proof runs under `tools/migrate/run.sh`, which now grants
+`SELECT ON auth.users` only to `postgres` and `service_role` (the test connection used to
+re-grant it to the API roles after the migrations, which cancelled the migration's own
+revoke and made three assertions unprovable).
+
+Still open in this stream (each keeps its §5 acceptance criterion): `R9-PG-05`,
+`R9-CR-08`, `R9-SM-06`, `R9-VF-04`, `R9-VF-05`, `R9-WO-08`, `R9-WO-11`, `R9-CR-07`,
+`R9-AN-03`, `R9-AN-05`, `R9-AN-06`, `R9-UP-04`, `R9-UP-06`, `R9-UP-07`, `R9-UP-08`,
+`R9-PT-06`, `R9-PT-07`, `R9-PT-08`, `R9-VF-06`, `R9-WO-05`, `R9-WO-06`, `R9-WO-07`,
+`R9-WO-09`, `R9-WO-10`. `R9-AN-03` is still sequenced behind a server-signed
+`server_now_ms` (the sync answer carries `server_time`; the signature over it is the
+missing half).
+
