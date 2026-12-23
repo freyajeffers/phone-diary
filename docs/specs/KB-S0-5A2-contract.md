@@ -540,6 +540,11 @@ as data, rendered with `textContent` only, never as markup, and never fetched fr
 | a device's head went backwards between checkpoints | `device_rollback` |
 | a device's head held with a different batch | `device_fork` |
 | rows for a whole UTC day ≠ the checkpoint's `daily_counts` | `daily_count_mismatch` |
+| a `merge_records[]` entry that is not an object | `merge_record_unreadable` |
+| a merge record's `record_sha256` ≠ the digest of its own numbers | `merge_record_tampered` |
+| a merge record names a device `merge_device_aliases` cannot resolve | `merge_device_unknown` |
+| a merge record's absorbed device is not a merged tombstone of its survivor | `merge_alias_dangling` |
+| `duplicate_events` ≠ the number of ids in `duplicate_event_ids` | `merge_duplicate_count` |
 
 The daily-count comparison skips the export's own day (`day >= exported_at[:10]`): a bundle
 exported at noon legitimately holds fewer rows for today than the checkpoint that counts it.
