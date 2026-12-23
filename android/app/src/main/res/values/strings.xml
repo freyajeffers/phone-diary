@@ -59,6 +59,10 @@
     <string name="licence_dialog_title">Licences</string>
     <string name="licence_close">Close</string>
     <string name="licence_unavailable">This build could not read its licence file. The same notices are in NOTICE in the source repository.</string>
+    <!-- The one acknowledgement on a blocking error dialog (PdErrorDialog). "Retry" is
+         deliberately not here: it is only offered when the ErrorText sentence says the same
+         attempt can be made again, and the sentence is English. -->
+    <string name="error_dialog_ok">OK</string>
 
     <string name="user_admin_active_note">Once it is on, Android asks before Phone Diary can be removed or switched off. If it is turned off, the receipt on this phone shows it.</string>
 

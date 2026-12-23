@@ -42,6 +42,7 @@
     <string name="licence_dialog_title">Licencias</string>
     <string name="licence_close">Cerrar</string>
     <string name="licence_unavailable">Esta versión no pudo leer su archivo de licencias. Los mismos avisos están en NOTICE, en el repositorio del código.</string>
+    <string name="error_dialog_ok">Aceptar</string>
 
     <!-- Previsualizaciones de pantalla propias del menor. El contenido de la captura permanece en
          la respuesta de la API; estos recursos solo contienen etiquetas, estados y descripciones. -->

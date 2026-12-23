@@ -152,6 +152,14 @@ internal sealed interface PairState {
         val message: String,
         /** True when the server said no such code exists, so recovery may still match. */
         val notFound: Boolean = false,
+        /**
+         * True when the same attempt can honestly be made again (see [isRetryable]).
+         *
+         * The dialog offers Retry only when it is, and the sentence already says which case
+         * this is ("Wait a minute, then try again" versus "Pair it again with a new code"),
+         * so the button and the words cannot disagree.
+         */
+        val retryable: Boolean = false,
     ) : PairState
 }
 
@@ -443,6 +451,38 @@ fun OnboardingScreen(
             )
             PairStateMessage(state)
 
+            // A blocking failure is a dialog, not a line under the button (docs/18). It is
+            // drawn from the same state the attempt wrote, so its sentence is ErrorText's
+            // and never the server's own word. Dismissing puts the screen back where it was
+            // before the attempt -- Idle, with the code still in the field to correct.
+            val failure = pairFailure(state, sendable ?: recoveryCode)
+            if (failure != null) {
+                PdErrorDialog(
+                    sentence = failure.sentence,
+                    actionLabel = failure.actionLabel,
+                    onAction =
+                        if (failure.retries) {
+                            {
+                                state = PairState.Idle
+                                // The same attempt, with the code still in the field: what
+                                // the sentence advised when it said "try again".
+                                startPairing(
+                                    context = context,
+                                    code = sendable ?: recoveryCode ?: return@PdErrorDialog,
+                                    consented = consented,
+                                    recoveryOnly = recoveryMode,
+                                    run = run,
+                                    onState = { state = it },
+                                    onPaired = onPaired,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    onDismiss = { state = PairState.Idle },
+                )
+            }
+
             if (!configured) {
                 Text(
                     "This build has no backend configured, so pairing is disabled.",
@@ -504,12 +544,6 @@ private fun PairStateMessage(state: PairState) {
                     },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        is PairState.Failed ->
-            Text(
-                state.message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
             )
         else -> Unit
     }
@@ -654,6 +688,7 @@ private fun rePairDevice(
                 notFound =
                     (error as? com.jeffers.phonediary.data.ApiException)?.error ==
                         com.jeffers.phonediary.data.ApiError.NOT_FOUND,
+                retryable = isRetryable(error),
             )
         },
     )
@@ -702,6 +737,7 @@ private fun pairDevice(
                 notFound =
                     (error as? com.jeffers.phonediary.data.ApiException)?.error ==
                         com.jeffers.phonediary.data.ApiError.NOT_FOUND,
+                retryable = isRetryable(error),
             )
         },
     )
@@ -727,6 +763,6 @@ private fun recoverDevice(
             PairState.Done(enrollment)
         },
         onFailure = { error ->
-            PairState.Failed(ErrorText.forRecovery(error))
+            PairState.Failed(ErrorText.forRecovery(error), retryable = isRetryable(error))
         },
     )

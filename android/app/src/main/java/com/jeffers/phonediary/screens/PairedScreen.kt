@@ -412,6 +412,11 @@ private fun DeviceNameCard(enrollment: Enrollment) {
     var saving by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var saveState by remember { mutableStateOf("") }
+    // The failure, as the dialog the rule asks for: a save that did not happen is a blocking
+    // failure, while the field's own empty state is the inline case. Held separately from
+    // [saveState] so the callout can keep saying what happened while the dialog is up, and
+    // so dismissing the dialog leaves the card readable rather than blank.
+    var saveFailed by remember { mutableStateOf<String?>(null) }
 
     PdCard(title = "What this phone is called") {
         OutlinedTextField(
@@ -457,16 +462,23 @@ private fun DeviceNameCard(enrollment: Enrollment) {
                             onSuccess = { "Saved." },
                             onFailure = { ErrorText.forRename(it) },
                         )
+                    saveFailed = outcome.exceptionOrNull()?.let { ErrorText.forRename(it) }
                     saving = false
                 }
             },
         )
-        if (saveState.isNotBlank()) {
+        if (saveState.isNotBlank() && saveFailed == null) {
             PdCalloutBox(
                 sentence = saveState,
                 tone = if (saved) PdBadgeTone.Ok else PdBadgeTone.Bad,
                 announce = true,
             )
+        }
+        // A rename that failed stopped what the person was doing, so it is a dialog rather
+        // than the quiet sentence above; the field keeps the typed name for the next try.
+        val failure = saveFailed
+        if (failure != null) {
+            PdErrorDialog(sentence = failure, onDismiss = { saveFailed = null })
         }
     }
 }
