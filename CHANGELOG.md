@@ -7,6 +7,13 @@
 - **The strip is not Material's `TabRow`.** `PrimaryTabRow` divides the width equally between tabs, which at 200% type on a 320dp phone is five labels cut in half; `PrimaryScrollableTabRow` keeps the labels and puts three of the five off-screen. The strip is a `FlowRow` of `selectable` controls with `Role.Tab` inside a `selectableGroup`, each on the 48dp floor, so every page stays on screen and every label keeps its word. Selected is said by weight, underline and the spoken selected state, never by colour alone.
 - Tests: `PairedTabsContractTest` (the tab set contains Diary, the request mapping, the diary intent not filter-equal to a plain one, one page drawn per tab, the request applied once per serial, the activity reading both intents), plus the moved card contracts (`ChildReceipt`, `DeviceNameCard`, `DiaryCopyCard`) re-pointed at their new files through `pairedHomeSource()`. The visual matrix paints the strip at every theme, width and both font scales.
 - Verified: `ktlintCheck detekt lintDebug`; `:app:testDebugUnitTest` 2082 tests, 0 failures, 1 skipped; `:app:verifyRoborazziDebug` against the recorded matrix.
+## [0.39.0] — 2026-12-23
+
+### The paired home is five tabs, a scan is spent at once, and errors are one dialog
+- The paired home is split into Home, Diary, Recorded, Settings and About; the diary tab is mandatory and is what a notice opens on. Every card the old single screen drew is drawn on exactly one tab.
+- A scanned pairing or recovery square is consumed at once, exactly as pressing Continue would, through the same validation path; a square with no usable code is refused under the camera and not spent.
+- A blocking failure is now one shared dialog (pairing, recovery, re-pair, rename, check-in) and a field mistake stays inline beside its field.
+
 ### Errors are one dialog for a blocking failure and inline text for a field mistake (t_a2f61fc8)
 - **One event had three habits.** A refused pairing was a line of red text under the button, a sync refusal was a sentence in a column, and a failed rename was a callout the eye had already left -- and some failures were only a log line. A parent holding the phone could not tell from that whether a code was spent, whether to type it again, or whether something was still running. The rule is now written down (`docs/18-error-surfacing.md`): a blocking failure is a dialog with one sentence and one action; a field mistake stays inline beside the field, because the person is still typing and a dialog would have to be dismissed before the fix.
 - **One component.** `PdErrorDialog` (app/screens) is the only error dialog: `AlertDialog`, so it is modal and focus returns to the control that opened it; the sentence is an assertive live region, so TalkBack announces it even though focus lands on the action; the action is the kit's `TextAction` (48dp floor, labelled); and the window is hardened like every other dialog in the app. The acknowledgement is a string resource (`error_dialog_ok`, English and Spanish).
@@ -24,7 +31,7 @@
 - Tests: `PairingScanTest` (link/tab/recovery-only readings, a no-code square and a managed-phone square refused, one submission per square, a scan ignored while in flight, an already-tried code not resubmitted, a refusal that submits nothing, and the source contracts that Continue and the scanner share `startPairing`), `PairingSubmissionTest` (the real `startPairing` against a gated local HTTP server: a scan starts the attempt, a second scan while it is in flight reaches neither the server nor a second run, an invalid square is never sent).
 - Verified: `:app:testDebugUnitTest` 2065 tests, 0 failures, 1 skipped; `ktlintCheck detekt` clean.
 
-## [0.38.3] — 2026-12-23
+## [0.39.0] — 2026-12-23
 
 ### The re-pair cancel test raced its own coroutine, and the 200% portal goldens were stale
 - `RePairCancelContractTest` read the pairing latch immediately after `PairingRun.Holder.start`, which launches the work on the scope: with `CoroutineScope(Job())` that read raced the launched body and failed intermittently on CI. The test now runs under `Dispatchers.Unconfined` and reads the latch through the run's own answer (`cancel()` returning `Stopped` proves an unspent latch), so it is deterministic; three consecutive runs pass.
