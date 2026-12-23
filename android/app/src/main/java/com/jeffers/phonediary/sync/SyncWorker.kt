@@ -40,6 +40,7 @@ import com.jeffers.phonediary.data.syncAction
 import com.jeffers.phonediary.data.syncProblem
 import com.jeffers.phonediary.data.takeWithinByteBudget
 import com.jeffers.phonediary.device.DeviceInfo
+import com.jeffers.phonediary.files.FileInventoryCollector
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.location.LocationCollector
@@ -281,6 +282,10 @@ private suspend fun performSyncOnce(
 
     val usage = UsageCollector(context).todayBuckets()
     val events = EventStore(context)
+    // The file inventory, once a day and only behind the file_system consent, its policy
+    // requirement and the all-files grant. It queues FILE_INVENTORY rows, so it runs before
+    // the queue is read: a scan that landed after `peek()` would wait for the next sync.
+    runCatching { FileInventoryCollector.sync(context, events) }
     // Only what came out of the store can be removed from it: the location sample below is
     // held in memory for this envelope, and counting it as queued would drop a stored event
     // on the strength of an event the store never had.
