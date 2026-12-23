@@ -1002,31 +1002,70 @@ def normalize_summary(answer: str) -> str:
     return " ".join(text.split()).strip()
 
 
-def user_facing_source(notes: str) -> str:
-    """Condense markdown release notes to their user-facing change headings.
+def _strip_task_ids(text: str) -> str:
+    text = re.sub(r"\b(?:KB-[A-Z0-9-]+|R\d+-[A-Z0-9-]+|t_[0-9a-f]+)\b", "", text)
+    text = re.sub(r"\(\s*[,\s]*\)", "", text)
+    text = re.sub(r"\(\s*,\s*", "(", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return text.strip()
 
-    Release bodies carry section headings for every change, followed by long
-    implementation prose and test/CI/portal detail. The headings alone give the
-    local model the facts the store listing needs without the noise it tends to
-    copy. Sections whose heading names tests, verification, CI, the portal,
-    Supabase, the F-Droid watcher, or other developer-only work are omitted.
+
+def user_facing_source(notes: str) -> str:
+    """Condense markdown release notes to their user-facing changes.
+
+    Task-style release notes use descriptive ``###`` headings, followed by long
+    implementation prose and test/CI/portal detail. Those headings alone give
+    the local model user-facing facts without noise. Changelog-style notes use
+    generic headings (Added/Fixed/Changes/Verified); there the bullet content
+    carries the changes, so the body of user-facing categories is kept and the
+    test, verification, CI, portal and backend categories are omitted.
     """
-    headings = [
-        re.sub(r"^###\s+", "", line).strip()
-        for line in notes.splitlines()
-        if line.startswith("### ")
-    ]
+    sections: list[tuple[str, list[str]]] = []
+    preamble: list[str] = []
+    heading: str | None = None
+    body: list[str] = []
+    for line in notes.splitlines():
+        match = re.match(r"^#{2,3}\s+(.+?)\s*$", line)
+        if match:
+            if heading is not None:
+                sections.append((heading, body))
+            candidate = match.group(1).strip()
+            heading = "" if re.match(r"^(?:phone\s+diary|release\b|v?\d)", candidate, re.I) else candidate
+            body = []
+        elif heading is None:
+            preamble.append(line)
+        else:
+            body.append(line)
+    if heading is not None:
+        sections.append((heading, body))
+
     kept: list[str] = []
-    for heading in headings:
-        if INTERNAL_SECTION_RE.search(heading):
+    for section_heading, section_body in sections:
+        if not section_heading:
+            kept.extend(_strip_task_ids(line) for line in section_body if line.strip())
             continue
-        heading = re.sub(r"\s*\([^)]*(?:KB-|R\d-|t_)[^)]*\)\s*$", "", heading).strip()
-        heading = re.sub(r"[*_`]+", "", heading).strip()
-        if heading and heading not in kept:
-            kept.append(heading)
+        if INTERNAL_SECTION_RE.search(section_heading):
+            continue
+        safe_heading = re.sub(r"\s*\([^)]*(?:KB-|R\d+-|t_)[^)]*\)\s*$", "", section_heading).strip()
+        safe_heading = _strip_task_ids(safe_heading)
+        safe_heading = re.sub(r"[*_`]+", "", safe_heading).strip()
+        if GENERIC_SECTION_RE.match(safe_heading):
+            kept.extend(_strip_task_ids(line) for line in section_body if line.strip())
+        elif safe_heading:
+            kept.append(f"- {safe_heading}")
+    kept.extend(_strip_task_ids(line) for line in preamble if line.strip())
+    kept = [line for line in kept if line and not re.match(r"^\s*#", line)]
     if kept:
-        return "\n".join(f"- {heading}" for heading in kept)
+        return "\n".join(kept).strip()
     return notes
+
+
+GENERIC_SECTION_RE = re.compile(
+    r"^(?:added|fixed|changed?|removed|security|verified|verification|testing|tests?|"
+    r"document(?:ation|s)?|docs?|notes?|highlights?|summary|in\s+plain\s+language|"
+    r"details?|improvements?|misc|other|known\s+issues|distribution)\b",
+    re.IGNORECASE,
+)
 
 
 INTERNAL_SECTION_RE = re.compile(
@@ -1123,6 +1162,8 @@ def is_plain_summary(text: str, limit: int = CHANGELOG_LIMIT) -> bool:
     if "\n" in text or "\r" in text:
         return False
     if re.search(r"[*_`#]", text):
+        return False
+    if re.match(r"^\s*(?:[-*•]|\d+[.)])\s+", text):
         return False
     if re.match(r"^(?:phone\s+diary|f-droid|release|version|v?\d+(?:\.\d+)+)\b", text, re.I):
         return False

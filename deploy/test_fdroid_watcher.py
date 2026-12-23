@@ -825,6 +825,24 @@ class ChangelogSummaryTest(unittest.TestCase):
                 summarizer.assert_called_once_with(notes)
                 self.assertEqual(text, "Adds tabs.\n")
 
+    def test_plain_summary_rejects_a_leading_bullet(self) -> None:
+        self.assertFalse(watcher.is_plain_summary("- The paired home is five pages"))
+        self.assertTrue(watcher.is_plain_summary("The paired home is five pages"))
+
+    def test_summary_source_removes_task_code_artifacts(self) -> None:
+        notes = (
+            "### File-system consent category and storage permissions (KB-FS-02, Android foundation)\n"
+            "- Detail.\n\n"
+            "### The Round-12 t_d653ff7a sweep has one gate of its own (R12-AN-04/05)\n"
+        )
+        source = watcher.user_facing_source(notes)
+        self.assertIn("File-system consent category and storage permissions", source)
+        self.assertIn("The Round-12 sweep has one gate of its own", source)
+        self.assertNotIn("KB-", source)
+        self.assertNotIn("R12-", source)
+        self.assertNotIn("t_", source)
+        self.assertNotIn("(, )", source)
+
     def test_long_notes_are_summarized_locally(self) -> None:
         long_notes = "- " + "A very long changelog entry. " * 40
         with mock.patch.object(watcher, "summarize_notes", return_value="The release fixes the guard and the preview.") as summarizer:
@@ -861,6 +879,22 @@ class ChangelogSummaryTest(unittest.TestCase):
         self.assertNotIn("test", source.lower())
         self.assertNotIn("portal", source)
         self.assertNotIn("t_abc12345", source)
+
+    def test_summary_source_keeps_user_facing_bullets_under_generic_headings(self) -> None:
+        notes = (
+            "## Phone Diary 0.5.6\n\n"
+            "## Added\n- Optional wake delivery with fallback.\n\n"
+            "## Verification\n- Tests pass on every device.\n\n"
+            "## Fixed\n- A wake delivery now repairs itself.\n\n"
+            "### Session recovery and refresh reliability\n"
+            "- Internal implementation detail.\n"
+        )
+        source = watcher.user_facing_source(notes)
+        self.assertIn("Optional wake delivery with fallback", source)
+        self.assertIn("A wake delivery now repairs itself", source)
+        self.assertNotIn("Tests pass", source)
+        self.assertNotIn("Internal implementation detail", source)
+        self.assertNotIn("## Added", source)
 
     def test_summarizer_retries_with_hermes_when_summary_mentions_tests_or_portal(self) -> None:
         class FakeResponse:
