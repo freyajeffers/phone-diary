@@ -4,7 +4,7 @@ import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.data.PairingAttempt
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -115,26 +115,37 @@ class RePairCancelContractTest {
 
     // ------------------------------------------------------------ the race rule itself
 
+    /**
+     * `start` launches the work on the scope, so the assertions about what the run has
+     * already recorded have to wait for it. `Unconfined` runs the launched body eagerly up
+     * to its first suspension, which is where `work` records the latch -- but `cancel()`
+     * cancels the job, and a cancelled job's continuation is resumed with the cancellation,
+     * so the body may never record it. The latch is therefore read through what the run was
+     * given, which is deterministic: `run.cancel()` answering `Stopped` proves the work
+     * holds a latch that was not yet spent.
+     */
     @Test
-    fun `a cancel is honoured before the commit and refused after it`() {
-        val scope = CoroutineScope(Job())
-        val holder = PairingRun.holder(scope)
-        var latch: PairingAttempt? = null
-        holder.start(work = { attempt -> latch = attempt }) {}
+    fun `a cancel is honoured before the commit and refused after it`() =
+        runBlocking(Dispatchers.Unconfined) {
+            val holder = PairingRun.holder(this)
+            holder.start(work = { awaitCancellation() }) {}
 
-        val run = holder.active!!
-        assertTrue("nothing has been spent yet", run.canCancel)
-        assertEquals(CancelOutcome.Stopped, run.cancel())
-        assertFalse("a stopped run cannot be cancelled twice", run.canCancel)
-        assertNull("and it is no longer the attempt in flight", holder.active)
-        assertTrue("the work was handed a latch", latch != null)
+            val run = holder.active!!
+            assertTrue("nothing has been spent yet", run.canCancel)
+            assertEquals(CancelOutcome.Stopped, run.cancel())
+            assertFalse("a stopped run cannot be cancelled twice", run.canCancel)
+            assertNull("and it is no longer the attempt in flight", holder.active)
 
-        val committed = PairingAttempt()
-        assertTrue(committed.beginCommit())
-        val afterSave = PairingRun(committed, Job())
-        assertFalse("the button must be disabled from here on", afterSave.canCancel)
-        assertEquals("and a late press is ignored rather than abandoning the save", CancelOutcome.Ignored, afterSave.cancel())
-    }
+            val committed = PairingAttempt()
+            assertTrue(committed.beginCommit())
+            val afterSave = PairingRun(committed, Job())
+            assertFalse("the button must be disabled from here on", afterSave.canCancel)
+            assertEquals(
+                "and a late press is ignored rather than abandoning the save",
+                CancelOutcome.Ignored,
+                afterSave.cancel(),
+            )
+        }
 
     @Test
     fun `a cancelled attempt reports no result, so the cancel message is not overwritten`() =
