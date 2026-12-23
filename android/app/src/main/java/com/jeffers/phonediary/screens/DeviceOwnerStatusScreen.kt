@@ -29,12 +29,14 @@ import com.jeffers.phonediary.admin.GraduationGate
 import com.jeffers.phonediary.admin.UnenrollReport
 import com.jeffers.phonediary.data.UpdateStatusOutcome
 import com.jeffers.phonediary.data.UpdateStatusState
+import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.ui.CalmSkeleton
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdCardColumns
 import com.jeffers.phonediary.ui.PdDangerButton
+import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.unavailableChecksLabel
@@ -252,13 +254,20 @@ internal object UnenrollGuard {
  * [UnenrollGuard.availableLocally], so the only thing that turns it on is the graduation date
  * written when this phone was paired (R10-ADV8-05) — not a policy revision, and not a switch a
  * later screen could flip.
+ *
+ * Before that day the card is not a dead end: it asks the phone whether the parent portal can
+ * issue a bound, signed offboarding command at all ([DeviceOwnerUnenroller.hasRemoteOffboardingBinding]),
+ * and when it can it says so and offers to sync now, so the command a parent already sent is
+ * applied on this launch rather than on the next fifteen-minute cycle.
  */
 @Composable
 private fun GuardedUnenrollCard(
     decision: GraduationGate.Decision,
+    portalReady: Boolean,
     busy: Boolean,
     notice: String?,
     onGraduate: () -> Unit,
+    onSyncNow: () -> Unit,
 ) {
     val available = UnenrollGuard.availableLocally(decision)
     PdCard(title = "Stopping management") {
@@ -279,6 +288,9 @@ private fun GuardedUnenrollCard(
             },
             style = MaterialTheme.typography.bodySmall,
         )
+        if (!available && portalReady && !busy) {
+            PdSecondaryButton(label = "Check for the portal's removal now", onClick = onSyncNow)
+        }
         if (notice != null) {
             PdCalloutBox(sentence = notice, tone = PdBadgeTone.Ok, announce = true)
         }
@@ -318,6 +330,9 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
     var graduation by remember { mutableStateOf<GraduationGate.Decision>(GraduationGate.Decision.NotSet) }
     var graduateBusy by remember { mutableStateOf(false) }
     var graduateNotice by remember { mutableStateOf<String?>(null) }
+    // Whether the portal can issue a signed offboarding command for this phone at all. Read
+    // once per refresh: it depends on the enrollment and the pinned policy key, not on a clock.
+    var portalReady by remember { mutableStateOf(false) }
 
     fun refreshStatus() {
         scope.launch {
@@ -327,6 +342,26 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                 }
             status = read.first
             graduation = read.second
+            portalReady = withContext(Dispatchers.IO) { DeviceOwnerUnenroller.hasRemoteOffboardingBinding(context) }
+        }
+    }
+
+    /**
+     * Asks the server now whether the family has removed this phone.
+     *
+     * The same question the periodic sync asks, on demand: a parent who has just confirmed
+     * the removal in the portal should not have to wait for the next window to see it land.
+     * The notice says what happened either way.
+     */
+    fun checkForPortalRemoval() {
+        if (graduateBusy) return
+        graduateBusy = true
+        graduateNotice = null
+        scope.launch {
+            withContext(Dispatchers.IO) { SyncWorker.runNow(context) }
+            graduateBusy = false
+            graduateNotice = "Checked with the portal. If the removal was approved, this phone has already applied it."
+            refreshStatus()
         }
     }
 
@@ -424,9 +459,11 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         if (status.isConfirmedOwner) {
             GuardedUnenrollCard(
                 decision = graduation,
+                portalReady = portalReady,
                 busy = graduateBusy,
                 notice = graduateNotice,
                 onGraduate = ::graduate,
+                onSyncNow = ::checkForPortalRemoval,
             )
         }
     }

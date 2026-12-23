@@ -35,7 +35,7 @@ class BreakGlassLedgerContractTest {
     @Test
     fun `the action is applied only after the record landed`() {
         val recordedAt = entry.indexOf("store.saveState(")
-        val appliedAt = entry.indexOf("apply(verdict.scope, packageName)")
+        val appliedAt = entry.indexOf("apply(typed, verdict, packageName)")
         assertTrue("the record must be written at all", recordedAt > 0)
         assertTrue("the action must be applied at all", appliedAt > 0)
         assertTrue("the record lands first", recordedAt < appliedAt)

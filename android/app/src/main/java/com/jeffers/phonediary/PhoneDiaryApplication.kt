@@ -2,7 +2,9 @@ package com.jeffers.phonediary
 
 import android.app.Application
 import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
+import com.jeffers.phonediary.admin.IdentityPushClear
 import com.jeffers.phonediary.admin.PolicyDriftScheduler
+import com.jeffers.phonediary.admin.PushEndpointHandoff
 import com.jeffers.phonediary.admin.ZeroTouchHandoff
 import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.comms.AndroidCommsObservers
@@ -18,12 +20,14 @@ import com.jeffers.phonediary.guard.CommsObservers
 import com.jeffers.phonediary.guard.DeviceOwner
 import com.jeffers.phonediary.guard.DnsPause
 import com.jeffers.phonediary.guard.ParentDnsPause
+import com.jeffers.phonediary.guard.ParentDnsResume
 import com.jeffers.phonediary.guard.SyncWake
 import com.jeffers.phonediary.guard.Syncs
 import com.jeffers.phonediary.guard.UpdateSchedule
 import com.jeffers.phonediary.guard.Updates
 import com.jeffers.phonediary.network.PrivateDnsManager
 import com.jeffers.phonediary.pairing.ZeroTouchPairWorker
+import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -84,9 +88,19 @@ class PhoneDiaryApplication : Application() {
         // The DNS half of an offline break-glass code: the write is a Device Owner call, so it
         // lives in :feature-admin and arrives here as one function (R12-A8-07).
         DnsPause.install(ParentDnsPause { minutes -> PrivateDnsManager.pauseForBreakGlass(this, minutes) })
+        // And the other half: a paused window ends on its own deadline, not on a callback that
+        // may never run (R12-A8-07).
+        DnsPause.installResume(ParentDnsResume { PrivateDnsManager.resumeBreakGlassPause(this) })
         // A scanned provisioning QR is staged by :feature-admin and spent by the worker; the
         // bridge is installed here because pairing needs this module's enrollment path.
         ZeroTouchHandoff.install(ZeroTouchPairWorker.handoff)
+        // The push unregistration an unenroll needs, for the same module-direction reason:
+        // the distributor and WorkManager live here, the teardown lives below.
+        PushEndpointHandoff.install(
+            IdentityPushClear { context, enrollment ->
+                PushEndpointCleanup.prepareForIdentityClear(context, enrollment)
+            },
+        )
         // R7-06: the guard's SMS/call-log ContentObservers live in this module because the
         // collectors read consent preferences and the policy store.
         CommsObservers.install(AndroidCommsObservers())
@@ -106,6 +120,10 @@ class PhoneDiaryApplication : Application() {
             // policy lives in is open, so a child is not held out of an approved app until
             // the next sync.
             runCatching { QuarantineController.reconcile(this@PhoneDiaryApplication) }
+            // A break-glass DNS window that ran out while the app was not running: its
+            // restore worker may have been killed with the process, and the locked host is
+            // the safe state. This asks the deadline, not a timer (R12-A8-07).
+            runCatching { DnsPause.resumeExpiredIfDue(this@PhoneDiaryApplication) }
         }
     }
 }
