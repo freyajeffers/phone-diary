@@ -1,0 +1,26 @@
+package com.jeffers.phonediary.screens
+
+// The Diary page: what this phone has recorded, and the child's own copy of it.
+//
+// It is the page the tab set exists for and the one a notice opens on. Two cards today, both
+// moved here verbatim from the single column because both answer the same question from two
+// sides: the receipt says what was recorded (never its content), and the copy card lets the
+// child take the same file the portal can download.
+//
+// The rows are read from the phone's own encrypted store, never from the network, so this
+// page works on a phone that has not synced in weeks.
+
+import androidx.compose.runtime.Composable
+import com.jeffers.phonediary.data.Enrollment
+
+@Composable
+internal fun PairedDiaryTab(enrollment: Enrollment) {
+    PairedTabPage {
+        // What has been recorded: the README's promise, on the one screen a child can look
+        // at rather than the parent's portal.
+        ChildReceipt(active = !enrollment.placeIsInQuestion())
+
+        // What is recorded, and the child's own copy of it.
+        DiaryCopyCard(enrollment)
+    }
+}
