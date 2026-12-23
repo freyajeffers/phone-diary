@@ -44,13 +44,31 @@ object PolicyVerifier {
         signature: ByteArray,
     ): Boolean {
         if (signature.size != 64) return false
-        return runCatching {
-            val verifier = Ed25519.signature()
-            verifier.initVerify(publicKeyFromPem(publicKeyPem))
+        val publicKey = runCatching { publicKeyFromPem(publicKeyPem) }.getOrNull() ?: return false
+        return verifyWithProvider(Ed25519.provider, publicKey, canonical, signature) ||
+            // Samsung Android builds can expose a BC-compatible Ed25519 implementation that
+            // parses the key but rejects a valid wire signature. The platform provider is
+            // mandatory at our minSdk (33), and it verifies the same SPKI key and bytes.
+            verifyWithProvider(null, publicKey, canonical, signature)
+    }
+
+    private fun verifyWithProvider(
+        provider: java.security.Provider?,
+        publicKey: PublicKey,
+        canonical: ByteArray,
+        signature: ByteArray,
+    ): Boolean =
+        runCatching {
+            val verifier =
+                if (provider == null) {
+                    java.security.Signature.getInstance("Ed25519")
+                } else {
+                    java.security.Signature.getInstance("Ed25519", provider)
+                }
+            verifier.initVerify(publicKey)
             verifier.update(canonical)
             verifier.verify(signature)
         }.getOrDefault(false)
-    }
 }
 
 /**
