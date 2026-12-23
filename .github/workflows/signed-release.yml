@@ -123,6 +123,7 @@ jobs:
       - name: Next versionCode from the published F-Droid index
         run: |
           python3 tools/test_fdroid_next_version_code.py
+          python3 tools/test_release_version_step.py
           curl -fsSL --retry 3 --max-time 120 "$PD_FDROID_REPO_URL/index-v2.json" -o "$RUNNER_TEMP/index-v2.json"
           # Read into this shell first: a value appended to $GITHUB_ENV is only visible to
           # *later* steps, so using $PD_NEXT_VERSION_CODE below would read an empty string.
@@ -170,15 +171,23 @@ jobs:
           {
             echo "PD_PUBLISHED_VERSION_CODE=$PD_PUBLISHED_VERSION_CODE"
           } >> "$GITHUB_ENV"
-          # The index can be *behind* the release just published to GitHub (the watcher
-          # polls), so PD_VERSION_DATE may be a day the index has not seen: the counter
-          # above then restarts at 01 and could bake a versionCode whose APK already
-          # exists (0.36.0 did exactly that, sharing 2026122201 with 0.35.1). The
-          # candidate starts one above the published maximum and skips any code whose
+          # The date is today's, from the reader -- never the published maximum's date.
+          # Taking it from the published code (${PD_PUBLISHED_VERSION_CODE:0:8}) pinned
+          # the date to the last published build's day, so once that day's counter was
+          # used up no later day could ever start: eight 0.3x releases all shipped as
+          # 20261222NN. The published maximum now only keeps the code monotonic; the
+          # day and its counter restart from the reader's answer.
+          #
+          # The index can also be *behind* the GitHub releases (the watcher polls), so a
+          # code above the published maximum may already have an APK. Start from the
+          # reader's code, keep it above the published maximum, and skip any code whose
           # APK name is already a GitHub release asset.
-          PD_VERSION_DATE=${PD_PUBLISHED_VERSION_CODE:0:8}
-          CANDIDATE=$((10#${PD_PUBLISHED_VERSION_CODE} + 1))
+          PD_VERSION_DATE=${PD_NEXT_VERSION_CODE:0:8}
+          CANDIDATE=$((10#${PD_NEXT_VERSION_CODE}))
           while :; do
+            if [ "$CANDIDATE" -le "$PD_PUBLISHED_VERSION_CODE" ]; then
+              CANDIDATE=$((PD_PUBLISHED_VERSION_CODE + 1))
+            fi
             CANDIDATE_DATE=${CANDIDATE:0:8}
             CANDIDATE_NN=$((10#${CANDIDATE:8:2}))
             if [ "$CANDIDATE_NN" -gt 99 ]; then
