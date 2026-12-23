@@ -513,7 +513,7 @@ export default {
   "body.w11b.policy-forms.call-log-label": "Historial de llamadas (requiere el consentimiento del niño)",
   "body.w11b.policy-forms.call-log-mirror": "qué llamadas se hicieron o recibieron y cuándo",
   "body.w11b.policy-forms.file-system-label": "Nombres de archivos y detalles de almacenamiento (requiere el consentimiento del niño)",
-  "body.w11b.policy-forms.file-system-mirror": "qué archivos tiene, por nombre y tamaño",
+  "body.w11b.policy-forms.file-system-mirror": "qué archivos tiene, por nombre y tamaño: del almacenamiento compartido, Descargas, Documentos y las carpetas de medios",
   "body.w11b.pages-calls.lede": "Registros de llamadas informados por este teléfono. Los números están ocultos o representados por un identificador seguro.",
   "body.w11b.pages-calls.empty": "Aún no se han informado registros de llamadas.",
   "body.w11b.pages-calls.no-page": "No hay llamadas en esta página.",
