@@ -146,6 +146,7 @@ Not filed — that is the owner's call. Order is by damage.
 | 6 | Setup screen jargon: "guard", "switching builds" | child | YELLOW | "Turn on time limits", "Moving to a new phone". |
 | 7 | Empty Category column and duplicated publish confirmation | parent | YELLOW | Remove the column; keep one confirmation. |
 | 8 | Diary rows carry no verb | child | YELLOW | "Opened Browser", "Browser closed". |
+| 9 | ~~Errors land in three different places: red text under a button, a banner, a silent log~~ **fixed** | both | YELLOW | One rule, written in [docs/18-error-surfacing.md](18-error-surfacing.md) and applied by one shared `PdErrorDialog`: a blocking failure (pairing, recovery or re-pair refused, check-in refused, rename failed) is a dialog with one `ErrorText` sentence and one action; a field mistake stays inline beside the field. |
 
 ---
 
@@ -164,6 +165,7 @@ Not filed — that is the owner's call. Order is by damage.
 | Grant never reaches a blocked child | `BlockActivity` syncs on resume (throttled 60 s) and re-checks every 20 s while visible, closing itself when the grant lands | **verified end to end** on the handset: blocked at a 0-minute budget, child asked, parent granted 15 min at 05:32:38, command `applied` at 05:33:34 — and the block screen closed itself in that same second with nobody touching the phone, revealing the browser |
 | Package ids in the usage and asks tables | Portal resolves the phone's label; falls back to a readable package tail with the id kept visible | Requests page renders "Jelly" for `org.lineageos.jelly` |
 | The gate itself ran on the wrong JDK | `check-android.sh` verifies the Java version instead of trusting an inherited `JAVA_HOME` (the profile exports 25, which detekt cannot parse) | "note: … is not 17; using …" then `jdk: …/java-17` |
+| Errors were three habits for one event (ticket 9) | `PdErrorDialog` is the one blocking-failure dialog on the pairing/recovery/re-pair screen, the device-settings card and the check-in section; the failure line under the pairing button is gone; Retry is offered only when the `ErrorText` sentence says to try again | `PdErrorDialogTest`: the rule as pure Kotlin (`pairFailure`, `isRetryable`), the dialog rendered for real (sentence on screen, assertive live region, the action clicked), and the four screens' source contracts (a failure is the dialog, a field mistake is the field's supporting text, one declaration) |
 
 **Not a bug, verified and left alone:** the guard card ("Limits cannot stop apps yet"). It
 looked stuck because the service was enabled by `adb` while the activity was already
