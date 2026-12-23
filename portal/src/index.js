@@ -53,6 +53,8 @@ import {
   postDeviceBreakglass,
 } from "./routes/device.js";
 import {
+  postDeviceDeleteChildEntity,
+  postDeviceMergeChildEntity,
   postDeviceRemove,
   postHome,
   postHomeClear,
@@ -276,6 +278,8 @@ app.post("/f/:familyId/delete/cancel", postFamilyDeleteCancel);
 app.post("/f/:familyId/delete/approve", postFamilyDeleteApprove);
 app.post("/f/:familyId/invite", postInvite);
 app.post("/f/:familyId/devices/:deviceId/remove", postDeviceRemove);
+app.post("/f/:familyId/devices/:deviceId/delete-child-entity", postDeviceDeleteChildEntity);
+app.post("/f/:familyId/devices/:deviceId/merge-child-entity", postDeviceMergeChildEntity);
 app.post("/f/:familyId/pairing-code", postPairingCode);
 // ---------------------------------------------------------------------------
 // Zero-touch provisioning: one square instead of a typed code (KB-W07-02B)

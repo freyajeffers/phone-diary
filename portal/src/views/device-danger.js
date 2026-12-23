@@ -32,6 +32,61 @@ function codeQr(code, label) {
 }
 
 /**
+ * The two ways a phone row stops being a phone: deleted, or folded into another.
+ *
+ * They are one card because they are one decision - "this row is not a phone" - and
+ * because the difference between them is the thing a parent has to understand before
+ * choosing: a delete keeps the records and unbinds the row, a merge also names the
+ * survivor so the identifiers stay findable. Both confirmations name what happens, not
+ * just "are you sure": the source's queued commands are cancelled, its records stay, and
+ * for a merge the survivor is named explicitly.
+ *
+ * Only shown when there is more than one phone to choose from for a merge, and never for
+ * a row that is already a tombstone.
+ *
+ * @param {{csrf: string, familyId: string, device: any, familyDevices?: any[]}} opts
+ */
+export function childEntitySection({ csrf, familyId, device, familyDevices = [] }) {
+  const tombstone = String(device?.tombstone_kind ?? "");
+  if (tombstone !== "") return "";
+
+  const rows = Array.isArray(familyDevices) ? familyDevices : [];
+  const others = rows.filter((d) => {
+    return d && d.id !== device.id && !d.tombstone_kind;
+  });
+  const name = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.remove);
+
+  return `<details id="child-entity" class="danger-action">
+  <summary>${t("body.w11b.device-danger.47")}</summary>
+  <p class="meta">${t("body.w11b.device-danger.48")}</p>
+  <form method="post" action="/f/${familyId}/devices/${device.id}/delete-child-entity" class="stack">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <p class="meta">${t("body.w11b.device-danger.49")}</p>
+    <label for="delete-entity-confirm">Type <strong>${escapeHtml(name)}</strong> to confirm</label>
+    <input id="delete-entity-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+    <button type="submit" class="danger">${t("body.w11b.device-danger.50")}</button>
+  </form>
+  ${others.length === 0 ? `<p class="meta">${t("body.w11b.device-danger.54")}</p>` : ""}
+  ${others.length !== 0
+    ? `<form method="post" action="/f/${familyId}/devices/${device.id}/merge-child-entity" class="stack">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <p class="meta">${t("body.w11b.device-danger.51")}</p>
+    <label for="merge-survivor">${t("body.w11b.device-danger.52")}</label>
+    <select id="merge-survivor" name="survivor" required>${others
+      .map(
+        (d) =>
+          `<option value="${escapeHtml(d.id)}">${escapeHtml(d.nickname || t("body.w11b.device-danger.25"))}${d.model ? ` (${escapeHtml(d.model)})` : ""}</option>`,
+      )
+      .join("")}</select>
+    <label for="merge-entity-confirm">Type <strong>${escapeHtml(name)}</strong> to confirm</label>
+    <input id="merge-entity-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+    <button type="submit" class="danger">${t("body.w11b.device-danger.53")}</button>
+  </form>`
+    : ""}
+</details>`;
+}
+
+/**
  * Erasing the phone and putting it back to setup.
  *
  * Remote on purpose: doing it from the device would let whoever holds the phone
@@ -123,14 +178,18 @@ export function removeSection({ csrf, familyId, device }) {
  * keeps the box and its explanation, because its whole purpose is to show what a real
  * family's page holds.
  *
- * @param {{device: any, family: any, csrf: string, managed?: boolean, readOnly?: boolean}} opts
+ * @param {{device: any, family: any, csrf: string, managed?: boolean, readOnly?: boolean, familyDevices?: any[]}} opts
  */
-export function dangerZone({ device, family, csrf, managed = false, readOnly = false }) {
+export function dangerZone({ device, family, csrf, managed = false, readOnly = false, familyDevices = [] }) {
   if (String(device.enrollment_state ?? "") === "revoked") return "";
   const actions = [
     managed && !readOnly ? unenrollSection({ csrf, familyId: family.id, device }) : "",
     readOnly ? "" : removeSection({ csrf, familyId: family.id, device }),
     readOnly ? "" : resetSection(device, csrf, family.id),
+    // The two ways a row stops being a phone. Last, after the actions that keep it one:
+    // a delete is not an alternative to a remove, it is what is left when the row is not
+    // coming back.
+    readOnly ? "" : childEntitySection({ csrf, familyId: family.id, device, familyDevices }),
   ].filter(Boolean);
 
   return `<section id="danger-zone" class="panel danger" aria-labelledby="danger-zone-heading">

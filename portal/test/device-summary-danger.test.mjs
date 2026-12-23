@@ -169,33 +169,72 @@ test("the dangerous actions live in one labelled Danger Zone", () => {
   assert.match(zone, /none of them can be undone from this page/);
 });
 
-test("a managed phone offers all three actions, each behind its own confirmation", () => {
+test("a managed phone offers all four actions, each behind its own confirmation", () => {
   const zone = dangerOf(devicePage(base({ device: { ...base().device, info: { device_owner: "true" } } })));
   const disclosures = zone.match(/<details id="[a-z-]+" class="danger-action">/g) ?? [];
   assert.deepEqual(disclosures, [
     '<details id="unenroll" class="danger-action">',
     '<details id="remove-phone" class="danger-action">',
     '<details id="start-over" class="danger-action">',
+    '<details id="child-entity" class="danger-action">',
   ]);
   // The Device Owner offboarding keeps the word `v0.5.3` shipped — it signs a payload the
-  // phone verifies — while the two actions that decide this phone's place in the family
-  // ask for the phone's own name instead of one that is true of every phone.
+  // phone verifies — while the actions that decide this phone's place in the family
+  // ask for the phone's own name instead of one that is true of every phone. The
+  // child-entity card asks once here (delete only: the fixture family has no other
+  // phone to merge into), so the name appears three times.
   assert.match(zone, /Type <strong>UNENROLL<\/strong> to confirm/);
-  assert.equal((zone.match(/Type <strong>Freya phone<\/strong> to confirm/g) ?? []).length, 2);
+  assert.equal((zone.match(/Type <strong>Freya phone<\/strong> to confirm/g) ?? []).length, 3);
   assert.doesNotMatch(zone, /Type <strong>(REMOVE|RESET)<\/strong>/, "a word that fits any phone cannot catch the wrong one");
   // The one thing a parent has to know before erasing: pairing the phone again does not
   // bring back what it cleared.
   assert.match(zone, /pairing again does not undo\s+what was cleared on the phone/);
   // Every one of them posts its own token; the guardrails require the restore/remove/
-  // unenroll forms to keep carrying CSRF.
-  assert.equal((zone.match(/<input type="hidden" name="csrf" value="csrf-token">/g) ?? []).length, 3);
+  // unenroll forms to keep carrying CSRF. child-entity carries one per form (delete and
+  // merge), and the merge form is absent here: the fixture family has no other phone.
+  assert.equal((zone.match(/<input type="hidden" name="csrf" value="csrf-token">/g) ?? []).length, 4);
+});
+
+// A merge needs somewhere to merge into: with a second phone in the family the merge
+// form appears, names it, and a tombstoned row is neither offered nor rendered.
+test("the merge form lists the family's other phones, and only live ones", () => {
+  const html = devicePage(
+    base({
+      familyDevices: [
+        { id: "d1", nickname: "Freya phone" },
+        { id: "d2", nickname: "Spare phone", model: "Pixel 6" },
+        { id: "d3", nickname: "Gone phone", tombstone_kind: "merged" },
+      ],
+    }),
+  );
+  const zone = dangerOf(html);
+  assert.match(zone, /action="\/f\/f1\/devices\/d1\/merge-child-entity"/);
+  assert.match(zone, /<option value="d2">Spare phone \(Pixel 6\)<\/option>/);
+  assert.doesNotMatch(zone, /<option value="d1"/, "a phone cannot be merged into itself");
+  assert.doesNotMatch(zone, /<option value="d3"/, "a tombstone is not a survivor");
+  assert.doesNotMatch(zone, /no other phone in this family/);
+});
+
+test("with no other phone the card says so instead of offering a merge", () => {
+  const zone = dangerOf(devicePage(base()));
+  assert.match(zone, /id="child-entity"/);
+  assert.match(zone, /action="\/f\/f1\/devices\/d1\/delete-child-entity"/);
+  assert.doesNotMatch(zone, /merge-child-entity/);
+  assert.match(zone, /There is no other phone in this family to merge it into/);
+});
+
+test("a tombstoned row is offered neither a delete nor a merge again", () => {
+  const zone = dangerOf(
+    devicePage(base({ device: { ...base().device, tombstone_kind: "deleted" } })),
+  );
+  assert.doesNotMatch(zone, /id="child-entity"/);
 });
 
 // The reason the name replaced the word: two handsets in one family, one scroll apart.
 // A confirmation that reads the same on both is a confirmation that confirms nothing.
 test("each phone asks for its own name, not the other phone's", () => {
   const kitchen = dangerOf(devicePage(base({ device: { ...base().device, nickname: "Kitchen phone" } })));
-  assert.equal((kitchen.match(/Type <strong>Kitchen phone<\/strong> to confirm/g) ?? []).length, 2);
+  assert.equal((kitchen.match(/Type <strong>Kitchen phone<\/strong> to confirm/g) ?? []).length, 3);
   assert.doesNotMatch(kitchen, /Freya phone/);
 
   const freya = dangerOf(devicePage(base()));
