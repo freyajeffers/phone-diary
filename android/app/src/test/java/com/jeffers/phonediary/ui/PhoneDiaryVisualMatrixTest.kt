@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -21,14 +22,21 @@ import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.jeffers.phonediary.admin.DeviceOwnerStatus
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReadState
+import com.jeffers.phonediary.data.DiaryAudit
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.UpdateStatusState
+import com.jeffers.phonediary.db.ChainLink
+import com.jeffers.phonediary.db.EventRow
 import com.jeffers.phonediary.guard.BlockCause
 import com.jeffers.phonediary.guard.BlockScreen
 import com.jeffers.phonediary.guard.BlockScreenState
+import com.jeffers.phonediary.screens.AuditFilters
+import com.jeffers.phonediary.screens.AuditRow
+import com.jeffers.phonediary.screens.AuditSummary
 import com.jeffers.phonediary.screens.OwnerStatusDetails
 import com.jeffers.phonediary.screens.PairedTab
 import com.jeffers.phonediary.screens.PairedTabStrip
+import com.jeffers.phonediary.security.Sha256
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -109,7 +117,7 @@ class PhoneDiaryVisualMatrixTest {
      * left it at, and a golden that depends on it would differ between hosts.
      */
     private fun renderMatrix(width: String) {
-        val surfaces = listOf(MatrixSurface.Kit, MatrixSurface.Guard, MatrixSurface.Status, MatrixSurface.Paired)
+        val surfaces = listOf(MatrixSurface.Kit, MatrixSurface.Guard, MatrixSurface.Status, MatrixSurface.Paired, MatrixSurface.Audit)
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(
@@ -129,6 +137,7 @@ class PhoneDiaryVisualMatrixTest {
                                 MatrixSurface.Guard -> GuardPlate()
                                 MatrixSurface.Status -> StatusPlate()
                                 MatrixSurface.Paired -> PairedPlate()
+                                MatrixSurface.Audit -> AuditPlate()
                             }
                         }
                     }
@@ -202,6 +211,16 @@ class PhoneDiaryVisualMatrixTest {
          * state alternating so both states are in every image.
          */
         Paired("paired"),
+
+        /**
+         * The Diary audit's rows, at every theme and both font scales.
+         *
+         * The audit is the densest thing the child sees: a sentence, two badges and a table
+         * name per row, then every column and every payload key when one is expanded. If
+         * anything in this app overflows at 200% type it is this, so it is painted -- one
+         * intact row, one broken row with its details open, and the summary above them.
+         */
+        Audit("audit"),
     }
 
     private companion object {
@@ -341,5 +360,55 @@ private fun PairedPlate() {
     ) {
         PairedTabStrip(selected = PairedTab.Home, onSelect = {})
         PairedTabStrip(selected = PairedTab.Diary, onSelect = {})
+    }
+}
+
+/**
+ * The Diary audit's densest state: the summary, an intact row, and a broken row with its
+ * details open.
+ *
+ * Built from a real [DiaryAudit.Report] over rows this file made up rather than from
+ * hand-written strings, so the plate paints what the page would paint -- including the
+ * unknown-key marking and the chain lines -- and a change to how a row is drawn shows up in
+ * the golden instead of being hidden behind a literal.
+ */
+@Composable
+private fun AuditPlate() {
+    val report =
+        remember {
+            val good =
+                EventRow(
+                    seq = 1,
+                    eventId = "6b1c2d3e-0000-4000-8000-00000000aa01",
+                    eventType = "NOTIFICATION_POSTED",
+                    notificationKey = "com.example.chat|0|chat",
+                    contentHash = "collector-digest",
+                    payload = """{"package":"com.example.chat","text":"hello","observed_at":"2026-12-20T10:00:00Z"}""",
+                ).let { row -> row.copy(payloadSha256 = Sha256.hex(row.payload)) }
+            val broken =
+                EventRow(
+                    seq = 2,
+                    eventId = "6b1c2d3e-0000-4000-8000-00000000aa02",
+                    eventType = "SCREEN_TEXT",
+                    notificationKey = null,
+                    contentHash = null,
+                    payload = """{"package_name":"com.example.browser","screen_text":"a page","future_field":42}""",
+                ).let { row -> row.copy(payloadSha256 = "00".repeat(32)) }
+            val linked = good.copy(chainHash = ChainLink.next(null, good))
+            DiaryAudit.audit(DiaryAudit.Snapshot(events = listOf(linked, broken)), now = 1_797_000_000_000L)
+        }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(PhoneDiarySpacing.Lg),
+        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Lg),
+    ) {
+        AuditSummary(report)
+        AuditFilters(selected = DiaryAudit.Filter.EVERYTHING, counts = { report.filtered(it).size }, onSelect = {})
+        report.rows.forEach { row ->
+            AuditRow(row = row, expanded = row.integrity == DiaryAudit.Integrity.BROKEN, onToggle = {})
+        }
     }
 }

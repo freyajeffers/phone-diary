@@ -110,9 +110,30 @@ class DeadLettersMigrationTest {
                 }
             }
         assertEquals(
-            listOf("seq", "event_id", "event_type", "observed_at", "local_seq", "quarantined_at", "security", "payload"),
+            listOf(
+                "seq",
+                "event_id",
+                "event_type",
+                "observed_at",
+                "local_seq",
+                "quarantined_at",
+                "security",
+                "payload",
+                // v3: the payload digest the Diary audit recomputes.
+                "payload_sha256",
+            ),
             columns,
         )
+
+        // The v1 event migrated to v3 keeps its text and gains the audit's two columns as null,
+        // which the audit reports as "not recorded" rather than as broken.
+        val migrated = database!!.query("SELECT event_id, payload_sha256, chain_hash FROM events", null)
+        migrated.use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("evt-1", cursor.getString(0))
+            assertTrue("a row written before the digest existed has none", cursor.isNull(1))
+            assertTrue("and no chain link either", cursor.isNull(2))
+        }
 
         // The unique index is what makes a re-quarantine of one row a no-op rather than a copy.
         val writable = database!!.openHelper.writableDatabase

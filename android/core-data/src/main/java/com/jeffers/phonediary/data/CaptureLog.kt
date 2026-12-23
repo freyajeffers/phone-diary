@@ -2,6 +2,7 @@ package com.jeffers.phonediary.data
 
 import android.content.Context
 import android.util.Log
+import com.jeffers.phonediary.db.CaptureDigest
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.db.PhoneDiaryDatabase
 import com.jeffers.phonediary.db.toRecord
@@ -60,7 +61,8 @@ class CaptureLog private constructor(
                 val db = requireDatabase()
                 db.runInTransaction {
                     val ledger = db.captures()
-                    ledger.insert(CaptureRecord(now, type, label.take(80)).toRow())
+                    val line = CaptureRecord(now, type, label.take(80)).toRow()
+                    ledger.insert(line.copy(digest = CaptureDigest.of(line)))
                     ledger.deleteOlderThan(now - MAX_AGE_MILLIS)
                     ledger.trim(MAX_ENTRIES)
                 }
