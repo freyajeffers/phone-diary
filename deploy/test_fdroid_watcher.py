@@ -718,7 +718,7 @@ class GitHubReleaseIngestTest(unittest.TestCase):
         self.with_tools()
         apk_name = "com.jeffers.phonediary_2026121301.apk"
         (self.repo / apk_name).write_bytes(b"existing-bytes")
-        notes = "Feature A\nFeature B"
+        notes = "Feature A and Feature B"
         release = {
             "tag_name": "v0.30.1",
             "draft": False,
@@ -777,6 +777,29 @@ class ChangelogSummaryTest(unittest.TestCase):
     def test_short_notes_are_written_verbatim(self) -> None:
         self.assertEqual(watcher.changelog_text("Two fixes"), "Two fixes\n")
 
+    def test_short_formatted_notes_are_summarized_instead_of_pasted(self) -> None:
+        notes = "- Fixes sync\n- Adds full-screen previews"
+        with mock.patch.object(
+            watcher,
+            "summarize_notes",
+            return_value="Fixes sync and adds full-screen previews.",
+        ) as summarizer:
+            text = watcher.changelog_text(notes)
+        summarizer.assert_called_once_with(notes.strip())
+        self.assertEqual(text, "Fixes sync and adds full-screen previews.\n")
+
+    def test_short_notes_naming_tests_version_or_portal_are_summarized(self) -> None:
+        for notes in [
+            "Phone Diary 0.39.0 adds tabs",
+            "Adds tests for the sync worker",
+            "Changes the Supabase portal reporting",
+        ]:
+            with self.subTest(notes=notes):
+                with mock.patch.object(watcher, "summarize_notes", return_value="Adds tabs.") as summarizer:
+                    text = watcher.changelog_text(notes)
+                summarizer.assert_called_once_with(notes)
+                self.assertEqual(text, "Adds tabs.\n")
+
     def test_long_notes_are_summarized_locally(self) -> None:
         long_notes = "- " + "A very long changelog entry. " * 40
         with mock.patch.object(watcher, "summarize_notes", return_value="The release fixes the guard and the preview.") as summarizer:
@@ -817,7 +840,70 @@ class ChangelogSummaryTest(unittest.TestCase):
             self.assertEqual(watcher.summarize_notes("long text", model="m1"), "Short answer.")
         self.assertTrue(seen["url"].endswith("/api/generate"))
         self.assertEqual(seen["body"]["model"], "m1")
-        self.assertIn("long text", seen["body"]["prompt"])
+        self.assertEqual(seen["body"]["prompt"], watcher.summary_prompt("long text"))
+
+    def test_summary_rules_ask_for_user_facing_present_tense_prose_and_full_budget(self) -> None:
+        prompt = watcher.summary_prompt("release notes")
+        self.assertIn("store-listing 'What's new' paragraph", prompt)
+        self.assertIn("people who use this Android app, not for developers", prompt)
+        self.assertIn("Use present tense and plain, friendly everyday English", prompt)
+        self.assertIn("Keep only concrete changes a user directly sees or experiences", prompt)
+        self.assertIn("Omit tests, test coverage, verification, CI, build tooling, documentation, refactors", prompt)
+        self.assertIn("Supabase backend changes, and parent portal changes", prompt)
+        self.assertIn("Use only facts in the changelog; never invent or generalize", prompt)
+        self.assertIn("Do not use internal class, function, SQL, table, or API names", prompt)
+        self.assertIn("Start directly with a verb such as Fixes, Adds, Resolves, Stops, or Improves", prompt)
+        self.assertIn("Do not write a heading, intro, or filler", prompt)
+        self.assertIn("No markdown, bullets, numbered lists, version numbers, release tags, repository names", prompt)
+        self.assertIn("Aim for 400-490 characters when there are enough concrete user-facing changes", prompt)
+        self.assertIn("never pad with vague claims", prompt)
+        self.assertTrue(prompt.endswith("\n\nrelease notes"))
+
+    def test_summary_normalizer_removes_headings_versions_and_bullets(self) -> None:
+        raw = (
+            "### **Phone Diary 0.39.0**\n"
+            "- - **Fixes** sync; - Adds full-screen previews.\n"
+        )
+        self.assertEqual(
+            watcher.normalize_summary(raw),
+            "Fixes sync; Adds full-screen previews.",
+        )
+
+    def test_summary_normalizer_removes_filler_lead_ins(self) -> None:
+        for raw, expected in [
+            (
+                "Addresses several end-user facing changes: Policy validation on Samsung handsets is no longer refused.",
+                "Policy validation on Samsung handsets is no longer refused.",
+            ),
+            (
+                "### Key User-Visible Changes in Phone Diary 0.35.1: - Adds full-screen previews.",
+                "Adds full-screen previews.",
+            ),
+            (
+                "This release includes several improvements: Fixes sync and improves downloads.",
+                "Fixes sync and improves downloads.",
+            ),
+        ]:
+            with self.subTest(raw=raw):
+                self.assertEqual(watcher.normalize_summary(raw), expected)
+
+    def test_hermes_fallback_uses_the_same_summary_rules(self) -> None:
+        seen = {}
+
+        class Completed:
+            returncode = 0
+            stdout = "### Phone Diary 0.39.0 - **Fixes** sync.\n"
+            stderr = ""
+
+        def fake_run(command, **kwargs):
+            seen["command"] = command
+            return Completed()
+
+        with mock.patch.object(watcher.shutil, "which", return_value="/usr/bin/hermes"), \
+             mock.patch.object(watcher.subprocess, "run", side_effect=fake_run):
+            answer = watcher.ask_hermes("release notes")
+        self.assertEqual(answer, "Fixes sync.")
+        self.assertEqual(seen["command"], ["/usr/bin/hermes", "-z", watcher.summary_prompt("release notes")])
 
     def test_a_dead_summarizer_falls_through_to_hermes_then_gives_up(self) -> None:
         # The local model is preferred, but a dead one must not be the end: the

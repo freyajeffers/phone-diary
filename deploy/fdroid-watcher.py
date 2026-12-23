@@ -940,6 +940,68 @@ OLLAMA_URL = os.environ.get("PD_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/
 SUMMARY_MODEL = os.environ.get("PD_SUMMARY_MODEL", "qwen2.5:1.5b")
 
 
+def summary_prompt(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
+    """Prompt for store-listing notes that fit F-Droid's display window.
+
+    The output is shown verbatim as one short paragraph under the app's \"What's
+    new\". It must read as direct, friendly present-tense prose about changes an
+    end user can see, using the available space for as many such changes as
+    possible without filler or developer jargon.
+    """
+    budget = max(200, limit - 10)
+    return (
+        "Rewrite the changelog below as a short store-listing 'What's new' paragraph for "
+        "people who use this Android app, not for developers.\n"
+        "Rules:\n"
+        "- Use present tense and plain, friendly everyday English.\n"
+        "- Keep only concrete changes a user directly sees or experiences: features, bug fixes, "
+        "privacy, permissions, battery policy, and reliability.\n"
+        "- Omit tests, test coverage, verification, CI, build tooling, documentation, refactors, "
+        "Supabase backend changes, and parent portal changes.\n"
+        "- Use only facts in the changelog; never invent or generalize. If a change cannot be "
+        "stated plainly, leave it out.\n"
+        "- Do not use internal class, function, SQL, table, or API names.\n"
+        "- Start directly with a verb such as Fixes, Adds, Resolves, Stops, or Improves. "
+        "Do not write a heading, intro, or filler such as 'This release includes...' or "
+        "'Addresses several changes:'.\n"
+        "- No markdown, bullets, numbered lists, version numbers, release tags, repository names, "
+        "or the app name.\n"
+        f"- Aim for 400-{budget} characters when there are enough concrete user-facing changes, "
+        f"but never pad with vague claims. Stay under {budget}.\n"
+        "Return only the paragraph.\n\n"
+        + notes
+    )
+
+
+def normalize_summary(answer: str) -> str:
+    """Reduce a model's answer to one plain-prose paragraph without filler."""
+    text = " ".join(answer.split())
+    text = re.sub(r"[*_`#]+", "", text).strip()
+    text = re.sub(r"^(?:(?:[-*•]|\d+[.)])\s+)+", "", text)
+    text = re.sub(
+        r"^(?:(?:phone\s+diary|f-droid|release\s+notes?|what(?:'|’)s\s+new|summary)\b[\s:—-]*)"
+        r"(?:(?:v?\d+(?:\.\d+){1,3})\b[\s:—-]*)?",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    filler = re.compile(
+        r"^(?:(?:this|the)\s+(?:new\s+)?(?:release|update|version)\s+"
+        r"(?:includes?|adds?|brings?|contains?|addresses?|covers?|offers?)\s*"
+        r"|(?:addresses|includes|covers|contains)\s+"
+        r"|(?:key|important|notable|summary\s+of)?\s*)"
+        r"(?:(?:several|various|multiple|a\s+number\s+of|the\s+following|these)\s+)?"
+        r"(?:(?:end[- ]user|user[- ]facing|user[- ]visible)(?:\s+facing)?\s+){0,2}"
+        r"(?:changes?|improvements?|fixes?|updates?)"
+        r"(?:\s+(?:in|for|to)\s+[^:]{1,60})?\s*[:—-]\s*(?:(?:[-*•]|\d+[.)])\s+)?",
+        re.IGNORECASE,
+    )
+    while filler.match(text):
+        text = filler.sub("", text, count=1).lstrip()
+    text = re.sub(r"\s+(?:[-*•]|\d+[.)])\s+(?=[A-Z])", " ", text)
+    return " ".join(text.split()).strip()
+
+
 def summarize_notes(notes: str, model: str = SUMMARY_MODEL) -> str | None:
     """A short summary of notes from the local Ollama model, or None if it cannot answer.
 
@@ -948,12 +1010,7 @@ def summarize_notes(notes: str, model: str = SUMMARY_MODEL) -> str | None:
     chunks first, then those partial summaries are summarized together.
     """
     def ask(text: str) -> str | None:
-        prompt = (
-            "Summarize this app release changelog for the F-Droid store listing. "
-            "Keep the most important user-visible changes, in plain sentences, "
-            f"under {CHANGELOG_LIMIT - 40} characters. No heading, no markdown.\n\n"
-            + text
-        )
+        prompt = summary_prompt(text)
         request = urllib.request.Request(
             f"{OLLAMA_URL}/api/generate",
             data=json.dumps({"model": model, "prompt": prompt, "stream": False}).encode("utf-8"),
@@ -965,7 +1022,7 @@ def summarize_notes(notes: str, model: str = SUMMARY_MODEL) -> str | None:
         except Exception as error:  # noqa: BLE001 - a summarizer failure must not stop ingestion
             log("SUMMARY-ERR", f"{model}: {error}")
             return None
-        answer = " ".join(answer.split())
+        answer = normalize_summary(answer)
         return answer or None
 
     chunks = [notes[i : i + 6000] for i in range(0, len(notes), 6000)]
@@ -987,11 +1044,7 @@ def ask_hermes(notes: str, timeout: int = 600) -> str | None:
     hermes = shutil.which("hermes")
     if not hermes:
         return None
-    prompt = (
-        "Summarize this app release changelog for an F-Droid store listing in "
-        f"under {CHANGELOG_LIMIT - 60} characters of plain prose. No heading, no "
-        "markdown, no lists. Reply with the summary only.\n\n" + notes
-    )
+    prompt = summary_prompt(notes)
     try:
         result = subprocess.run(
             [hermes, "-z", prompt],
@@ -1006,23 +1059,40 @@ def ask_hermes(notes: str, timeout: int = 600) -> str | None:
     if result.returncode:
         log("SUMMARY-ERR", f"hermes exited {result.returncode}: {(result.stderr or '').strip()[-200:]}")
         return None
-    answer = " ".join(result.stdout.split())
+    answer = normalize_summary(result.stdout)
     return answer or None
+
+
+def is_plain_summary(text: str, limit: int = CHANGELOG_LIMIT) -> bool:
+    """Whether notes are already a short, plain, user-facing paragraph."""
+    if not text or len(text) > limit - 1:
+        return False
+    if "\n" in text or "\r" in text:
+        return False
+    if re.search(r"[*_`#]", text):
+        return False
+    if re.match(r"^(?:phone\s+diary|f-droid|release|version|v?\d+(?:\.\d+)+)\b", text, re.I):
+        return False
+    if re.search(r"\b(?:tests?|testing|verification|CI|Supabase|portal)\b", text, re.I):
+        return False
+    return True
 
 
 def changelog_text(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
     """The changelog body F-Droid will display, never longer than limit characters.
 
     F-Droid shows what's new in a 500-character window and truncates the rest, so
-    the long release body is summarized (locally) rather than pasted: the first
-    summary that fits wins, then progressively shorter cuts of it, and the raw
-    notes only as a last, hard-truncated resort. Entry points are dropped first
-    because a cut mid-entry reads worse than fewer complete sentences.
+    release bodies are summarized (locally) rather than pasted: the first summary
+    that fits wins, then progressively shorter cuts of it, and the raw notes only
+    as a last, hard-truncated resort. Entry points are dropped first because a cut
+    mid-entry reads worse than fewer complete sentences. Raw notes that already
+    read as one short plain paragraph are kept; anything with markdown, bullets,
+    headings, version prefixes, tests, or backend-only wording is summarized.
     """
     text = notes.strip()
-    if len(text) <= limit:
+    if is_plain_summary(text, limit):
         return text + "\n"
-    summary = summarize_notes(text)
+    summary = summarize_notes(text) if text else None
     candidates = [summary] if summary else []
     if summary:
         sentences = re.split(r"(?<=[.!?])\s+", summary)
@@ -1032,7 +1102,8 @@ def changelog_text(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
     for candidate in candidates:
         if candidate and len(candidate) <= limit - 1:
             return candidate + "\n"
-    clipped = (candidates[0] if candidates else text)[: limit - 2].rstrip()
+    fallback = candidates[0] if candidates else normalize_summary(text) or text
+    clipped = fallback[: limit - 2].rstrip()
     return clipped + "…\n"
 
 

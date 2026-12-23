@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.39.1] — 2026-12-23
+
+### The F-Droid watcher's "What's new" is written for people, not developers
+- The watcher now turns a release body into a short store-listing paragraph: present tense, plain everyday English, only changes a person using the app can see, and none of the test, CI, backend or portal detail that a release note carries for the people who build it.
+- It keeps the 500-character display window, summarizes long notes in chunks through the local model, and falls back to Hermes (then to bounded text) so an unavailable model never stops ingestion.
+- Watcher tests: 56 pass, including the prompt rules and the fallback.
+
 ### The paired home is five pages, and the diary is one of them (t_9f086b17)
 - **One screen was doing six jobs.** `PairedScreen` was a single 909-line scrolling column holding the status banner, the limits, the guard state, the child receipt, the device name, the diary copy, the proof card, device management, consent, re-pairing, backup, the sneakernet and the licences. At 200% type it was a very long scroll in which nothing was findable, and "where do I see what was recorded" had the same answer as "where do I pair this phone again".
 - **Five pages, each one a question.** Home (status banner, storage and quarantine banners, check-in, push note, limits, guard), Diary (the receipt and the child's copy), Recorded (the proof & privacy card), Settings (device name, backup/transfer, sneakernet, device management, user-space admin, consent, re-pairing) and About (the licences). Every card the old screen drew is drawn on exactly one page; none was dropped in the move, and `ComposeSemanticsContractTest` asserts both halves of that.
@@ -7,7 +14,7 @@
 - **The strip is not Material's `TabRow`.** `PrimaryTabRow` divides the width equally between tabs, which at 200% type on a 320dp phone is five labels cut in half; `PrimaryScrollableTabRow` keeps the labels and puts three of the five off-screen. The strip is a `FlowRow` of `selectable` controls with `Role.Tab` inside a `selectableGroup`, each on the 48dp floor, so every page stays on screen and every label keeps its word. Selected is said by weight, underline and the spoken selected state, never by colour alone.
 - Tests: `PairedTabsContractTest` (the tab set contains Diary, the request mapping, the diary intent not filter-equal to a plain one, one page drawn per tab, the request applied once per serial, the activity reading both intents), plus the moved card contracts (`ChildReceipt`, `DeviceNameCard`, `DiaryCopyCard`) re-pointed at their new files through `pairedHomeSource()`. The visual matrix paints the strip at every theme, width and both font scales.
 - Verified: `ktlintCheck detekt lintDebug`; `:app:testDebugUnitTest` 2082 tests, 0 failures, 1 skipped; `:app:verifyRoborazziDebug` against the recorded matrix.
-## [0.39.0] — 2026-12-23
+## [0.39.1] — 2026-12-23
 
 ### The paired home is five tabs, a scan is spent at once, and errors are one dialog
 - The paired home is split into Home, Diary, Recorded, Settings and About; the diary tab is mandatory and is what a notice opens on. Every card the old single screen drew is drawn on exactly one tab.
