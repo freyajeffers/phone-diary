@@ -98,7 +98,7 @@ export async function getDevice(client, deviceId) {
       // about itself, and it decides which day every usage figure on this page is filed
       // under. Without it the device page and the diary's "yesterday" ran on the
       // server's zone.
-      "id, family_id, nickname, nickname_set_by, model, platform, timezone, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, os_version, key_fingerprint, created_at, info",
+      "id, family_id, nickname, nickname_set_by, model, platform, timezone, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, os_version, key_fingerprint, created_at, info, tombstone_kind, merged_into_device_id",
     )
     .eq("id", deviceId)
     .maybeSingle();

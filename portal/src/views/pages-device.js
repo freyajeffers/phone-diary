@@ -9,7 +9,7 @@ import { namedByPill, pillBadge } from "./badges.js";
 import { capabilityWarnings, collectionSection } from "./capabilities.js";
 import { ackNotice, noticeSentence } from "./copy.js";
 import { breakGlassSection } from "./breakglass.js";
-import { dangerZone, recoverySection, restoreSection } from "./device-danger.js";
+import { childEntitySection, dangerZone, recoverySection, restoreSection } from "./device-danger.js";
 import { sneakernetSection } from "./sneakernet.js";
 import { captureSection, deviceIdentitySection, locationSection } from "./device-sections.js";
 import { deviceSummarySection, unenrollCommandStatus } from "./device-summary.js";
@@ -306,7 +306,7 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
 ${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}
 
 ${sneakernetSection({ device, family, csrf, readOnly: viewReadOnly, demo })}
-${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly })}
+${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly, familyDevices })}
 
 <section id="device-live-commands" data-refresh-target="device-live-commands">
 <h2>Recent commands</h2>

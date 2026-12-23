@@ -168,6 +168,115 @@ export async function postDeviceRemove(c) {
   return c.redirect(`/f/${family.id}?notice=device-removed`, 303);
 }
 
+/**
+ * The typed name in front of a destructive device action, or the redirect that refuses
+ * it. One function so the three routes (remove, delete, merge) cannot disagree about
+ * what "confirmed" means.
+ *
+ * @param {any} c
+ * @param {any} family
+ * @param {any} device
+ * @param {string} query
+ */
+function confirmDeviceName(c, family, device, query) {
+  const expected = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.remove);
+  return typedConfirmationMatches(formValue(c, "confirm"), expected)
+    ? null
+    : c.redirect(`/f/${family.id}/devices/${device.id}?error=confirm-name${query}`, 303);
+}
+
+/**
+ * The `?error=` code for a refused child-entity RPC, shared by delete and merge.
+ * @param {any} error
+ */
+function childEntityErrorCode(error) {
+  const code = String(error?.code ?? "");
+  if (code === "PT409") return "already";
+  if (code === "PT404") return "missing";
+  if (code === "PT403" && String(error?.message ?? "").includes("SECOND_PARENT_REQUIRED")) {
+    return "second-parent-required";
+  }
+  return "failed";
+}
+
+/**
+ * Deleting a phone row for good: rpc_delete_child_entity_v1.
+ *
+ * Distinct from Remove above, and the copy says so: remove revokes the phone (its row
+ * stays, it can pair again), while a delete unbinds the row and leaves a tombstone that
+ * every ingest path refuses. The records the row owns are kept - the guards refuse to
+ * erase a diary - which is why the confirmation names what is cancelled (queued
+ * commands, pairing material) rather than promising an erasure that does not happen.
+ */
+export async function postDeviceDeleteChildEntity(c) {
+  const client = c.get("client");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+
+  const device = await deviceInFamily(client, family, deviceId);
+  if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}?error=missing`, 303);
+  const refused = confirmDeviceName(c, family, device, "#child-entity");
+  if (refused) return refused;
+
+  const { data, error } = await client.rpc("rpc_delete_child_entity_v1", { p_device: deviceId });
+  if (error) {
+    return c.redirect(
+      `/f/${family.id}/devices/${deviceId}?error=${childEntityErrorCode(error)}#child-entity`,
+      303,
+    );
+  }
+  const already = Boolean(data?.already);
+  return c.redirect(
+    `/f/${family.id}/devices/${deviceId}?notice=${already ? "device-already-tombstoned" : "device-deleted"}#child-entity`,
+    303,
+  );
+}
+
+/**
+ * Folding one phone row into another: rpc_merge_child_entities_v1.
+ *
+ * The source is this page's phone and the survivor is chosen in the form, so the
+ * confirmation can be read in one direction ("this phone into that one") - the reverse
+ * merge is a different decision with a different survivor. The survivor is checked to be
+ * this family's here as well as in the RPC: the id arrives from a form field, and the
+ * RPC's own PT404 is the second line, not the first.
+ */
+export async function postDeviceMergeChildEntity(c) {
+  const client = c.get("client");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+
+  const device = await deviceInFamily(client, family, deviceId);
+  if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}?error=missing`, 303);
+  const refused = confirmDeviceName(c, family, device, "#child-entity");
+  if (refused) return refused;
+
+  const survivorId = String(formValue(c, "survivor") ?? "").trim();
+  if (!survivorId || survivorId === deviceId) {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=merge-invalid#child-entity`, 303);
+  }
+  const survivor = await deviceInFamily(client, family, survivorId);
+  if (!survivor) {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=missing#child-entity`, 303);
+  }
+
+  const { data, error } = await client.rpc("rpc_merge_child_entities_v1", {
+    p_source: deviceId,
+    p_survivor: survivorId,
+  });
+  if (error) {
+    return c.redirect(
+      `/f/${family.id}/devices/${deviceId}?error=${childEntityErrorCode(error)}#child-entity`,
+      303,
+    );
+  }
+  const already = Boolean(data?.already);
+  return c.redirect(
+    `/f/${family.id}/devices/${survivorId}?notice=${already ? "device-already-tombstoned" : "device-merged"}`,
+    303,
+  );
+}
+
 export async function postPairingCode(c) {
   const client = c.get("client");
   const session = c.get("session");

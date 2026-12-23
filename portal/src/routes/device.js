@@ -27,7 +27,6 @@ import {
   latestLocation,
   latestRevision,
   latestUsageDate,
-  listDevices,
   pendingTimeRequests,
   recentCommands,
   usageForDate,
@@ -59,6 +58,28 @@ import { deleteCookie, getCookie } from "hono/cookie";
 export async function deviceInFamily(client, family, deviceId) {
   const device = await getDevice(client, deviceId);
   return device && device.family_id === family.id ? device : null;
+}
+
+/**
+ * The family's phones as the merge picker needs them: every live row, this one included.
+ *
+ * `listDevices` is the overview's list and hides revoked rows, but a parent folding a
+ * duplicate in may be choosing the *revoked* one as the survivor - the real phone was
+ * removed by mistake and the stale row is what is left. Tombstones are excluded by the
+ * caller (they are not phones), and a row that is already a tombstone cannot be a
+ * survivor at all.
+ *
+ * @param {any} client
+ * @param {string} familyId
+ */
+export async function familyPhonesForMerge(client, familyId) {
+  const { data, error } = await client
+    .from("devices")
+    .select("id, nickname, model, enrollment_state, tombstone_kind")
+    .eq("family_id", familyId)
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return data ?? [];
 }
 
 export async function getDeviceManaged(c) {
@@ -200,7 +221,10 @@ async function getDevicePageUnsafe(c) {
   // ?state= is the refusal or outcome the POST could not put in a cookie: expired,
   // revoked, superseded, cross-family, or a plain refusal.
   const recoveryState = { status: String(c.req.query("state") ?? "") };
-  const familyDevices = await listDevices(client, family.id).catch(() => []);
+  // What the delete/merge card may offer: every other phone of this family, live rows
+  // included even when revoked (a revoked row can be the survivor of a merge), read in
+  // one query rather than reusing the overview's filtered list.
+  const mergeTargets = await familyPhonesForMerge(client, family.id).catch(() => []);
 
   // "Today" means today where the phone is, not where the server is. A phone that has
   // not synced since its midnight has nothing for today; show its last reported day and
@@ -297,7 +321,7 @@ async function getDevicePageUnsafe(c) {
         restoreCode,
         recoveryCode,
         recoveryState,
-        familyDevices,
+        familyDevices: mergeTargets,
         capture: renderedCapture,
         installedApps,
         capabilities,
