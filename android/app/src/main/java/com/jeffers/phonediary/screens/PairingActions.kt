@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.screens
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,6 +25,51 @@ import kotlinx.coroutines.withContext
 // PairingAttempt latch): a cancel is honoured until the server is asked to spend the code,
 // and refused after. This file only draws that decision -- it never decides it from state
 // of its own, so the button cannot disagree with what the attempt will actually do.
+
+/**
+ * The one way the setup screen starts an attempt, for a typed code and a scanned one.
+ *
+ * Spends [code] through [submitCode] on the IO dispatcher, inside the screen's [run], and
+ * reports back through [onState] (and [onPaired] on success). A second call while one is in
+ * flight is a no-op -- that is [PairingRun.Holder.start]'s own rule, so a scan racing a tap
+ * cannot produce two attempts however the two are wired.
+ *
+ * @return false when an attempt was already in flight and this one was ignored.
+ */
+internal fun startPairing(
+    context: Context,
+    code: String,
+    consented: Boolean,
+    recoveryOnly: Boolean,
+    run: PairingRun.Holder,
+    onState: (PairState) -> Unit,
+    onPaired: (Enrollment) -> Unit,
+): Boolean {
+    if (run.active != null) return false
+    onState(PairState.Working)
+    run.start(
+        work = { attempt ->
+            withContext(Dispatchers.IO) {
+                submitCode(context, code, consented, recoveryOnly, attempt)
+            }
+        },
+        onResult = { outcome ->
+            val result =
+                outcome.getOrElse { error ->
+                    if (error is PairingCancelled) {
+                        PairState.Cancelled
+                    } else {
+                        PairState.Failed(ErrorText.forPairing(error))
+                    }
+                }
+            onState(result)
+            // Switch screens immediately; waiting for the next launch is what made a
+            // successful pairing look like a failure.
+            (result as? PairState.Done)?.let { onPaired(it.enrollment) }
+        },
+    )
+    return true
+}
 
 /**
  * The pairing action and its Cancel, as one unit.
@@ -54,28 +100,7 @@ internal fun PairingActions(
             loading = state is PairState.Working,
             onClick = {
                 val toSend = code ?: return@PdPrimaryButton
-                onState(PairState.Working)
-                run.start(
-                    work = { attempt ->
-                        withContext(Dispatchers.IO) {
-                            submitCode(context, toSend, consented, recoveryMode, attempt)
-                        }
-                    },
-                    onResult = { outcome ->
-                        val result =
-                            outcome.getOrElse { error ->
-                                if (error is PairingCancelled) {
-                                    PairState.Cancelled
-                                } else {
-                                    PairState.Failed(ErrorText.forPairing(error))
-                                }
-                            }
-                        onState(result)
-                        // Switch screens immediately; waiting for the next launch is what
-                        // made a successful pairing look like a failure.
-                        (result as? PairState.Done)?.let { onPaired(it.enrollment) }
-                    },
-                )
+                startPairing(context, toSend, consented, recoveryMode, run, onState, onPaired)
             },
         )
         if (state is PairState.Working) {

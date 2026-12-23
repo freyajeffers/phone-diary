@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### A scanned pairing or recovery square is consumed at once, exactly as Continue would (t_9c0df8a8)
+- **The scanner was a text field with a camera attached.** A good square filled the code in and the person still had to press Continue -- one tap in which a single-use, fifteen-minute code can go stale, and one tap in which a parent can walk away believing setup has started. `startPairing` is now the one entry point both the button and the scanner call, so a scan goes through the same `submitCode` path (pairing first, recovery on NOT_FOUND) with the same validation as a typed code.
+- **A bad square is refused, not spent.** `readScannedCode` parses a square with the field's own parsers (`PairingCode.fromUri`/`toSendable`, `RecoveryCode`), so a pairing link lands on the Pair tab and a legacy hex token goes straight to recovery. A square with no usable code shows the field's own diagnosis under the camera and submits nothing; the sheet stays open and the camera keeps looking. The zero-touch provisioning square is refused here on purpose -- spending the pairing secret inside it would pair the phone without the provisioning record that attributes it -- and belongs to the zero-touch card.
+- **One attempt at a time.** A scan that arrives while an attempt is in flight is ignored outright (no second submission, no error for a race the person did not cause), and the holder's `start` is what refuses it, so a scan racing a tap cannot produce two attempts. `ScanSession` remembers the codes already tried, so the square still in front of the camera is not retried after a failed attempt.
+- **The sheet closes when a square is consumed** and reopens with the attempt's result; `QrFrameReader` now reports each distinct square once and keeps looking afterwards, instead of stopping after the first hit, so a refusal does not freeze the camera.
+- Tests: `PairingScanTest` (link/tab/recovery-only readings, a no-code square and a managed-phone square refused, one submission per square, a scan ignored while in flight, an already-tried code not resubmitted, a refusal that submits nothing, and the source contracts that Continue and the scanner share `startPairing`), `PairingSubmissionTest` (the real `startPairing` against a gated local HTTP server: a scan starts the attempt, a second scan while it is in flight reaches neither the server nor a second run, an invalid square is never sent).
+- Verified: `:app:testDebugUnitTest` 2065 tests, 0 failures, 1 skipped; `ktlintCheck detekt` clean.
+
 ## [0.38.3] — 2026-12-23
 
 ### The re-pair cancel test raced its own coroutine, and the 200% portal goldens were stale

@@ -1,24 +1,36 @@
 package com.jeffers.phonediary.screens
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.jeffers.phonediary.admin.ZeroTouchKeys
+import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PairingCode
+import com.jeffers.phonediary.data.RecoveryCode
+import com.jeffers.phonediary.media.QrScanSheet
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-// What a scanned or pasted square becomes on the setup screen.
+// What a scanned square is, and what the setup screen does with it.
 //
-// The screen understands two kinds of square: its own pairing link (or a bare code) and
-// the zero-touch provisioning square a parent generates for Device Owner setup. The second
-// is a JSON document whose outer keys are Android's own `PROVISIONING_*` extras, and whose
-// admin extras bundle is where a pairing code can travel. Only the code is taken from it:
-// the download URL, the signer checksum and the rest of the bundle are the setup wizard's
-// business, and a screen that acted on any of them would be trusting a document it merely
-// photographed.
+// Two readings share this file, both kept out of OnboardingScreen.kt because that file is at
+// Detekt's function budget, and both kept pure where they can be so the rules are JVM tests
+// rather than a story about a phone pointed at a laptop.
 //
-// Kept out of OnboardingScreen.kt on purpose -- that file is at Detekt's function budget
-// -- and kept pure, so the rules are a JVM test rather than a story about a phone camera.
+// The first is what a square means. A square can be this app's pairing link (or a bare
+// code), a recovery code, or the zero-touch provisioning document a parent generates for
+// Device Owner setup. The second is what the screen does with it: a scan is consumed the
+// moment it is read, by the same submission the Continue button uses (startPairing).
+//
+// A zero-touch square is a JSON document whose outer keys are Android's own
+// `PROVISIONING_*` extras, and whose admin extras bundle is where a pairing code can
+// travel. Only the code is taken from it: the download URL, the signer checksum and the
+// rest of the bundle are the setup wizard's business, and a screen that acted on any of
+// them would be trusting a document it merely photographed.
 
 /** What a scanned square turned out to be, as far as the setup screen can use it. */
 sealed interface ZeroTouchRead {
@@ -240,4 +252,180 @@ fun fieldAfterEdit(
 ): ScannedField {
     if (typed.length > previous.length + 1) return scannedField(typed, recoveryTab, maxChars)
     return ScannedField(code = typed.take(maxChars), recoveryTab = recoveryTab)
+}
+
+/** What one scanned square turned out to be. */
+internal sealed interface ScanReading {
+    /**
+     * A code the setup path can spend.
+     *
+     * @property code what `submitCode` is given, already normalized.
+     * @property tab the tab the code settles by itself -- a pairing link is always Pair, a
+     *   legacy hex token is always Recover -- or null to keep the tab the person chose,
+     *   because an eight-symbol code cannot say which flow it belongs to.
+     * @property recoveryOnly true when pairing cannot spend it, so the attempt goes
+     *   straight to recovery instead of trying pairing first.
+     */
+    data class Usable(
+        val code: String,
+        val tab: Boolean? = null,
+        val recoveryOnly: Boolean = false,
+    ) : ScanReading
+
+    /** Not a code this phone can spend. [message] is what the scanner shows instead. */
+    data class Refused(
+        val message: String,
+    ) : ScanReading
+}
+
+/**
+ * Reads one scanned square exactly the way the typed field reads text.
+ *
+ * The pairing QR is a `phonediary://pair?code=…` link and the recovery QR is the bare code,
+ * so a link is taken apart and a bare code is taken as it is -- through [PairingCode] and
+ * [RecoveryCode], the same parsers the field's own diagnosis uses, never a second parser
+ * that could accept what the button would refuse.
+ *
+ * A zero-touch square is read by [PairingScan], the same reading the field gets, so the
+ * scanner can never spend a square the field would refuse -- and vice versa. Its pairing
+ * code is spent through the ordinary submission, exactly as a typed one would be.
+ *
+ * A square that carries no code is refused here rather than filling the field with
+ * something unusable: the person is still holding the camera at the parent's screen, and
+ * the sentence says what to do about it.
+ */
+internal fun readScannedCode(scanned: String): ScanReading {
+    when (val square = PairingScan.read(scanned)) {
+        is ZeroTouchRead.Code -> return ScanReading.Usable(square.code, tab = false)
+        is ZeroTouchRead.Refused -> return ScanReading.Refused(square.sentence)
+        ZeroTouchRead.NotZeroTouch -> Unit
+    }
+    val text = scanned.trim()
+    PairingCode.fromUri(text)?.let { return ScanReading.Usable(it, tab = false) }
+    val recovery = RecoveryCode.toSendable(text)
+    if (recovery != null && RecoveryCode.isLegacyOnly(recovery)) {
+        return ScanReading.Usable(recovery, tab = true, recoveryOnly = true)
+    }
+    val code = PairingCode.toSendable(text) ?: recovery
+    if (code != null) return ScanReading.Usable(code)
+    val why = PairingCode.diagnose(text).sentence
+    return ScanReading.Refused(why.ifEmpty { "That QR code does not carry a pairing or recovery code." })
+}
+
+/**
+ * What the scanner remembers between sheets: the codes it has already tried, and why the
+ * last one was refused.
+ *
+ * A square can be read again: the sheet is re-composed after a failed attempt (with the
+ * result), and the square in front of the camera is the one that just failed. Remembering
+ * the tried codes is what makes "never retry a spent code" true even then -- the code is
+ * ignored, and the error that says why stays on screen until a different square is read.
+ *
+ * Held by the screen, not by the sheet, because the sheet leaves composition between one
+ * attempt and its result.
+ */
+internal class ScanSession {
+    private val tried = mutableSetOf<String>()
+
+    /** The sentence under the camera; empty when there is nothing to say. */
+    var error: String by mutableStateOf("")
+        private set
+
+    fun alreadyTried(code: String): Boolean = code in tried
+
+    fun markTried(code: String) {
+        tried += code
+    }
+
+    fun refuse(message: String) {
+        error = message
+    }
+
+    fun clearError() {
+        error = ""
+    }
+}
+
+/**
+ * What a scan does to the setup screen, in one place a test can drive.
+ *
+ * [attemptInFlight] is the screen's attempt holder: a scan that arrives while an attempt is
+ * running is ignored completely -- no second submission, no field change, no error for a
+ * race the person did not cause. [onAccepted] is where the code is put in the field and,
+ * when the screen can pair, handed to the same submission the Continue button makes.
+ */
+internal class ScanConsumer(
+    private val attemptInFlight: () -> Boolean,
+    private val alreadyTried: (String) -> Boolean = { false },
+    private val onAccepted: (ScanReading.Usable) -> Unit,
+    private val onRefused: (String) -> Unit = {},
+) {
+    fun consume(scanned: String) {
+        if (attemptInFlight()) return
+        when (val reading = readScannedCode(scanned)) {
+            is ScanReading.Refused -> onRefused(reading.message)
+            is ScanReading.Usable -> if (!alreadyTried(reading.code)) onAccepted(reading)
+        }
+    }
+}
+
+/** What the scanner says a good square will do, on the setup screen. */
+private const val SCAN_NOTE = "A pairing or recovery code starts as soon as it is read."
+
+/**
+ * The scanner sheet on the setup screen, wired to that screen's one submission path.
+ *
+ * Kept out of OnboardingScreen.kt because that file is at Detekt's function budget and this
+ * is where the scan's decisions are: which tab a square settles, when a code is spent, and
+ * what a refusal does -- a sentence and nothing else, so the code is never sent and the
+ * camera keeps looking for a different square.
+ *
+ * The consent tick cannot be scanned past. Without it (or without a configured backend)
+ * the code is only put in the field, where the screen already says what is missing; the
+ * sheet still closes, because the square was read and the person should see the field it
+ * landed in.
+ */
+@Composable
+internal fun PairingScanner(
+    consented: Boolean,
+    configured: Boolean,
+    run: PairingRun.Holder,
+    session: ScanSession,
+    onCode: (String) -> Unit,
+    onTab: (Boolean) -> Unit,
+    onState: (PairState) -> Unit,
+    onPaired: (Enrollment) -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scanner =
+        ScanConsumer(
+            attemptInFlight = { run.active != null },
+            alreadyTried = session::alreadyTried,
+            onAccepted = { reading ->
+                session.clearError()
+                reading.tab?.let(onTab)
+                onCode(reading.code)
+                if (consented && configured) {
+                    session.markTried(reading.code)
+                    startPairing(
+                        context = context,
+                        code = reading.code,
+                        consented = consented,
+                        recoveryOnly = reading.recoveryOnly,
+                        run = run,
+                        onState = onState,
+                        onPaired = onPaired,
+                    )
+                }
+                onClose()
+            },
+            onRefused = session::refuse,
+        )
+    QrScanSheet(
+        onText = scanner::consume,
+        note = SCAN_NOTE,
+        error = session.error,
+        onDismiss = onClose,
+    )
 }
