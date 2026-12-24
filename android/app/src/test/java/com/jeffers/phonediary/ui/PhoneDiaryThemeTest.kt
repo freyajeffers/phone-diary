@@ -97,6 +97,12 @@ class PhoneDiaryThemeTest {
         assertColor("primary", 0xFF2B6A58, scheme.primary)
         assertColor("tertiary (warm amber)", 0xFF8A5A1A, scheme.tertiary)
         assertColor("outline", 0xFF6F6A60, scheme.outline)
+        // The rest of the roles the limits card actually draws: its track and neutral badge
+        // sit on surfaceVariant, its fill on surfaceBright, and its failure badge names error.
+        assertColor("surfaceVariant (bar track, neutral badge)", 0xFFEDE7DC, scheme.surfaceVariant)
+        assertColor("surfaceBright (card fill)", 0xFFFFFEFB, scheme.surfaceBright)
+        assertColor("error (failure badge ink)", 0xFF8C2F2F, scheme.error)
+        assertColor("onError (failure button ink)", 0xFFFFFFFF, scheme.onError)
     }
 
     @Test
@@ -111,6 +117,10 @@ class PhoneDiaryThemeTest {
         assertColor("onPrimary (accent-fg)", 0xFF0B1F19, scheme.onPrimary)
         assertColor("tertiary (warm amber)", 0xFFD8A75C, scheme.tertiary)
         assertColor("outline", 0xFF8C8578, scheme.outline)
+        assertColor("surfaceVariant (bar track, neutral badge)", 0xFF3A3428, scheme.surfaceVariant)
+        assertColor("surfaceBright (card fill)", 0xFF3A342A, scheme.surfaceBright)
+        assertColor("error (failure badge ink)", 0xFFE08585, scheme.error)
+        assertColor("onError (failure button ink)", 0xFF330A0A, scheme.onError)
     }
 
     @Test
@@ -282,10 +292,34 @@ class PhoneDiaryThemeTest {
         used.forEach { name ->
             assertTrue("strings.xml has no <string name=\"$name\">", strings.contains("name=\"$name\""))
         }
-        assertTrue(
-            "LimitsSection should colour text with MaterialTheme.colorScheme roles",
-            source.contains("MaterialTheme.colorScheme.onSurface"),
+        // `onSurface` is a prefix of `onSurfaceVariant`, so a substring would pass on a screen
+        // that never asked for the ink it draws with. Match whole roles and pin the one this
+        // file paints with: the heading, the row sentence and the empty title are the kit's,
+        // and a second role here would mean the screen is re-deciding the kit.
+        val roles = Regex("MaterialTheme\\.colorScheme\\.(\\w+)").findAll(source).map { it.groupValues[1] }.toSet()
+        assertEquals(
+            "LimitsSection should paint its own words in onSurfaceVariant, found $roles",
+            setOf("onSurfaceVariant"),
+            roles,
         )
+
+        // The ink for the heading, the row sentence and the empty title comes from the kit,
+        // not from this file; a component that drew them in a decorative role would leave
+        // the screen looking right only while the kit happened to be right. The check is
+        // scoped to each declaration, so another component's use of onSurface cannot stand
+        // in for the one this screen needs.
+        listOf(
+            "java/com/jeffers/phonediary/ui/OnboardingAccessibility.kt" to "SectionHeading",
+            "java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt" to "PdLimitProgressRow",
+            "java/com/jeffers/phonediary/ui/PhoneDiaryBadges.kt" to "PdEmptyState",
+        ).forEach { (path, component) ->
+            val declaration = bodyOf(mainSource(path), component)
+            val body = requireNotNull(declaration) { "$component not found in $path" }
+            assertTrue(
+                "$component should draw its text in onSurface",
+                Regex("MaterialTheme\\.colorScheme\\.onSurface\\b").containsMatchIn(body),
+            )
+        }
         assertTrue("LimitsSection must not carry a colour literal", !source.contains("Color(0x"))
         assertTrue(
             "a quoted Text(\"...\") argument is copy that escaped strings.xml",
@@ -309,6 +343,22 @@ class PhoneDiaryThemeTest {
     private fun modeNamed(id: String): PhoneDiaryThemeMode {
         val mode = PhoneDiaryThemeMode.fromId(id)
         return mode ?: throw AssertionError("no mode $id")
+    }
+
+    /**
+     * One top-level declaration's text, up to the next one.
+     *
+     * A file-level check would pass while the specific component a screen draws regressed,
+     * because the kit has other callers of the same ink. Splitting at the next `fun` keeps
+     * the assertion on the declaration the section actually names.
+     */
+    private fun bodyOf(
+        source: String,
+        functionName: String,
+    ): String? {
+        val start = Regex("(?m)^fun ${Regex.escape(functionName)}\\b").find(source) ?: return null
+        val next = Regex("(?m)^fun \\w").find(source, start.range.first + 1)
+        return source.substring(start.range.first, next?.range?.first ?: source.length)
     }
 
     private fun scaleSteps(): List<TextUnit> {
