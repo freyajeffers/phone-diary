@@ -43,6 +43,18 @@
     "license": "MIT",
     "ships": true
   },
+  "@types/node": {
+    "license": "MIT",
+    "ships": false
+  },
+  "@types/whatwg-mimetype": {
+    "license": "MIT",
+    "ships": false
+  },
+  "@types/ws": {
+    "license": "MIT",
+    "ships": false
+  },
   "ansi-regex": {
     "license": "MIT",
     "ships": false
@@ -56,6 +68,10 @@
     "ships": false
   },
   "bfj": {
+    "license": "MIT",
+    "ships": false
+  },
+  "buffer-image-size": {
     "license": "MIT",
     "ships": false
   },
@@ -87,6 +103,10 @@
     "license": "MIT",
     "ships": false
   },
+  "entities": {
+    "license": "BSD-2-Clause",
+    "ships": false
+  },
   "envinfo": {
     "license": "MIT",
     "ships": false
@@ -116,6 +136,10 @@
     "ships": false
   },
   "gopd": {
+    "license": "MIT",
+    "ships": false
+  },
+  "happy-dom": {
     "license": "MIT",
     "ships": false
   },
@@ -203,8 +227,16 @@
     "license": "MIT",
     "ships": false
   },
+  "undici-types": {
+    "license": "MIT",
+    "ships": false
+  },
   "webdriver-bidi-protocol": {
     "license": "Apache-2.0",
+    "ships": false
+  },
+  "whatwg-mimetype": {
+    "license": "MIT",
     "ships": false
   },
   "wrap-ansi": {
