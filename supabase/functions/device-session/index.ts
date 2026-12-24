@@ -1,6 +1,114 @@
 // @ts-nocheck
-import {corsHeaders,handleCors} from "../_shared/cors.js";import {readBoundedBody} from "../_shared/request-body.js";import {createRestClient}from"../_shared/postgrest.js";import{verifyDeviceSignature}from"./crypto.mjs";
-const json=(r,b,s=200)=>{const h=corsHeaders(r);h.set("content-type","application/json");return new Response(JSON.stringify(b),{status:s,headers:h});};const fail=(r,e)=>json(r,{error:e},{invalid_request:400,invalid_json:400,clock_skew:401,device_mismatch:401,signature_invalid:401,nonce_mismatch:401,nonce_replay:409,auth_rate_limited:429,auth_unavailable:502}[e]??400);const canon=(i,n,t)=>`device-session\0${i}\0${n}\0${t}`;const b64=x=>{let s="";for(const b of x)s+=String.fromCharCode(b);return btoa(s);};
-async function hash(x){return new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(x)));}async function auth(url,key,path,body,admin=false){try{const r=await fetch(`${url}/auth/v1/${admin?"admin/":""}${path}`,{method:"POST",headers:{apikey:key,authorization:`Bearer ${key}`,"content-type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});return{status:r.status,data:await r.json().catch(()=>null)};}catch{return{status:502,data:null}}}
-Deno.serve(async req=>{const c=handleCors(req);if(c)return c;if(req.method!=="POST")return json(req,{error:"method_not_allowed"},405);const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");if(!url||!key)return json(req,{error:"server_misconfigured"},500);const read=await readBoundedBody(req);if(!read.ok)return json(req,{error:read.error},read.status);let p;try{p=JSON.parse(read.text)}catch{return fail(req,"invalid_json")};if(p.action==="magiclink_generate"){if(!p.email||!p.redirect_to)return fail(req,"invalid_request");const x=await auth(url,key,"generate_link",{type:"magiclink",email:String(p.email).trim().toLowerCase(),redirect_to:p.redirect_to},true);if(x.status===429)return fail(req,"auth_rate_limited");if(x.status>=400||!x.data?.action_link)return fail(req,"auth_unavailable");return json(req,{action_link:x.data.action_link});}if(p.action==="magiclink_verify"){if(!/^[A-Za-z0-9_-]{16,256}$/.test(String(p.token_hash??"")))return fail(req,"invalid_request");const x=await auth(url,key,"verify",{token_hash:p.token_hash,type:"magiclink"});if(x.status===429)return fail(req,"auth_rate_limited");if(x.status>=400||!x.data?.access_token)return fail(req,"auth_unavailable");return json(req,{session:x.data});}
-const i=String(p.install_id??"").trim(),n=String(p.nonce??""),t=String(p.issued_at??""),d=p.device_id;if(!/^[A-Za-z0-9._:-]{8,200}$/.test(i)||!n||!t||!p.signature||!d)return fail(req,"invalid_request");const ms=Date.parse(t);if(!Number.isFinite(ms)||Math.abs(Date.now()-ms)>300000)return fail(req,"clock_skew");const rest=createRestClient({url,apiKey:key,authorization:`Bearer ${key}`}),ctx=await rest.rpc("rpc_device_session_context_v1",{p_install_id:i,p_device_id:d});if(ctx.error||ctx.data?.ok!==true)return fail(req,"device_mismatch");if(!await verifyDeviceSignature({publicKeySpki:ctx.data.public_key_pem,canonical:canon(i,n,t),signature:p.signature,scheme:ctx.data.signature_scheme}))return fail(req,"signature_invalid");const claim=await rest.rpc("rpc_claim_device_session_nonce_v1",{p_nonce_hash:b64(await hash(n)),p_install_id:i,p_device_id:d});if(claim.error||claim.data?.ok!==true)return fail(req,claim.data?.status==="mismatch"?"nonce_mismatch":"nonce_replay");const email=`device-${i}@device.invalid`,created=await auth(url,key,"users",{email,email_confirm:true},true);let u=created.data;if(!u?.id){const q=await fetch(`${url}/auth/v1/admin/users`,{headers:{apikey:key,authorization:`Bearer ${key}`}}),j=await q.json().catch(()=>({users:[]}));u=(j.users??[]).find(x=>x.email?.toLowerCase()===email);}if(!u?.id)return fail(req,"auth_unavailable");const attached=await rest.rpc("rpc_attach_device_session_user_v1",{p_install_id:i,p_user:u.id});if(attached.error||attached.data?.ok!==true)return fail(req,"device_mismatch");return json(req,{ok:true,device_id:attached.data.device_id,user_id:u.id,email});});
+import { corsHeaders, handleCors } from "../_shared/cors.js";
+import { readBoundedBody } from "../_shared/request-body.js";
+import { createRestClient } from "../_shared/postgrest.js";
+import { verifyDeviceSignature } from "./crypto.mjs";
+
+const STATUS = {
+  invalid_request: 400,
+  invalid_json: 400,
+  clock_skew: 401,
+  device_revoked: 403,
+  nonce_replay: 409,
+  signature_invalid: 401,
+  auth_rate_limited: 429,
+  auth_unavailable: 502,
+};
+const json = (request, body, status = 200) => {
+  const headers = corsHeaders(request);
+  headers.set("content-type", "application/json");
+  return new Response(JSON.stringify(body), { status, headers });
+};
+const fail = (request, error) => json(request, { error }, STATUS[error] ?? 400);
+const canonical = (installId, nonce, issuedAt) =>
+  `device-session\n${installId}\n${nonce}\n${issuedAt}`;
+
+async function authRequest(url, key, path, body, admin = false) {
+  try {
+    const headers = new Headers();
+    headers.set("apikey", key);
+    headers.set("authorization", `Bearer ${key}`);
+    headers.set("content-type", "application/json");
+    const response = await fetch(`${url}/auth/v1/${admin ? "admin/" : ""}${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+    return { status: response.status, data: await response.json().catch(() => null) };
+  } catch {
+    return { status: 502, data: null };
+  }
+}
+function authFailure(request, response) {
+  return fail(request, response.status === 429 ? "auth_rate_limited" : "auth_unavailable");
+}
+
+Deno.serve(async (request) => {
+  const cors = handleCors(request);
+  if (cors) return cors;
+  if (request.method !== "POST") return json(request, { error: "method_not_allowed" }, 405);
+  const url = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !key) return json(request, { error: "server_misconfigured" }, 500);
+  const read = await readBoundedBody(request);
+  if (!read.ok) return json(request, { error: read.error }, read.status);
+  let payload;
+  try { payload = JSON.parse(read.text); } catch { return fail(request, "invalid_json"); }
+
+  if (payload.action === "magiclink_generate") {
+    const email = String(payload.email ?? "").trim().toLowerCase();
+    const redirectTo = String(payload.redirect_to ?? "").trim();
+    if (!email || !redirectTo) return fail(request, "invalid_request");
+    const response = await authRequest(url, key, "generate_link", {
+      type: "magiclink", email, redirect_to: redirectTo,
+    }, true);
+    if (response.status >= 400 || !response.data?.action_link) return authFailure(request, response);
+    return json(request, { action_link: response.data.action_link });
+  }
+  if (payload.action === "magiclink_verify") {
+    const tokenHash = String(payload.token_hash ?? "");
+    if (!/^[A-Za-z0-9_-]{16,256}$/.test(tokenHash)) return fail(request, "invalid_request");
+    const response = await authRequest(url, key, "verify", { token_hash: tokenHash, type: "magiclink" });
+    if (response.status >= 400 || !response.data?.access_token) return authFailure(request, response);
+    return json(request, { session: response.data });
+  }
+
+  const installId = String(payload.install_id ?? "").trim();
+  const nonce = String(payload.nonce ?? "");
+  const issuedAt = String(payload.issued_at ?? "");
+  const deviceId = String(payload.device_id ?? "");
+  const signature = String(payload.signature ?? "");
+  if (!/^[A-Za-z0-9._:-]{8,200}$/.test(installId) || !nonce || nonce.length > 512 ||
+      !issuedAt || !deviceId || !signature) return fail(request, "invalid_request");
+  const issuedMs = Date.parse(issuedAt);
+  if (!Number.isFinite(issuedMs) || Math.abs(Date.now() - issuedMs) > 300_000) {
+    return fail(request, "clock_skew");
+  }
+
+  const rest = createRestClient({ url, authorization: `Bearer ${key}` });
+  const claim = await rest.rpc("rpc_claim_device_session_nonce_v1", {
+    p_device_id: deviceId, p_install_id: installId, p_nonce: nonce,
+  });
+  if (claim.error) {
+    if (claim.error.code === "PT409" || claim.error.message === "NONCE_REPLAYED") {
+      return fail(request, "nonce_replay");
+    }
+    return fail(request, "device_revoked");
+  }
+  const row = Array.isArray(claim.data) ? claim.data[0] : claim.data;
+  if (!row?.public_key_pem || !row?.device_key_algorithm || !row?.user_id) {
+    return fail(request, "device_revoked");
+  }
+  const valid = await verifyDeviceSignature({
+    publicKeySpki: row.public_key_pem,
+    canonical: canonical(installId, nonce, issuedAt),
+    signature,
+    scheme: row.device_key_algorithm,
+  });
+  if (!valid) return fail(request, "signature_invalid");
+  return json(request, {
+    ok: true, device_id: deviceId, user_id: row.user_id,
+    device_key_algorithm: row.device_key_algorithm,
+  });
+});

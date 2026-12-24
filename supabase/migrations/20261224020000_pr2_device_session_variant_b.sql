@@ -1,65 +1,92 @@
--- PR2 Variant B: one-use device session nonces; client roles never access the table.
-create or replace function public.pd_is_anonymous() returns boolean language sql stable security definer set search_path = pg_catalog, public as $$
-  select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) or coalesce((auth.jwt() ->> 'email') ilike 'device-%@device.invalid', false);
-$$;
-revoke all on function public.pd_is_anonymous() from public, anon, authenticated;
-grant execute on function public.pd_is_anonymous() to service_role;
-
-create or replace function public.pd_user_is_anonymous(p_user uuid) returns boolean language sql stable security definer set search_path = pg_catalog, public as $$
-  select coalesce((select (to_jsonb(u) ->> 'is_anonymous')::boolean from auth.users u where u.id = p_user), false)
-      or coalesce((select u.email ilike 'device-%@device.invalid' from auth.users u where u.id = p_user), false);
-$$;
-revoke all on function public.pd_user_is_anonymous(uuid) from public, anon, authenticated;
-grant execute on function public.pd_user_is_anonymous(uuid) to service_role;
+-- PR2 Variant B: one-use device-session nonces.
+-- The nonce table is intentionally inaccessible to client roles; the only entry point
+-- is the service-role SECURITY DEFINER claim RPC below.
 
 create table public.device_session_nonces (
-  id uuid primary key default gen_random_uuid(), nonce_hash bytea not null unique,
-  install_id text not null, device_id uuid references public.devices(id) on delete cascade,
-  issued_at timestamptz not null default now(), expires_at timestamptz not null,
-  claimed_at timestamptz, revoked_at timestamptz,
-  check (length(install_id) between 8 and 200), check (expires_at > issued_at)
+  device_id uuid not null references public.devices(id) on delete cascade,
+  nonce text not null,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  primary key (device_id, nonce)
 );
-create index device_session_nonces_active_idx on public.device_session_nonces (install_id, expires_at)
-  where claimed_at is null and revoked_at is null;
+
+create index device_session_nonces_expiry_idx
+  on public.device_session_nonces (expires_at);
+
 alter table public.device_session_nonces enable row level security;
 revoke all on public.device_session_nonces from public, anon, authenticated, service_role;
 
-create or replace function public.rpc_claim_device_session_nonce_v1(p_nonce_hash bytea, p_install_id text, p_device_id uuid default null)
-returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, public as $$
-declare v_row public.device_session_nonces;
+create or replace function public.rpc_claim_device_session_nonce_v1(
+  p_device_id uuid,
+  p_install_id text,
+  p_nonce text,
+  p_ttl_seconds integer default 600
+)
+returns table (
+  user_id uuid,
+  public_key_pem text,
+  device_key_algorithm text
+)
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_device public.devices%rowtype;
+  v_expires_at timestamptz;
 begin
-  if p_nonce_hash is null or octet_length(p_nonce_hash) <> 32 or p_install_id is null or length(btrim(p_install_id)) < 8 then
-    return jsonb_build_object('ok', false, 'status', 'invalid');
+  if p_device_id is null
+     or p_install_id is null
+     or pg_catalog.btrim(p_install_id) = ''
+     or p_nonce is null
+     or p_nonce = ''
+     or p_ttl_seconds is null
+     or p_ttl_seconds < 1
+     or p_ttl_seconds > 3600 then
+    raise exception using errcode = 'PT403', message = 'DEVICE_REVOKED';
   end if;
-  update public.device_session_nonces n set claimed_at = clock_timestamp()
-    where n.nonce_hash = p_nonce_hash and n.install_id = btrim(p_install_id)
-      and (p_device_id is null or n.device_id = p_device_id) and n.claimed_at is null
-      and n.revoked_at is null and n.expires_at > clock_timestamp()
-    returning n.* into v_row;
-  if found then return jsonb_build_object('ok', true, 'status', 'claimed', 'nonce_id', v_row.id, 'device_id', v_row.device_id, 'expires_at', v_row.expires_at); end if;
-  if exists (select 1 from public.device_session_nonces n where n.nonce_hash = p_nonce_hash and n.install_id = btrim(p_install_id) and (p_device_id is null or n.device_id = p_device_id)) then
-    return jsonb_build_object('ok', false, 'status', 'replay_or_inactive');
-  end if;
-  return jsonb_build_object('ok', false, 'status', 'mismatch');
-end; $$;
-revoke all on function public.rpc_claim_device_session_nonce_v1(bytea,text,uuid) from public, anon, authenticated;
-grant execute on function public.rpc_claim_device_session_nonce_v1(bytea,text,uuid) to service_role;
 
-create or replace function public.rpc_device_session_context_v1(p_install_id text, p_device_id uuid) returns jsonb language sql stable security definer set search_path = pg_catalog, public as $$
-  select case when d.id is null or d.enrollment_state <> 'active' then jsonb_build_object('ok',false,'status','mismatch') else jsonb_build_object('ok',true,'device_id',d.id,'install_id',d.install_id,'public_key_pem',d.public_key_pem,'signature_scheme',coalesce(d.device_key_algorithm,'Ed25519')) end
-  from (select 1) s left join public.devices d on d.id=p_device_id and d.install_id=btrim(p_install_id);
+  select d.*
+    into v_device
+    from public.devices d
+   where d.id = p_device_id
+   for update;
+
+  if not found
+     or v_device.install_id is distinct from pg_catalog.btrim(p_install_id)
+     or v_device.enrollment_state is distinct from 'active'
+     or v_device.revoked_at is not null
+     or v_device.tombstone_kind is not null
+     or v_device.user_id is null
+     or v_device.public_key_pem is null then
+    raise exception using errcode = 'PT403', message = 'DEVICE_REVOKED';
+  end if;
+
+  delete from public.device_session_nonces
+   where expires_at <= pg_catalog.clock_timestamp();
+
+  v_expires_at := pg_catalog.clock_timestamp()
+    + (p_ttl_seconds::text || ' seconds')::interval;
+
+  insert into public.device_session_nonces(device_id, nonce, expires_at)
+  values (p_device_id, p_nonce, v_expires_at)
+  on conflict (device_id, nonce) do nothing;
+
+  if not found then
+    raise exception using errcode = 'PT409', message = 'NONCE_REPLAYED';
+  end if;
+
+  user_id := v_device.user_id;
+  public_key_pem := v_device.public_key_pem;
+  device_key_algorithm := v_device.device_key_algorithm;
+  return next;
+end;
 $$;
-revoke all on function public.rpc_device_session_context_v1(text,uuid) from public, anon, authenticated;
-grant execute on function public.rpc_device_session_context_v1(text,uuid) to service_role;
 
-create or replace function public.rpc_attach_device_session_user_v1(p_install_id text, p_user uuid) returns jsonb language plpgsql volatile security definer set search_path = pg_catalog, public as $$
-declare v_device public.devices;
-begin
-  select d.* into v_device from public.devices d where d.install_id=btrim(p_install_id) and d.enrollment_state='active' order by d.created_at desc limit 1 for update;
-  if not found then return jsonb_build_object('ok',false,'status','mismatch'); end if;
-  update public.devices set user_id=p_user where id=v_device.id;
-  return jsonb_build_object('ok',true,'device_id',v_device.id,'user_id',p_user);
-end; $$;
-revoke all on function public.rpc_attach_device_session_user_v1(text,uuid) from public, anon, authenticated;
-grant execute on function public.rpc_attach_device_session_user_v1(text,uuid) to service_role;
+revoke all on function public.rpc_claim_device_session_nonce_v1(uuid, text, text, integer)
+  from public, anon, authenticated;
+grant execute on function public.rpc_claim_device_session_nonce_v1(uuid, text, text, integer)
+  to service_role;
+
 notify pgrst, 'reload schema';
