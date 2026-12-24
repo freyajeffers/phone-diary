@@ -872,9 +872,6 @@ class PhoneDiaryApi(
                             refreshError = failure
                             Log.w("PD_AUTH", "the 401 retry could not refresh: ${failure.message}")
                             null
-                        } catch (failure: Exception) {
-                            Log.w("PD_AUTH", "the 401 retry could not refresh: ${failure.message}")
-                            null
                         }
                     }
                 if (renewed != null && renewed.unusableException() == null) {
@@ -882,14 +879,21 @@ class PhoneDiaryApi(
                 } else {
                     // Preserve retryable transport/rate-limit errors from the refresh attempt so a
                     // transient outage during token rotation does not misclassify as REAUTH_REQUIRED.
-                    val retryableRefresh =
-                        refreshError?.let { err ->
-                            err.error == ApiError.UNKNOWN ||
-                                err.error == ApiError.RATE_LIMITED ||
-                                err.error == ApiError.PAYLOAD_TOO_LARGE
-                        } == true
-                    if (retryableRefresh) throw refreshError!!
-                    throw e
+                    // Oversized refresh responses are normalized to UNKNOWN so SyncWorker retries
+                    // instead of treating them as an oversized sync batch (DROP_AND_REPORT).
+                    when (refreshError?.error) {
+                        ApiError.UNKNOWN,
+                        ApiError.RATE_LIMITED,
+                        -> throw refreshError
+                        ApiError.PAYLOAD_TOO_LARGE ->
+                            throw ApiException(
+                                ApiError.UNKNOWN,
+                                "the refresh response was oversized: ${refreshError.message}",
+                                rawCode = refreshError.rawCode,
+                                cause = refreshError,
+                            )
+                        else -> throw e
+                    }
                 }
             } else {
                 throw e
