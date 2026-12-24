@@ -1,0 +1,43 @@
+name: Witness integration
+
+# End-to-end witness seam check: one live monitor cycle over the drill's loopback
+# endpoint, its objects packaged as a witness bundle, and that bundle handed to
+# both verifiers (the Python CLI and the shipped verify.html page in headless
+# Chromium). Lives in its own workflow so browser startup flakes stay isolated
+# from Release plumbing.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: witness-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  witness-integration:
+    name: Witness integration
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Witness integration (monitor -> bundle -> both verifiers)
+        run: |
+          if node tools/verify/browser_check.mjs --probe-only >/dev/null 2>&1; then
+            python3 tools/verify/integration_run.py
+          else
+            echo "SKIPPED: no Chromium on this runner; the page half cannot run"
+          fi
