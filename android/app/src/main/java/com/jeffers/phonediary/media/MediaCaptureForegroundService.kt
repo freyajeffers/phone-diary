@@ -130,7 +130,7 @@ class MediaCaptureForegroundService :
                 request = request,
                 collectionConsented = intent.getBooleanExtra(EXTRA_COLLECTION_CONSENTED, false),
                 killSwitchOn = MediaCaptureRuntime.killSwitchOn,
-                projectionConsent = intent.getParcelableExtra(EXTRA_PROJECTION_CONSENT),
+                projectionConsent = intent.getParcelableExtra(EXTRA_PROJECTION_CONSENT, Intent::class.java),
                 workDir = File(cacheDir, "media_capture"),
             )
             stopSelfResult(startId)

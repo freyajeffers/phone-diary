@@ -230,7 +230,7 @@ fun attemptFocusActivityStart(start: () -> Unit): Boolean = runCatching { start(
 
 private fun Activity.isInLockTaskModeCompat(): Boolean {
     val manager = getSystemService(android.app.ActivityManager::class.java)
-    return manager?.isInLockTaskMode == true
+    return manager != null && manager.lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE
 }
 
 class DeviceOwnerScheduleReceiver : BroadcastReceiver() {

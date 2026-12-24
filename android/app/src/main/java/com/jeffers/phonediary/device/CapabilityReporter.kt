@@ -290,6 +290,7 @@ object CapabilityReporter {
      */
     private fun hasUsageAccess(context: Context): Boolean {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+        @Suppress("DEPRECATION")
         val mode =
             runCatching {
                 ops.unsafeCheckOpNoThrow(USAGE_OP, Process.myUid(), context.packageName)

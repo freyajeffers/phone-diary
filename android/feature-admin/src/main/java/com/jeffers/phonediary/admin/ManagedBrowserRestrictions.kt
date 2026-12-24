@@ -68,6 +68,7 @@ object ManagedBrowserRestrictions {
      * for a number. A missing key is a mismatch: the browser would fall back to its own
      * default, which is the state this control exists to prevent.
      */
+    @Suppress("DEPRECATION")
     fun matches(
         applied: Bundle,
         expected: Map<String, Any>,
@@ -113,7 +114,7 @@ object ManagedBrowserRestrictions {
                 runCatching {
                     manager.setApplicationRestrictions(admin, packageName, bundle(expected))
                     val applied = manager.getApplicationRestrictions(admin, packageName)
-                    if (applied == null || applied.isEmpty) {
+                    if (applied.isEmpty) {
                         !isInstalled(context, packageName)
                     } else {
                         matches(applied, expected)

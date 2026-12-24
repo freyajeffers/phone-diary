@@ -219,6 +219,8 @@ fun RestoreCodeField(
     modifier: Modifier = Modifier,
 ) {
     val hint = restoreCodeHint(value)
+    @Suppress("DEPRECATION")
+    val passwordTransformation = PasswordVisualTransformation()
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -232,7 +234,7 @@ fun RestoreCodeField(
         enabled = enabled,
         isError = hint.isProblem,
         supportingText = { Text(hint.sentence) },
-        visualTransformation = PasswordVisualTransformation(),
+        visualTransformation = passwordTransformation,
         keyboardOptions =
             KeyboardOptions(
                 keyboardType = KeyboardType.Password,

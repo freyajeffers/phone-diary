@@ -347,6 +347,7 @@ object DeviceOwnerUnenroller {
         runStep(errors, "clear_device_owner") {
             // This must be the final DPM operation: an app cannot repair restrictions once
             // clearDeviceOwnerApp() has returned.
+            @Suppress("DEPRECATION")
             manager.clearDeviceOwnerApp(context.packageName)
             ownerCleared = !DeviceOwnerGuard.isOwner(context)
         }

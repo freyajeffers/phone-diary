@@ -109,7 +109,7 @@ data class DayPlan(
 
             val overlay = overlayFor(policy, place)
             val earlyRelease = exception?.kind == SchoolDayKind.EARLY_RELEASE
-            val earlyEnd = if (earlyRelease) calendar?.earlyDismissalOn(today) else null
+            val earlyEnd = if (earlyRelease) calendar.earlyDismissalOn(today) else null
 
             if (overlay != null) {
                 val window = shorten(policy.focusSchedule, earlyEnd)
