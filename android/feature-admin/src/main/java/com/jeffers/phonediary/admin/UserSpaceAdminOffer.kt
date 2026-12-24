@@ -16,6 +16,27 @@ import com.jeffers.phonediary.data.PolicyStore
  */
 object UserSpaceAdminOffer {
     /**
+     * The three facts a report needs, read once so the offer and the report cannot
+     * disagree about the phone they describe.
+     *
+     * Ownership is not a grant and is not a state the portal gates on: it travels in
+     * `devices.info` too. This is the same fact read from the same place the offer uses,
+     * so a report can never say "not a device owner" while the offer would refuse one.
+     */
+    data class Facts(
+        val isDeviceOwner: Boolean,
+        val adminActive: Boolean,
+        val hasPublishedPolicy: Boolean,
+    )
+
+    fun read(context: Context): Facts =
+        Facts(
+            isDeviceOwner = DeviceOwnerGuard.isOwner(context),
+            adminActive = adminActive(context),
+            hasPublishedPolicy = hasPolicy(context),
+        )
+
+    /**
      * The sentence Android shows on its own confirmation screen.
      *
      * The system dialog lists no policies for this receiver — there are none — so without a
@@ -32,13 +53,12 @@ object UserSpaceAdminOffer {
     ): Boolean = hasPolicy && !isDeviceOwner && !adminActive
 
     fun shouldOffer(context: Context): Boolean {
-        val offered =
-            shouldOffer(
-                isDeviceOwner = DeviceOwnerGuard.isOwner(context),
-                adminActive = adminActive(context),
-                hasPolicy = hasPolicy(context),
-            )
-        return offered
+        val facts = read(context)
+        return shouldOffer(
+            isDeviceOwner = facts.isDeviceOwner,
+            adminActive = facts.adminActive,
+            hasPolicy = facts.hasPublishedPolicy,
+        )
     }
 
     fun adminActive(context: Context): Boolean = UserSpaceAdminState.read(context)

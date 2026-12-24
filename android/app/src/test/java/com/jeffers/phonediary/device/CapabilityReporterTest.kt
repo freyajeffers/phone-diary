@@ -4,16 +4,24 @@ import android.app.Application
 import android.content.Context
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import com.jeffers.phonediary.admin.UserSpaceAdminOffer
+import com.jeffers.phonediary.admin.UserSpaceAdminReporting
 import com.jeffers.phonediary.data.AccessibilityState
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 /**
  * The exact payload the phone posts. The server refuses an unknown capability name or
@@ -45,6 +53,24 @@ class CapabilityReporterTest {
                 val obj = it.jsonObject
                 obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
             }
+
+    private fun adminSnapshot(
+        isDeviceOwner: Boolean = false,
+        adminActive: Boolean = true,
+        hasPublishedPolicy: Boolean = true,
+        deactivatedAt: String? = null,
+    ) = UserSpaceAdminReporting.Snapshot(
+        isDeviceOwner = isDeviceOwner,
+        adminActive = adminActive,
+        hasPublishedPolicy = hasPublishedPolicy,
+        deactivatedAt = deactivatedAt,
+    )
+
+    private fun deviceAdminEntry(reported: JsonArray): JsonObject =
+        reported.single { it.jsonObject["capability"]!!.jsonPrimitive.content == "device_admin" }.jsonObject
+
+    private fun capabilityNames(reported: JsonArray): Set<String> =
+        reported.map { it.jsonObject["capability"]!!.jsonPrimitive.content }.toSet()
 
     @Test
     fun `accessibility capability follows AccessibilityState when the master switch flips`() {
@@ -218,5 +244,173 @@ class CapabilityReporterTest {
             "granted",
             report(grantedLocation, callLogState = "granted")["call_log"],
         )
+    }
+
+    @Test
+    fun `the device admin capability carries all four payload fields and an active state`() {
+        val reported =
+            CapabilityReporter.describe(
+                location = grantedLocation,
+                usageAccess = true,
+                notificationAccess = true,
+                accessibility = true,
+                deviceAdmin = adminSnapshot(adminActive = true),
+            )
+        val entry = deviceAdminEntry(reported)
+        assertEquals("active", entry["state"]!!.jsonPrimitive.content)
+
+        val payload = entry["payload"]!!.jsonObject
+        // The server requires exactly these four keys, so a missing one is a refusal of the
+        // whole second call, not an absent value.
+        assertEquals(4, payload.size)
+        assertEquals(false, payload["isDeviceOwner"]!!.jsonPrimitive.boolean)
+        assertEquals(true, payload["adminActive"]!!.jsonPrimitive.boolean)
+        assertEquals(true, payload["hasPublishedPolicy"]!!.jsonPrimitive.boolean)
+        assertEquals(JsonNull, payload["deactivatedAt"])
+    }
+
+    @Test
+    fun `a deactivation carries its observed time and an inactive state`() {
+        val deactivatedAt = "2026-12-24T05:30:00Z"
+        val reported =
+            CapabilityReporter.describe(
+                location = grantedLocation,
+                usageAccess = true,
+                notificationAccess = true,
+                accessibility = true,
+                deviceAdmin = adminSnapshot(adminActive = false, deactivatedAt = deactivatedAt),
+            )
+        val entry = deviceAdminEntry(reported)
+        assertEquals("inactive", entry["state"]!!.jsonPrimitive.content)
+
+        val payload = entry["payload"]!!.jsonObject
+        assertEquals(false, payload["adminActive"]!!.jsonPrimitive.boolean)
+        assertEquals(deactivatedAt, payload["deactivatedAt"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a device owner is reported as an owner, not as an admin`() {
+        val reported =
+            CapabilityReporter.describe(
+                location = grantedLocation,
+                usageAccess = true,
+                notificationAccess = true,
+                accessibility = true,
+                deviceAdmin = adminSnapshot(isDeviceOwner = true, adminActive = false),
+            )
+        val entry = deviceAdminEntry(reported)
+        assertEquals("owner", entry["state"]!!.jsonPrimitive.content)
+        val payload = entry["payload"]!!.jsonObject
+        assertEquals(true, payload["isDeviceOwner"]!!.jsonPrimitive.boolean)
+        assertEquals(false, payload["adminActive"]!!.jsonPrimitive.boolean)
+        assertEquals(JsonNull, payload["deactivatedAt"])
+    }
+
+    @Test
+    fun `a deactivation observed between reports is carried by the next report and stays stable`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var active = true
+        val facts = { _: Context -> UserSpaceAdminOffer.Facts(false, active, true) }
+
+        fun secondCall(): JsonObject {
+            val calls = mutableListOf<JsonArray>()
+            CapabilityReporter.report(
+                send = { capabilities ->
+                    calls += capabilities
+                    JsonObject(emptyMap())
+                },
+                context = context,
+                facts = facts,
+            )
+            assertEquals(2, calls.size)
+            return deviceAdminEntry(calls[1])
+        }
+
+        val activeEntry = secondCall()
+        assertEquals("active", activeEntry["state"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, activeEntry["payload"]!!.jsonObject["deactivatedAt"])
+
+        active = false
+        val deactivatedEntry = secondCall()
+        assertEquals("inactive", deactivatedEntry["state"]!!.jsonPrimitive.content)
+        val deactivatedAt = deactivatedEntry["payload"]!!.jsonObject["deactivatedAt"]!!.jsonPrimitive.content
+        assertNotNull(deactivatedAt)
+
+        // Still off: the same time is carried, not a fresh one and not a null — the parent
+        // should see the deactivation once, not a moving target every sync.
+        val stillOff = secondCall()
+        assertEquals("inactive", stillOff["state"]!!.jsonPrimitive.content)
+        assertEquals(deactivatedAt, stillOff["payload"]!!.jsonObject["deactivatedAt"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `an older server refusing the second call does not lose the base report`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val calls = mutableListOf<JsonArray>()
+
+        CapabilityReporter.report(
+            send = { capabilities ->
+                calls += capabilities
+                if (calls.size == 2) throw IOException("old server: unknown capability device_admin")
+                JsonObject(emptyMap())
+            },
+            context = context,
+            facts = { _: Context -> UserSpaceAdminOffer.Facts(false, false, true) },
+        )
+
+        assertEquals(2, calls.size)
+        val base = capabilityNames(calls[0])
+        val optional = capabilityNames(calls[1])
+        assertTrue(
+            "the base report must carry the grants it always had",
+            base.containsAll(listOf("location", "location_precise", "file_system")),
+        )
+        assertFalse("the new name must not be in the base call", base.contains("device_admin"))
+        assertFalse("location_background is deliberately an optional name, so it is not in the base", base.contains("location_background"))
+        assertTrue("the new name must ride the second call", optional.contains("device_admin"))
+        assertTrue(
+            "the second call must still carry the optional names it always carried",
+            optional.containsAll(listOf("location_background", "envelope_v2")),
+        )
+    }
+
+    @Test
+    fun `the sync report carries the device admin state in the second call`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val calls = mutableListOf<JsonArray>()
+
+        CapabilityReporter.report(
+            send = { capabilities ->
+                calls += capabilities
+                JsonObject(emptyMap())
+            },
+            context = context,
+            facts = { _: Context -> UserSpaceAdminOffer.Facts(false, true, true) },
+        )
+
+        assertEquals(2, calls.size)
+        val optional = calls[1]
+        val optionalEntry = optional.last().jsonObject
+        assertEquals("device_admin", optionalEntry["capability"]!!.jsonPrimitive.content)
+        assertTrue(capabilityNames(optional).contains("device_admin"))
+    }
+
+    @Test
+    fun `a failure to read the admin state omits only that capability`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val calls = mutableListOf<JsonArray>()
+
+        CapabilityReporter.report(
+            send = { capabilities ->
+                calls += capabilities
+                JsonObject(emptyMap())
+            },
+            context = context,
+            facts = { _: Context -> throw IllegalStateException("no device policy manager") },
+        )
+
+        assertEquals(2, calls.size)
+        assertFalse(capabilityNames(calls[1]).contains("device_admin"))
+        assertTrue(capabilityNames(calls[0]).contains("location"))
     }
 }
