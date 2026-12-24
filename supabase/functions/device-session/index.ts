@@ -107,7 +107,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   // 3. Lazily attach synthetic @device.invalid email to the device's existing user_id.
-  const syntheticEmail = `device-${deviceId.toLowerCase()}@device.invalid`;
+  const syntheticEmail = `device-${String(device.user_id).toLowerCase()}@device.invalid`;
   const userResp = await fetch(`${supabaseUrl}/auth/v1/admin/users/${device.user_id}`, {
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
   });
