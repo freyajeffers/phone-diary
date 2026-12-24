@@ -42,8 +42,15 @@ import java.util.UUID
 class NotificationCollector : NotificationListenerService() {
     private val capturePolicy by lazy { CaptureBlocklist(applicationContext) }
 
-    @Suppress("CyclomaticComplexMethod")
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        onNotificationPosted(sbn, null)
+    }
+
+    @Suppress("CyclomaticComplexMethod")
+    override fun onNotificationPosted(
+        sbn: StatusBarNotification?,
+        rankingMap: RankingMap?,
+    ) {
         val notification = sbn?.notification ?: return
         val pkg = sbn.packageName ?: return
         // The one switch every Class D collector reads first: a parent's emergency stop halts
@@ -97,8 +104,10 @@ class NotificationCollector : NotificationListenerService() {
                 put("when_ms", notification.`when`)
                 put("category", notification.category)
                 put("channel_id", notification.channelId)
-                @Suppress("DEPRECATION")
-                put("priority", notification.priority)
+                val ranking = Ranking()
+                if (rankingMap?.getRanking(notificationKey, ranking) == true) {
+                    put("importance", ranking.importance)
+                }
                 put("visibility", notification.visibility)
                 put("number", notification.number)
                 put("is_ongoing", sbn.isOngoing)
@@ -185,15 +194,17 @@ class NotificationCollector : NotificationListenerService() {
             key: String,
             extras: Bundle,
         ): String? {
-            @Suppress("DEPRECATION")
-            val raw = extras.get(key) ?: return null
+            val raw: List<*> =
+                runCatching { extras.getParcelableArray(key, Bundle::class.java)?.toList() }.getOrNull()
+                    ?: runCatching { extras.getCharSequenceArray(key)?.toList() }.getOrNull()
+                    ?: runCatching { extras.getCharSequenceArrayList(key) }.getOrNull()
+                    ?: runCatching { extras.getStringArrayList(key) }.getOrNull()
+                    ?: runCatching { extras.getCharSequence(key)?.let(::listOf) }.getOrNull()
+                    ?: return null
             val lines =
-                when (raw) {
-                    is Array<*> -> raw.mapNotNull { item -> styledLine(item) }
-                    is Iterable<*> -> raw.mapNotNull { item -> styledLine(item) }
-                    is CharSequence -> listOf(raw.toString())
-                    else -> emptyList()
-                }.filter { it.isNotBlank() }
+                raw
+                    .mapNotNull { item -> styledLine(item) }
+                    .filter { it.isNotBlank() }
             return lines.takeIf { it.isNotEmpty() }?.joinToString("\n")
         }
 
