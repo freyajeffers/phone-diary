@@ -16,6 +16,9 @@ const family = { id: "family-1", name: "Our family" };
 const device = { id: "device-1", nickname: "Sam's phone" };
 const common = { device, family, email: "parent@example.com", csrf: "csrf", entries: [] };
 
+/** A spoken duration: the sr-only twin of a drawn figure, e.g. "0 minutes". */
+const spokenDuration = /<span class="sr-only">[^<]*\d+\s*(?:min|minute|minutes|hour|hours|day|days)/i;
+
 /** One activity row, shaped the way `rpc_activity_v1` returns one. */
 const ended = (duration_seconds) => ({
   event_type: "APP_FOREGROUND_ENDED",
@@ -56,7 +59,7 @@ test("a duration that is absent, zero or nonsense draws nothing at all", () => {
   for (const value of [undefined, null, 0, "", "not seconds", -30]) {
     const html = diaryPage({ ...common, activity: [ended(value)] });
     assert.doesNotMatch(html, /aria-hidden="true">\d+[dhm]/, `drew a duration for ${String(value)}`);
-    assert.doesNotMatch(html, /class="sr-only"/, `spoke a duration for ${String(value)}`);
+    assert.doesNotMatch(html, spokenDuration, `spoke a duration for ${String(value)}`);
   }
 });
 
@@ -81,5 +84,5 @@ test("a row without a duration is unchanged", () => {
   });
 
   assert.match(html, /<strong>Chat<\/strong> <span class="meta">opened<\/span><\/li>/);
-  assert.doesNotMatch(html, /class="sr-only"/);
+  assert.doesNotMatch(html, spokenDuration, "spoke a duration on a row without one");
 });
