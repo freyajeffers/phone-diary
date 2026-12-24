@@ -133,9 +133,14 @@ class UnusableSessionTest {
         assertTrue("the sync pass must load the enrollment", load >= 0)
         assertTrue("and refuse an unusable session before restoring it", check in (load + 1)..<restore)
 
-        val refreshGuard = worker.indexOf("if (enrollment.toSession().missingToken() != null)")
-        val refreshCall = worker.indexOf("api.refreshSession()")
-        assertTrue("the refresh worker must refuse too", refreshGuard >= 0 && refreshGuard < refreshCall)
+        val refreshLoad = worker.indexOf("val enrollment = store.load() ?: return@withContext Result.success()")
+        val refreshGuard = worker.indexOf("enrollment.toSession().missingToken()", refreshLoad)
+        val refreshCall = worker.indexOf("api.refreshSession()", refreshLoad)
+        assertTrue("the refresh worker must load the enrollment", refreshLoad >= 0)
+        assertTrue(
+            "the refresh worker must check missingToken before refreshing",
+            refreshGuard in (refreshLoad + 1)..<refreshCall,
+        )
 
         val pairing = mainSource("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
         assertEquals(

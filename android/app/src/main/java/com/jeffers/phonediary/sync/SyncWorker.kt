@@ -36,6 +36,7 @@ import com.jeffers.phonediary.data.SyncEnvelope
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.data.ensureBreakGlassSeed
+import com.jeffers.phonediary.data.hasDeviceSigningKey
 import com.jeffers.phonediary.data.syncAction
 import com.jeffers.phonediary.data.syncProblem
 import com.jeffers.phonediary.data.takeWithinByteBudget
@@ -126,26 +127,21 @@ class SessionRefreshWorker(
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val store = DeviceStore(applicationContext)
             val enrollment = store.load() ?: return@withContext Result.success()
-            // A session with no refresh token cannot be renewed by any number of retries.
-            // Retrying forever hid that: the phone looked busy in WorkManager and dead on
-            // the server. Record the distinct problem once and stop.
-            if (enrollment.toSession().missingToken() != null) {
+            // A session with no refresh token can still be recovered when the device holds
+            // its enrolled signing key; only bail out immediately when neither is available.
+            val missingToken = enrollment.toSession().missingToken()
+            if (missingToken != null && !enrollment.hasDeviceSigningKey()) {
                 Log.e("PD_SYNC", "the stored session cannot be renewed; not refreshing")
                 store.markSyncProblem(SyncProblem.SESSION_UNUSABLE)
                 return@withContext Result.success()
             }
             val now = System.currentTimeMillis() / 1_000L
-            if (enrollment.expiresAtEpochSeconds > now + SESSION_REFRESH_LEAD_SECONDS) {
+            if (missingToken == null && enrollment.expiresAtEpochSeconds > now + SESSION_REFRESH_LEAD_SECONDS) {
                 return@withContext Result.success()
             }
             val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
             api.restoreSession(enrollment.toSession())
             api.persistSessionTo(store)
-            // A refused refresh is not a network failure: the refresh token is spent or
-            // revoked, and retrying it forever both hides that and presents a burned token
-            // again (GoTrue's reuse detection then revokes the family). Record the distinct
-            // problem and stop; re-pairing is the only fix, and the screen says so. A
-            // failure that is merely the network keeps the retry.
             val outcome = runCatching { api.refreshSession() }
             val error = outcome.exceptionOrNull()
             if (error != null) {
@@ -157,8 +153,40 @@ class SessionRefreshWorker(
                 store.markSyncProblem(refusal.syncProblem() ?: SyncProblem.REAUTH_REQUIRED)
                 return@withContext Result.success()
             }
-            if (outcome.getOrNull() != null) Result.success() else Result.retry()
+            when {
+                outcome.getOrNull() != null -> Result.success()
+                missingToken != null -> {
+                    store.markSyncProblem(SyncProblem.SESSION_UNUSABLE)
+                    Result.success()
+                }
+                else -> Result.retry()
+            }
         }
+
+    companion object {
+        internal fun recoverMissingSessionOrStop(
+            store: DeviceStore,
+            api: PhoneDiaryApi,
+        ): ListenableWorker.Result? {
+            val outcome = runCatching { api.refreshSession() }
+            val error = outcome.exceptionOrNull()
+            if (error != null) {
+                Log.e("PD_SYNC", "device-key session recovery failed: ${error.message}")
+                val refusal = (error as? ApiException)?.error
+                if (refusal == null || refusal.syncAction() == SyncAction.RETRY_LATER) {
+                    return ListenableWorker.Result.retry()
+                }
+                store.markSyncProblem(refusal.syncProblem() ?: SyncProblem.REAUTH_REQUIRED)
+                return ListenableWorker.Result.success()
+            }
+            if (outcome.getOrNull() == null) {
+                Log.e("PD_SYNC", "the stored session is unusable and could not be recovered")
+                store.markSyncProblem(SyncProblem.SESSION_UNUSABLE)
+                return ListenableWorker.Result.success()
+            }
+            return null
+        }
+    }
 }
 
 object SyncScheduler {
@@ -241,12 +269,9 @@ private suspend fun performSyncOnce(
     // Not paired: nothing to send. The screens read this same store, so this is a
     // correct silence rather than a swallowed error.
     val enrollment = store.load() ?: return ListenableWorker.Result.success()
-    // A stored session with no refresh token can never be renewed: every call works for
-    // at most an hour, then the phone is signed out with nothing to say why. Sync must
-    // not run on it and must not pretend it is healthy — record the distinct problem and
-    // stop, leaving the enrollment (and the diary) untouched.
-    enrollment.toSession().missingToken()?.let { missing ->
-        Log.e("PD_SYNC", "the stored session is unusable ($missing); not syncing")
+    val missingToken = enrollment.toSession().missingToken()
+    if (missingToken != null && !enrollment.hasDeviceSigningKey()) {
+        Log.e("PD_SYNC", "the stored session is unusable; not syncing")
         store.markSyncProblem(SyncProblem.SESSION_UNUSABLE)
         return ListenableWorker.Result.success()
     }
@@ -254,6 +279,9 @@ private suspend fun performSyncOnce(
     val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
     api.restoreSession(enrollment.toSession())
     api.persistSessionTo(store)
+    if (missingToken != null) {
+        SessionRefreshWorker.recoverMissingSessionOrStop(store, api)?.let { return it }
+    }
 
     // Push is an accelerator and must never fail a sync, so this is best-effort:
     // it re-asserts the saved registration on the sync cadence, which is what

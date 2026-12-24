@@ -578,6 +578,104 @@ class PhoneDiaryApiTest {
         }
     }
 
+    @Test
+    fun `a refused refresh token recovers via device-session and persists the new session`() {
+        ServerSocket(0).use { server ->
+            val paths = Collections.synchronizedList(mutableListOf<String>())
+            val responses =
+                listOf(
+                    400 to """{"error":"invalid_grant","error_description":"Already Used"}""",
+                    200 to
+                        """{"access_token":"recovered-access","refresh_token":"recovered-refresh","expires_at":4102444800,"user":{"id":"device-user"}}""",
+                )
+            val worker =
+                thread(start = true) {
+                    for ((status, body) in responses) {
+                        server.accept().use { socket ->
+                            val reader =
+                                BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                            val requestLine = reader.readLine() ?: ""
+                            paths.add(requestLine.split(" ").getOrNull(1) ?: "")
+                            val contentLength = readHeaders(reader)
+                            repeat(contentLength) { reader.read() }
+                            val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().bufferedWriter(StandardCharsets.UTF_8).use { writer ->
+                                writer.write("HTTP/1.1 $status Test\r\n")
+                                writer.write("Content-Type: application/json\r\n")
+                                writer.write("Content-Length: ${bytes.size}\r\n")
+                                writer.write("Connection: close\r\n")
+                                writer.write("\r\n")
+                                writer.write(body)
+                            }
+                        }
+                    }
+                }
+            try {
+                val api = api("http://127.0.0.1:${server.localPort}")
+                api.deviceSessionRecovery =
+                    DeviceSessionRecovery {
+                        """{"device_id":"d1","install_id":"i1","ts":1766500000,"nonce":"n1234567890abcdef","signature_b64":"c2ln"}"""
+                    }
+                api.restoreSession(Session("burned-access", "burned-refresh-recovery-test", "device-user", 0L))
+
+                val recovered = api.refreshSession()
+                assertEquals("recovered-access", recovered?.accessToken)
+                assertEquals("recovered-refresh", recovered?.refreshToken)
+                assertEquals("recovered-refresh", api.session?.refreshToken)
+                assertEquals(listOf("/auth/v1/token?grant_type=refresh_token", "/functions/v1/device-session"), paths)
+            } finally {
+                server.close()
+                worker.join()
+            }
+        }
+    }
+
+    @Test
+    fun `a revoked device-session answer propagates forbidden`() {
+        ServerSocket(0).use { server ->
+            val responses =
+                listOf(
+                    400 to """{"error":"invalid_grant","error_description":"Already Used"}""",
+                    403 to """{"error":"DEVICE_REVOKED"}""",
+                )
+            val worker =
+                thread(start = true) {
+                    for ((status, body) in responses) {
+                        server.accept().use { socket ->
+                            val reader =
+                                BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                            val contentLength = readHeaders(reader)
+                            repeat(contentLength) { reader.read() }
+                            val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().bufferedWriter(StandardCharsets.UTF_8).use { writer ->
+                                writer.write("HTTP/1.1 $status Test\r\n")
+                                writer.write("Content-Type: application/json\r\n")
+                                writer.write("Content-Length: ${bytes.size}\r\n")
+                                writer.write("Connection: close\r\n")
+                                writer.write("\r\n")
+                                writer.write(body)
+                            }
+                        }
+                    }
+                }
+            try {
+                val api = api("http://127.0.0.1:${server.localPort}")
+                api.deviceSessionRecovery =
+                    DeviceSessionRecovery {
+                        """{"device_id":"d1","install_id":"i1","ts":1766500000,"nonce":"n1234567890abcdef","signature_b64":"c2ln"}"""
+                    }
+                api.restoreSession(Session("burned-access", "burned-refresh-revoked-test", "device-user", 0L))
+
+                val exception = runCatching { api.refreshSession() }.exceptionOrNull()
+                assertTrue(exception is ApiException)
+                assertEquals(ApiError.FORBIDDEN, (exception as ApiException).error)
+            } finally {
+                server.close()
+                worker.join()
+            }
+        }
+    }
+
     private fun withHttpResponse(
         status: Int,
         body: String,
