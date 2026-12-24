@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 import { SNAPSHOT_MODAL_JS } from "../src/assets/snapshot-modal.js";
 import { CSS, diaryPage } from "../src/views.js";
-import { screenSnapshotModal, snapshotModal } from "../src/lib/diary-view.js";
+import { screenSnapshotFragment, screenSnapshotModal, screenSnapshotPage, snapshotModal } from "../src/lib/diary-view.js";
 
 const family = { id: "family-1" };
 const device = { id: "device-1", nickname: "Sam's phone", timezone: "UTC" };
@@ -107,10 +107,10 @@ function runModal({ ok = true } = {}) {
     },
   };
 
-  const parsedDialog = {
-    childNodes: [{ textContent: "screen-preview-bounds" }],
-    getAttribute: () => "snapshot-modal-title",
-    querySelector: () => element("button"),
+  const titleNode = { id: "" };
+  const parsedBody = {
+    childNodes: [titleNode, { textContent: "screen-preview-bounds" }],
+    querySelector: (selector) => (selector === "h1" ? titleNode : element("button")),
   };
 
   const sandbox = {
@@ -127,7 +127,7 @@ function runModal({ ok = true } = {}) {
     },
     DOMParser: class {
       parseFromString() {
-        return { querySelector: () => parsedDialog };
+        return { body: parsedBody };
       }
     },
     fetch: async (url, options) => {
@@ -161,6 +161,9 @@ test("diary ships an accessible dialog shell and a no-script details fallback", 
   assert.match(html, /<dialog class="snapshot-modal" aria-modal="true"/);
   assert.match(html, /data-snapshot-open/);
   assert.match(html, /data-snapshot-url="\/f\/family-1\/devices\/device-1\/diary\/event-1\/snapshot\?fragment=1"/);
+  // The preview control is an anchor: its href is the no-JS target and the overlay
+  // upgrades the click to the modal, so a reader without scripts still has a way in.
+  assert.match(html, /<a class="link-button" href="\/f\/family-1\/devices\/device-1\/diary\/event-1\/snapshot" data-snapshot-open/);
   assert.match(html, /<details class="snapshot-fallback">/);
   assert.doesNotMatch(html, /\son(click|change|submit)=/i);
   assert.doesNotMatch(html, /\sstyle="/i);
@@ -176,6 +179,39 @@ test("snapshot fragment contains the SSR SVG, schematic details, and close contr
   assert.match(html, /screen-preview-svg/);
   assert.match(html, /Screen layout \(JSON\)/);
   assert.doesNotMatch(html, /style="/i);
+});
+
+test("the fragment view is the page content without a shell or a back link", () => {
+  const page = screenSnapshotPage({ device, snapshot, backHref: "/diary", snapshotHref: SNAPSHOT_URL });
+  const fragment = screenSnapshotFragment({ device, snapshot, snapshotHref: SNAPSHOT_URL });
+
+  assert.match(fragment, /^<article class="screen-snapshot">/);
+  assert.doesNotMatch(fragment, /<\/?(?:html|head|body|dialog)\b/i);
+  assert.doesNotMatch(fragment, /class="back-link"/);
+  assert.match(fragment, /screen-preview-svg/);
+  assert.match(fragment, /<details open>/);
+  assert.match(fragment, /Screen layout \(JSON\)/);
+  assert.ok(fragment.includes("Dinner at seven"));
+
+  // The overlay must not show a different preview than the page: the same SVG and the
+  // same recorded text, rendered by the same partial.
+  const pageSvg = page.match(/<svg[\s\S]*?<\/svg>/)?.[0] ?? "";
+  const fragmentSvg = fragment.match(/<svg[\s\S]*?<\/svg>/)?.[0] ?? "";
+  assert.ok(pageSvg.length > 0, "the page renders an SVG");
+  assert.equal(pageSvg, fragmentSvg, "the fragment carries the page's SVG");
+  assert.ok(fragment.includes("Dinner at seven"));
+});
+
+test("only the fragment's schematic/bounds links open the modal in place", () => {
+  const page = screenSnapshotPage({ device, snapshot, backHref: "/diary", snapshotHref: SNAPSHOT_URL });
+  const fragment = screenSnapshotFragment({ device, snapshot, snapshotHref: SNAPSHOT_URL });
+
+  // On the page the switches are ordinary navigation; inside the modal they swap the
+  // content, and each still keeps the full-page href for a no-JS reader.
+  assert.doesNotMatch(page, /data-snapshot-open/);
+  assert.match(page, /href="\/f\/family-1\/devices\/device-1\/diary\/event-1\/snapshot\?mode=bounds"/);
+  assert.match(fragment, /data-snapshot-open data-snapshot-url="\/f\/family-1\/devices\/device-1\/diary\/event-1\/snapshot\?fragment=1&amp;mode=bounds"/);
+  assert.match(fragment, /href="\/f\/family-1\/devices\/device-1\/diary\/event-1\/snapshot\?mode=bounds"/);
 });
 
 test("overlay client is external CSP-safe code with focus and Escape handling", () => {
@@ -206,7 +242,10 @@ test("Schematic/Bounds inside the open modal swaps the fragment in place", async
 
   assert.deepEqual(fetchCalls.map((call) => call.url), [`${SNAPSHOT_URL}?fragment=1&mode=bounds`]);
   assert.equal(dialog.open, true, "the dialog stays open across the swap");
-  assert.match(String(dialog.children[0]?.textContent ?? ""), /screen-preview-bounds/);
+  assert.ok(
+    dialog.children.some((child) => String(child?.textContent ?? "").includes("screen-preview-bounds")),
+    "the fragment content is injected into the open dialog",
+  );
   assert.equal(dialog.getAttribute("aria-labelledby"), "snapshot-modal-title");
 });
 

@@ -36,7 +36,7 @@ import {
 import { describeQuery, parseQuery, resolveEventType, zeroResultRecovery } from "../lib/search.js";
 import { denialJson, denialKind, denialPage, isForbidden, isNotFound, restoreErrorCode } from "../lib/access.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
-import { screenSnapshotModal, screenSnapshotPage, snapshotModalScript } from "../lib/diary-view.js";
+import { screenSnapshotFragment, screenSnapshotPage, snapshotModalScript } from "../lib/diary-view.js";
 import { diaryPage, errorPage, statsPage, smsThreadsPage, smsMessagesPage } from "../views.js";
 import { t } from "../i18n/index.js";
 import { deviceInFamily } from "./device.js";
@@ -112,7 +112,12 @@ export async function getDeviceScreenSnapshot(c) {
   if (!payload) return snapshotNotFound(c, family, session, backHref);
 
   if (c.req.query("fragment") === "1") {
-    return c.html(screenSnapshotModal({
+    // The overlay already owns the open dialog, its close button and its focus handling.
+    // It asked for the content, so return the content: a <dialog> here would nest inside
+    // the one on screen and the script would replace the shell with itself. The markup is
+    // the same preview and the same recorded details as the full page, minus the back
+    // link, and it carries no document shell.
+    return c.html(screenSnapshotFragment({
       device,
       snapshot: payload,
       snapshotHref: snapshotPath,
