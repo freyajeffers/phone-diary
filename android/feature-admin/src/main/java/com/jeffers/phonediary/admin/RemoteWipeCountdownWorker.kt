@@ -113,7 +113,11 @@ class RemoteWipeCountdownWorker(
                     .setContentText(notice)
                     .setOngoing(true)
                     .setAutoCancel(false)
-                    .addAction(0, "Stop the wipe", cancelPending)
+                    .addAction(
+                        Notification.Action
+                            .Builder(null, "Stop the wipe", cancelPending)
+                            .build(),
+                    )
             runCatching { manager.notify(NOTIFICATION_ID, builder.build()) }
         }
 

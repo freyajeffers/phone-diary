@@ -249,7 +249,7 @@ object QueueQuarantine {
             val types = letters.map { letter -> letter.eventType }.distinct().sorted()
             append(",\"event_types\":\"").append(types.joinToString(",")).append('"')
             append(",\"kept\":").append(kept)
-            append(",\"local_seq\":").append(localSeq?.toString() ?: "null")
+            append(",\"local_seq\":").append(localSeq)
             append(",\"observed_at\":\"").append(observedAt).append('"')
             append('}')
         }

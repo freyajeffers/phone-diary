@@ -101,6 +101,8 @@ fun SneakernetSection() {
             "When this phone has no signal, carry the diary as a file. Both directions are " +
                 "encrypted with a passphrase you type here and on the portal.",
         )
+        @Suppress("DEPRECATION")
+        val passwordTransformation = PasswordVisualTransformation()
         OutlinedTextField(
             value = passphrase,
             onValueChange = { typed -> passphrase = typed },
@@ -112,7 +114,7 @@ fun SneakernetSection() {
                         "Use the same one on the portal.",
                 )
             },
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = passwordTransformation,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             singleLine = true,
         )

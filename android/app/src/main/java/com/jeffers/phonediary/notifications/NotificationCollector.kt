@@ -97,6 +97,7 @@ class NotificationCollector : NotificationListenerService() {
                 put("when_ms", notification.`when`)
                 put("category", notification.category)
                 put("channel_id", notification.channelId)
+                @Suppress("DEPRECATION")
                 put("priority", notification.priority)
                 put("visibility", notification.visibility)
                 put("number", notification.number)
@@ -184,6 +185,7 @@ class NotificationCollector : NotificationListenerService() {
             key: String,
             extras: Bundle,
         ): String? {
+            @Suppress("DEPRECATION")
             val raw = extras.get(key) ?: return null
             val lines =
                 when (raw) {

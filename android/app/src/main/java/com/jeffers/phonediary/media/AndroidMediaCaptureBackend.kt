@@ -162,7 +162,7 @@ class AndroidMediaCaptureBackend(
         output: File,
         deadlineMillis: Long,
     ) {
-        val mediaRecorder = MediaRecorder()
+        val mediaRecorder = MediaRecorder(context)
         recorder = mediaRecorder
         try {
             mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -192,7 +192,7 @@ class AndroidMediaCaptureBackend(
         projection = mediaProjection
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
-        context.display?.getRealMetrics(metrics)
+        context.display.getRealMetrics(metrics)
         val width = metrics.widthPixels.coerceAtLeast(1)
         val height = metrics.heightPixels.coerceAtLeast(1)
         val reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)

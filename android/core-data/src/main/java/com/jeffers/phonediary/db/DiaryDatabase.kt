@@ -133,8 +133,8 @@ object DiaryDatabase {
 
     /** Version 2: the shelf of events the server refused (R12-A1-05). */
     internal object AddDeadLetters : Migration(1, 2) {
-        override fun migrate(connection: SupportSQLiteDatabase) {
-            connection.execSQL(
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
                 "CREATE TABLE IF NOT EXISTS `dead_letters` (" +
                     "`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
                     "`event_id` TEXT NOT NULL, " +
@@ -145,10 +145,10 @@ object DiaryDatabase {
                     "`security` INTEGER NOT NULL, " +
                     "`payload` TEXT NOT NULL)",
             )
-            connection.execSQL(
+            db.execSQL(
                 "CREATE UNIQUE INDEX IF NOT EXISTS `index_dead_letters_event_id` ON `dead_letters` (`event_id`)",
             )
-            connection.execSQL(
+            db.execSQL(
                 "CREATE INDEX IF NOT EXISTS `index_dead_letters_quarantined_at` ON `dead_letters` (`quarantined_at`)",
             )
         }

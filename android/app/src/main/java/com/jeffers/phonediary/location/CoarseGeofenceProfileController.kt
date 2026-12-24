@@ -72,7 +72,8 @@ object CoarseGeofenceProfileController {
     ): GeofencePlace? {
         if (!decision.active) return null
         val manager = context.getSystemService(LocationManager::class.java) ?: return null
-        val provider = manager.getProvider(LocationManager.NETWORK_PROVIDER)?.name ?: return null
+        if (!manager.hasProvider(LocationManager.NETWORK_PROVIDER)) return null
+        val provider = LocationManager.NETWORK_PROVIDER
         val last = lastKnown(manager, provider) ?: return null
         return PlaceProfileDecision.placeAt(decision.places, last.latitude, last.longitude)
     }

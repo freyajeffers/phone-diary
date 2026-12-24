@@ -85,7 +85,7 @@ object CustodyJson {
         val rawKeys = block["parent_keys"]
         if (rawKeys != null && rawKeys !is JsonArray) return CustodyBlock.Invalid(KEYS_INVALID)
         val parsed = mutableListOf<PinnedParentKey>()
-        for (entry in (rawKeys as? JsonArray).orEmpty()) {
+        for (entry in rawKeys.orEmpty()) {
             val objectEntry = entry as? JsonObject ?: return CustodyBlock.Invalid(KEYS_INVALID)
             parsed += key(objectEntry) ?: return CustodyBlock.Invalid(KEYS_INVALID)
         }
