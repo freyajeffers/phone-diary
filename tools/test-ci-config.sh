@@ -333,14 +333,28 @@ for command in (
     # third party, so a dropped step would retire the only check that it still verifies.
     "python3 tools/verify/test_witness_bundle.py",
     "python3 tools/verify/gen-witness-fixtures.py --check",
-    # The integration run: a live monitor cycle, its objects packaged as a bundle, and
-    # that one bundle handed to both verifiers. It needs a Chromium for the page half, so
-    # it is wired beside the browser check in check-ci.sh -- but where a browser exists,
-    # a dropped step would be the only thing that stopped checking the seam.
-    "python3 tools/verify/integration_run.py",
 ):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
+
+# The witness integration run lives in its own workflow so headless Chromium startup
+# flakes stay isolated from Release plumbing while still checking the monitor -> bundle
+# -> both verifiers seam on every PR and push to master.
+witness_path = WORKFLOW_PATH.with_name("witness-integration.yml")
+if not witness_path.exists():
+    raise SystemExit("missing .github/workflows/witness-integration.yml")
+witness_text = witness_path.read_text(encoding="utf-8")
+if "python3 tools/verify/integration_run.py" not in witness_text:
+    raise SystemExit("witness-integration.yml must run python3 tools/verify/integration_run.py")
+if "contents: read" not in witness_text:
+    raise SystemExit("witness-integration.yml must keep permissions scoped to contents: read")
+for line in witness_text.splitlines():
+    stripped = line.strip()
+    if not stripped.startswith(("- uses:", "uses:")):
+        continue
+    reference = stripped.split("uses:", 1)[1].strip().split(" #", 1)[0]
+    if "@" not in reference or len(reference.rsplit("@", 1)[1]) != 40:
+        raise SystemExit(f"witness-integration.yml action must be pinned to a 40-char commit SHA: {reference}")
 
 # The release workflow (R4-04). It is the one place a compromised token could
 # publish, and it now also holds the release keystore, so its shape is asserted
