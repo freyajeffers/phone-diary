@@ -32,6 +32,9 @@ auto_expose_new_tables = false
 [functions.sign-policy]
 verify_jwt = false
 
+[functions.device-session]
+verify_jwt = false
+
 [functions.notify-push]
 verify_jwt = false
 
