@@ -198,6 +198,7 @@ class DeviceStore(
     private val isSealed: (String) -> Boolean = DeviceKeyVault::isDomainBound,
     private val keystoreAvailable: () -> Boolean = DeviceKeyVault::isAvailable,
 ) {
+    private val appContext: Context = context.applicationContext
     private val file = File(context.noBackupFilesDir, "device.json")
     private val backupFile = File(context.noBackupFilesDir, "device.json.bak")
 
@@ -865,6 +866,18 @@ class DeviceStore(
     }
 
     fun isEnrolled(): Boolean = load() != null
+
+    /** Signs a `device-session` recovery payload without mutating `device.json` on disk. */
+    fun buildDeviceSessionRecoveryRequest(): String? {
+        val enrollment =
+            AtomicFileStore.withLock(file) {
+                listOf(file, backupFile, recoveryFile)
+                    .mapNotNull { copy ->
+                        AtomicFileStore.readTextLocked(copy)?.let { text -> decodeEnrollment(json, text) }
+                    }.maxByOrNull { it.generation }
+            } ?: return null
+        return DeviceSessionAssertions.buildRequest(enrollment, InstallId.of(appContext))
+    }
 }
 
 /**

@@ -163,6 +163,7 @@ class BlockActivity : ComponentActivity() {
                                 val enrollment = store.load() ?: error("not paired")
                                 val api = PhoneDiaryApi(DiaryEnvironment.supabaseUrl, DiaryEnvironment.supabaseAnonKey)
                                 api.restoreSession(enrollment.toSession())
+                                api.persistSessionTo(store)
                                 api.requestTime(askedFor, BLOCK_REQUEST_MINUTES, note)
                             }
                         }
@@ -306,9 +307,11 @@ class BlockActivity : ComponentActivity() {
                 val verdict =
                     withContext(Dispatchers.IO) {
                         runCatching {
-                            val enrollment = DeviceStore(applicationContext).load() ?: error("not paired")
+                            val store = DeviceStore(applicationContext)
+                            val enrollment = store.load() ?: error("not paired")
                             val api = PhoneDiaryApi(DiaryEnvironment.supabaseUrl, DiaryEnvironment.supabaseAnonKey)
                             api.restoreSession(enrollment.toSession())
+                            api.persistSessionTo(store)
                             api.latestTimeRequestState(pkg)
                         }.getOrNull()
                     }

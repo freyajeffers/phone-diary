@@ -29,6 +29,7 @@ import com.jeffers.phonediary.consent.ConsentGrantController
 import com.jeffers.phonediary.consent.ConsentPermissionPlan
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.consent.ConsentSyncResult
+import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
@@ -183,7 +184,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                     runCatching {
                         ConsentCoordinator.syncRequiredCategories(
                             context,
-                            authenticatedApi(enrollment),
+                            authenticatedApi(context, enrollment),
                             PolicyStore(context),
                         )
                     }
@@ -213,7 +214,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                         runCatching {
                             ConsentCoordinator.syncRequiredCategories(
                                 context,
-                                authenticatedApi(enrollment),
+                                authenticatedApi(context, enrollment),
                                 PolicyStore(context),
                             )
                         }
@@ -253,7 +254,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
             val result =
                 withContext(Dispatchers.IO) {
                     runCatching {
-                        val api = authenticatedApi(enrollment)
+                        val api = authenticatedApi(context, enrollment)
                         ConsentCoordinator.syncRequiredCategories(context, api, PolicyStore(context))
                     }
                 }
@@ -294,7 +295,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                                 runCatching {
                                     ConsentCoordinator.syncRequiredCategories(
                                         context,
-                                        authenticatedApi(enrollment),
+                                        authenticatedApi(context, enrollment),
                                         PolicyStore(context),
                                     )
                                 }
@@ -465,9 +466,13 @@ private fun isCapabilityGranted(
     category: String,
 ): Boolean = rows.firstOrNull { it.category == category }?.capabilityState == CAPABILITY_GRANTED
 
-private fun authenticatedApi(enrollment: Enrollment): PhoneDiaryApi =
+private fun authenticatedApi(
+    context: Context,
+    enrollment: Enrollment,
+): PhoneDiaryApi =
     PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY).also {
         it.restoreSession(enrollment.toSession())
+        it.persistSessionTo(DeviceStore(context))
     }
 
 private fun loadConsentRows(
@@ -477,7 +482,7 @@ private fun loadConsentRows(
     runCatching {
         val required = PolicyStore(context).requiredCategories().toList().sorted()
         if (required.isEmpty()) return ConsentRowsState(emptyList())
-        val api = authenticatedApi(enrollment)
+        val api = authenticatedApi(context, enrollment)
         val capabilities = CapabilityReporter.snapshot(context)
         val states = capabilityStates(capabilities)
         val current = api.currentConsents()
