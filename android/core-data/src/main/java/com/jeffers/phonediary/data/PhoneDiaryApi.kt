@@ -163,6 +163,14 @@ class PhoneDiaryApi(
     var session: Session? = null
 
     /**
+     * Optional hardware-key session recovery callback (`POST /functions/v1/device-session`).
+     * Automatically bound by [persistSessionTo] so paired devices silently recover from
+     * spent or missing refresh tokens without requiring parent re-pairing.
+     */
+    @Volatile
+    var deviceSessionRecovery: DeviceSessionRecovery? = null
+
+    /**
      * One rotation, shared by every caller that presents the same refresh token.
      *
      * [failure] is the refusal the leader got from the auth endpoint, kept so that a
@@ -651,18 +659,21 @@ class PhoneDiaryApi(
      */
     fun refreshSession(): Session? {
         val current = session ?: return null
-        val refresh = current.refreshToken ?: return null
+        val refresh = current.refreshToken
+        val recovery = deviceSessionRecovery
+        if (refresh == null && recovery == null) return null
+        val flightKey = refresh ?: "__device_key_recovery__"
         val flight: RefreshFlight
         val leader: Boolean
 
         synchronized(refreshFlightsLock) {
-            val existing = refreshFlights[refresh]
+            val existing = refreshFlights[flightKey]
             if (existing != null) {
                 flight = existing
                 leader = false
             } else {
-                flight = RefreshFlight(refresh, current.accessToken)
-                refreshFlights[refresh] = flight
+                flight = RefreshFlight(flightKey, current.accessToken)
+                refreshFlights[flightKey] = flight
                 leader = true
             }
         }
@@ -678,58 +689,74 @@ class PhoneDiaryApi(
         var result: Session? = null
         var failure: ApiException? = null
         try {
-            val body = buildJsonObject { put("refresh_token", flight.refreshToken) }.toString()
-            try {
-                val raw = attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
-                val renewed = parseSession(raw)
-                if (renewed == null) {
-                    failure =
-                        ApiException(
-                            ApiError.AUTH_SESSION_INVALID,
-                            "the refresh answer carried no session",
-                        )
-                } else {
-                    // A refresh answer may omit the refresh token; dropping the old one would
-                    // make the *next* expiry unrecoverable. GoTrue's rotation always issues a
-                    // new one, so an omitted one keeps the token just spent, which the 60 s
-                    // reuse grace still accepts.
-                    val merged = renewed.copy(refreshToken = renewed.refreshToken ?: flight.refreshToken)
-                    // A merged answer that is still unusable (a blank or malformed token in the
-                    // response, or an answer with no access token) must not replace the session
-                    // that is on disk: adopting it would trade a working token for a dead one.
-                    val unusable = merged.unusableException()
-                    if (unusable == null) {
-                        result = merged
-                        adoptRefreshedSession(flight, merged)
+            if (refresh != null) {
+                val body = buildJsonObject { put("refresh_token", refresh) }.toString()
+                try {
+                    val raw = attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
+                    val renewed = parseSession(raw)
+                    if (renewed == null) {
+                        failure =
+                            ApiException(
+                                ApiError.AUTH_SESSION_INVALID,
+                                "the refresh answer carried no session",
+                            )
                     } else {
-                        Log.e("PD_AUTH", "refresh returned an unusable session; keeping the stored one")
-                        failure = unusable
+                        val merged = renewed.copy(refreshToken = renewed.refreshToken ?: refresh)
+                        val unusable = merged.unusableException()
+                        if (unusable == null) {
+                            result = merged
+                            adoptRefreshedSession(flight, merged)
+                        } else {
+                            Log.e("PD_AUTH", "refresh returned an unusable session; keeping the stored one")
+                            failure = unusable
+                        }
                     }
+                } catch (e: ApiException) {
+                    val transport =
+                        e.error == ApiError.UNKNOWN ||
+                            e.error == ApiError.RATE_LIMITED ||
+                            e.error == ApiError.PAYLOAD_TOO_LARGE
+                    val refused =
+                        if (!transport) {
+                            ApiException(
+                                ApiError.AUTH_REFRESH_FAILED,
+                                "the refresh token was refused: ${e.message}",
+                                rawCode = e.rawCode,
+                                cause = e,
+                            )
+                        } else {
+                            e
+                        }
+                    Log.e("PD_AUTH", "refresh failed: ${refused.error} (${refused.message})")
+                    failure = refused
                 }
-            } catch (e: ApiException) {
-                // A transport rejection is the network's, not the token's: the body was
-                // too large or not JSON, so nothing was learned about the refresh token.
-                // Only a server decision (any error but UNKNOWN/RATE_LIMITED/oversized)
-                // is a refusal of the token, reported as AUTH_REFRESH_FAILED so it cannot
-                // be mistaken for a plain 401 a retry might fix (GoTrue answers a spent
-                // token with 400 invalid_grant).
-                val transport =
-                    e.error == ApiError.UNKNOWN ||
-                        e.error == ApiError.RATE_LIMITED ||
-                        e.error == ApiError.PAYLOAD_TOO_LARGE
-                val refused =
-                    if (!transport) {
-                        ApiException(
-                            ApiError.AUTH_REFRESH_FAILED,
-                            "the refresh token was refused: ${e.message}",
-                            rawCode = e.rawCode,
-                            cause = e,
-                        )
-                    } else {
-                        e
+            }
+
+            // Hardware-key fallback (Variant B): when the refresh token is missing or refused
+            // by GoTrue, prove identity with the enrolled device key to mint a fresh session.
+            val shouldRecover =
+                result == null &&
+                    recovery != null &&
+                    (
+                        refresh == null ||
+                            failure?.error == ApiError.AUTH_REFRESH_FAILED ||
+                            failure?.error == ApiError.AUTH_SESSION_INVALID
+                    )
+            if (shouldRecover) {
+                try {
+                    val recovered = recoverSessionWithDeviceKey(recovery)
+                    if (recovered != null) {
+                        result = recovered
+                        failure = null
+                        adoptRefreshedSession(flight, recovered)
                     }
-                Log.e("PD_AUTH", "refresh failed: ${refused.error} (${refused.message})")
-                failure = refused
+                } catch (recoveryError: ApiException) {
+                    Log.e(
+                        "PD_AUTH",
+                        "device-key session recovery failed: ${recoveryError.error} (${recoveryError.message})",
+                    )
+                    failure = recoveryError
+                }
             }
         } finally {
             // Publish before releasing waiters. Remove only this flight: a newer flight
@@ -754,6 +781,34 @@ class PhoneDiaryApi(
         // an error with its own value, not a null that reads as "nothing to do".
         failure?.let { throw it }
         return result
+    }
+
+    private fun recoverSessionWithDeviceKey(recovery: DeviceSessionRecovery): Session? {
+        val body = recovery.buildSignedRequest() ?: return null
+        val raw =
+            try {
+                attempt("POST", "/functions/v1/device-session", body, token = null)
+            } catch (e: ApiException) {
+                val transport =
+                    e.error == ApiError.UNKNOWN ||
+                        e.error == ApiError.RATE_LIMITED ||
+                        e.error == ApiError.PAYLOAD_TOO_LARGE
+                if (transport || e.error == ApiError.FORBIDDEN) throw e
+                throw ApiException(
+                    ApiError.AUTH_REFRESH_FAILED,
+                    "device-session recovery refused: ${e.message}",
+                    rawCode = e.rawCode,
+                    cause = e,
+                )
+            }
+        val recovered =
+            parseSession(raw)
+                ?: throw ApiException(
+                    ApiError.AUTH_SESSION_INVALID,
+                    "the device-session answer carried no session",
+                )
+        recovered.unusableException()?.let { throw it }
+        return recovered
     }
 
     /**
@@ -790,7 +845,10 @@ class PhoneDiaryApi(
         val shouldNotify =
             synchronized(this) {
                 val current = session
-                if (current?.accessToken == flight.accessToken && current.refreshToken == flight.refreshToken) {
+                val sameLineage =
+                    current?.accessToken == flight.accessToken &&
+                        (current.refreshToken == flight.refreshToken || current.refreshToken == null)
+                if (sameLineage) {
                     session = renewed
                     true
                 } else {
@@ -814,6 +872,7 @@ class PhoneDiaryApi(
         onSessionChanged = { s ->
             store.updateSession(s.accessToken, s.refreshToken, s.expiresAtEpochSeconds)
         }
+        deviceSessionRecovery = DeviceSessionRecovery { store.buildDeviceSessionRecoveryRequest() }
     }
 
     // -----------------------------------------------------------------------
@@ -857,7 +916,7 @@ class PhoneDiaryApi(
         } catch (e: ApiException) {
             // One retry, only for an expired session, and only when a refresh token exists.
             // A loop here would hammer the auth endpoint on a genuinely revoked device.
-            if (e.error == ApiError.UNAUTHENTICATED && session?.refreshToken != null) {
+            if (e.error == ApiError.UNAUTHENTICATED && (session?.refreshToken != null || deviceSessionRecovery != null)) {
                 // Another request may have completed the rotation between this request's
                 // 401 and its catch block. Reuse that session instead of rotating again.
                 val current = session
