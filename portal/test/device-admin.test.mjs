@@ -63,6 +63,12 @@ const factsOf = (html) => {
 const SECTION_24_4 =
   "Android will ask before Phone Diary can be removed or switched off.";
 
+// A literal regex keeps the escaping in one place; building one with
+// new RegExp(..., "\\.") is what the static analyzer flags as incomplete
+// string escaping, and the sentence has no other special characters.
+const SECTION_24_4_RE =
+  /Android will ask before Phone Diary can be removed or switched off\./;
+
 const adminRow = (state, payload = null) => ({
   capability: "device_admin",
   state,
@@ -89,7 +95,7 @@ test("the admin state is rendered next to the guard state with the §24.4 wordin
 
   const facts = factsOf(html);
   assert.match(facts, /Will a limit hold\?/, "the guard fact must be there");
-  assert.match(facts, new RegExp(SECTION_24_4.replace(/\./g, "\\.")), "the §24.4 sentence must be there");
+  assert.match(facts, SECTION_24_4_RE, "the §24.4 sentence must be there");
   assert.match(facts, /Removal protection/, "the fact needs its own label, not a paragraph in the guard row");
 
   // "Next to" is a position in the same list, after the guard, not merely somewhere on
@@ -174,7 +180,7 @@ test("the live refresh fragment carries the same state as the page", () => {
     capabilities: [{ capability: "accessibility", state: "granted" }, adminRow("active")],
   });
 
-  assert.match(fragment, new RegExp(SECTION_24_4.replace(/\./g, "\\.")));
+  assert.match(fragment, SECTION_24_4_RE);
   // The fragment replaces the whole summary, so the fact cannot be page-only.
   assert.match(fragment, /id="device-live-summary"/);
 });
