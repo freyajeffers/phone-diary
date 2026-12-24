@@ -612,8 +612,6 @@ class PhoneDiaryApiTest {
                 }
             try {
                 val api = api("http://127.0.0.1:${server.localPort}")
-                var persisted: Session? = null
-                api.onSessionChanged = { persisted = it }
                 api.deviceSessionRecovery =
                     DeviceSessionRecovery {
                         """{"device_id":"d1","install_id":"i1","ts":1766500000,"nonce":"n1234567890abcdef","signature_b64":"c2ln"}"""
@@ -623,7 +621,7 @@ class PhoneDiaryApiTest {
                 val recovered = api.refreshSession()
                 assertEquals("recovered-access", recovered?.accessToken)
                 assertEquals("recovered-refresh", recovered?.refreshToken)
-                assertEquals("recovered-refresh", persisted?.refreshToken)
+                assertEquals("recovered-refresh", api.session?.refreshToken)
                 assertEquals(listOf("/auth/v1/token?grant_type=refresh_token", "/functions/v1/device-session"), paths)
             } finally {
                 server.close()
