@@ -453,7 +453,10 @@ export const COMPONENTS_A_CSS = `
     background: var(--bg); color: var(--fg); }
   .snapshot-modal::backdrop { background: rgb(0 0 0 / .62); }
   .snapshot-modal-panel { max-height: calc(100dvh - 2rem); overflow: auto; padding: 1rem; }
-  .snapshot-modal-panel > button { float: inline-end; }
+  .snapshot-modal-panel > button {
+    position: sticky; top: 0; float: none; display: block; width: fit-content;
+    margin-inline-start: auto; margin-block: 0 .5rem; z-index: 2; background: var(--bg);
+  }
   .snapshot-modal-panel .screen-preview-svg { max-height: 55dvh; margin-inline: auto; }
   .snapshot-modal-panel .page-heading { clear: both; padding-block-start: 1rem; }
 `;
