@@ -1,5 +1,28 @@
 ## [Unreleased]
 
+### The parent can see the user-space device-admin state
+
+- `rpc_report_capabilities_v1` gains one closed-list capability, `device_admin`, sent in the
+  phone's existing second capability call — the same call `location_background` and
+  `envelope_v2` use. The base report is untouched, so an older server refuses only that
+  call and every capability it already knows still lands.
+- The payload carries the four facts the phone already computes in
+  `UserSpaceAdminOffer`: `isDeviceOwner`, `adminActive`, `hasPublishedPolicy` and
+  `deactivatedAt` (the deactivation the phone observed, null while the admin is active).
+  The server derives `owner`/`active`/`inactive` from the booleans and refuses invented
+  states, missing keys, non-booleans, an active admin carrying a deactivation time, and any
+  payload on a non-admin capability. `device_capabilities.payload` is the new nullable
+  column; the state check allows the three admin values for this capability only.
+- The portal reads `payload` alongside the state and shows it next to the guard with the
+  §24.4 wording when active; a phone that never reports it shows nothing.
+- pgTAP `90_device_admin_capability.sql` (26 assertions) covers the round-trip of all four
+  fields, the derivation, the refusals, and the old-server path: a pre-migration closed list
+  refuses only the second call while the base lands before and after. Docs:
+  `docs/13-guard-hardening.md` §24.7.
+- Verified: clean-room `tools/migrate/run-isolated.sh` applies the migration on the full
+  migration chain and the whole pgTAP suite passes with 0 failures; `tools/migrate/policy.py
+  --check` and `tools/check-migration-versions.sh` pass.
+
 ### The snapshot preview can be fetched as a fragment, and the diary's no-JS path is a real link
 - `?fragment=1` on `/f/:familyId/devices/:deviceId/diary/:eventId/snapshot` returns only the preview markup — the SSR SVG, the schematic/bounds switches and the recorded details panel — with no `<html>/<head>/<body>` shell and no `<dialog>`. The in-page modal already owns the dialog shell, its close button and its focus handling, so the response is injected into that dialog instead of nesting a second one; the overlay labels the dialog from the injected heading.
 - The snapshot renderer is one partial (`screenSnapshotContent`) shared by the full page, the dialog and the fragment. The full page is unchanged apart from whitespace and still serves deep links and the no-JS path; the fragment is that content with the back link removed and the mode switches marked to reopen the modal in place, each keeping the full-page href for a reader without scripts.
