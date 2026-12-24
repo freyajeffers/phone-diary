@@ -688,41 +688,17 @@ class PhoneDiaryApi(
 
         var result: Session? = null
         var failure: ApiException? = null
-        val postAuth: (String, String) -> String = { path, body -> attempt("POST", path, body, token = null) }
         try {
-            if (refresh != null) {
-                try {
-                    val merged = executeTokenRefresh(refresh, postAuth, ::parseSession)
-                    result = merged
-                    adoptRefreshedSession(flight, merged)
-                } catch (e: ApiException) {
-                    failure = e
-                }
-            }
-            val shouldRecover =
-                result == null &&
-                    recovery != null &&
-                    (
-                        refresh == null ||
-                            failure?.error == ApiError.AUTH_REFRESH_FAILED ||
-                            failure?.error == ApiError.AUTH_SESSION_INVALID
-                    )
-            if (shouldRecover) {
-                try {
-                    val recovered = executeDeviceSessionRecovery(recovery, postAuth, ::parseSession)
-                    if (recovered != null) {
-                        result = recovered
-                        failure = null
-                        adoptRefreshedSession(flight, recovered)
-                    }
-                } catch (recoveryError: ApiException) {
-                    Log.e(
-                        "PD_AUTH",
-                        "device-key session recovery failed: ${recoveryError.error} (${recoveryError.message})",
-                    )
-                    failure = recoveryError
-                }
-            }
+            val (renewed, error) =
+                executeRefreshOrRecovery(
+                    refresh = refresh,
+                    recovery = recovery,
+                    post = { path, body -> attempt("POST", path, body, token = null) },
+                    parse = ::parseSession,
+                )
+            result = renewed
+            failure = error
+            if (renewed != null) adoptRefreshedSession(flight, renewed)
         } finally {
             // Publish before releasing waiters. Remove only this flight: a newer flight
             // cannot be allowed to erase it if session restoration raced this request.

@@ -140,26 +140,28 @@ internal fun executeDeviceSessionRecovery(
         try {
             post("/functions/v1/device-session", body)
         } catch (e: ApiException) {
-            when (e.error) {
-                ApiError.UNKNOWN,
-                ApiError.RATE_LIMITED,
-                ApiError.FORBIDDEN,
-                -> throw e
-                ApiError.PAYLOAD_TOO_LARGE ->
-                    throw ApiException(
-                        ApiError.UNKNOWN,
-                        "the device-session response was oversized: ${e.message}",
-                        rawCode = e.rawCode,
-                        cause = e,
-                    )
-                else ->
-                    throw ApiException(
-                        ApiError.AUTH_REFRESH_FAILED,
-                        "device-session recovery refused: ${e.message}",
-                        rawCode = e.rawCode,
-                        cause = e,
-                    )
-            }
+            val mapped =
+                when (e.error) {
+                    ApiError.UNKNOWN,
+                    ApiError.RATE_LIMITED,
+                    ApiError.FORBIDDEN,
+                    -> e
+                    ApiError.PAYLOAD_TOO_LARGE ->
+                        ApiException(
+                            ApiError.UNKNOWN,
+                            "the device-session response was oversized: ${e.message}",
+                            rawCode = e.rawCode,
+                            cause = e,
+                        )
+                    else ->
+                        ApiException(
+                            ApiError.AUTH_REFRESH_FAILED,
+                            "device-session recovery refused: ${e.message}",
+                            rawCode = e.rawCode,
+                            cause = e,
+                        )
+                }
+            throw mapped
         }
     val recovered =
         parse(raw)
@@ -169,4 +171,45 @@ internal fun executeDeviceSessionRecovery(
             )
     recovered.unusableException()?.let { throw it }
     return recovered
+}
+
+internal fun executeRefreshOrRecovery(
+    refresh: String?,
+    recovery: DeviceSessionRecovery?,
+    post: (path: String, body: String) -> String,
+    parse: (raw: String) -> Session?,
+): Pair<Session?, ApiException?> {
+    var result: Session? = null
+    var failure: ApiException? = null
+    if (refresh != null) {
+        try {
+            result = executeTokenRefresh(refresh, post, parse)
+        } catch (e: ApiException) {
+            failure = e
+        }
+    }
+    val shouldRecover =
+        result == null &&
+            recovery != null &&
+            (
+                refresh == null ||
+                    failure?.error == ApiError.AUTH_REFRESH_FAILED ||
+                    failure?.error == ApiError.AUTH_SESSION_INVALID
+            )
+    if (shouldRecover) {
+        try {
+            val recovered = executeDeviceSessionRecovery(recovery, post, parse)
+            if (recovered != null) {
+                result = recovered
+                failure = null
+            }
+        } catch (recoveryError: ApiException) {
+            Log.e(
+                "PD_AUTH",
+                "device-key session recovery failed: ${recoveryError.error} (${recoveryError.message})",
+            )
+            failure = recoveryError
+        }
+    }
+    return result to failure
 }
