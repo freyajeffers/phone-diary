@@ -80,6 +80,19 @@ test("printing drops the controls and prints one ink on white", () => {
   assert.match(print, /thead\s*\{[^}]*display:\s*table-header-group/);
 });
 
+test("print resets themed surfaces and keeps the state graphics in ink", () => {
+  const print = mediaBlock("@media print");
+
+  // One ink on white. The reset is not !important, so the component rules below can
+  // re-draw the few backgrounds that carry meaning; a dark theme must not print a dark
+  // publish bar with black text, a light quotation on a white box, or pastel notice ink.
+  assert.match(print, /html,\s*body,\s*body\s*\*\s*\{[^}]*background-color:\s*transparent[^}]*color:\s*#000;\s*\}/s);
+  assert.match(print, /\.timeline blockquote \{ color: #000; \}/);
+  assert.match(print, /\.bedtime-bar > span\.night \{ background: #000; \}/);
+  assert.match(print, /\.switch:has\(> input:checked\) \.switch-track \{ background: #000; border-color: #000; \}/);
+  assert.match(print, /\.empty, \.mirror, \.policy-actions \{ background: #fff; border-color: #000; \}/);
+});
+
 test("forced colours keep their boundaries and focus, in system keywords", () => {
   const block = mediaBlock("@media (forced-colors: active)");
 
