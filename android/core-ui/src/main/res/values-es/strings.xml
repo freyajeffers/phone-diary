@@ -26,7 +26,7 @@
     <string name="notification_limits_channel_description">Avisa cuando los límites de tiempo están apagados, así nada se bloquea.</string>
     <string name="notification_limits_paused_title">Los límites de tiempo están en pausa</string>
     <string name="notification_limits_paused_text">Nada se está bloqueando. Activa Phone Diary en Accesibilidad.</string>
-    <string name="notification_limits_paused_detail">Nada se está bloqueando. Activa Phone Diary en Accesibilidad y vuelve: este aviso desaparece cuando está activo.</string>
+    <string name="notification_limits_paused_detail">Nada se está bloqueando. Activa Phone Diary en Accesibilidad y vuelve. Este aviso desaparece cuando está activo.</string>
     <string name="notification_parent_channel">Avisos de tu familia</string>
     <string name="notification_parent_channel_description">Cuando tu familia añade tiempo, pausa los límites o los vuelve a activar.</string>
     <string name="notification_bonus_title">Tiempo extra añadido</string>

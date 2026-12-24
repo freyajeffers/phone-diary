@@ -41,7 +41,7 @@
     <string name="notification_limits_channel_description">Says when time limits are switched off, so nothing is blocked.</string>
     <string name="notification_limits_paused_title">Time limits are paused</string>
     <string name="notification_limits_paused_text">Nothing is being blocked. Turn on Phone Diary under Accessibility.</string>
-    <string name="notification_limits_paused_detail">Nothing is being blocked. Turn on Phone Diary under Accessibility, then come back — this notice goes away when it is on.</string>
+    <string name="notification_limits_paused_detail">Nothing is being blocked. Turn on Phone Diary under Accessibility, then come back. This notice goes away when it is on.</string>
     <string name="notification_parent_channel">Parent updates</string>
     <string name="notification_parent_channel_description">When a parent adds time, pauses limits, or turns them back on.</string>
     <string name="notification_bonus_title">Extra time added</string>
