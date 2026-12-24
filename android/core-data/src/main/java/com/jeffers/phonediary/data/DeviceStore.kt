@@ -867,9 +867,15 @@ class DeviceStore(
 
     fun isEnrolled(): Boolean = load() != null
 
-    /** Signs a `device-session` recovery payload using this enrollment's enrolled key. */
+    /** Signs a `device-session` recovery payload without mutating `device.json` on disk. */
     fun buildDeviceSessionRecoveryRequest(): String? {
-        val enrollment = load() ?: return null
+        val enrollment =
+            AtomicFileStore.withLock(file) {
+                listOf(file, backupFile, recoveryFile)
+                    .mapNotNull { copy ->
+                        AtomicFileStore.readTextLocked(copy)?.let { text -> decodeEnrollment(json, text) }
+                    }.maxByOrNull { it.generation }
+            } ?: return null
         return DeviceSessionAssertions.buildRequest(enrollment, InstallId.of(appContext))
     }
 }
