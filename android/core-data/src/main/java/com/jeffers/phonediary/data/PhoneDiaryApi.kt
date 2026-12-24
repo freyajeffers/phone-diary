@@ -861,23 +861,39 @@ class PhoneDiaryApi(
                 // Another request may have completed the rotation between this request's
                 // 401 and its catch block. Reuse that session instead of rotating again.
                 val current = session
+                var refreshError: ApiException? = null
                 val renewed =
                     if (token != null && current?.accessToken != token) {
                         current
                     } else {
-                        // A failed refresh is not a second refusal: the original 401 stands,
-                        // and its own error is kept (a broken sign-in must not be relabelled
-                        // as a network failure here, nor the reverse).
-                        runCatching { refreshSession() }
-                            .onFailure { failure ->
-                                Log.w("PD_AUTH", "the 401 retry could not refresh: ${failure.message}")
-                            }.getOrNull()
+                        try {
+                            refreshSession()
+                        } catch (failure: ApiException) {
+                            refreshError = failure
+                            Log.w("PD_AUTH", "the 401 retry could not refresh: ${failure.message}")
+                            null
+                        }
                     }
                 if (renewed != null && renewed.unusableException() == null) {
                     attempt(method, path, body, renewed.accessToken)
                 } else {
-                    // Nothing renewable came back. The original refusal stands, unchanged.
-                    throw e
+                    // Preserve retryable transport/rate-limit errors from the refresh attempt so a
+                    // transient outage during token rotation does not misclassify as REAUTH_REQUIRED.
+                    // Oversized refresh responses are normalized to UNKNOWN so SyncWorker retries
+                    // instead of treating them as an oversized sync batch (DROP_AND_REPORT).
+                    when (refreshError?.error) {
+                        ApiError.UNKNOWN,
+                        ApiError.RATE_LIMITED,
+                        -> throw refreshError
+                        ApiError.PAYLOAD_TOO_LARGE ->
+                            throw ApiException(
+                                ApiError.UNKNOWN,
+                                "the refresh response was oversized: ${refreshError.message}",
+                                rawCode = refreshError.rawCode,
+                                cause = refreshError,
+                            )
+                        else -> throw e
+                    }
                 }
             } else {
                 throw e

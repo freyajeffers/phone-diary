@@ -99,8 +99,10 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                     PhoneDiaryApi(
                         BuildConfig.SUPABASE_URL,
                         BuildConfig.SUPABASE_ANON_KEY,
-                    ).also { it.restoreSession(enrollment.toSession()) }
-                        .myScreenSnapshots(limit = 30)
+                    ).also {
+                        it.restoreSession(enrollment.toSession())
+                        it.persistSessionTo(DeviceStore(context))
+                    }.myScreenSnapshots(limit = 30)
                 }
             }
         result.fold(
@@ -297,8 +299,10 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                                             PhoneDiaryApi(
                                                 BuildConfig.SUPABASE_URL,
                                                 BuildConfig.SUPABASE_ANON_KEY,
-                                            ).also { it.restoreSession(enrollment.toSession()) }
-                                                .myScreenSnapshot(eventId)
+                                            ).also {
+                                                it.restoreSession(enrollment.toSession())
+                                                it.persistSessionTo(DeviceStore(context))
+                                            }.myScreenSnapshot(eventId)
                                         }
                                     }
                                 result.fold(
