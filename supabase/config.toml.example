@@ -479,3 +479,6 @@ enabled = true
 #
 # Activating one of these means: uncomment it, supply the value through
 # `env(...)` rather than a literal, and record the change in supabase/README.md.
+
+[functions.device-session]
+verify_jwt = false

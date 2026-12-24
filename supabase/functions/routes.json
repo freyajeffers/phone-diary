@@ -7,13 +7,28 @@
     {
       "function": "sign-policy",
       "prefix": "/functions/v1/sign-policy",
-      "methods": ["POST", "OPTIONS"],
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
       "aliases": []
     },
     {
       "function": "notify-push",
       "prefix": "/functions/v1/notify-push",
-      "methods": ["POST", "OPTIONS"],
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
+      "aliases": []
+    },
+    {
+      "function": "device-session",
+      "prefix": "/functions/v1/device-session",
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
       "aliases": []
     }
   ]
