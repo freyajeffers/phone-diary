@@ -543,7 +543,42 @@ class PhoneDiaryApiTest {
                 listOf(
                     401 to """{"message":"JWT expired"}""",
                     413 to """{"message":"payload too large"}""",
+                )
+            val worker =
+                thread(start = true) {
+                    for ((status, body) in responses) {
+                        server.accept().use { socket ->
+                            val reader =
+                                BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                            val contentLength = readHeaders(reader)
+                            repeat(contentLength) { reader.read() }
+                            val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().bufferedWriter(StandardCharsets.UTF_8).use { writer ->
+                                writer.write("HTTP/1.1 $status Test\r\n")
+                                writer.write("Content-Type: application/json\r\n")
+                                writer.write("Content-Length: ${bytes.size}\r\n")
+                                writer.write("Connection: close\r\n")
+                                writer.write("\r\n")
+                                writer.write(body)
+                            }
+                        }
+                    }
+                }
+            try {
+                val api = api("http://127.0.0.1:${server.localPort}")
+                api.restoreSession(Session("expired-token", "refresh-413-test", "device-user", 4102444800L))
 
+                val exception = runCatching { api.renameDevice("device-id", "Phone") }.exceptionOrNull()
+                assertTrue(exception is ApiException)
+                assertEquals(ApiError.UNKNOWN, (exception as ApiException).error)
+            } finally {
+                server.close()
+                worker.join()
+            }
+        }
+    }
+
+    @Test
     fun `a refused refresh token recovers via device-session and persists the new session`() {
         ServerSocket(0).use { server ->
             val paths = Collections.synchronizedList(mutableListOf<String>())
@@ -627,7 +662,6 @@ class PhoneDiaryApiTest {
                 }
             try {
                 val api = api("http://127.0.0.1:${server.localPort}")
-<<<<<<< HEAD
                 api.deviceSessionRecovery =
                     DeviceSessionRecovery {
                         """{"device_id":"d1","install_id":"i1","ts":1766500000,"nonce":"n1234567890abcdef","signature_b64":"c2ln"}"""
@@ -637,13 +671,6 @@ class PhoneDiaryApiTest {
                 val exception = runCatching { api.refreshSession() }.exceptionOrNull()
                 assertTrue(exception is ApiException)
                 assertEquals(ApiError.FORBIDDEN, (exception as ApiException).error)
-=======
-                api.restoreSession(Session("expired-token", "refresh-413-test", "device-user", 4102444800L))
-
-                val exception = runCatching { api.renameDevice("device-id", "Phone") }.exceptionOrNull()
-                assertTrue(exception is ApiException)
-                assertEquals(ApiError.UNKNOWN, (exception as ApiException).error)
->>>>>>> fix/android-session-persistence
             } finally {
                 server.close()
                 worker.join()
