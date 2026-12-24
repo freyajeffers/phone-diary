@@ -11,12 +11,14 @@ select extensions.plan(8);
 -- and one revoked device.
 insert into auth.users (id, email) values
   ('90000000-0000-4000-8000-000000000001', 'parent90@example.test'),
-  ('90000000-0000-4000-8000-000000000002', 'device-9d000000-0000-4000-8000-000000000001@device.invalid'),
-  ('90000000-0000-4000-8000-000000000003', 'device-9d000000-0000-4000-8000-000000000002@device.invalid')
+  ('90000000-0000-4000-8000-000000000002', 'device-90000000-0000-4000-8000-000000000002@device.invalid'),
+  ('90000000-0000-4000-8000-000000000003', 'device-90000000-0000-4000-8000-000000000003@device.invalid')
 on conflict (id) do nothing;
 
 insert into public.users (id, display_name) values
-  ('90000000-0000-4000-8000-000000000001', 'Parent 90')
+  ('90000000-0000-4000-8000-000000000001', 'Parent 90'),
+  ('90000000-0000-4000-8000-000000000002', 'Active Device 90'),
+  ('90000000-0000-4000-8000-000000000003', 'Revoked Device 90')
 on conflict (id) do nothing;
 
 insert into public.families (id, name, created_by, timezone) values
@@ -24,13 +26,14 @@ insert into public.families (id, name, created_by, timezone) values
 on conflict (id) do nothing;
 
 insert into public.devices (
-  id, family_id, user_id, display_name, install_id,
+  id, family_id, user_id, nickname, model, install_id,
   public_key_pem, key_fingerprint, device_key_algorithm, enrollment_state
 ) values (
   '9d000000-0000-4000-8000-000000000001',
   '9f000000-0000-4000-8000-000000000001',
   '90000000-0000-4000-8000-000000000002',
   'Active Phone',
+  'Model 90',
   'install-active-90',
   E'-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAtestkey900000000000000000000000000000000000=\n-----END PUBLIC KEY-----\n',
   'fp-90-active',
@@ -41,6 +44,7 @@ insert into public.devices (
   '9f000000-0000-4000-8000-000000000001',
   '90000000-0000-4000-8000-000000000003',
   'Revoked Phone',
+  'Model 90',
   'install-revoked-90',
   E'-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAtestkey900000000000000000000000000000000001=\n-----END PUBLIC KEY-----\n',
   'fp-90-revoked',
