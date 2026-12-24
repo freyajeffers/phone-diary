@@ -12,6 +12,12 @@
 - The close button is `position: sticky` inside the scrolling panel, so it stays reachable while the preview and details scroll on a phone, with an opaque background so content does not show through. No inline styles or handlers were added.
 - Tests: the shell markup in the diary page, opening a content-only fragment keeping the shell close button and focusing it, mode swaps keeping the same close button and injecting no second one, the failed-fetch path keeping the close button and announcing the error, and the close button closing and returning focus to the trigger. A real Chromium check covers open/close, Escape, focus return, the focus trap, zero axe violations closed and open, and geometry at desktop and phone widths including the sticky close control while scrolling.
 
+### The phone reports the ordinary-install device-admin state and its deactivation time
+- The sync's capability report gains a `device_admin` entry carrying `isDeviceOwner`, `adminActive`, `hasPublishedPolicy` and the observed `deactivatedAt` (null while the admin is active or before the phone first observed it active). It rides in the second capability call with `location_background` and `envelope_v2`, so a server that predates it refuses only that call; the base report and every other optional name still land.
+- The deactivation time is the moment the reporting path first sees the admin go from active to off, kept stable while it stays off and cleared when it is active again. The admin receiver already runs an expedited sync on deactivation, so this usually lands at the deactivation itself; this card does not touch the receiver, the receipt vocabulary, or the no-policy policy XML.
+- A phone that cannot read its admin state omits only `device_admin` and sends everything else; a second-call refusal is logged and never loses the base report.
+- Tests: `CapabilityReporterTest` (17) covers the payload shape, the owner/active/inactive labels, the transition and its stability across reports, the old-server refusal with the base intact, and omission on failure; `UserSpaceAdminReportingTest` (8) covers the transition logic without a device.
+
 ## [0.40.0] — 2026-12-23
 
 ### The release workflow pinned versionCode's date to the last published build's day

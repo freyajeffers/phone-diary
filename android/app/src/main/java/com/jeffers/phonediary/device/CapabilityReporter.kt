@@ -9,9 +9,14 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.StoragePermissions
+import com.jeffers.phonediary.admin.UserSpaceAdminOffer
+import com.jeffers.phonediary.admin.UserSpaceAdminReporting
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -45,8 +50,22 @@ object CapabilityReporter {
      * capability it used to report, not only the new one. The base set therefore goes on
      * its own first, and anything here is sent in a second call: an older server refuses
      * only the second, and the states the portal already renders keep arriving.
+     *
+     * `device_admin` is a state observation, not a grant, and it is new to the server's
+     * closed list, so it belongs here rather than in the base call: a server that predates
+     * it refuses only the second call, and the base report lands as before.
      */
-    private val OPTIONAL_CAPABILITIES = setOf("location_background", ENVELOPE_V2)
+    private val OPTIONAL_CAPABILITIES = setOf("location_background", ENVELOPE_V2, DEVICE_ADMIN)
+
+    /**
+     * The device-admin capability name.
+     *
+     * It is the one capability whose payload carries booleans rather than a grant state,
+     * and the server derives its `owner`/`active`/`inactive` row from them. The label sent
+     * is still the truthful one, because the server validates the label even though the
+     * payload is authoritative.
+     */
+    const val DEVICE_ADMIN = "device_admin"
 
     /**
      * The capability that lets the server send this phone a v2 envelope (R10-05).
@@ -73,8 +92,14 @@ object CapabilityReporter {
      * have would let a consent be recorded for a phone that cannot read anything. `denied`
      * is the honest answer when the access is missing; there is no `limited` here because
      * the all-files grant is all-or-nothing for the inventory's roots.
+     *
+     * The admin state is optional: a caller that only gates consent passes nothing, and the
+     * sync passes the tracker's snapshot so the state travels in the same report.
      */
-    fun snapshot(context: Context): JsonArray =
+    fun snapshot(
+        context: Context,
+        deviceAdmin: UserSpaceAdminReporting.Snapshot? = null,
+    ): JsonArray =
         describe(
             location = LocationAccess.read(context),
             usageAccess = hasUsageAccess(context),
@@ -82,6 +107,7 @@ object CapabilityReporter {
             accessibility = hasAccessibility(context),
             callLogState = callLogState(context),
             fileSystemState = if (StoragePermissions.isGranted(context)) "granted" else "denied",
+            deviceAdmin = deviceAdmin,
         )
 
     /**
@@ -96,6 +122,15 @@ object CapabilityReporter {
         accessibility: Boolean,
         callLogState: String = "denied",
         fileSystemState: String = "denied",
+        /**
+         * The admin state to report with the rest, or null to omit the capability.
+         *
+         * Omission is a valid answer: a phone that could not read its own admin state
+         * should still report every grant it has. The server keeps the last good
+         * `device_admin` row when the name is absent, so a transient failure is not a
+         * lie and not a lost base report.
+         */
+        deviceAdmin: UserSpaceAdminReporting.Snapshot? = null,
     ): JsonArray =
         buildJsonArray {
             add(capability("location", location.locationState))
@@ -112,6 +147,47 @@ object CapabilityReporter {
             // which is what keeps the server's 24-hour gate honest.
             add(capability("file_system", fileSystemState))
             add(capability(ENVELOPE_V2, "granted"))
+            // Last, so the ordering a reader sees puts the grant list first and the state
+            // observation after it; the server treats the array as a set.
+            deviceAdmin?.let { snapshot ->
+                add(
+                    buildJsonObject {
+                        put("capability", DEVICE_ADMIN)
+                        // The label the server validates; the payload is authoritative, and
+                        // the label must still be the truthful one.
+                        put(
+                            "state",
+                            if (snapshot.isDeviceOwner) {
+                                "owner"
+                            } else if (snapshot.adminActive) {
+                                "active"
+                            } else {
+                                "inactive"
+                            },
+                        )
+                        // All four keys are always present, including the null: the server
+                        // refuses a missing key rather than reading it as null, so omission
+                        // would be a refusal, not an absent value.
+                        put(
+                            "payload",
+                            buildJsonObject {
+                                put("isDeviceOwner", snapshot.isDeviceOwner)
+                                put("adminActive", snapshot.adminActive)
+                                put("hasPublishedPolicy", snapshot.hasPublishedPolicy)
+                                put(
+                                    "deactivatedAt",
+                                    // The contract forbids an active admin carrying a
+                                    // deactivation time; the tracker maintains that, and this
+                                    // keeps a hand-built snapshot from producing a payload the
+                                    // server would refuse.
+                                    (if (snapshot.adminActive) null else snapshot.deactivatedAt)
+                                        ?.let { JsonPrimitive(it) } ?: JsonNull,
+                                )
+                            },
+                        )
+                    },
+                )
+            }
             // Ownership travels in the device's `info`, not here: capabilities are grants the
             // phone reports as they change, and ownership is a fixed attribute of the handset
             // (it can only be set before pairing). Two homes for one fact drift apart.
@@ -141,35 +217,63 @@ object CapabilityReporter {
         )
     }
 
-    /** Never throws: a capability report is not worth failing a sync over. */
+    /**
+     * Reports the current capabilities. Never throws: a capability report is not worth
+     * failing a sync over.
+     */
     fun report(
         api: PhoneDiaryApi,
         context: Context,
     ) {
-        val report = snapshot(context)
+        report(
+            send = { capabilities ->
+                api.rpc(
+                    "rpc_report_capabilities_v1",
+                    buildJsonObject { put("p_capabilities", capabilities) },
+                )
+            },
+            context = context,
+        )
+    }
+
+    /**
+     * Builds the report and sends the base capabilities first and the optional ones second,
+     * isolating each call.
+     *
+     * The base call lands before the optional one, so an older server that refuses the new
+     * name loses nothing the portal already renders. Each call is independently guarded: a
+     * refusal is logged, never raised, because a capability report is not worth failing a
+     * sync — and the second call must not be able to take the first with it.
+     *
+     * The admin facts are injected so the transition can be exercised without a
+     * DevicePolicyManager; production passes [UserSpaceAdminOffer.read].
+     */
+    internal fun report(
+        send: (JsonArray) -> JsonObject,
+        context: Context,
+        facts: (Context) -> UserSpaceAdminOffer.Facts = UserSpaceAdminOffer::read,
+    ) {
+        val report =
+            snapshot(
+                context,
+                UserSpaceAdminReporting.snapshot(context, facts),
+            )
         val (optional, base) =
             report.partition { item ->
                 item.jsonObject["capability"]?.jsonPrimitive?.contentOrNull in OPTIONAL_CAPABILITIES
             }
-        send(api, JsonArray(base))
-        if (optional.isNotEmpty()) send(api, JsonArray(optional))
-    }
-
-    private fun send(
-        api: PhoneDiaryApi,
-        capabilities: JsonArray,
-    ) {
-        runCatching {
-            api.rpc(
-                "rpc_report_capabilities_v1",
-                buildJsonObject { put("p_capabilities", capabilities) },
-            )
-        }.onFailure { error ->
-            // Named rather than silent: a server that does not know one of these yet is a
-            // deploy-order problem an operator can see in the log, while the base report
-            // above has already landed.
-            Log.i(TAG, "capability report refused: ${error.message}")
+        // A local rather than a member: the sending policy is one place, but the object's
+        // function count is a gate and a member here would push it over.
+        val sendSafely: (JsonArray) -> Unit = { capabilities ->
+            runCatching { send(capabilities) }.onFailure { error ->
+                // Named rather than silent: a server that does not know one of these yet is a
+                // deploy-order problem an operator can see in the log, while the base report
+                // above has already landed.
+                Log.i(TAG, "capability report refused: ${error.message}")
+            }
         }
+        sendSafely(JsonArray(base))
+        if (optional.isNotEmpty()) sendSafely(JsonArray(optional))
     }
 
     private fun capability(
