@@ -79,6 +79,10 @@ echo "== HTTP error mapping =="
 node --test supabase/functions/sign-policy/contract_test.mjs
 
 echo
+echo "== hardware-key device-session signature verification =="
+node --test supabase/functions/device-session/crypto_test.mjs
+
+echo
 echo "== no remote module imports under supabase/functions (R10-SC-04) =="
 if grep -rnE 'https?://(esm\.sh|deno\.land|cdn\.)' supabase/functions/; then
   echo "FAIL: a remote module import is still present" >&2
