@@ -553,11 +553,11 @@ UNENROLL_AFTER_WRONG=$("${PSQL[@]}" "select count(*) from public.commands where 
 check "a refused unenrollment queues nothing" "$UNENROLL_AFTER_WRONG" "$UNENROLL_BEFORE"
 
 echo "== publish a policy =="
-NEW_BODY='{"rules":{"apps":[{"package":"com.instagram.android","daily_budget_seconds":1800}],"exceptions":[{"kind":"emergency_calling"}]}}'
+NEW_BODY='{"rules":{"apps":[{"package":"com.instagram.android","daily_budget_seconds":1800}],"exceptions":[{"kind":"emergency_calling"}]},"capture":{},"collection":{"required":[]}}'
 # Keep the body: a 400 here is a validation sentence, and discarding it turns "publish is
 # broken" into a hunt. The page states exactly what it refused and why.
 CODE=$(curl -s -o /tmp/publish-response.html -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$NEW_BODY" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=raw" --data-urlencode "raw_body=$NEW_BODY" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 if [ "$CODE" != "303" ]; then
   bad "publish redirects (got '$CODE'): $(grep -oE '<div class="notice[^>]*>[^<]*' /tmp/publish-response.html | sed 's/.*>//' | head -1)"
@@ -585,7 +585,7 @@ HASH=$("${PSQL[@]}" "select body_sha256 from public.policy_revisions where devic
 
 echo "== an impatient second click is not a second revision =="
 CODE=$(curl -s -D /tmp/pd-hdr -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$NEW_BODY" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=raw" --data-urlencode "raw_body=$NEW_BODY" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 check "repeat publish redirects" "$CODE" "303"
 grep -qi "ok=unchanged" /tmp/pd-hdr && pass "an identical policy is reported unchanged" || bad "identical publish created a revision"
@@ -614,13 +614,13 @@ AUTH_CANONICAL=$("${PSQL[@]}" "select length(payload->'authorization'->>'canonic
 
 echo "== invalid policy is rejected =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body={broken json" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=raw" --data-urlencode "raw_body={broken json" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 check "malformed JSON returns 400" "$CODE" "400"
 
 echo "== a policy without an emergency exception is rejected =="
 UNSAFE='{"rules":{"apps":[],"exceptions":[]}}'
-BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$UNSAFE" \
+BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencode "mode=raw" --data-urlencode "raw_body=$UNSAFE" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "rejected this policy" <<<"$BODY" && pass "server-side validation surfaced to the parent" || bad "no validation message"
 
@@ -831,6 +831,7 @@ STATE=$("${PSQL[@]}" "select enrollment_state from public.devices where id='$DEV
 [ "$STATE" = "active" ] && pass "the phone is untouched after a refused removal" || bad "state became $STATE"
 grep -q "one more video" <<<"$BODY" && pass "the child's note is shown" || bad "note missing"
 
+
 echo "== starting over on the phone is confirmed by its name, and queues nothing otherwise =="
 # The route that erases a diary reads the same name the page printed. A refused reset must
 # not have queued a command: the phone applies whatever is in the queue on its next check-in.
@@ -873,11 +874,20 @@ grep -q "No time added" <<<"$BODY" && pass "the phone's page says no time was ad
 GRANTED=$("${PSQL[@]}" "select payload->>'minutes' from public.commands where device_id='$DEVICE' and kind='bonus_time' order by issued_at desc limit 1;")
 check "approval issued a bonus the device can act on" "$GRANTED" "20"
 
+
 echo "== a child's ask is answerable from the family overview =="
 # The overview is the page a parent opens first, so a child who is waiting must be
 # visible there — not one click away on Requests — and the answer has to come back to
 # the page it was given on, with the sentence that says what happened.
+# Both asks exist before either is answered. REQ4 is on a fixture phone of its own:
+# the RPC refuses a grant within 15 minutes of a denial on that phone, and the table
+# allows only one pending request per (device, app). The quick answer is granted before
+# the overview denial so the test exercises the control, not the cooldown.
+QUICK_DEVICE=d0d0d0d0-0000-0000-0000-0000000000d7
+"${PSQL[@]}" "insert into public.devices (id, family_id, nickname, public_key_pem, key_fingerprint, enrollment_state, policy_state, install_id, created_at)
+  values ('$QUICK_DEVICE', '$FAMILY', 'Quick phone', 'quick-key', 'fp-e2e-quick', 'active', 'active', 'install-e2e-quick', now());" >/dev/null
 REQ3=$("${PSQL[@]}" "insert into public.time_requests (family_id, device_id, package_name, minutes_requested, note) values ('$FAMILY','$DEVICE','com.android.chrome',15,'from home') returning id;" | head -1 | tr -d '[:space:]')
+REQ4=$("${PSQL[@]}" "insert into public.time_requests (family_id, device_id, package_name, minutes_requested, note) values ('$FAMILY','$QUICK_DEVICE','com.android.settings',15,'half an hour please') returning id;" | head -1 | tr -d '[:space:]')
 HOME_PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY")
 ASKS=$(sed -n '/id="asks-waiting"/,/<\/section>/p' <<<"$HOME_PAGE")
 [ -n "$ASKS" ] && pass "the overview leads with the ask" || bad "the overview does not list the ask"
@@ -891,6 +901,26 @@ grep -q "<time datetime=\"20" <<<"$ASKS" \
   && pass "the ask carries a machine-readable time" || bad "the ask has no <time datetime>"
 grep -q "<script" <<<"$ASKS" && bad "the ask section needs script" || pass "answering needs no script"
 
+# The queue's answers are one field, not a form to fill in: `grant=30` has to become a
+# thirty-minute bonus on the phone, because the button the parent pressed is what the route
+# reads. The reason the child typed is a chip beside the ask rather than a paragraph the
+# table has to widen for. This reads the same overview, before the quick grant below.
+QUEUE=$HOME_PAGE
+grep -q "name=\"grant\" value=\"15\">+15m<span class=\"sr-only\">: give 15 more minutes for " <<<"$QUEUE" \
+  && pass "a quarter hour is one click, named for its app and phone" || bad "the queue has no +15m answer"
+grep -q "name=\"grant\" value=\"30\">+30m<span class=\"sr-only\">: give 30 more minutes for " <<<"$QUEUE" \
+  && pass "half an hour is one click" || bad "the queue has no +30m answer"
+grep -q "class=\"pill reason\">half an hour please<" <<<"$QUEUE" \
+  && pass "the child's reason is a chip beside the ask" || bad "the reason is not a chip"
+QUICK=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "grant=30" --data-urlencode "return_to=/f/$FAMILY" \
+  "$BASE/f/$FAMILY/time-requests/$REQ4")
+check "a quick answer is one post" "$QUICK" "303"
+GRANTED_QUICK=$("${PSQL[@]}" "select payload->>'minutes' from public.commands where device_id='$QUICK_DEVICE' and kind='bonus_time' order by issued_at desc limit 1;" | tr -d '[:space:]')
+check "the answer granted what the button said" "$GRANTED_QUICK" "30"
+
+# The overview denial is the other half of the same control: a refusal from the overview
+# redirects home and records the denial without adding time.
 OVERVIEW_ANSWER=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
   --data-urlencode "csrf=$CSRF" --data-urlencode "decision=deny" --data-urlencode "minutes=15" \
   --data-urlencode "return_to=/f/$FAMILY" \
@@ -902,26 +932,7 @@ grep -q "No time added" <<<"$BODY" && pass "the overview says no time was added"
 STATE=$("${PSQL[@]}" "select state from public.time_requests where id='$REQ3';")
 check "the overview's denial is recorded" "$STATE" "denied"
 
-# The queue's answers are one field, not a form to fill in: `grant=30` has to become a
-# thirty-minute bonus on the phone, because the button the parent pressed is what the route
-# reads. The reason the child typed is a chip beside the ask rather than a paragraph the
-# table has to widen for.
-REQ4=$("${PSQL[@]}" "insert into public.time_requests (family_id, device_id, package_name, minutes_requested, note) values ('$FAMILY','$DEVICE','com.android.chrome',15,'half an hour please') returning id;" | head -1 | tr -d '[:space:]')
-QUEUE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY")
-grep -q "name=\"grant\" value=\"15\">+15m<span class=\"sr-only\">: give 15 more minutes for " <<<"$QUEUE" \
-  && pass "a quarter hour is one click, named for its app and phone" || bad "the queue has no +15m answer"
-grep -q "name=\"grant\" value=\"30\">+30m<span class=\"sr-only\">: give 30 more minutes for " <<<"$QUEUE" \
-  && pass "half an hour is one click" || bad "the queue has no +30m answer"
-grep -q "class=\"pill reason\">half an hour please<" <<<"$QUEUE" \
-  && pass "the child's reason is a chip beside the ask" || bad "the reason is not a chip"
-QUICK=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  --data-urlencode "csrf=$CSRF" --data-urlencode "grant=30" --data-urlencode "return_to=/f/$FAMILY" \
-  "$BASE/f/$FAMILY/time-requests/$REQ4")
-check "a quick answer is one post" "$QUICK" "303"
-GRANTED_QUICK=$("${PSQL[@]}" "select payload->>'minutes' from public.commands where device_id='$DEVICE' and kind='bonus_time' order by issued_at desc limit 1;" | tr -d '[:space:]')
-check "the answer granted what the button said" "$GRANTED_QUICK" "30"
-
-BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$QUICK_DEVICE")
 grep -q "Asks waiting for an answer" <<<"$BODY" && bad "answered request still listed" || pass "the answered request leaves the queue"
 "${PSQL[@]}" "delete from public.time_requests where device_id='$DEVICE';" >/dev/null
 
@@ -930,8 +941,13 @@ grep -q "Asks waiting for an answer" <<<"$BODY" && bad "answered request still l
 # so the frame — not that page's own query — has to be what forgot.
 LEFT=$("${PSQL[@]}" "select count(*) from public.time_requests where family_id='$FAMILY' and state='pending';" | tr -d '[:space:]')
 check "no ask is left in the family" "$LEFT" "0"
-QUIET_NAV=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE" | sed -n '/<nav aria-label="Family navigation">/,/<\/nav>/p')
+QUIET_NAV=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$QUICK_DEVICE" | sed -n '/<nav aria-label="Family navigation">/,/<\/nav>/p')
 grep -q "pending)" <<<"$QUIET_NAV" && bad "the header still counts an answered ask" || pass "an answered ask leaves the header count"
+
+# The fixture phone existed only for this control; remove it so later sections see the
+# seeded family shape. The device delete cascades the granted request (the guard allows
+# cascade deletes; a direct request delete is refused).
+"${PSQL[@]}" "delete from public.devices where id='$QUICK_DEVICE';" >/dev/null
 
 echo "== capture settings say whether they saved =="
 # A capture toggle is its own POST with its own sentence: the old route answered a

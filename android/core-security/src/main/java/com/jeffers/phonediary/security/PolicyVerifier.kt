@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.security
 
+import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
@@ -28,7 +29,15 @@ object PolicyVerifier {
                 .filterNot { it.isWhitespace() }
 
         val der = Base64.getDecoder().decode(base64)
-        return Ed25519.keyFactory().generatePublic(X509EncodedKeySpec(der))
+        // The compiled BC provider instance on some OEM images (Samsung in particular) parses
+        // the key but has no Ed25519 in the provider, so the KeyFactory throws before any
+        // signature check. The platform provider is mandatory at minSdk 33 and reads the same
+        // SPKI DER, so fall back to it when BC cannot produce the key — otherwise the failure
+        // looks like a bad signature and the platform fallback in verify() never runs (it needs
+        // a parsed key first).
+        return runCatching { Ed25519.keyFactory().generatePublic(X509EncodedKeySpec(der)) }
+            .getOrNull()
+            ?: KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(der))
     }
 
     /**
