@@ -95,6 +95,7 @@ test("valid audited snapshot is a complete zero-JS localized SSR page", async ()
 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "text/html; charset=UTF-8");
+  assert.match(body, /<title>Screen snapshot · Test phone · Phone Diary<\/title>/);
   assert.match(body, /<h1>Screen snapshot · Test phone<\/h1>/);
   assert.match(body, /America\/Los_Angeles/);
   assert.match(body, /datetime="2026-12-15T18:20:00\.000Z"/);
@@ -189,7 +190,8 @@ test("a missing snapshot is a 404 page even when asked for as a fragment", async
 
 test("Spanish snapshot uses the Spanish catalog while retaining the same facts", async () => {
   const body = await (await getSnapshot(clientFor(), { locale: "es" })).text();
-  assert.match(body, /Instantánea de pantalla/);
+  assert.match(body, /<h1>Instantánea de pantalla · Test phone<\/h1>/);
+  assert.match(body, /<title>Instantánea de pantalla · Test phone · Phone Diary<\/title>/);
   assert.match(body, /Esquema sencillo/);
   assert.match(body, /Límites/);
   assert.match(body, /America\/Los_Angeles/);
