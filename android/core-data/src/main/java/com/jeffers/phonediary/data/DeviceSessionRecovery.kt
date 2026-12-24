@@ -17,6 +17,15 @@ fun interface DeviceSessionRecovery {
     fun buildSignedRequest(): String?
 }
 
+/** True when [this] enrollment carries a local signing key that can mint a fresh session. */
+fun Enrollment.hasDeviceSigningKey(): Boolean =
+    deviceId.isNotBlank() &&
+        (
+            hardwareKeyAlias.isNotBlank() ||
+                wrappedPrivateKey.isNotBlank() ||
+                !privateKeyPkcs8Base64.isNullOrBlank()
+        )
+
 object DeviceSessionAssertions {
     const val DOMAIN: String = "pd.device-session.v1"
 
@@ -63,17 +72,101 @@ object DeviceSessionAssertions {
         }
         val pkcs8 = enrollment.encodedPrivateKey() ?: return null
         return try {
-            val privateKey = Ed25519.keyFactory().generatePrivate(PKCS8EncodedKeySpec(pkcs8))
-            Ed25519.signature().run {
-                initSign(privateKey)
-                update(message)
-                sign()
-            }
-        } catch (error: Exception) {
-            Log.w("PD_AUTH", "legacy Ed25519 signing unavailable for session recovery", error)
-            null
+            runCatching {
+                val privateKey = Ed25519.keyFactory().generatePrivate(PKCS8EncodedKeySpec(pkcs8))
+                Ed25519.signature().run {
+                    initSign(privateKey)
+                    update(message)
+                    sign()
+                }
+            }.onFailure { error ->
+                Log.w("PD_AUTH", "legacy Ed25519 signing unavailable for session recovery", error)
+            }.getOrNull()
         } finally {
             pkcs8.fill(0)
         }
     }
+}
+
+internal fun executeTokenRefresh(
+    refresh: String,
+    post: (path: String, body: String) -> String,
+    parse: (raw: String) -> Session?,
+): Session {
+    val body = buildJsonObject { put("refresh_token", refresh) }.toString()
+    val raw =
+        try {
+            post("/auth/v1/token?grant_type=refresh_token", body)
+        } catch (e: ApiException) {
+            val transport =
+                e.error == ApiError.UNKNOWN ||
+                    e.error == ApiError.RATE_LIMITED ||
+                    e.error == ApiError.PAYLOAD_TOO_LARGE
+            val refused =
+                if (!transport) {
+                    ApiException(
+                        ApiError.AUTH_REFRESH_FAILED,
+                        "the refresh token was refused: ${e.message}",
+                        rawCode = e.rawCode,
+                        cause = e,
+                    )
+                } else {
+                    e
+                }
+            Log.e("PD_AUTH", "refresh failed: ${refused.error} (${refused.message})")
+            throw refused
+        }
+    val renewed =
+        parse(raw)
+            ?: throw ApiException(
+                ApiError.AUTH_SESSION_INVALID,
+                "the refresh answer carried no session",
+            )
+    val merged = renewed.copy(refreshToken = renewed.refreshToken ?: refresh)
+    merged.unusableException()?.let { unusable ->
+        Log.e("PD_AUTH", "refresh returned an unusable session; keeping the stored one")
+        throw unusable
+    }
+    return merged
+}
+
+internal fun executeDeviceSessionRecovery(
+    recovery: DeviceSessionRecovery,
+    post: (path: String, body: String) -> String,
+    parse: (raw: String) -> Session?,
+): Session? {
+    val body = recovery.buildSignedRequest() ?: return null
+    val raw =
+        try {
+            post("/functions/v1/device-session", body)
+        } catch (e: ApiException) {
+            when (e.error) {
+                ApiError.UNKNOWN,
+                ApiError.RATE_LIMITED,
+                ApiError.FORBIDDEN,
+                -> throw e
+                ApiError.PAYLOAD_TOO_LARGE ->
+                    throw ApiException(
+                        ApiError.UNKNOWN,
+                        "the device-session response was oversized: ${e.message}",
+                        rawCode = e.rawCode,
+                        cause = e,
+                    )
+                else ->
+                    throw ApiException(
+                        ApiError.AUTH_REFRESH_FAILED,
+                        "device-session recovery refused: ${e.message}",
+                        rawCode = e.rawCode,
+                        cause = e,
+                    )
+            }
+        }
+    val recovered =
+        parse(raw)
+            ?: throw ApiException(
+                ApiError.AUTH_SESSION_INVALID,
+                "the device-session answer carried no session",
+            )
+    recovered.unusableException()?.let { throw it }
+    return recovered
 }
