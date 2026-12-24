@@ -491,7 +491,7 @@ export function timeZoneBadge(timeZone) {
  */
 export function snapshotModal() {
   const closeLabel = t("diary.snapshot.close");
-  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
+  return `<dialog class="snapshot-modal" aria-modal="true" role="dialog" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
   <div class="snapshot-modal-panel">
     <button type="button" class="secondary" data-snapshot-close>${escapeHtml(closeLabel)}</button>
     <h2 id="snapshot-modal-title" data-snapshot-title-placeholder class="sr-only">${escapeHtml(t("diary.snapshot.loading"))}</h2>
@@ -627,7 +627,7 @@ ${screenSnapshotContent({ device, snapshot, snapshotHref, mode })}
  */
 export function screenSnapshotModal({ device, snapshot, snapshotHref, mode = "schematic" }) {
   const closeLabel = t("diary.snapshot.close");
-  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
+  return `<dialog class="snapshot-modal" aria-modal="true" role="dialog" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
   <div class="snapshot-modal-panel">
     <button type="button" class="secondary" data-snapshot-close>${escapeHtml(closeLabel)}</button>
     ${screenSnapshotContent({ device, snapshot, snapshotHref, mode, titleId: "snapshot-modal-title", enhanced: true })}

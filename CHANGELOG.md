@@ -47,6 +47,10 @@
 - The close button is `position: sticky` inside the scrolling panel, so it stays reachable while the preview and details scroll on a phone, with an opaque background so content does not show through. No inline styles or handlers were added.
 - Tests: the shell markup in the diary page, opening a content-only fragment keeping the shell close button and focusing it, mode swaps keeping the same close button and injecting no second one, the failed-fetch path keeping the close button and announcing the error, and the close button closing and returning focus to the trigger. A real Chromium check covers open/close, Escape, focus return, the focus trap, zero axe violations closed and open, and geometry at desktop and phone widths including the sticky close control while scrolling.
 
+### The snapshot modal's lifecycle is covered by DOM tests, and Escape closes on the key
+- `portal/test/snapshot-modal-lifecycle.test.mjs` runs the exact served client in happy-dom against the real diary page and real fragment markup, mocking only the fragment fetch. It asserts that opening the preview stays in page without changing location or navigating, that the resolved SVG, schematic/bounds switch and details panel fill the shell (with no nested dialog), that the close button and Escape both close and restore focus to the trigger, that the dialog exposes `role="dialog"`, `aria-modal="true"` and one accessible name, that the opened markup carries no inline styles or `on*` handlers, and that a Schematic/Bounds swap keeps the dialog open with one close control.
+- The client now closes on the Escape key itself as well as the native `cancel` event, so the contract holds where an engine only surfaces the key, and the shell markup declares `role="dialog"` explicitly alongside the native implicit role.
+
 ## [0.40.0] — 2026-12-23
 
 ### The release workflow pinned versionCode's date to the last published build's day
