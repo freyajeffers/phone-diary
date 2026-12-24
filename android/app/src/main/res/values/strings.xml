@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- The child's limits copy is not in this file. LimitsSection.kt lives in
+         :feature-guard, a library that cannot read the app's resources, and its strings
+         are owned by :core-ui (values/strings.xml). Keep them there: a second copy in
+         this file would leave two homes for the same words. -->
     <!-- The product's name is the product's name in every language: a translated brand is a
          second brand. `translatable="false"` also keeps lint's MissingTranslation from
          asking for a Spanish spelling of it. -->
