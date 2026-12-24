@@ -707,6 +707,7 @@ private fun pairDevice(
             runCatching {
                 val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
                 api.restoreSession(enrollment.toSession())
+                api.persistSessionTo(DeviceStore(context))
                 CapabilityReporter.report(api, context)
             }
             // A new pairing means a new device row on the server, which has none of the
@@ -756,6 +757,7 @@ private fun recoverDevice(
             runCatching {
                 val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
                 api.restoreSession(enrollment.toSession())
+                api.persistSessionTo(DeviceStore(context))
                 CapabilityReporter.report(api, context)
             }
             SyncScheduler.ensurePeriodic(context)

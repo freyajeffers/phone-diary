@@ -110,8 +110,10 @@ class BackupService(
             throw CustodyRefused(reason)
         }
 
-        val enrollment = DeviceStore(context).load() ?: error("this phone is not paired yet")
+        val store = DeviceStore(context)
+        val enrollment = store.load() ?: error("this phone is not paired yet")
         api.restoreSession(enrollment.toSession())
+        api.persistSessionTo(store)
 
         // R12-A2-06. The backup key and the plaintext it opens are the two things in this class
         // that must not be left lying in the heap for the rest of the process's life: the key is
