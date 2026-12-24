@@ -9,13 +9,9 @@
 do $$
 declare
   v_definition text;
-  v_old text := $needle$
-            and l.snapshot_payload is not null
-            and not public.pd_content_should_strip($needle$;
-  v_new text := $needle$
-            and l.final_payload ?| array['snapshot', 'screen_snapshot']
-            and l.snapshot_payload is not null
-            and not public.pd_content_should_strip($needle$;
+  v_old text := $needle$and l.snapshot_payload is not null$needle$;
+  v_new text := $needle$and l.final_payload ?| array['snapshot', 'screen_snapshot']
+            and l.snapshot_payload is not null$needle$;
 begin
   select pg_get_functiondef(
     'public.ingest_events_for_device(uuid, jsonb)'::regprocedure
