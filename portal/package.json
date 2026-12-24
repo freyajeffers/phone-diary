@@ -1,10 +1,10 @@
 {
   "name": "phone-diary-portal",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
-  "description": "Self-hosted parent portal for Phone Diary (docs/04-parent-portal.md §13.10)",
+  "description": "Self-hosted parent portal for Phone Diary (docs/04-parent-portal.md \u00a713.10)",
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
