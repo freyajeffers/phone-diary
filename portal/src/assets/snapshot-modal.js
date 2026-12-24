@@ -16,8 +16,17 @@ export const SNAPSHOT_MODAL_JS = `
     };
 
     const focusables = () => [...dialog.querySelectorAll(
-      \"a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])\"
+      "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"
     )].filter((element) => element.offsetParent !== null);
+
+    // The fragment is content-only, so the shell owns the content area the overlay fills
+    // and the close control that stays put while the content is swapped (including
+    // between schematic and bounds). The pre-shell empty dialog had no close control to
+    // lose, so falling back to the dialog is safe for it; the panel is never a content
+    // target, because it also holds the close button.
+    const content = () => dialog.querySelector("[data-snapshot-body]") ?? dialog;
+    const placeholderTitle = () => dialog.querySelector("[data-snapshot-title-placeholder]");
+    const closeButton = () => dialog.querySelector("[data-snapshot-close]");
 
     const trap = (event) => {
       if (event.key !== "Tab") return;
@@ -60,7 +69,7 @@ export const SNAPSHOT_MODAL_JS = `
       const loading = document.createElement("p");
       loading.className = "meta";
       loading.textContent = dialog.dataset.loadingLabel || "Loading layout preview…";
-      dialog.replaceChildren(loading);
+      content().replaceChildren(loading);
       if (!dialog.open) {
         try {
           dialog.showModal();
@@ -80,25 +89,29 @@ export const SNAPSHOT_MODAL_JS = `
         if (!response.ok) throw new Error("Snapshot unavailable");
         const text = await response.text();
         // The fragment is the content only: the diary page already owns the open dialog,
-        // its close button and its focus handling. Inject the content and label the dialog
-        // from its heading, rather than swapping in a second <dialog>.
+        // its close button and its focus handling. Inject the content into the shell's
+        // content area and label the dialog from its heading, rather than swapping in a
+        // second <dialog> and dropping the close control.
         const loaded = new DOMParser().parseFromString(text, "text/html").body;
-        const title = loaded.querySelector("h1");
-        if (!title) throw new Error("Snapshot unavailable");
-        title.id = "snapshot-modal-title";
-        dialog.replaceChildren(...loaded.childNodes);
-        dialog.setAttribute("aria-labelledby", title.id);
-        dialog.querySelector("[data-snapshot-close]")?.focus();
+        const heading = loaded.querySelector("h1");
+        if (!heading) throw new Error("Snapshot unavailable");
+        // The placeholder heading names the dialog while the fragment loads. The
+        // fragment's h1 takes that id only after the placeholder is gone, so
+        // aria-labelledby resolves to exactly one element and a mode swap cannot
+        // remove the heading it is currently labelling.
+        placeholderTitle()?.remove();
+        heading.id = "snapshot-modal-title";
+        content().replaceChildren(...loaded.childNodes);
+        dialog.setAttribute("aria-labelledby", heading.id);
+        closeButton()?.focus();
       } catch {
         const message = document.createElement("p");
         message.setAttribute("role", "alert");
         message.textContent = dialog.dataset.errorLabel || "This layout preview is no longer available.";
-        const closeButton = document.createElement("button");
-        closeButton.type = "button";
-        closeButton.dataset.snapshotClose = "";
-        closeButton.textContent = dialog.dataset.closeLabel || "Close";
-        dialog.replaceChildren(message, closeButton);
-        dialog.querySelector("[data-snapshot-close]")?.focus();
+        const placeholder = placeholderTitle();
+        if (placeholder) placeholder.textContent = message.textContent;
+        content().replaceChildren(message);
+        closeButton()?.focus();
       }
     };
 

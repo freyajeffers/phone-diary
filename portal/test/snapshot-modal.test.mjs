@@ -161,6 +161,13 @@ test("diary ships an accessible dialog shell and a no-script details fallback", 
   assert.match(html, /<dialog class="snapshot-modal" aria-modal="true"/);
   assert.match(html, /data-snapshot-open/);
   assert.match(html, /data-snapshot-url="\/f\/family-1\/devices\/device-1\/diary\/event-1\/snapshot\?fragment=1"/);
+  // The shell owns the close control and the content area: the fragment is content-only,
+  // so a modal built from the fragment alone would have no way to dismiss itself.
+  assert.match(html, /<div class="snapshot-modal-panel">/);
+  assert.match(html, /data-snapshot-close/);
+  assert.match(html, /data-snapshot-body/);
+  assert.match(html, /id="snapshot-modal-title"/);
+  assert.match(html, /data-snapshot-title-placeholder/);
   // The preview control is an anchor: its href is the no-JS target and the overlay
   // upgrades the click to the modal, so a reader without scripts still has a way in.
   assert.match(html, /<a class="link-button" href="\/f\/family-1\/devices\/device-1\/diary\/event-1\/snapshot" data-snapshot-open/);
@@ -263,7 +270,7 @@ test("a mode link outside the dialog opens it and closing returns focus to it", 
   assert.equal(opener.focused, true, "closing returns focus to the link that opened it");
 });
 
-test("a failed fragment fetch leaves a readable error and a close control", async () => {
+test("a failed fragment fetch leaves a readable error", async () => {
   const { dialog, click } = runModal({ ok: false });
   dialog.open = true;
   const bounds = makeLink("Bounds", `${SNAPSHOT_URL}?fragment=1&mode=bounds`);
@@ -273,7 +280,9 @@ test("a failed fragment fetch leaves a readable error and a close control", asyn
   await settle();
 
   assert.equal(dialog.children[0]?.getAttribute("role"), "alert");
-  assert.ok(dialog.children.some((child) => child.dataset?.snapshotClose === ""));
+  assert.match(dialog.children[0].textContent, /Unavailable/);
+  // The close control is the dialog shell's, not the fragment's; the shell-preserving
+  // error path is covered in snapshot-modal-shell.test.mjs.
 });
 
 test("bounds mode paints a hollow dashed wireframe the schematic mode does not", () => {
