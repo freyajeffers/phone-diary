@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### The snapshot page is pinned by route-level and accessibility tests
+- `portal/test/screen-snapshot-route-visual.test.mjs` drives the real `/f/:familyId/devices/:deviceId/diary/:eventId/snapshot` route with an ingested-style `pd.screen_snapshot.v1` fixture and asserts the 200 page's facts, the SVG's `width`/`height`/`viewBox` against the fixture's source dimensions (1080x2400 windows document, 320x640 pd.xml document, and the stored envelope winning over a clipped window bound), and CSP-safe/zero-JS output — no inline style, no `<style>`/`<script>`, no `on*` handler, one external stylesheet, the facts server-rendered — in both locales and both preview modes. Missing, expired, null and malformed links return a localized 404 in English and Spanish; audit failures still fail closed with 503.
+- `portal/test/a11y/screen-snapshot-a11y.test.mjs` runs axe-core and Pa11y over the route-rendered page in both locales and both modes, with negative controls proving each pipeline can fail.
+- The violations those tests found were real: the preview labelled its system/IME bands and eligible cards with `aria-label` on a bare `<rect>`/`<path>`, which axe reports as a prohibited attribute. Those shapes now carry `role="img"` — a static diagram, not a button — and `screen-preview-svg.test.mjs` guards the rule.
+
 ## [0.40.0] — 2026-12-23
 
 ### The release workflow pinned versionCode's date to the last published build's day

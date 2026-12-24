@@ -363,6 +363,49 @@ test("JSON wire WebView restores parent links, clips children, masks passwords, 
   assert.ok((svg.match(/clip-path="url\(#sp-web-clip-0\)"/g) || []).length >= 3, "WebView and children share clipPath");
 });
 
+test("every shape that carries a name carries a role that permits it", () => {
+  // axe-core reports aria-label on a bare <rect> or <path> as a prohibited attribute:
+  // the shape has no role, so it has no accessible name to sanction. This preview names
+  // the system/IME bands and the eligible cards, so each labelled shape must say what it
+  // is. role="img" is right for a static diagram; role="button" would promise an action
+  // the preview does not perform.
+  const withBands = renderScreenPreviewSvg({
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      { t: "sys", l: 0, b: { l: 0, t: 0, r: 360, b: 96 }, root: null },
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 360, b: 720 },
+        root: {
+          b: { l: 0, t: 0, r: 360, b: 720 },
+          class: "android.view.ViewGroup",
+          children: [
+            { b: { l: 16, t: 24, r: 136, b: 72 }, class: "android.widget.Button", text: "Save" },
+            {
+              b: { l: 16, t: 90, r: 300, b: 140 },
+              class: "android.widget.Card",
+              clickable: true,
+              paddedSides: 4,
+              parentRatio: 0.8,
+              text: "Eligible",
+            },
+          ],
+        },
+      },
+      { t: "ime", l: 0, b: { l: 0, t: 640, r: 360, b: 720 }, root: null },
+    ],
+  });
+
+  for (const svg of [render(), withBands]) {
+    const labelled = [...svg.matchAll(/<(?:rect|path|g)\b[^>]*>/g)]
+      .map((match) => match[0])
+      .filter((tag) => /\baria-label=/.test(tag));
+    assert.ok(labelled.length > 0, "the fixture should contain at least one named shape");
+    for (const tag of labelled) assert.match(tag, /\brole="img"/, `a named shape without a naming role: ${tag}`);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // The external stylesheet
 // ---------------------------------------------------------------------------
