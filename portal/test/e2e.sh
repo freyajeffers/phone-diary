@@ -553,11 +553,11 @@ UNENROLL_AFTER_WRONG=$("${PSQL[@]}" "select count(*) from public.commands where 
 check "a refused unenrollment queues nothing" "$UNENROLL_AFTER_WRONG" "$UNENROLL_BEFORE"
 
 echo "== publish a policy =="
-NEW_BODY='{"rules":{"apps":[{"package":"com.instagram.android","daily_budget_seconds":1800}],"exceptions":[{"kind":"emergency_calling"}]}}'
+NEW_BODY='{"rules":{"apps":[{"package":"com.instagram.android","daily_budget_seconds":1800}],"exceptions":[{"kind":"emergency_calling"}]},"capture":{},"collection":{"required":[]}}'
 # Keep the body: a 400 here is a validation sentence, and discarding it turns "publish is
 # broken" into a hunt. The page states exactly what it refused and why.
 CODE=$(curl -s -o /tmp/publish-response.html -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$NEW_BODY" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=raw" --data-urlencode "raw_body=$NEW_BODY" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 if [ "$CODE" != "303" ]; then
   bad "publish redirects (got '$CODE'): $(grep -oE '<div class="notice[^>]*>[^<]*' /tmp/publish-response.html | sed 's/.*>//' | head -1)"
@@ -585,7 +585,7 @@ HASH=$("${PSQL[@]}" "select body_sha256 from public.policy_revisions where devic
 
 echo "== an impatient second click is not a second revision =="
 CODE=$(curl -s -D /tmp/pd-hdr -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$NEW_BODY" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=raw" --data-urlencode "raw_body=$NEW_BODY" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 check "repeat publish redirects" "$CODE" "303"
 grep -qi "ok=unchanged" /tmp/pd-hdr && pass "an identical policy is reported unchanged" || bad "identical publish created a revision"
@@ -614,13 +614,13 @@ AUTH_CANONICAL=$("${PSQL[@]}" "select length(payload->'authorization'->>'canonic
 
 echo "== invalid policy is rejected =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body={broken json" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=raw" --data-urlencode "raw_body={broken json" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 check "malformed JSON returns 400" "$CODE" "400"
 
 echo "== a policy without an emergency exception is rejected =="
 UNSAFE='{"rules":{"apps":[],"exceptions":[]}}'
-BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$UNSAFE" \
+BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencode "mode=raw" --data-urlencode "raw_body=$UNSAFE" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "rejected this policy" <<<"$BODY" && pass "server-side validation surfaced to the parent" || bad "no validation message"
 

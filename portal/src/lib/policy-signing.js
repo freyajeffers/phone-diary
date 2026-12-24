@@ -120,9 +120,14 @@ export function sha256Hex(text) {
  * @param {string} [submitted]
  */
 export function digestMatches(fields, submitted) {
-  if (fields.canonical.length > 0 && fields.bodySha256.length > 0
-    && sha256Hex(fields.canonical) !== fields.bodySha256) {
-    return false;
+  const canonicalIsBody = fields.canonical.length > 0 && fields.bodySha256.length > 0
+    && sha256Hex(fields.canonical) === fields.bodySha256;
+  if (!canonicalIsBody && fields.canonical.length > 0 && fields.bodySha256.length > 0) {
+    // v2 envelopes sign an envelope whose canonical carries the body digest; the
+    // submitted form is the body, so compare the body digest rather than the
+    // envelope. Comparing the two strings here would reject every v2 publish.
+    if (typeof submitted !== "string" || submitted.length === 0) return false;
+    return sha256Hex(submitted) === fields.bodySha256;
   }
   if (typeof submitted !== "string" || submitted.length === 0) return true;
   if (fields.canonical.length > 0 && fields.canonical !== submitted) return false;
