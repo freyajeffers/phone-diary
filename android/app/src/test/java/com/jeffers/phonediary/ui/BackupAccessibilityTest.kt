@@ -197,7 +197,7 @@ class BackupAccessibilityTest {
             field.contains("error(hint.sentence)"),
         )
         assertTrue(field.contains("supportingText = { Text(hint.sentence) }"))
-        assertTrue("a restore code is a credential read aloud", field.contains("PasswordVisualTransformation()"))
+        assertTrue("a restore code is a credential read aloud", field.contains("OutlinedSecureTextField("))
         assertTrue("the keyboard may not rewrite a code nobody can proof-read", field.contains("autoCorrectEnabled = false"))
         assertTrue("the gate's field states the 48dp floor itself", field.contains("minimumTouchTarget()"))
         assertTrue(field.contains("isError = hint.isProblem"))
