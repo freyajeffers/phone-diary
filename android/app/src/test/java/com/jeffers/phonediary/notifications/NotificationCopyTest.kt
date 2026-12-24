@@ -3,6 +3,7 @@ package com.jeffers.phonediary.notifications
 import com.jeffers.phonediary.allMainSources
 import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.moduleResFile
+import com.jeffers.phonediary.ui.LocaleTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -133,6 +134,29 @@ class NotificationCopyTest {
         }
         assertTrue(pause.text, pause.text.startsWith("Limits are paused until "))
         assertTrue(pause.detail, pause.detail.endsWith(" They come back on their own."))
+    }
+
+    @Test
+    fun `the pause notice is one calm sentence pair`() {
+        val zone = ZoneId.of("America/Los_Angeles")
+        val locale = Locale.US
+        val pause =
+            checkNotNull(
+                ParentUpdateMessages.pause(1796598900000L, 1796587200000L, zone, locale, copy),
+            )
+        val time = LocaleTime.short(1796598900000L, zone, locale)
+        assertEquals("Limits are paused until $time. Emergency calls still work.", pause.text)
+        assertEquals(
+            "A parent paused time limits until $time. They come back on their own.",
+            pause.detail,
+        )
+        // The guard's own paused notice reads from the same catalog; pin its wording too,
+        // so a later copy edit has to be deliberate.
+        assertEquals(
+            "Nothing is being blocked. Turn on Phone Diary under Accessibility, then come back. " +
+                "This notice goes away when it is on.",
+            strings.getValue("notification_limits_paused_detail"),
+        )
     }
 
     @Test
