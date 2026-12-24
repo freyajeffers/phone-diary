@@ -443,13 +443,18 @@ export function activityTimeline(activity, { familyId = "", deviceId = "" } = {}
         e.event_type === "SCREEN_TEXT" && e.text
           ? `<blockquote class="screen-text">${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
           : "";
-      const snapshot = e.event_type === "SCREEN_TEXT" && e.event_id
-        ? e.has_snapshot
-          ? ` <button type="button" class="link-button" data-snapshot-open data-snapshot-url="${escapeHtml(`/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot?fragment=1`)}" aria-haspopup="dialog">${escapeHtml(t("diary.snapshot.viewPreview"))}</button><details class="snapshot-fallback"><summary>${escapeHtml(t("diary.snapshot.noScript"))}</summary><a href="${escapeHtml(`/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot`)}">${escapeHtml(t("diary.snapshot.openPage"))}</a></details>`
-          : e.had_snapshot
-            ? ` <span class="meta">${escapeHtml(t("diary.snapshot.expired"))}</span>`
-            : ""
-        : "";
+      const snapshot = (() => {
+        if (e.event_type !== "SCREEN_TEXT" || !e.event_id) return "";
+        const snapshotPath = `/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot`;
+        if (e.has_snapshot) {
+          // An anchor, not a button: the full page is the no-JS target and the href works
+          // before any script runs. The overlay intercepts the click and swaps the fragment
+          // into its dialog, so the same control is a modal with scripts and a page without.
+          return ` <a class="link-button" href="${escapeHtml(snapshotPath)}" data-snapshot-open data-snapshot-url="${escapeHtml(`${snapshotPath}?fragment=1`)}" aria-haspopup="dialog">${escapeHtml(t("diary.snapshot.viewPreview"))}</a><details class="snapshot-fallback"><summary>${escapeHtml(t("diary.snapshot.noScript"))}</summary><a href="${escapeHtml(snapshotPath)}">${escapeHtml(t("diary.snapshot.openPage"))}</a></details>`;
+        }
+        if (e.had_snapshot) return ` <span class="meta">${escapeHtml(t("diary.snapshot.expired"))}</span>`;
+        return "";
+      })();
       return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
         · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}${snapshot}</li>`;
     })
@@ -485,36 +490,26 @@ export function snapshotModalScript() {
 }
 
 /**
- * Render a snapshot as a dialog fragment for the diary overlay.
- * @param {{device: any, snapshot: any, snapshotHref: string, mode?: string}} opts
- */
-export function screenSnapshotModal({ device, snapshot, snapshotHref, mode = "schematic" }) {
-  const article = screenSnapshotPage({ device, snapshot, backHref: "#", snapshotHref, mode })
-    .replace(/^<article class="screen-snapshot">/, "")
-    .replace(/<p class="back-link">[\s\S]*?<\/p>/, "")
-    .replace(/<\/article>$/, "");
-  const closeLabel = t("diary.snapshot.close");
-  const fragmentHref = `${snapshotHref}?fragment=1`;
-  const modeArticle = article
-    .replaceAll(`href="${escapeHtml(snapshotHref)}?mode=schematic"`, `href="${escapeHtml(`${fragmentHref}&mode=schematic`)}" data-snapshot-open`)
-    .replaceAll(`href="${escapeHtml(snapshotHref)}?mode=bounds"`, `href="${escapeHtml(`${fragmentHref}&mode=bounds`)}" data-snapshot-open`);
-  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
-  <div class="snapshot-modal-panel">
-    <button type="button" class="secondary" data-snapshot-close>${escapeHtml(closeLabel)}</button>
-    ${modeArticle.replace("<h1>", "<h1 id=\"snapshot-modal-title\">")}
-  </div>
-</dialog>`;
-}
-
-/**
- * Render one retained structural screen snapshot. The page is deliberately ordinary HTML:
- * the SVG is an enhancement to the recorded facts, never the only way to read them.
+ * The parts of a retained snapshot that the full page and the dialog share: the heading
+ * with its facts, the schematic/bounds switch, the structural preview and the recorded
+ * details panel.
  *
- * @param {{device: any, snapshot: any, backHref: string, snapshotHref: string, mode?: string}} opts
+ * This is the single source of the preview markup. The full page wraps it with a back
+ * link and an `<article>`; the modal wraps it with a close control; the `?fragment=1`
+ * route returns it alone so the overlay can inject it into the shell the diary page
+ * already rendered. Extracting it here is what keeps the three from drifting: the
+ * fragment the modal fetches and the page a no-JS reader opens must show the same
+ * preview, the same dimensions and the same recorded text.
+ *
+ * @param {{device: any, snapshot: any, snapshotHref: string, mode?: string, titleId?: string, enhanced?: boolean}} opts
+ *   `titleId` gives the heading an id for a dialog's aria-labelledby. The fragment and
+ *   the page leave it empty; the overlay supplies the id when it injects the content.
+ *   `enhanced` makes the schematic/bounds links open the modal in place, with the plain
+ *   page as their href for readers without scripts.
+ * @returns {string}
  */
-export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, mode = "schematic" }) {
+export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "schematic", titleId = "", enhanced = false }) {
   const copy = {
-    back: t("diary.snapshot.back"),
     title: t("diary.snapshot.title"),
     captured: t("diary.snapshot.captured"),
     expires: t("diary.snapshot.expires"),
@@ -554,10 +549,21 @@ export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, m
     ? timeElement(value, absoluteTime(value, zone) || relativeTime(value))
     : "<span>—</span>";
   const detailsJson = JSON.stringify(json, null, 2);
-  return `<article class="screen-snapshot">
-  <p class="back-link"><a href="${escapeHtml(backHref)}">← ${escapeHtml(copy.back)}</a></p>
-  <header class="page-heading">
-    <h1>${escapeHtml(copy.title)} · ${escapeHtml(device.nickname ?? "Phone")}</h1>
+  const titleAttribute = titleId ? ` id="${escapeHtml(titleId)}"` : "";
+  /**
+   * @param {string} mode
+   * @param {string} target
+   * @param {string} label
+   * @returns {string}
+   */
+  const modeLink = (mode, target, label) => {
+    const plain = `<a class="button secondary" href="${escapeHtml(target)}">${escapeHtml(label)}</a>`;
+    if (!enhanced) return plain;
+    const fragment = `${href}?fragment=1&mode=${mode}`;
+    return `<a class="button secondary" href="${escapeHtml(target)}" data-snapshot-open data-snapshot-url="${escapeHtml(fragment)}" aria-haspopup="dialog">${escapeHtml(label)}</a>`;
+  };
+  return `<header class="page-heading">
+    <h1${titleAttribute}>${escapeHtml(copy.title)} · ${escapeHtml(device.nickname ?? "Phone")}</h1>
     <p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> ${escapeHtml(copy.zone)}</p>
     <dl class="facts">
       <div><dt>${escapeHtml(copy.captured)}</dt><dd>${time(observed)}</dd></div>
@@ -565,8 +571,8 @@ export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, m
     </dl>
   </header>
   <nav class="row" aria-label="${escapeHtml(copy.preview)}">
-    <a class="button secondary" href="${escapeHtml(`${href}?mode=schematic`)}">${escapeHtml(copy.schematic)}</a>
-    <a class="button secondary" href="${escapeHtml(`${href}?mode=bounds`)}">${escapeHtml(copy.bounds)}</a>
+    ${modeLink("schematic", `${href}?mode=schematic`, copy.schematic)}
+    ${modeLink("bounds", `${href}?mode=bounds`, copy.bounds)}
   </nav>
   <section class="card screen-preview" aria-labelledby="screen-preview-heading">
     <h2 id="screen-preview-heading">${escapeHtml(copy.preview)}</h2>
@@ -580,6 +586,48 @@ export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, m
       <summary>${escapeHtml(copy.layout)}</summary>
       <pre class="pre"><code>${escapeHtml(detailsJson)}</code></pre>
     </details>
-  </section>
+  </section>`;
+}
+
+/**
+ * Render one retained structural screen snapshot as a full page. The page is deliberately
+ * ordinary HTML: the SVG is an enhancement to the recorded facts, never the only way to
+ * read them, and there is no script to disable.
+ *
+ * @param {{device: any, snapshot: any, backHref: string, snapshotHref: string, mode?: string}} opts
+ */
+export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, mode = "schematic" }) {
+  return `<article class="screen-snapshot">
+  <p class="back-link"><a href="${escapeHtml(backHref)}">← ${escapeHtml(t("diary.snapshot.back"))}</a></p>
+${screenSnapshotContent({ device, snapshot, snapshotHref, mode })}
 </article>`;
+}
+
+/**
+ * Render a snapshot as a dialog fragment for the diary overlay: the shell, its close
+ * control, and the shared content with a title id for aria-labelledby.
+ * @param {{device: any, snapshot: any, snapshotHref: string, mode?: string}} opts
+ */
+export function screenSnapshotModal({ device, snapshot, snapshotHref, mode = "schematic" }) {
+  const closeLabel = t("diary.snapshot.close");
+  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
+  <div class="snapshot-modal-panel">
+    <button type="button" class="secondary" data-snapshot-close>${escapeHtml(closeLabel)}</button>
+    ${screenSnapshotContent({ device, snapshot, snapshotHref, mode, titleId: "snapshot-modal-title", enhanced: true })}
+  </div>
+</dialog>`;
+}
+
+/**
+ * Render just the snapshot content, for the `?fragment=1` route the diary overlay fetches.
+ *
+ * No document shell and no dialog: the diary page already owns the open dialog, its close
+ * button and its focus handling, and a response that contained a second <dialog> would be
+ * swapped in as the overlay's own children. The heading intentionally has no id here —
+ * the overlay gives it the label id when it injects the content.
+ *
+ * @param {{device: any, snapshot: any, snapshotHref: string, mode?: string}} opts
+ */
+export function screenSnapshotFragment({ device, snapshot, snapshotHref, mode = "schematic" }) {
+  return `<article class="screen-snapshot">${screenSnapshotContent({ device, snapshot, snapshotHref, mode, enhanced: true })}</article>`;
 }

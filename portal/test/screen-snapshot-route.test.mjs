@@ -78,8 +78,13 @@ function appFor(client, { locale = "en" } = {}) {
 }
 
 async function getSnapshot(client, options = {}) {
-  return appFor(client, options).request(
-    `http://127.0.0.1/f/${FAMILY}/devices/${DEVICE}/diary/${EVENT}/snapshot`,
+  const { locale = "en", fragment = false, mode = null, ...rest } = options;
+  const params = new URLSearchParams();
+  if (fragment) params.set("fragment", "1");
+  if (mode) params.set("mode", mode);
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return appFor(client, { locale, ...rest }).request(
+    `http://127.0.0.1/f/${FAMILY}/devices/${DEVICE}/diary/${EVENT}/snapshot${query}`,
   );
 }
 
@@ -108,6 +113,78 @@ test("valid audited snapshot is a complete zero-JS localized SSR page", async ()
   assert.deepEqual(client.calls, [
     { name: "rpc_read_screen_snapshot_v1", params: { p_device: DEVICE, p_event: EVENT } },
   ]);
+});
+
+test("the fragment endpoint returns content only: SVG, switches and details, no shell", async () => {
+  const response = await getSnapshot(clientFor(), { fragment: true });
+  const body = await response.text();
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "text/html; charset=UTF-8");
+  assert.match(body, /^<article class="screen-snapshot">/);
+  assert.match(body, /<svg[^>]*width="320" height="640" viewBox="0 0 320 640"/);
+  assert.match(body, /mode=schematic/);
+  assert.match(body, /mode=bounds/);
+  assert.match(body, /<details open>/);
+  assert.match(body, /&quot;pd_xml&quot;|&quot;screen_text&quot;/);
+  assert.match(body, /<blockquote class="screen-text">Verbatim &lt;screen&gt; &amp; text<\/blockquote>/);
+  // Content, not a document: no shell, no dialog, no back link for the overlay to drop.
+  assert.doesNotMatch(body, /<!doctype html>/i);
+  assert.doesNotMatch(body, /<html\b/i);
+  assert.doesNotMatch(body, /<head\b/i);
+  assert.doesNotMatch(body, /<body\b/i);
+  assert.doesNotMatch(body, /<dialog\b/i);
+  assert.doesNotMatch(body, /class="back-link"/);
+  // CSP hygiene inherited by the injected content: no inline styles or handlers.
+  assert.doesNotMatch(body, /\sstyle\s*=/i);
+  assert.doesNotMatch(body, /\son[a-z]+\s*=/i);
+});
+
+test("the fragment honors mode=bounds and still returns content only", async () => {
+  const response = await getSnapshot(clientFor(), { fragment: true, mode: "bounds" });
+  const body = await response.text();
+
+  assert.equal(response.status, 200);
+  assert.match(body, /screen-preview-bounds/);
+  assert.doesNotMatch(body, /screen-preview-schematic/);
+  assert.doesNotMatch(body, /<html\b/i);
+  assert.match(body, /data-snapshot-open data-snapshot-url="[^"]*\?fragment=1&amp;mode=bounds"/);
+});
+
+test("the fragment and the full page render the same preview and recorded text", async () => {
+  const page = await (await getSnapshot(clientFor())).text();
+  const fragment = await (await getSnapshot(clientFor(), { fragment: true })).text();
+
+  const pageSvg = page.match(/<svg[\s\S]*?<\/svg>/)?.[0] ?? "";
+  const fragmentSvg = fragment.match(/<svg[\s\S]*?<\/svg>/)?.[0] ?? "";
+  assert.ok(pageSvg.length > 0, "the page renders an SVG");
+  assert.equal(pageSvg, fragmentSvg, "the fragment carries the page's SVG");
+  assert.ok(page.includes("Verbatim &lt;screen&gt; &amp; text"));
+  assert.ok(fragment.includes("Verbatim &lt;screen&gt; &amp; text"));
+  assert.ok(page.includes("&quot;pd_xml&quot;"));
+  assert.ok(fragment.includes("&quot;pd_xml&quot;"));
+});
+
+test("the full page is the zero-JS path: no script, complete preview and details", async () => {
+  const body = await (await getSnapshot(clientFor())).text();
+
+  assert.doesNotMatch(body, /<script\b/i);
+  assert.match(body, /<svg[^>]*width="320" height="640"/);
+  assert.match(body, /<details open>/);
+  assert.match(body, /Screen layout \(JSON\)/);
+  assert.match(body, /<blockquote class="screen-text">/);
+  assert.match(body, /mode=schematic/);
+  assert.match(body, /mode=bounds/);
+  // The no-JS fallback in the diary row points at this page.
+  assert.match(body, new RegExp(`href="/f/${FAMILY}/devices/${DEVICE}/diary"`)); 
+});
+
+test("a missing snapshot is a 404 page even when asked for as a fragment", async () => {
+  const response = await getSnapshot(clientFor({ payload: null }), { fragment: true });
+  assert.equal(response.status, 404);
+  const body = await response.text();
+  assert.match(body, /<h1>Page not found<\/h1>/);
+  assert.doesNotMatch(body, /<svg/i);
 });
 
 test("Spanish snapshot uses the Spanish catalog while retaining the same facts", async () => {

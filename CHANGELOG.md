@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### The snapshot preview can be fetched as a fragment, and the diary's no-JS path is a real link
+- `?fragment=1` on `/f/:familyId/devices/:deviceId/diary/:eventId/snapshot` returns only the preview markup — the SSR SVG, the schematic/bounds switches and the recorded details panel — with no `<html>/<head>/<body>` shell and no `<dialog>`. The in-page modal already owns the dialog shell, its close button and its focus handling, so the response is injected into that dialog instead of nesting a second one; the overlay labels the dialog from the injected heading.
+- The snapshot renderer is one partial (`screenSnapshotContent`) shared by the full page, the dialog and the fragment. The full page is unchanged apart from whitespace and still serves deep links and the no-JS path; the fragment is that content with the back link removed and the mode switches marked to reopen the modal in place, each keeping the full-page href for a reader without scripts.
+- The diary's "View layout preview" control is now an anchor to the full page, enhanced in page by the modal. With JavaScript disabled it follows the href to the server-rendered full page (SVG, screen text and layout JSON, no scripts); with JavaScript it opens the dialog. The `<details class="snapshot-fallback">` stays as the explicit no-script affordance.
+- Tests: the fragment route response (200, content only, no shell/dialog/back link, bounds mode, identical SVG and recorded text to the full page, 404 for a missing snapshot), the partial shared by page/dialog/fragment, the overlay injecting a content-only fragment and labelling the dialog, and the diary control being an anchor with a fallback. A real Chromium check opens the modal, swaps Schematic/Bounds, closes with Escape, and confirms the no-JS click reaches the full page with the content and no script.
+
 ## [0.40.0] — 2026-12-23
 
 ### The release workflow pinned versionCode's date to the last published build's day

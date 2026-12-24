@@ -79,10 +79,15 @@ export const SNAPSHOT_MODAL_JS = `
         clearTimeout(timeout);
         if (!response.ok) throw new Error("Snapshot unavailable");
         const text = await response.text();
-        const loaded = new DOMParser().parseFromString(text, "text/html").querySelector("dialog.snapshot-modal");
-        if (!loaded) throw new Error("Snapshot unavailable");
+        // The fragment is the content only: the diary page already owns the open dialog,
+        // its close button and its focus handling. Inject the content and label the dialog
+        // from its heading, rather than swapping in a second <dialog>.
+        const loaded = new DOMParser().parseFromString(text, "text/html").body;
+        const title = loaded.querySelector("h1");
+        if (!title) throw new Error("Snapshot unavailable");
+        title.id = "snapshot-modal-title";
         dialog.replaceChildren(...loaded.childNodes);
-        dialog.setAttribute("aria-labelledby", loaded.getAttribute("aria-labelledby") || "snapshot-modal-title");
+        dialog.setAttribute("aria-labelledby", title.id);
         dialog.querySelector("[data-snapshot-close]")?.focus();
       } catch {
         const message = document.createElement("p");
