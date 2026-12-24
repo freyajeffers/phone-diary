@@ -79,7 +79,10 @@ export async function getDeviceScreenSnapshot(c) {
   const snapshotPath = `/f/${familyId}/devices/${deviceId}/diary/${eventId}/snapshot`;
   const backHref = `/f/${familyId}/devices/${deviceId}/diary`;
 
-  if (![familyId, deviceId, eventId].every(isUuid)) return c.json({ error: "INVALID_IDENTIFIER" }, 400);
+  if (!isUuid(familyId) || !isUuid(deviceId)) return c.json({ error: "INVALID_IDENTIFIER" }, 400);
+  // Event links can outlive their retained snapshot. Treat malformed event ids the same
+  // as any other stale snapshot link so callers get the ordinary 404 recovery page.
+  if (!isUuid(eventId)) return snapshotNotFound(c, family, session, backHref);
 
   let device;
   try {
@@ -92,7 +95,11 @@ export async function getDeviceScreenSnapshot(c) {
 
   let payload;
   try {
-    payload = await readScreenSnapshot(client, device.id, eventId);
+    // Ingest keys snapshots by (device_id, event_id); the RPC derives family and
+    // observed_at from that pair, then enforces the parent's family membership.
+    // Keep the device path parameter as the lookup key so the route matches the
+    // exact target used by the device ingest RPC rather than a display-row field.
+    payload = await readScreenSnapshot(client, deviceId, eventId);
   } catch (error) {
     const code = String(error?.code ?? "");
     const message = String(error?.message ?? "");

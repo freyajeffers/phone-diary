@@ -118,7 +118,16 @@ test("Spanish snapshot uses the Spanish catalog while retaining the same facts",
   assert.match(body, /Verbatim &lt;screen&gt; &amp; text/);
 });
 
-test("invalid UUIDs are rejected before device or snapshot reads", async () => {
+test("a bogus event id is an ordinary stale-link 404 before device or snapshot reads", async () => {
+  const client = clientFor();
+  const app = appFor(client);
+  const response = await app.request(`http://127.0.0.1/f/${FAMILY}/devices/${DEVICE}/diary/not-a-uuid/snapshot`);
+  assert.equal(response.status, 404);
+  assert.match(await response.text(), /screen snapshot is no longer available/i);
+  assert.deepEqual(client.calls, []);
+});
+
+test("invalid family or device identifiers remain rejected before reads", async () => {
   const client = clientFor();
   const app = appFor(client);
   const response = await app.request("http://127.0.0.1/f/not-a-uuid/devices/not-a-uuid/diary/not-a-uuid/snapshot");
