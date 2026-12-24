@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.44.0] — 2026-12-24
+
 ### Android notification copy reads as short sentences, not one run-on
 - The guard's "time limits are paused" notice now reads as three short sentences in English and Spanish, so a child on the lock screen gets one idea at a time. The meaning, the placeholders, the resource names and the channel are unchanged; only the sentence break changed.
 - `NotificationCopyTest` pins the exact wording of the parent pause notice and the guard's paused detail, with the deadline rendered by the same `LocaleTime` the block screen uses, so a later copy edit has to be deliberate rather than silent.
