@@ -20,6 +20,7 @@ import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.OverrideStore
 import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.ScreenSchematicStore
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.limits.AccessibilitySettingsObserver
 import com.jeffers.phonediary.limits.AccessibilitySettingsRegistration
@@ -28,6 +29,7 @@ import com.jeffers.phonediary.limits.LimitsWatchdog
 import com.jeffers.phonediary.screen.ScreenText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import pd.screen_snapshot.v1.CaptureEnv
 import pd.screen_snapshot.v1.MAX_SNAPSHOT_BYTES
@@ -466,6 +468,7 @@ class AppGuardService : AccessibilityService() {
                 bundle
                     ?.snapshotJson
                     ?.takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES }
+            persistScreenSchematic(packageName, snapshotJson)
             val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
             lastCaptureAt[packageName] = now
             if (lastCaptureHash[packageName] == hash) return@execute
@@ -493,6 +496,23 @@ class AppGuardService : AccessibilityService() {
                                 }
                             },
                     ),
+                )
+            }
+        }
+    }
+
+    private fun persistScreenSchematic(
+        packageName: String,
+        snapshotJson: String?,
+    ) {
+        snapshotJson?.let { encoded ->
+            runCatching {
+                ScreenSchematicStore(applicationContext).save(
+                    eventId = UUID.randomUUID().toString(),
+                    observedAt = Instant.now().toString(),
+                    packageName = packageName,
+                    label = resolvePackageLabel(applicationContext, packageName),
+                    schematic = Json.parseToJsonElement(encoded).jsonObject,
                 )
             }
         }
