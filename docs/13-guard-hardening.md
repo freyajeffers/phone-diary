@@ -209,3 +209,47 @@ is why the `dumpsys deviceadmin` row in §24.6 is "0 until the child accepts".
 | Provisioning works | **Not executed.** Doing so would have required a factory reset of the only test device, or leaving it unusable. Steps above are from the platform contract, not from a run. |
 | The restricted-settings card, the battery card and the admin offer look right on a handset | **Not executed** in this card: the guides render on a device (`OnboardingRendersTest` covers the setup screen only) and the visual matrix does not paint the child home. The three composables are held by source contracts (`GuardGuidanceTest`) and by the shared semantics gate. |
 | The §24.4 admin claim, the owner, the restrictions, the AppOps and the OEM baseline on a real phone | `tools/test-device-owner-hil.sh` — fifteen checks from one `adb shell` call, with the vendor's quirk matrix. **Not yet run on a handset:** the bench is gated on eight capture fixtures (`tools/fixtures/hil/`) and a negative control per rule, and `tools/hil/README.md` says plainly which half is proven. The rows above that the bench covers once a phone is attached are listed in `docs/release/device-owner-verification.md`. |
+
+## 24.7 Reporting the ordinary-install admin state
+
+The server cannot see the user-space admin from the receipt alone: `ADMIN_ACTIVATED` is
+local-only by design, and the deactivation time is not in any server-readable payload. So
+the phone reports the three facts it already computes (`UserSpaceAdminOffer`:
+`isDeviceOwner`, `adminActive`, `hasPublishedPolicy`) plus the deactivation time as one new
+closed-list capability, `device_admin`, sent in the same second call as `location_background`
+and `envelope_v2` (`CapabilityReporter.OPTIONAL_CAPABILITIES`). The base report is unchanged,
+so an older server refuses only that second call; the phone logs it and keeps every
+capability it already reported.
+
+Server contract (`rpc_report_capabilities_v1`, migration `20261224060000_device_admin_state_capability.sql`):
+
+| state | meaning |
+|---|---|
+| `owner` | `isDeviceOwner` is true. Android does not ask before removal; ownership blocks it. Not an active admin. |
+| `active` | not a device owner and `adminActive` is true. Android will ask before the app is removed or switched off — deterrence, not enforcement. |
+| `inactive` | neither. No active admin and not a device owner; the offer may still exist. |
+
+Payload (exactly these four keys):
+
+| key | type | source |
+|---|---|---|
+| `isDeviceOwner` | boolean | `DeviceOwnerGuard.isOwner(context)` |
+| `adminActive` | boolean | `DevicePolicyManager.isAdminActive(UserSpaceAdmin.component(context))` |
+| `hasPublishedPolicy` | boolean | `PolicyStore(context).load() != null` |
+| `deactivatedAt` | string (ISO-8601 UTC) or null | the deactivation the phone observed; set only when `adminActive` is false, null when it is true |
+
+The server derives `state` from the payload (`owner` → `active` → `inactive`), so the
+booleans are authoritative and the portal cannot show a state the phone did not report. It
+refuses a payload with a missing key, a non-boolean, an active admin carrying a deactivation
+time, or a non-admin capability carrying any payload at all. `deactivatedAt` is the time the
+phone observed the deactivation, not the sync time; `checked_at` remains the report time.
+
+The portal renders it as its own state, next to the guard, with the §24.4 wording when
+`state` is `active`: "Android will ask before Phone Diary can be removed or switched off."
+It must not say the phone's limits are unenforced when only removal deterrence is off — the
+admin/removal-deterrence state is independent of the guard and the limits — and a phone that
+never reports the capability shows nothing or "not reported", never an implied state.
+
+Tests: `supabase/tests/90_device_admin_capability.sql` — round-trip of all four fields, the
+derivation, the refusals, and the old-server path (the pre-migration closed list refuses only
+the second call; the base lands before and after).
