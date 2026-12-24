@@ -96,7 +96,8 @@ test("valid audited snapshot is a complete zero-JS localized SSR page", async ()
   assert.match(body, /datetime="2026-12-15T19:20:00\.000Z"/);
   assert.match(body, /10:20 AM/);
   assert.match(body, /11:20 AM/);
-  assert.match(body, /<svg[\s>]/);
+  assert.match(body, /<svg[^>]*width="320" height="640" viewBox="0 0 320 640"/);
+  assert.doesNotMatch(body, /\sstyle\s*=|<style\b|\son[a-z]+\s*=/i);
   assert.match(body, /mode=schematic/);
   assert.match(body, /mode=bounds/);
   assert.match(body, /<blockquote class="screen-text">Verbatim &lt;screen&gt; &amp; text<\/blockquote>/);

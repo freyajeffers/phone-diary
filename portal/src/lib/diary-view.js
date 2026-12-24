@@ -532,11 +532,21 @@ export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, m
   const zone = String(device.timezone ?? "UTC").trim() || "UTC";
   const json = snapshot.snapshot ?? snapshot.layout ?? snapshot;
   const jsonObject = json && typeof json === "object" ? json : {};
+  // The envelope may carry the capture dimensions separately from the layout tree.
+  // Prefer those stored dimensions so a preview cannot silently resize itself from a
+  // clipped app-window bound or a derived system/IME band.
+  const dimensionObject = snapshot.dimensions ?? snapshot.payload?.dimensions ?? jsonObject.dimensions ?? {};
+  const sourceWidth = snapshot.width ?? snapshot.screen_width_px ?? snapshot.payload?.screen_width_px
+    ?? dimensionObject.width ?? dimensionObject.width_px ?? jsonObject.width ?? jsonObject.screen_width_px;
+  const sourceHeight = snapshot.height ?? snapshot.screen_height_px ?? snapshot.payload?.screen_height_px
+    ?? dimensionObject.height ?? dimensionObject.height_px ?? jsonObject.height ?? jsonObject.screen_height_px;
   const screenText = snapshot.screen_text ?? snapshot.payload?.screen_text ?? jsonObject.screen_text;
   const safeMode = mode === "bounds" ? "bounds" : "schematic";
   const href = String(snapshotHref);
   const svg = renderScreenPreviewSvg(json, {
     mode: safeMode,
+    width: sourceWidth,
+    height: sourceHeight,
     labels: { title: copy.preview, description: copy.preview },
   });
   /** @param {string|number|Date|null|undefined} value */
