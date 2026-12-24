@@ -11,6 +11,7 @@ import {
   timeUntil,
 } from "../lib/format.js";
 import { guardStanding, pillBadge, policyLabel } from "./badges.js";
+import { deviceAdminFact } from "./device-admin.js";
 import { dayLabel, humanPackage } from "./primitives.js";
 
 /**
@@ -149,17 +150,21 @@ export function formFactorFact(device) {
  *
  * @param {any} device
  * @param {any} family
+ * @param {boolean} [demo]
+ * @param {any[]} [capabilities] the phone's reported capabilities, including any device_admin row
  */
-export function deviceSummaryFacts(device, family, demo = false) {
+export function deviceSummaryFacts(device, family, demo = false, capabilities = []) {
   const zone = deviceTimezone(device);
   const zoneReported = typeof device.timezone === "string" && device.timezone.trim() !== "";
   const lastSeen = device.last_seen_at
     ? `<time datetime="${escapeHtml(device.last_seen_at)}">${escapeHtml(relativeTime(device.last_seen_at))}</time><br>
    <span class="meta">${escapeHtml(absoluteTime(device.last_seen_at, zone))}</span>`
     : `Not yet — this phone has not checked in since it was paired.`;
+  const adminFact = deviceAdminFact(capabilities);
   // Omitted entirely when the phone has not reported a form factor: an older client, a
-  // phone that has never synced, and the demo page all render the three facts they always
-  // did rather than a fourth row saying nothing.
+  // phone that has never synced, and the demo page all render the facts they always did
+  // rather than a row saying nothing. The device-admin fact follows the same rule — the
+  // phone either reported it or the page says nothing about it.
   const kind = formFactorFact(device);
   const kindFact = kind
     ? `<div>
@@ -186,6 +191,7 @@ export function deviceSummaryFacts(device, family, demo = false) {
     <dt>Will a limit hold?</dt>
     <dd>${guardStanding(device, family, demo)}</dd>
   </div>
+  ${adminFact}
   ${kindFact}
 </dl>`;
 }
@@ -200,19 +206,19 @@ export function deviceSummaryFacts(device, family, demo = false) {
  * are now one function and the caller supplies only what it owns (the usage table, or
  * the empty/unavailable sentences for it).
  *
- * @param {{device: any, family: any, refreshUrl?: string, body?: string, demo?: boolean}} opts
+ * @param {{device: any, family: any, refreshUrl?: string, body?: string, demo?: boolean, capabilities?: any[]}} opts
  */
-export function deviceSummarySection({ device, family, refreshUrl = "", body = "", demo = false }) {
+export function deviceSummarySection({ device, family, refreshUrl = "", body = "", demo = false, capabilities = [] }) {
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const refresh = refreshUrl ? ` data-refresh-url="${escapeHtml(refreshUrl)}"` : "";
   return `<section id="device-live-summary" data-refresh-target="device-live-summary" aria-label="This phone at a glance"${refresh}>
 <p class="lede">${escapeHtml(device.model ?? "Android device")} · ${pillBadge(label, tone)}</p>
-${deviceSummaryFacts(device, family, demo)}
+${deviceSummaryFacts(device, family, demo, capabilities)}
 ${body}
 </section>`;
 }
 
-/** @param {{device: any, family: any, usageRows?: any[], usageDate?: string, usageIsToday?: boolean, usageStatus?: string, usage?: any, commands?: any[], installedApps?: any[], refreshUrl?: string}} options */
+/** @param {{device: any, family: any, usageRows?: any[], usageDate?: string, usageIsToday?: boolean, usageStatus?: string, usage?: any, commands?: any[], installedApps?: any[], refreshUrl?: string, capabilities?: any[]}} options */
 export function deviceLiveFragment({
   device,
   family,
@@ -224,6 +230,7 @@ export function deviceLiveFragment({
   commands = [],
   installedApps = [],
   refreshUrl = "",
+  capabilities = [],
 }) {
   const target = (id) => ` id="${id}" data-refresh-target="${id}"`;
   const appLabels = new Map((installedApps ?? []).map((/** @type {any} */ a) => [a.package_name, a.label]));
@@ -288,6 +295,7 @@ export function deviceLiveFragment({
     device,
     family,
     refreshUrl,
+    capabilities,
     body: `<h2>${usageHeading}</h2>
   ${usageBasis}
   ${usageState}`,

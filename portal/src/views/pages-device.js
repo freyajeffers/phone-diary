@@ -195,6 +195,7 @@ ${deviceSummarySection({
     family,
     demo,
     refreshUrl: liveRefreshUrl,
+    capabilities,
     body: `<h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
 ${usage?.basis === "since_pairing"
       ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`

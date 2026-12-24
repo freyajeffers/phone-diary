@@ -353,7 +353,11 @@ export async function readScreenSnapshot(client, deviceId, eventId) {
 export async function deviceCapabilities(client, deviceId) {
   const { data, error } = await client
     .from("device_capabilities")
-    .select("capability, state, checked_at")
+    // `payload` is selected because it is the only thing that makes the device_admin row
+    // more than a state: it carries when the phone saw the admin switch off, and the
+    // device page renders that. Every other capability has it NULL by constraint, so
+    // selecting it adds nothing to the ordinary rows.
+    .select("capability, state, checked_at, payload")
     .eq("device_id", deviceId);
   if (error) throw new Error(error.message);
   return data ?? [];
