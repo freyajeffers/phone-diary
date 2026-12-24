@@ -162,6 +162,31 @@ class SessionRefreshWorker(
                 else -> Result.retry()
             }
         }
+
+    companion object {
+        internal fun recoverMissingSessionOrStop(
+            store: DeviceStore,
+            api: PhoneDiaryApi,
+        ): ListenableWorker.Result? {
+            val outcome = runCatching { api.refreshSession() }
+            val error = outcome.exceptionOrNull()
+            if (error != null) {
+                Log.e("PD_SYNC", "device-key session recovery failed: ${error.message}")
+                val refusal = (error as? ApiException)?.error
+                if (refusal == null || refusal.syncAction() == SyncAction.RETRY_LATER) {
+                    return ListenableWorker.Result.retry()
+                }
+                store.markSyncProblem(refusal.syncProblem() ?: SyncProblem.REAUTH_REQUIRED)
+                return ListenableWorker.Result.success()
+            }
+            if (outcome.getOrNull() == null) {
+                Log.e("PD_SYNC", "the stored session is unusable and could not be recovered")
+                store.markSyncProblem(SyncProblem.SESSION_UNUSABLE)
+                return ListenableWorker.Result.success()
+            }
+            return null
+        }
+    }
 }
 
 object SyncScheduler {
@@ -236,30 +261,6 @@ internal suspend fun performSync(context: Context): ListenableWorker.Result = Sy
  * @param isolated true on the pass that follows a poison-pill isolation, so a second
  *   permanent refusal is reported rather than bisected again and again.
  */
-private fun recoverMissingSessionOrStop(
-    store: DeviceStore,
-    api: PhoneDiaryApi,
-    missing: String,
-): ListenableWorker.Result? {
-    val outcome = runCatching { api.refreshSession() }
-    val error = outcome.exceptionOrNull()
-    if (error != null) {
-        Log.e("PD_SYNC", "device-key recovery for missing token ($missing) failed: ${error.message}")
-        val refusal = (error as? ApiException)?.error
-        if (refusal == null || refusal.syncAction() == SyncAction.RETRY_LATER) {
-            return ListenableWorker.Result.retry()
-        }
-        store.markSyncProblem(refusal.syncProblem() ?: SyncProblem.REAUTH_REQUIRED)
-        return ListenableWorker.Result.success()
-    }
-    if (outcome.getOrNull() == null) {
-        Log.e("PD_SYNC", "the stored session is unusable ($missing) and could not be recovered")
-        store.markSyncProblem(SyncProblem.SESSION_UNUSABLE)
-        return ListenableWorker.Result.success()
-    }
-    return null
-}
-
 private suspend fun performSyncOnce(
     context: Context,
     isolated: Boolean = false,
@@ -270,7 +271,7 @@ private suspend fun performSyncOnce(
     val enrollment = store.load() ?: return ListenableWorker.Result.success()
     val missingToken = enrollment.toSession().missingToken()
     if (missingToken != null && !enrollment.hasDeviceSigningKey()) {
-        Log.e("PD_SYNC", "the stored session is unusable ($missingToken); not syncing")
+        Log.e("PD_SYNC", "the stored session is unusable; not syncing")
         store.markSyncProblem(SyncProblem.SESSION_UNUSABLE)
         return ListenableWorker.Result.success()
     }
@@ -279,7 +280,7 @@ private suspend fun performSyncOnce(
     api.restoreSession(enrollment.toSession())
     api.persistSessionTo(store)
     if (missingToken != null) {
-        recoverMissingSessionOrStop(store, api, missingToken)?.let { return it }
+        SessionRefreshWorker.recoverMissingSessionOrStop(store, api)?.let { return it }
     }
 
     // Push is an accelerator and must never fail a sync, so this is best-effort:
