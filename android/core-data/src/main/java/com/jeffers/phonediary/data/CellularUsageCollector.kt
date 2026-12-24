@@ -44,6 +44,7 @@ class CellularUsageCollector(
         val uid =
             runCatching { context.packageManager.getApplicationInfo(packageName, 0).uid }.getOrNull()
                 ?: return CellularUsageReport(packageName, "unavailable")
+
         @Suppress("DEPRECATION")
         val mobileNetworkType = ConnectivityManager.TYPE_MOBILE
         return runCatching {
