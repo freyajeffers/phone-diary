@@ -1,114 +1,164 @@
-// @ts-nocheck
+// device-session — hardware-key session recovery for enrolled Android devices.
+//
+// Verifies a domain-separated signature produced by the phone's enrolled
+// ECDSA-P256 (Android Keystore) or legacy Ed25519 key against devices.public_key_pem,
+// enforces replay protection via rpc_claim_device_session_nonce_v1, lazily binds a
+// synthetic RFC 2606 @device.invalid email to the device's existing auth.users row,
+// and mints a fresh GoTrue session (managed ES256) without sending any email.
+
 import { corsHeaders, handleCors } from "../_shared/cors.js";
 import { readBoundedBody } from "../_shared/request-body.js";
-import { createRestClient } from "../_shared/postgrest.js";
-import { verifyDeviceSignature } from "./crypto.mjs";
+import { canonicalMessage, verifyDeviceSignature } from "./crypto.mjs";
 
-const STATUS = {
-  invalid_request: 400,
-  invalid_json: 400,
-  clock_skew: 401,
-  device_revoked: 403,
-  nonce_replay: 409,
-  signature_invalid: 401,
-  auth_rate_limited: 429,
-  auth_unavailable: 502,
-};
-const json = (request, body, status = 200) => {
-  const headers = corsHeaders(request);
-  headers.set("content-type", "application/json");
+const MAX_SKEW_SECONDS = 300;
+const MAX_BODY_BYTES = 4096;
+
+function jsonResponse(req: Request, status: number, body: Record<string, unknown>): Response {
+  const headers = corsHeaders(req);
+  headers.set("Content-Type", "application/json");
   return new Response(JSON.stringify(body), { status, headers });
-};
-const fail = (request, error) => json(request, { error }, STATUS[error] ?? 400);
-const canonical = (installId, nonce, issuedAt) =>
-  `device-session\n${installId}\n${nonce}\n${issuedAt}`;
+}
 
-async function authRequest(url, key, path, body, admin = false) {
+Deno.serve(async (req: Request): Promise<Response> => {
+  const preflight = handleCors(req);
+  if (preflight) return preflight;
+  if (req.method !== "POST") return jsonResponse(req, 405, { error: "METHOD_NOT_ALLOWED" });
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  if (!supabaseUrl || !serviceKey || !anonKey) {
+    return jsonResponse(req, 500, { error: "SERVER_MISCONFIGURED" });
+  }
+
+  const bodyResult = await readBoundedBody(req, MAX_BODY_BYTES);
+  if (!bodyResult.ok) {
+    return jsonResponse(req, bodyResult.status, { error: bodyResult.error });
+  }
+
+  let payload: Record<string, unknown>;
   try {
-    const headers = new Headers();
-    headers.set("apikey", key);
-    headers.set("authorization", `Bearer ${key}`);
-    headers.set("content-type", "application/json");
-    const response = await fetch(`${url}/auth/v1/${admin ? "admin/" : ""}${path}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
-    });
-    return { status: response.status, data: await response.json().catch(() => null) };
+    payload = JSON.parse(bodyResult.text);
   } catch {
-    return { status: 502, data: null };
-  }
-}
-function authFailure(request, response) {
-  return fail(request, response.status === 429 ? "auth_rate_limited" : "auth_unavailable");
-}
-
-Deno.serve(async (request) => {
-  const cors = handleCors(request);
-  if (cors) return cors;
-  if (request.method !== "POST") return json(request, { error: "method_not_allowed" }, 405);
-  const url = Deno.env.get("SUPABASE_URL");
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!url || !key) return json(request, { error: "server_misconfigured" }, 500);
-  const read = await readBoundedBody(request);
-  if (!read.ok) return json(request, { error: read.error }, read.status);
-  let payload;
-  try { payload = JSON.parse(read.text); } catch { return fail(request, "invalid_json"); }
-
-  if (payload.action === "magiclink_generate") {
-    const email = String(payload.email ?? "").trim().toLowerCase();
-    const redirectTo = String(payload.redirect_to ?? "").trim();
-    if (!email || !redirectTo) return fail(request, "invalid_request");
-    const response = await authRequest(url, key, "generate_link", {
-      type: "magiclink", email, redirect_to: redirectTo,
-    }, true);
-    if (response.status >= 400 || !response.data?.action_link) return authFailure(request, response);
-    return json(request, { action_link: response.data.action_link });
-  }
-  if (payload.action === "magiclink_verify") {
-    const tokenHash = String(payload.token_hash ?? "");
-    if (!/^[A-Za-z0-9_-]{16,256}$/.test(tokenHash)) return fail(request, "invalid_request");
-    const response = await authRequest(url, key, "verify", { token_hash: tokenHash, type: "magiclink" });
-    if (response.status >= 400 || !response.data?.access_token) return authFailure(request, response);
-    return json(request, { session: response.data });
+    return jsonResponse(req, 400, { error: "INVALID_JSON" });
   }
 
-  const installId = String(payload.install_id ?? "").trim();
-  const nonce = String(payload.nonce ?? "");
-  const issuedAt = String(payload.issued_at ?? "");
-  const deviceId = String(payload.device_id ?? "");
-  const signature = String(payload.signature ?? "");
-  if (!/^[A-Za-z0-9._:-]{8,200}$/.test(installId) || !nonce || nonce.length > 512 ||
-      !issuedAt || !deviceId || !signature) return fail(request, "invalid_request");
-  const issuedMs = Date.parse(issuedAt);
-  if (!Number.isFinite(issuedMs) || Math.abs(Date.now() - issuedMs) > 300_000) {
-    return fail(request, "clock_skew");
+  const deviceId = typeof payload.device_id === "string" ? payload.device_id.trim() : "";
+  const installId = typeof payload.install_id === "string" ? payload.install_id.trim() : "";
+  const nonce = typeof payload.nonce === "string" ? payload.nonce.trim() : "";
+  const signatureB64 = typeof payload.signature_b64 === "string" ? payload.signature_b64.trim() : "";
+  const ts = typeof payload.ts === "number" ? payload.ts : Number(payload.ts);
+
+  if (!deviceId || !installId || !nonce || !signatureB64 || !Number.isFinite(ts)) {
+    return jsonResponse(req, 400, { error: "MISSING_FIELDS" });
   }
 
-  const rest = createRestClient({ url, authorization: `Bearer ${key}` });
-  const claim = await rest.rpc("rpc_claim_device_session_nonce_v1", {
-    p_device_id: deviceId, p_install_id: installId, p_nonce: nonce,
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (Math.abs(nowSec - ts) > MAX_SKEW_SECONDS) {
+    return jsonResponse(req, 401, { error: "CLOCK_SKEW" });
+  }
+
+  // 1. Atomically verify active device + install_id + single-use nonce.
+  const claimResp = await fetch(`${supabaseUrl}/rest/v1/rpc/rpc_claim_device_session_nonce_v1`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+    },
+    body: JSON.stringify({
+      p_device_id: deviceId,
+      p_install_id: installId,
+      p_nonce: nonce,
+      p_ttl_seconds: MAX_SKEW_SECONDS * 2,
+    }),
   });
-  if (claim.error) {
-    if (claim.error.code === "PT409" || claim.error.message === "NONCE_REPLAYED") {
-      return fail(request, "nonce_replay");
+
+  if (!claimResp.ok) {
+    const errText = await claimResp.text();
+    if (errText.includes("DEVICE_REVOKED")) {
+      return jsonResponse(req, 403, { error: "DEVICE_REVOKED" });
     }
-    return fail(request, "device_revoked");
+    if (errText.includes("NONCE_REPLAYED")) {
+      return jsonResponse(req, 409, { error: "NONCE_REPLAYED" });
+    }
+    if (errText.includes("INVALID_NONCE")) {
+      return jsonResponse(req, 400, { error: "INVALID_NONCE" });
+    }
+    return jsonResponse(req, 502, { error: "CLAIM_FAILED" });
   }
-  const row = Array.isArray(claim.data) ? claim.data[0] : claim.data;
-  if (!row?.public_key_pem || !row?.device_key_algorithm || !row?.user_id) {
-    return fail(request, "device_revoked");
+
+  const rows = await claimResp.json();
+  const device = Array.isArray(rows) ? rows[0] : rows;
+  if (!device?.user_id || !device?.public_key_pem) {
+    return jsonResponse(req, 403, { error: "DEVICE_REVOKED" });
   }
-  const valid = await verifyDeviceSignature({
-    publicKeySpki: row.public_key_pem,
-    canonical: canonical(installId, nonce, issuedAt),
-    signature,
-    scheme: row.device_key_algorithm,
+
+  // 2. Verify hardware/device signature against devices.public_key_pem.
+  const verified = await verifyDeviceSignature({
+    publicKeyPem: device.public_key_pem,
+    algorithm: device.device_key_algorithm ?? "Ed25519",
+    messageBytes: canonicalMessage(deviceId, installId, ts, nonce),
+    signatureB64,
+  }).catch(() => false);
+
+  if (!verified) {
+    return jsonResponse(req, 401, { error: "INVALID_SIGNATURE" });
+  }
+
+  // 3. Lazily attach synthetic @device.invalid email to the device's existing user_id.
+  const syntheticEmail = `device-${String(device.user_id).toLowerCase()}@device.invalid`;
+  const userResp = await fetch(`${supabaseUrl}/auth/v1/admin/users/${device.user_id}`, {
+    headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
   });
-  if (!valid) return fail(request, "signature_invalid");
-  return json(request, {
-    ok: true, device_id: deviceId, user_id: row.user_id,
-    device_key_algorithm: row.device_key_algorithm,
+  if (!userResp.ok) {
+    return jsonResponse(req, 502, { error: "AUTH_LOOKUP_FAILED" });
+  }
+  const authUser = await userResp.json();
+
+  if (authUser.email !== syntheticEmail) {
+    const upgradeResp = await fetch(`${supabaseUrl}/auth/v1/admin/users/${device.user_id}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+      body: JSON.stringify({ email: syntheticEmail, email_confirm: true }),
+    });
+    if (!upgradeResp.ok) {
+      return jsonResponse(req, 502, { error: "AUTH_UPGRADE_FAILED" });
+    }
+  }
+
+  // 4. Mint a fresh GoTrue session server-side without sending any email.
+  const linkResp = await fetch(`${supabaseUrl}/auth/v1/admin/generate_link`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+    },
+    body: JSON.stringify({ type: "magiclink", email: syntheticEmail }),
   });
+  if (!linkResp.ok) {
+    return jsonResponse(req, 502, { error: "LINK_MINT_FAILED" });
+  }
+  const linkData = await linkResp.json();
+  const hashedToken = linkData.hashed_token ?? linkData.properties?.hashed_token;
+  if (!hashedToken) {
+    return jsonResponse(req, 502, { error: "MISSING_TOKEN_HASH" });
+  }
+
+  const verifyResp = await fetch(`${supabaseUrl}/auth/v1/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: anonKey },
+    body: JSON.stringify({ type: "magiclink", token_hash: hashedToken }),
+  });
+  if (!verifyResp.ok) {
+    return jsonResponse(req, verifyResp.status === 429 ? 429 : 502, { error: "VERIFY_FAILED" });
+  }
+
+  const session = await verifyResp.json();
+  return jsonResponse(req, 200, session);
 });

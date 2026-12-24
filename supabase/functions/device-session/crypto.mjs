@@ -1,69 +1,143 @@
-function bytes(value) {
-  const s = String(value ?? "").replace(/-----BEGIN [^-]+-----|-----END [^-]+-----/g, "").replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
-  const padded = s + "=".repeat((4 - s.length % 4) % 4);
-  const decoded = atob(padded);
-  return Uint8Array.from(decoded, (c) => c.charCodeAt(0));
+// Cryptographic verification for hardware-key device session recovery.
+//
+// Plain ESM using WebCrypto only so `crypto_test.mjs` runs directly under Node
+// with zero external dependencies (R10-SC-04).
+
+export const DEVICE_SESSION_DOMAIN = "pd.device-session.v1";
+
+/**
+ * Canonical domain-separated bytes signed by the Android device key.
+ *
+ * @param {string} deviceId
+ * @param {string} installId
+ * @param {number} ts
+ * @param {string} nonce
+ * @returns {Uint8Array}
+ */
+export function canonicalMessage(deviceId, installId, ts, nonce) {
+  return new TextEncoder().encode(
+    `${DEVICE_SESSION_DOMAIN}\n${deviceId}\n${installId}\n${ts}\n${nonce}`,
+  );
 }
 
-export function derToP1363(input, n = 32) {
-  const d = input instanceof Uint8Array ? input : bytes(input);
-  if (d[0] !== 0x30) throw Error("invalid_ecdsa_der");
-  let offset = 1;
-  const readLength = () => {
-    let value = d[offset++];
-    if (value < 0x80) return value;
-    const count = value & 0x7f;
-    if (!count || count > 2) throw Error("invalid_ecdsa_der");
-    value = 0;
-    for (let i = 0; i < count; i++) value = value * 256 + d[offset++];
-    return value;
-  };
-  const total = readLength();
-  if (offset + total !== d.length) throw Error("invalid_ecdsa_der");
-  const readInteger = () => {
-    if (d[offset++] !== 0x02) throw Error("invalid_ecdsa_der");
-    const length = readLength();
-    let value = d.slice(offset, offset + length);
-    offset += length;
-    while (value.length > n && value[0] === 0) value = value.slice(1);
-    if (value.length > n) throw Error("invalid_ecdsa_der");
-    const output = new Uint8Array(n);
-    output.set(value, n - value.length);
-    return output;
-  };
-  const r = readInteger();
-  const s = readInteger();
-  if (offset !== d.length) throw Error("invalid_ecdsa_der");
-  return new Uint8Array([...r, ...s]);
+/** @param {string} b64 */
+export function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
 }
 
+/** @param {string} pem */
+export function pemToSpkiDer(pem) {
+  const b64 = pem
+    .replace(/-----BEGIN PUBLIC KEY-----/g, "")
+    .replace(/-----END PUBLIC KEY-----/g, "")
+    .replace(/\s+/g, "");
+  return b64ToBytes(b64);
+}
+
+/**
+ * Convert an ASN.1 DER ECDSA signature (Java/Android `SHA256withECDSA`)
+ * into fixed-width IEEE P1363 `r || s` bytes required by WebCrypto.
+ *
+ * @param {Uint8Array} der
+ * @param {number} [coordLen=32]
+ * @returns {Uint8Array}
+ */
+export function derEcdsaToP1363(der, coordLen = 32) {
+  if (!(der instanceof Uint8Array) || der.length < 8) {
+    throw new Error("invalid DER ECDSA signature");
+  }
+  let offset = 0;
+  if (der[offset++] !== 0x30) throw new Error("invalid DER sequence");
+
+  let seqLen = der[offset++];
+  if (seqLen & 0x80) {
+    const lenBytes = seqLen & 0x7f;
+    if (lenBytes === 0 || lenBytes > 2 || offset + lenBytes > der.length) {
+      throw new Error("invalid DER length");
+    }
+    seqLen = 0;
+    for (let i = 0; i < lenBytes; i += 1) {
+      seqLen = (seqLen << 8) | der[offset++];
+    }
+  }
+  if (offset + seqLen !== der.length) {
+    throw new Error("trailing bytes in DER sequence");
+  }
+
+  const readInt = () => {
+    if (offset >= der.length || der[offset++] !== 0x02) {
+      throw new Error("invalid DER integer");
+    }
+    const len = der[offset++];
+    if (len <= 0 || offset + len > der.length) {
+      throw new Error("invalid DER integer length");
+    }
+    let bytes = der.subarray(offset, offset + len);
+    offset += len;
+    while (bytes.length > coordLen && bytes[0] === 0x00) {
+      bytes = bytes.subarray(1);
+    }
+    if (bytes.length > coordLen) {
+      throw new Error("ECDSA coordinate exceeds curve width");
+    }
+    const padded = new Uint8Array(coordLen);
+    padded.set(bytes, coordLen - bytes.length);
+    return padded;
+  };
+
+  const r = readInt();
+  const s = readInt();
+  if (offset !== der.length) throw new Error("unexpected trailing DER data");
+
+  const out = new Uint8Array(coordLen * 2);
+  out.set(r, 0);
+  out.set(s, coordLen);
+  return out;
+}
+
+/**
+ * Verify a device signature against the stored SPKI PEM public key.
+ *
+ * @param {{ publicKeyPem: string, algorithm: string, messageBytes: Uint8Array, signatureB64: string }} params
+ * @returns {Promise<boolean>}
+ */
 export async function verifyDeviceSignature({
-  publicKeySpki,
-  canonical,
-  signature,
-  scheme,
-  subtle = globalThis.crypto.subtle,
+  publicKeyPem,
+  algorithm,
+  messageBytes,
+  signatureB64,
+  subtle = globalThis.crypto?.subtle,
 }) {
-  try {
-    const algorithm = scheme === "ECDSA-P256" ? "ECDSA" : scheme === "Ed25519" ? "Ed25519" : null;
-    if (!algorithm || typeof canonical !== "string") return false;
+  if (!subtle) throw new Error("WebCrypto subtle is unavailable");
+  const spki = pemToSpkiDer(publicKeyPem);
+  const sigRaw = b64ToBytes(signatureB64);
+
+  if (algorithm === "ECDSA-P256") {
     const key = await subtle.importKey(
       "spki",
-      bytes(publicKeySpki),
-      algorithm === "ECDSA" ? { name: "ECDSA", namedCurve: "P-256" } : { name: "Ed25519" },
+      spki,
+      { name: "ECDSA", namedCurve: "P-256" },
       false,
       ["verify"],
     );
-    const encodedSignature = algorithm === "ECDSA" ? derToP1363(bytes(signature)) : bytes(signature);
+    const p1363 = derEcdsaToP1363(sigRaw, 32);
     return await subtle.verify(
-      algorithm === "ECDSA" ? { name: "ECDSA", hash: "SHA-256" } : "Ed25519",
+      { name: "ECDSA", hash: "SHA-256" },
       key,
-      encodedSignature,
-      new TextEncoder().encode(canonical),
+      p1363,
+      messageBytes,
     );
-  } catch {
-    return false;
   }
-}
 
-export { bytes as decodeBase64 };
+  if (algorithm === "Ed25519") {
+    const key = await subtle.importKey("spki", spki, "Ed25519", false, ["verify"]);
+    return await subtle.verify("Ed25519", key, sigRaw, messageBytes);
+  }
+
+  return false;
+}
