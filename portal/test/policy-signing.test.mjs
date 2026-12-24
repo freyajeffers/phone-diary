@@ -78,8 +78,17 @@ test("the digest is checked against the bytes it names and the bytes submitted",
   assert.equal(digestMatches(fields({ bodySha256: sha256Hex('{"rules":{"apps":[]}}') }), ""), false);
   // The body digest is not the submitted document's.
   assert.equal(digestMatches(fields({ bodySha256: "0".repeat(64) }), canonical), false);
-  // The answer's canonical text is not the document the portal is publishing.
-  assert.equal(digestMatches(fields({ canonical: '{"rules":{"apps":[]}}' }), canonical), false);
+  // A v2 answer signs the envelope canonical and the submitted body; the digest covers
+  // the body, so the two need not be equal strings.
+  assert.equal(
+    digestMatches(
+      fields({ canonical: '{"rules":{"apps":[]}}', bodySha256: sha256Hex('{"rules":{"apps":[]}}') }),
+      '{"rules":{"apps":[]}}',
+    ),
+    true,
+  );
+  // The answer pairs an envelope canonical with a body digest it does not carry.
+  assert.equal(digestMatches(fields({ canonical: '{"rules":{"apps":[]}}' }), '{"rules":{"apps":[]}}'), false);
   // A v1 shape: no canonical text and no body digest, so there is nothing to compare.
   assert.equal(digestMatches({ sha256: "envelope-digest", canonical: "", bodySha256: "" }, canonical), true);
 });
