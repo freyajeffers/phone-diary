@@ -6,12 +6,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -23,7 +27,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.ui.minimumTouchTarget
@@ -219,22 +222,29 @@ fun RestoreCodeField(
     modifier: Modifier = Modifier,
 ) {
     val hint = restoreCodeHint(value)
-    @Suppress("DEPRECATION")
-    val passwordTransformation = PasswordVisualTransformation()
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
+    val state = rememberTextFieldState(initialText = value)
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) {
+            state.edit { replace(0, length, value) }
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { typed ->
+            if (typed != value) onValueChange(typed)
+        }
+    }
+    OutlinedSecureTextField(
+        state = state,
         modifier =
             modifier
                 .fillMaxWidth()
                 .minimumTouchTarget()
                 .semantics { if (hint.isProblem) error(hint.sentence) },
         label = { Text(RESTORE_CODE_LABEL) },
-        singleLine = true,
         enabled = enabled,
         isError = hint.isProblem,
         supportingText = { Text(hint.sentence) },
-        visualTransformation = passwordTransformation,
+        textObfuscationMode = TextObfuscationMode.Hidden,
         keyboardOptions =
             KeyboardOptions(
                 keyboardType = KeyboardType.Password,
