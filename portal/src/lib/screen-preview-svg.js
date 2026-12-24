@@ -218,36 +218,25 @@ function gapMarkup(node, g, { showGaps, rtl, inWeb, scale = 1 }) {
   return `<path class="screen-preview-chat-gap" d="M${safe(g.x)} ${safe(g.y + g.h / 2)}h-${safe(leading)}" aria-hidden="true"/>`;
 }
 
-/** @param {unknown} snapshot @param {{mode?: string, showGaps?: boolean, labels?: object}} options */
-export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps = true, labels = {} } = {}) {
+/** @param {unknown} snapshot @param {{mode?: string, showGaps?: boolean, labels?: object, width?: number|string, height?: number|string}} options */
+export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps = true, labels = {}, width: sourceWidth, height: sourceHeight } = {}) {
   const root = childrenOf(snapshot);
   const rootAttrs = attrsOf(root.attrs ?? {});
   const rootBounds = attrsOf(attr(rootAttrs, "b", "bounds"));
   const rootX = number(attr(rootAttrs, "originX"), number(attr(rootBounds, "l", "left", "x")));
   const rootY = number(attr(rootAttrs, "originY"), number(attr(rootBounds, "t", "top", "y")));
-  // The phone reports absolute physical pixel bounds (e.g. 1080x2400). Normalize wide
-  // frames into a 360-unit logical SVG space so CSS typography (12px/10px) stays readable
-  // without inline style attributes; small fixtures (<= 480) stay 1:1.
-  const rawWidth = Math.max(1, number(attr(rootAttrs, "width", "screen_width_px", "w"), number(attr(rootBounds, "r", "right")) - rootX || 360));
-  const rawHeight = Math.max(1, number(attr(rootAttrs, "height", "screen_height_px", "h"), number(attr(rootBounds, "b", "bottom")) - rootY || 720));
-  const scale = rawWidth > 480 ? 360 / rawWidth : 1;
+  // Keep the source screenshot's physical pixel coordinate space. The bounds are part of
+  // the recorded payload, so scaling them into a logical 360-unit canvas would change the
+  // meaning of every coordinate and stretch/crop the preview when it is consumed as SVG.
+  const rawWidth = Math.max(1, number(sourceWidth, number(attr(rootAttrs, "width", "screen_width_px", "w"), number(attr(rootBounds, "r", "right")) - rootX || 360)));
+  const rawHeight = Math.max(1, number(sourceHeight, number(attr(rootAttrs, "height", "screen_height_px", "h"), number(attr(rootBounds, "b", "bottom")) - rootY || 720)));
+  const scale = 1;
   const round2 = (v) => Math.round(v * 100) / 100;
-  const width = round2(rawWidth * scale);
+  const width = round2(rawWidth);
+  const height = round2(rawHeight);
   const theme = String(attr(rootAttrs, "theme", "appearance", "palette") || snapshot?.theme || "light").toLowerCase();
   const rtl = String(attr(rootAttrs, "direction", "dir", "localeDirection") || snapshot?.direction || "").toLowerCase() === "rtl";
   const nodes = allNodes(root).filter((node) => node !== root);
-  // The viewport must contain the system and keyboard bands too: the app window
-  // excludes the status bar and shrinks above the IME, so sizing from it alone drew
-  // both bands outside the frame.
-  const rawHeightWithBands =
-    nodes.reduce(
-      (bottom, node) =>
-        node.name === "sys" || node.name === "ime"
-          ? Math.max(bottom, geometry(node, node.parent).y + geometry(node, node.parent).h - rootY)
-          : bottom,
-      rawHeight,
-    );
-  const height = round2(Math.max(rawHeight, rawHeightWithBands) * scale);
   const clipDefs = [];
   const body = [];
   const painted = [];
@@ -368,5 +357,5 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
   const title = labels.title ?? snapshot?.title ?? "Screen preview";
   const desc = labels.description ?? snapshot?.description ?? "Monochrome structural screen preview";
   const pattern = `<pattern id="sp-webview-hatch" width="8" height="8" patternUnits="userSpaceOnUse"><path class="screen-preview-hatch-line" d="M-2 2L2-2M0 8L8 0M6 10L10 6"/></pattern>`;
-  return `<svg class="screen-preview-svg screen-preview-${safe(mode)} screen-preview-${safe(theme)}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${safe(width)} ${safe(height)}" role="img" aria-labelledby="screen-preview-title screen-preview-description"><title id="screen-preview-title">${safe(title)}</title><desc id="screen-preview-description">${safe(desc)}</desc><defs>${pattern}${clipDefs.join("")}</defs>${body.join("")}</svg>`;
+  return `<svg class="screen-preview-svg screen-preview-${safe(mode)} screen-preview-${safe(theme)}" xmlns="http://www.w3.org/2000/svg" width="${safe(width)}" height="${safe(height)}" viewBox="0 0 ${safe(width)} ${safe(height)}" role="img" aria-labelledby="screen-preview-title screen-preview-description"><title id="screen-preview-title">${safe(title)}</title><desc id="screen-preview-description">${safe(desc)}</desc><defs>${pattern}${clipDefs.join("")}</defs>${body.join("")}</svg>`;
 }

@@ -310,7 +310,7 @@ test("supports escaped object snapshots without introducing markup", () => {
   assert.doesNotMatch(svg, /<b>/);
 });
 
-test("wide 1080x2400 wire snapshots normalize to 360x800, clip text, and draw sys/ime bands", () => {
+test("wide 1080x2400 wire snapshots preserve exact source bounds and draw sys/ime bands", () => {
   const svg = renderScreenPreviewSvg({
     v: "pd.screen_snapshot.v1",
     windows: [
@@ -330,7 +330,7 @@ test("wide 1080x2400 wire snapshots normalize to 360x800, clip text, and draw sy
       { t: "ime", l: 2, b: { l: 0, t: 1680, r: 1080, b: 2400 }, root: null },
     ],
   });
-  assert.match(svg, /viewBox="0 0 360 800"/);
+  assert.match(svg, /width="1080" height="2400" viewBox="0 0 1080 2400"/);
   assert.match(svg, /screen-preview-band-sys/);
   assert.match(svg, /screen-preview-band-ime/);
   assert.match(svg, /sp-txt-clip-/);
