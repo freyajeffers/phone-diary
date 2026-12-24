@@ -44,10 +44,10 @@ class MediaCaptureControllerTest {
                     uploader =
                         object : MediaArtifactUploader {
                             override suspend fun upload(
-                                file: File,
+                                encryptedFile: File,
                                 contentType: String,
                             ): String {
-                                assertTrue(file.exists())
+                                assertTrue(encryptedFile.exists())
                                 order += "upload"
                                 return "media/server-named"
                             }

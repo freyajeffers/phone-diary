@@ -80,6 +80,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PhoneDiaryVisualMatrixTest {
     @get:Rule
+    @Suppress("DEPRECATION")
     val compose = createComposeRule()
 
     private val theme = mutableStateOf(PhoneDiaryThemeMode.Light)

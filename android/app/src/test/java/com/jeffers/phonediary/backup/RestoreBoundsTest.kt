@@ -252,7 +252,7 @@ class RestoreBoundsTest {
                 expected
             }
 
-        assertTrue("a person reads it", rejection is PersonFacing)
+        assertTrue("a person reads it", PersonFacing::class.isInstance(rejection))
         assertTrue(rejection.message!!.contains("Nothing on this phone was changed"))
         assertTrue(rejection.message!!.contains("not this phone's"))
     }

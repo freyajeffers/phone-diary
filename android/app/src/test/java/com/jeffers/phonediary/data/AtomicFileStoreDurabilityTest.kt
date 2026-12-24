@@ -34,7 +34,7 @@ class AtomicFileStoreDurabilityTest {
         assertEquals("the document itself is private", posix, Files.getPosixFilePermissions(target.toPath()))
         // The advisory lock file beside it is empty by design; what may not exist is a
         // readable leftover of the *content* (a staged .tmp the store failed to clean up).
-        val contentFiles = target.parentFile.listFiles()!!.filter { it.name != ".${target.name}.lock" }
+        val contentFiles = target.parentFile!!.listFiles()!!.filter { it.name != ".${target.name}.lock" }
         assertEquals(listOf(target.name), contentFiles.map { it.name })
         contentFiles.forEach { file ->
             assertEquals("${file.name} must be owner-only", posix, Files.getPosixFilePermissions(file.toPath()))
