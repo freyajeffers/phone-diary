@@ -58,8 +58,7 @@ class NotificationCommsTest {
                     Notification
                         .MessagingStyle(Person.Builder().setName("me").build())
                         .addMessage("hello", 0, Person.Builder().setName("them").build()),
-                )
-                .build()
+                ).build()
 
         assertTrue(comms(notification))
     }
