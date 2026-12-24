@@ -50,6 +50,3 @@ additional_redirect_urls = [
 # [auth.sessions]
 # timebox = "24h"
 # inactivity_timeout = "8h"
-
-[functions.device-session]
-verify_jwt = false
