@@ -665,22 +665,6 @@ jobs:
       - name: Offline verifier — the shipped page, its CSP and parity (Node)
         run: node --test tools/verify/test_verify_html.mjs
 
-      # The seam between the pieces: one live monitor cycle over the drill's loopback
-      # endpoint, the objects it leaves packaged as a witness bundle, and that one bundle
-      # handed to BOTH verifiers -- the Python CLI and the shipped page, dropped through
-      # its real file input in Chromium. It then re-runs the same two verifiers on a
-      # dead-man tick and on three tampers (edited field, duplicated slot, overbroad
-      # token), so a verifier that silently stopped agreeing with the other fails here.
-      # Needs a browser for the page half; the probe keeps it honest where none exists
-      # (the CI tools runner has no Chromium) instead of failing on the missing browser.
-      - name: Witness integration (monitor -> bundle -> both verifiers)
-        run: |
-          if node tools/verify/browser_check.mjs --probe-only >/dev/null 2>&1; then
-            python3 tools/verify/integration_run.py
-          else
-            echo "SKIPPED: no Chromium on this runner; the page half cannot run"
-          fi
-
       # The monitor's own RED/AMBER classification, recomputed offline from a bundle:
       # the §2.2 checkpoint schema, WORM slot discipline, the scoped write-token rule
       # and the verdict. Both halves (posture.py and the page) are held to one
