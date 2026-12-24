@@ -34,6 +34,7 @@ const CONVERTED = Object.freeze([
   "breakglass.js",
   "copy.js",
   "demo.js",
+  "device-admin.js",
   "device-sections.js",
   "errors.js",
   "frame.js",

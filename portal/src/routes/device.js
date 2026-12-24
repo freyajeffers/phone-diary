@@ -125,6 +125,8 @@ export async function getDeviceLive(c) {
   let commands = [];
   /** @type {any[]} */
   let installedApps = [];
+  /** @type {any[]} */
+  let capabilities = [];
   try {
     usageRows = await usageForDate(client, device.id, todayHere);
     if (usageRows.length === 0) {
@@ -138,6 +140,10 @@ export async function getDeviceLive(c) {
     usage = await deviceUsage(client, device.id);
     commands = await recentCommands(client, device.id);
     installedApps = await deviceApps(client, device.id);
+    // The summary is replaced wholesale by this fragment, so it has to carry the same
+    // facts as the page: a fifteen-second refresh that dropped the device-admin row
+    // would turn a state the phone reported into a state it did not.
+    capabilities = await deviceCapabilities(client, device.id);
   } catch (error) {
     console.error("portal: live device refresh failed:", String(error));
     c.header("Cache-Control", "no-store");
@@ -158,6 +164,7 @@ export async function getDeviceLive(c) {
       usage,
       commands,
       installedApps,
+      capabilities,
       refreshUrl: liveRefreshUrl(family.id, device.id),
     }),
   );
