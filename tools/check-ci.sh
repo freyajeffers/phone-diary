@@ -57,6 +57,17 @@ else
   fail=1
 fi
 
+# The snapshot route and page, audited through the real route in both locales and both
+# preview modes. Its own block rather than a line appended to the layers above because it
+# is the one a11y test that renders from the route instead of from `pages.mjs`, and a
+# failure there should name the route rather than the whole page list.
+if ( cd portal && node --test test/a11y/screen-snapshot-a11y.test.mjs ); then
+  echo "A11Y SNAPSHOT ROUTE (axe + Pa11y, EN/ES): PASS"
+else
+  echo "A11Y SNAPSHOT ROUTE (axe + Pa11y, EN/ES): FAIL" >&2
+  fail=1
+fi
+
 # The zero-JS parity gate. Separate from the accessibility layers because it asks a
 # different question: not "can this page be used", but "does this page work at all without
 # the one script the portal ships", and "does turning that script on add anything a parent

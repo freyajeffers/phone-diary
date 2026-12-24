@@ -277,7 +277,11 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
     if (node.name === "sys" || node.name === "ime") {
       const bandClass = node.name === "ime" ? "screen-preview-band-ime" : "screen-preview-band-sys";
       const bandLabel = node.name === "ime" ? (labels.ime ?? "KEYBOARD") : (labels.sys ?? "SYSTEM");
-      body.push(`<rect class="screen-preview-band ${bandClass}" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" aria-label="${safe(bandLabel)}"/>`);
+      // A name on a shape needs a role that permits one: a bare <rect> is a graphics
+      // element with no role, and axe reports aria-label there as prohibited. The root
+      // is a single image, but each labelled band is still a named region for callers
+      // that walk the tree, so it says what it is.
+      body.push(`<rect class="screen-preview-band ${bandClass}" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" role="img" aria-label="${safe(bandLabel)}"/>`);
       if (g.h >= 12) body.push(svgText(bandLabel, round2(g.x + 6), round2(g.y + Math.min(g.h - 3, 13)), "screen-preview-band-label"));
       continue;
     }
@@ -337,7 +341,10 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
     const card = clickable && !isButton && number(attr(a, "paddedSides", "paddingSides")) >= 3 && ratio < 0.85;
     const className = ["screen-preview-node", isButton ? "screen-preview-control" : "", card ? "screen-preview-clickable-card" : ""].filter(Boolean).join(" ");
     const metadata = ` data-node-id="${safe(attr(a, "id"))}" data-package="${safe(attr(a, "pkg", "package"))}" data-event="${safe(attr(a, "e", "event"))}"`;
-    body.push(`<rect class="${safe(className)}" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" rx="${safe(Math.min(8, g.h / 3))}"${metadata}${card ? ` aria-label="${safe(label || labels.card || "Open")}"` : ""}/>`);
+    // The same rule for a named card: the label is the accessible name, so the shape
+    // must carry the role that allows one (role="img" on a static diagram, not
+    // role="button", which would promise an action the preview does not perform).
+    body.push(`<rect class="${safe(className)}" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" rx="${safe(Math.min(8, g.h / 3))}"${metadata}${card ? ` role="img" aria-label="${safe(label || labels.card || "Open")}"` : ""}/>`);
     body.push(gapMarkup(node, g, { showGaps, rtl: rtl || isRtl(node), inWeb, scale }));
     if (clipped) {
       clipDefs.push(`<clipPath id="${safe(clipId)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
@@ -345,7 +352,7 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
       body.push(svgText(type ? "••••••" : label, g.x + 4, g.y + Math.min(g.h - 2, 16), "screen-preview-text screen-preview-font-floor", ` data-font-floor="${safe(fontFloor)}"`));
       body.push("</g>");
       body.push(`<path class="screen-preview-scroll-track" d="M${safe(g.x + g.w - 2)} ${safe(g.y + 2)}v${safe(Math.max(0, g.h - 4))}" aria-hidden="true"/>`);
-      body.push(`<path class="screen-preview-truncation-footer" d="M${safe(g.x)} ${safe(g.y + g.h - 1)}h${safe(g.w)}" aria-label="${safe(labels.truncated ?? "Truncated")}"/>`);
+      body.push(`<path class="screen-preview-truncation-footer" d="M${safe(g.x)} ${safe(g.y + g.h - 1)}h${safe(g.w)}" role="img" aria-label="${safe(labels.truncated ?? "Truncated")}"/>`);
     } else if (label || type) {
       const txtClip = `sp-txt-clip-${clipNo++}`;
       clipDefs.push(`<clipPath id="${safe(txtClip)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);

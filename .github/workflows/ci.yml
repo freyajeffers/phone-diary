@@ -243,6 +243,14 @@ jobs:
         working-directory: portal
         run: node --test test/a11y/pa11y.test.mjs
 
+      # The snapshot route and page through the real route, in both locales and both
+      # preview modes. This is the one accessibility test that renders from the route
+      # rather than from pages.mjs, so it gets its own step and names the route in its
+      # output; a failure here is a route-level regression, not a page-list one.
+      - name: Snapshot route (axe + Pa11y)
+        working-directory: portal
+        run: node --test test/a11y/screen-snapshot-a11y.test.mjs
+
       # The zero-JS parity gate: every page rendered twice in the same browser, once with
       # scripts disabled and once enabled, and compared. It fails when the no-script page
       # cannot stand alone, and when turning scripts on removes, rewrites or supplies
