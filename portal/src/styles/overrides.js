@@ -178,6 +178,13 @@ export const OVERRIDES_CSS = `
   @media print {
     header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, form, button, .button,
     .filter-chips, .type-chips { display: none; }
+    /* Every themed surface is a screen cue, not content. Reset the document to one ink
+       on white first; the rules below re-draw the few backgrounds that carry meaning
+       (the meter, the bedtime run, a switch's track). Without this a
+       dark theme prints a dark publish bar with black text, a light quotation on a
+       white quote box, or a pastel notice ink on white. The reset deliberately has no
+       !important: the component rules in this same block are later and win the cascade. */
+    html, body, body * { background-color: transparent; color: #000; }
     :root { color-scheme: light; }
     body { background: #fff; color: #000; font-size: 11pt; }
     main { max-width: none; margin: 0; padding: 0; }
@@ -197,12 +204,27 @@ export const OVERRIDES_CSS = `
     th, td { border-bottom: 1px solid #000; }
     tr:target { background: #fff; outline: 1px solid #000; }
     .meter { background: #000; opacity: 1; }
+    /* The bedtime strip and the switch are graphics that carry state rather than
+       words; keep them in ink so the printed page still shows the window and the
+       on/off position. A checked filter prints as a black label, so the state
+       survives without colour. */
+    .bedtime-bar { background: #fff; }
+    .bedtime-bar > span { background: #fff; }
+    .bedtime-bar > span.night { background: #000; }
+    .bedtime-axis { color: #000; }
+    .switch, .switch-track { background: #fff; border-color: #000; }
+    .switch-track::after { background: #000; }
+    .switch:has(> input:checked) .switch-track { background: #000; border-color: #000; }
+    .switch:has(> input:checked) .switch-track::after { background: #fff; }
+    .empty, .mirror, .policy-actions { background: #fff; border-color: #000; }
     /* A command box is a theme surface on screen and would print as a dark rectangle
        around the one line a parent copies. The confirmation keeps its rule in ink. */
     pre.command { background: #fff; border-color: #000; }
     /* A capture prints whole and in ink: a tinted panel would be a grey block, and the
        screen-only scroll box is not a thing paper has. */
     .timeline blockquote { background: #fff; border-inline-start-color: #000; }
+    /* The quotation's ink is the document ink, not the theme's light ink. */
+    .timeline blockquote { color: #000; }
     .confirm { border-top-color: #000; }
     /* A chart prints as ink: the bars, the hatch lines, the rules and the numbers are all
        the same black, and the hatching still separates the series — and the part of a bar

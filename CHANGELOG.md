@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### The portal prints dark themes as one ink and keeps its state graphics in ink
+- The print block now resets the whole document to one ink on white before the component rules, so a dark theme no longer prints a black publish bar with black text, a light quotation on a white quote box, or pastel notice ink on white. The reset has no `!important`, so the later rules re-draw the few backgrounds that carry meaning: the meter, the bedtime run, a switch's track, and the empty/mirror/publish row.
+- `portal/test/system-accessibility.test.mjs` gains a regression test for the reset and the re-drawn graphics.
+- Verified: targeted 6/6; full portal units 1798/1798 (the three Playwright spec files are not node:test tests; they pass under their own configs at 5/5, 72/72 and 3/3); visual matrix 72/72; a real Chromium dark-print check finds no dark surface or light text left, with the meter/bedtime/switch ink preserved.
+
 ### The snapshot modal's accessibility is a gate, not a manual check
 - `portal/test/a11y/snapshot-modal.test.mjs` runs axe-core in real Chromium against the real diary page — real dialog shell, real `/assets/snapshot-modal.js`, real `?fragment=1` route — in four states: modal shut, open in schematic mode, open in bounds mode, and open at 360px, plus the same open dialog in all five themes. Every state must report zero WCAG 2.1/2.2 A/AA violations. The same file asserts the accessibility contract axe cannot express as a rule: one dialog named by its own `<h1>` (`aria-labelledby` resolves to exactly one element), a visible close control with an accessible name, a heading outline that never skips a level, a focus trap that wraps from the first control to the last and back, and focus restored to the triggering link on Escape.
 - It carries its own negative control: with the close button's text removed, the open modal must produce a `button-name` violation. That is what proves the open-state scan is live rather than a page that was never audited.
