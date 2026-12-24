@@ -694,6 +694,7 @@ export default {
   "diary.result.openSms": "Open SMS threads",
   "diary.result.openDiary": "Open in diary",
   "diary.snapshot.title": "Screen snapshot",
+  "diary.snapshot.defaultDeviceName": "Phone",
   "diary.snapshot.captured": "Captured",
   "diary.snapshot.expires": "Expires",
   "diary.snapshot.schematic": "Plain schematic",
