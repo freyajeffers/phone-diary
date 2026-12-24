@@ -516,6 +516,7 @@ export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, m
   const copy = {
     back: t("diary.snapshot.back"),
     title: t("diary.snapshot.title"),
+    defaultDeviceName: t("diary.snapshot.defaultDeviceName"),
     captured: t("diary.snapshot.captured"),
     expires: t("diary.snapshot.expires"),
     schematic: t("diary.snapshot.schematic"),
@@ -547,7 +548,7 @@ export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, m
   return `<article class="screen-snapshot">
   <p class="back-link"><a href="${escapeHtml(backHref)}">← ${escapeHtml(copy.back)}</a></p>
   <header class="page-heading">
-    <h1>${escapeHtml(copy.title)} · ${escapeHtml(device.nickname ?? "Phone")}</h1>
+    <h1>${escapeHtml(copy.title)} · ${escapeHtml(device.nickname ?? copy.defaultDeviceName)}</h1>
     <p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> ${escapeHtml(copy.zone)}</p>
     <dl class="facts">
       <div><dt>${escapeHtml(copy.captured)}</dt><dd>${time(observed)}</dd></div>

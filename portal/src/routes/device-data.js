@@ -123,7 +123,7 @@ export async function getDeviceScreenSnapshot(c) {
   return html(
     c,
     familyLayout(c, {
-      title: `Screen snapshot · ${device.nickname}`,
+      title: `${t("diary.snapshot.title")} · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
       current: "diary",
