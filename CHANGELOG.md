@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.41.0] — 2026-12-24
+
 ### The snapshot modal's accessibility is a gate, not a manual check
 - `portal/test/a11y/snapshot-modal.test.mjs` runs axe-core in real Chromium against the real diary page — real dialog shell, real `/assets/snapshot-modal.js`, real `?fragment=1` route — in four states: modal shut, open in schematic mode, open in bounds mode, and open at 360px, plus the same open dialog in all five themes. Every state must report zero WCAG 2.1/2.2 A/AA violations. The same file asserts the accessibility contract axe cannot express as a rule: one dialog named by its own `<h1>` (`aria-labelledby` resolves to exactly one element), a visible close control with an accessible name, a heading outline that never skips a level, a focus trap that wraps from the first control to the last and back, and focus restored to the triggering link on Escape.
 - It carries its own negative control: with the close button's text removed, the open modal must produce a `button-name` violation. That is what proves the open-state scan is live rather than a page that was never audited.
