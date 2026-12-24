@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.43.0] — 2026-12-24
+
 ## [0.42.0] — 2026-12-24
 ### The portal prints dark themes as one ink and keeps its state graphics in ink
 - The print block now resets the whole document to one ink on white before the component rules, so a dark theme no longer prints a black publish bar with black text, a light quotation on a white quote box, or pastel notice ink on white. The reset has no `!important`, so the later rules re-draw the few backgrounds that carry meaning: the meter, the bedtime run, a switch's track, and the empty/mirror/publish row.
