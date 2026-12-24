@@ -109,6 +109,11 @@ class VersionCodeStepTest(unittest.TestCase):
             script = "\n".join(kept)
             if "-o \"$RUNNER_TEMP/" in script:
                 self.skipTest("the step's network reads changed shape; update this test")
+            script = script.replace(
+                "--package com.jeffers.phonediary",
+                f"--package com.jeffers.phonediary --date {today}",
+                1,
+            )
             result = subprocess.run(
                 ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
                 env=env,

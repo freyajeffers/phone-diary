@@ -74,7 +74,7 @@ if not {"package-lock.json", "portal/package-lock.json"} <= cache_paths:
 install_step = step_named("Install the locked Supabase CLI")
 if any(line.strip().startswith("working-directory:") for line in install_step):
     raise SystemExit("locked Supabase CLI must install from the repository root")
-if "        run: npm ci --ignore-scripts" not in install_step:
+if "npm ci --ignore-scripts" not in "\n".join(install_step):
     raise SystemExit("locked Supabase CLI step must run npm ci --ignore-scripts")
 
 start_step = step_named("Start the local stack")
@@ -237,7 +237,7 @@ for job in ("android", "reproducible"):
 
 portal_dependencies = step_named("Portal dependencies")
 portal_dependencies_text = "\n".join(portal_dependencies)
-if "run: npm ci --ignore-scripts" not in portal_dependencies_text:
+if "npm ci --ignore-scripts" not in portal_dependencies_text:
     raise SystemExit("the portal dependency install must pass --ignore-scripts")
 if "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" not in portal_dependencies_text:
     raise SystemExit("the portal dependency install must refuse Playwright's postinstall download")

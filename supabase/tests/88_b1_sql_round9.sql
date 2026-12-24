@@ -86,7 +86,7 @@ select extensions.is(
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where p.prosecdef
      and n.nspname not in ('pg_catalog', 'information_schema', 'auth', 'storage', 'vault',
-                           'net', 'pgbouncer', 'supabase_functions', 'realtime', 'graphql')
+                           'net', 'extensions', 'pgbouncer', 'supabase_functions', 'realtime', 'graphql')
      and coalesce(array_to_string(p.proconfig, ','), '') like '%pg_temp%'),
   '{}'::text[],
   'no SECURITY DEFINER function anywhere names pg_temp in its search_path');

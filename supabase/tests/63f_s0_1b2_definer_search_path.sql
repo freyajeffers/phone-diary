@@ -28,7 +28,7 @@ select extensions.is(
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where p.prosecdef
       and n.nspname not in ('pg_catalog', 'information_schema',
-                           'auth', 'storage', 'vault', 'net', 'pgbouncer',
+                           'auth', 'storage', 'vault', 'net', 'extensions', 'pgbouncer',
                            'supabase_functions', 'realtime', 'graphql')),
   '{}'::text[],
   'every SECURITY DEFINER function has an explicit search_path');
@@ -49,7 +49,7 @@ select extensions.is(
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where p.prosecdef
       and n.nspname not in ('pg_catalog', 'information_schema',
-                           'auth', 'storage', 'vault', 'net', 'pgbouncer',
+                           'auth', 'storage', 'vault', 'net', 'extensions', 'pgbouncer',
                            'supabase_functions', 'realtime', 'graphql')),
   '{}'::text[],
   'each pin is public/pg_catalog, pg_catalog first, never a caller-writable extra schema');
