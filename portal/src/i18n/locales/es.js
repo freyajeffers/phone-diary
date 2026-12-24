@@ -671,6 +671,7 @@ export default {
   "diary.result.openSms": "Abrir las conversaciones de SMS",
   "diary.result.openDiary": "Abrir en el diario",
   "diary.snapshot.title": "Instantánea de pantalla",
+  "diary.snapshot.defaultDeviceName": "Teléfono",
   "diary.snapshot.captured": "Capturada",
   "diary.snapshot.expires": "Caduca",
   "diary.snapshot.schematic": "Esquema sencillo",

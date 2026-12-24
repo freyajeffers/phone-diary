@@ -17,6 +17,7 @@ internal const val MAX_ELEMENTS = 512
 internal const val MAX_GAPS = 8
 private const val DEFAULT_WIDTH = 360f
 private const val DEFAULT_HEIGHT = 720f
+private val safeWindowTags = setOf("main", "app", "sys", "ime", "overlay", "dialog")
 internal const val SYSTEM_BAND = 24f
 internal const val IME_BAND = 240f
 
@@ -85,6 +86,7 @@ data class ScreenPreviewGeometry(
 data class ScreenPreviewElement(
     val role: String,
     val geometry: ScreenPreviewGeometry,
+    val windowTag: String = "main",
 )
 
 data class ScreenPreviewDocument(
@@ -100,9 +102,24 @@ data class ScreenPreviewDocument(
 fun screenPreviewBoundaryDescriptions(document: ScreenPreviewDocument): List<String> =
     buildList {
         document.elements.forEachIndexed { index, element ->
-            add("Boundary ${index + 1}: ${screenPreviewRoleLabel(element.role)}")
+            add(
+                "Boundary ${index + 1}: ${screenPreviewRoleLabel(element.role)}, " +
+                    "${screenPreviewBoundsLabel(element.geometry)}, window ${element.windowTag}",
+            )
         }
-        document.gaps.forEachIndexed { index, _ -> add("Redacted area ${index + 1}") }
+        document.gaps.forEachIndexed { index, gap ->
+            add("Redacted area ${index + 1}, ${screenPreviewBoundsLabel(gap)}")
+        }
+    }
+
+private fun screenPreviewBoundsLabel(geometry: ScreenPreviewGeometry): String =
+    "bounds left ${geometry.x.display()}, top ${geometry.y.display()}, " +
+        "width ${geometry.width.display()}, height ${geometry.height.display()}"
+
+private fun Float.display(): String =
+    when {
+        this % 1f == 0f -> toInt().toString()
+        else -> "%.1f".format(java.util.Locale.US, this)
     }
 
 private fun screenPreviewRoleLabel(role: String): String =
@@ -191,21 +208,23 @@ private fun JsonArray.orEmptyObjects(): List<JsonObject> = mapNotNull { it as? J
 
 private fun flattenNodes(
     node: JsonObject,
-    into: MutableList<JsonObject>,
+    into: MutableList<Pair<JsonObject, String>>,
+    windowTag: String,
 ) {
-    into += node
+    into += node to windowTag
     (node["children"] as? JsonArray)?.forEach { child ->
-        (child as? JsonObject)?.let { flattenNodes(it, into) }
+        (child as? JsonObject)?.let { flattenNodes(it, into, windowTag) }
     }
 }
 
-private fun canonicalNodes(snapshot: JsonObject): List<JsonObject> {
+private fun canonicalNodes(snapshot: JsonObject): List<Pair<JsonObject, String>> {
     val windows = snapshot["windows"].arrayOrEmpty().orEmptyObjects()
     if (windows.isEmpty()) {
         return snapshot
             .value("nodes", "elements", "layout", "children")
             .arrayOrEmpty()
             .mapNotNull { it as? JsonObject }
+            .map { it to windowTagForNode(it) }
     }
     return buildList {
         windows.forEach { window ->
@@ -215,17 +234,32 @@ private fun canonicalNodes(snapshot: JsonObject): List<JsonObject> {
                     ?.contentOrNull
                     ?.lowercase()
                     .orEmpty()
+            val windowTag =
+                safeWindowTag(window.value("tag", "window_tag", "id", "t").text("main"))
             val root = window["root"] as? JsonObject
             if (root != null) {
-                flattenNodes(root, this)
+                flattenNodes(root, this, windowTag)
             } else if (type == "sys" || type == "ime") {
                 window["b"]?.let { bounds ->
-                    add(JsonObject(mapOf("role" to JsonPrimitive(type), "b" to bounds)))
+                    add(JsonObject(mapOf("role" to JsonPrimitive(type), "b" to bounds)) to windowTag)
                 }
             }
         }
     }
 }
+
+private fun windowTagForNode(node: JsonObject): String =
+    safeWindowTag(
+        node
+            .value("window", "window_tag", "windowTag", "tag", "t")
+            .text("main"),
+    )
+
+private fun safeWindowTag(tag: String): String =
+    when {
+        tag.lowercase() in safeWindowTags -> tag.lowercase()
+        else -> "window"
+    }
 
 private fun roleForNode(node: JsonObject): String {
     val explicit =
@@ -256,7 +290,7 @@ fun parseScreenPreview(snapshot: JsonObject): ScreenPreviewDocument {
     val environment = parseEnvironment(snapshot)
     val parsed =
         canonicalNodes(snapshot)
-            .mapNotNull { item ->
+            .mapNotNull { (item, windowTag) ->
                 val node = item
                 val role =
                     roleForNode(node).ifEmpty {
@@ -269,7 +303,7 @@ fun parseScreenPreview(snapshot: JsonObject): ScreenPreviewDocument {
                         else -> null
                     }
                 role.takeIf { it.isNotEmpty() }?.let { roleName ->
-                    geometry?.let { ScreenPreviewElement(roleName, it) }
+                    geometry?.let { ScreenPreviewElement(roleName, it, windowTag) }
                 }
             }.take(MAX_ELEMENTS)
     val elements = parsed.filterNot { it.role == "gap" || it.role == "gap_marker" }

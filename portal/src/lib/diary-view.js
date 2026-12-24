@@ -491,7 +491,7 @@ export function timeZoneBadge(timeZone) {
  */
 export function snapshotModal() {
   const closeLabel = t("diary.snapshot.close");
-  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
+  return `<dialog class="snapshot-modal" aria-modal="true" role="dialog" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
   <div class="snapshot-modal-panel">
     <button type="button" class="secondary" data-snapshot-close>${escapeHtml(closeLabel)}</button>
     <h2 id="snapshot-modal-title" data-snapshot-title-placeholder class="sr-only">${escapeHtml(t("diary.snapshot.loading"))}</h2>
@@ -527,6 +527,7 @@ export function snapshotModalScript() {
 export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "schematic", titleId = "", enhanced = false }) {
   const copy = {
     title: t("diary.snapshot.title"),
+    defaultDeviceName: t("diary.snapshot.defaultDeviceName"),
     captured: t("diary.snapshot.captured"),
     expires: t("diary.snapshot.expires"),
     schematic: t("diary.snapshot.schematic"),
@@ -579,7 +580,7 @@ export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "
     return `<a class="button secondary" href="${escapeHtml(target)}" data-snapshot-open data-snapshot-url="${escapeHtml(fragment)}" aria-haspopup="dialog">${escapeHtml(label)}</a>`;
   };
   return `<header class="page-heading">
-    <h1${titleAttribute}>${escapeHtml(copy.title)} · ${escapeHtml(device.nickname ?? "Phone")}</h1>
+    <h1${titleAttribute}>${escapeHtml(copy.title)} · ${escapeHtml(device.nickname ?? copy.defaultDeviceName)}</h1>
     <p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> ${escapeHtml(copy.zone)}</p>
     <dl class="facts">
       <div><dt>${escapeHtml(copy.captured)}</dt><dd>${time(observed)}</dd></div>
@@ -626,7 +627,7 @@ ${screenSnapshotContent({ device, snapshot, snapshotHref, mode })}
  */
 export function screenSnapshotModal({ device, snapshot, snapshotHref, mode = "schematic" }) {
   const closeLabel = t("diary.snapshot.close");
-  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
+  return `<dialog class="snapshot-modal" aria-modal="true" role="dialog" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
   <div class="snapshot-modal-panel">
     <button type="button" class="secondary" data-snapshot-close>${escapeHtml(closeLabel)}</button>
     ${screenSnapshotContent({ device, snapshot, snapshotHref, mode, titleId: "snapshot-modal-title", enhanced: true })}

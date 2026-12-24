@@ -28,7 +28,16 @@ export const SNAPSHOT_MODAL_JS = `
     const placeholderTitle = () => dialog.querySelector("[data-snapshot-title-placeholder]");
     const closeButton = () => dialog.querySelector("[data-snapshot-close]");
 
-    const trap = (event) => {
+    const onKeydown = (event) => {
+      // Browsers fire a cancel event for Escape on a modal dialog, but the key is
+      // the documented contract and some engines only surface it as a key. Closing on
+      // the key keeps the behaviour explicit; the cancel listener below remains
+      // for engines that cancel without a key event.
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+        return;
+      }
       if (event.key !== "Tab") return;
       const items = focusables();
       if (!items.length) return;
@@ -45,7 +54,7 @@ export const SNAPSHOT_MODAL_JS = `
 
     const wire = () => {
       if (!dialog) return;
-      dialog.addEventListener("keydown", trap);
+      dialog.addEventListener("keydown", onKeydown);
       dialog.addEventListener("cancel", (event) => {
         event.preventDefault();
         close();

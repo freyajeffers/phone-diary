@@ -1,28 +1,31 @@
 package com.jeffers.phonediary.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.unit.IntOffset
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
-private val roleHatching = setOf("img", "surf", "vid", "web")
-private val bandRoles = setOf("sys", "ime")
+internal val roleHatching = setOf("img", "surf", "vid", "web")
+internal val bandRoles = setOf("sys", "ime")
 private const val MIN_VISIBLE_SIZE = 2f
 
 private fun mapGeometry(
@@ -143,142 +146,6 @@ fun screenPreviewLayout(
     return ScreenPreviewLayout(transform.scale, offset, viewport, placements, bands, gaps, overlapHalos)
 }
 
-private fun roleOf(element: ScreenPreviewPlacement): String = element.role.lowercase()
-
-private fun DrawScope.hatch(
-    rect: ScreenPreviewGeometry,
-    color: Color,
-) {
-    val step = 8f
-    clipRect(
-        left = rect.x,
-        top = rect.y,
-        right = rect.x + rect.width,
-        bottom = rect.y + rect.height,
-    ) {
-        var start = rect.x - rect.height
-        while (start < rect.x + rect.width) {
-            drawLine(
-                color = color,
-                start = Offset(start, rect.y),
-                end = Offset(start + rect.height, rect.y + rect.height),
-                strokeWidth = 1f,
-            )
-            start += step
-        }
-    }
-}
-
-private fun DrawScope.drawRole(
-    element: ScreenPreviewPlacement,
-    colors: ColorScheme,
-) {
-    val rect =
-        Rect(
-            element.canvas.x,
-            element.canvas.y,
-            element.canvas.x + element.canvas.width,
-            element.canvas.y + element.canvas.height,
-        )
-    if (rect.width <= 0f || rect.height <= 0f) return
-    val role = roleOf(element)
-    val outline = colors.outline
-    val fill = colors.surface
-    val accent = colors.primary
-    when {
-        role in roleHatching -> {
-            drawRect(fill, rect.topLeft, rect.size)
-            hatch(element.canvas, outline)
-            drawRect(outline, rect.topLeft, rect.size, style = Stroke(1f))
-        }
-        role == "fab" -> {
-            drawCircle(fill, min(rect.width, rect.height) / 2f, rect.center)
-            drawCircle(outline, min(rect.width, rect.height) / 2f, rect.center, style = Stroke(1.5f))
-        }
-        role == "btn" -> {
-            drawRoundRect(fill, rect.topLeft, rect.size, CornerRadius(6f, 6f))
-            drawRoundRect(outline, rect.topLeft, rect.size, CornerRadius(6f, 6f), style = Stroke(1.5f))
-        }
-        role == "edit" -> {
-            drawRoundRect(fill, rect.topLeft, rect.size, CornerRadius(3f, 3f))
-            drawRoundRect(outline, rect.topLeft, rect.size, CornerRadius(3f, 3f), style = Stroke(1.5f))
-            drawLine(accent, Offset(rect.left + 4f, rect.bottom - 4f), Offset(rect.right - 4f, rect.bottom - 4f))
-        }
-        role == "txt" -> {
-            val lineHeight = max(2f, rect.height / 5f)
-            drawRoundRect(
-                accent,
-                Offset(rect.left, rect.top + lineHeight),
-                Size(rect.width, lineHeight),
-                CornerRadius(1f, 1f),
-            )
-            if (rect.height > 8f) {
-                drawRoundRect(
-                    outline,
-                    Offset(rect.left, rect.top + lineHeight * 3f),
-                    Size(rect.width * .7f, lineHeight),
-                    CornerRadius(1f, 1f),
-                )
-            }
-        }
-        role == "chk" -> {
-            drawRect(fill, rect.topLeft, rect.size)
-            drawRect(outline, rect.topLeft, rect.size, style = Stroke(1.5f))
-            val path =
-                Path().apply {
-                    moveTo(rect.left + rect.width * .2f, rect.center.y)
-                    lineTo(rect.left + rect.width * .43f, rect.bottom - rect.height * .2f)
-                    lineTo(rect.right - rect.width * .15f, rect.top + rect.height * .2f)
-                }
-            drawPath(path, accent, style = Stroke(1.5f, cap = StrokeCap.Round))
-        }
-        role == "sw" -> {
-            drawRoundRect(outline, rect.topLeft, rect.size, CornerRadius(rect.height / 2f, rect.height / 2f))
-            drawCircle(fill, max(1f, rect.height / 2f - 2f), Offset(rect.right - rect.height / 2f, rect.center.y))
-        }
-        role == "rad" -> {
-            drawCircle(fill, min(rect.width, rect.height) / 2f, rect.center)
-            drawCircle(outline, min(rect.width, rect.height) / 2f, rect.center, style = Stroke(1.5f))
-            drawCircle(accent, min(rect.width, rect.height) / 4f, rect.center)
-        }
-        role == "rng" -> {
-            drawLine(outline, Offset(rect.left, rect.center.y), Offset(rect.right, rect.center.y), strokeWidth = 2f)
-            drawCircle(accent, max(2f, rect.height / 3f), rect.center)
-        }
-        else -> drawRoundRect(outline, rect.topLeft, rect.size, CornerRadius(2f, 2f), style = Stroke(1f))
-    }
-}
-
-private fun DrawScope.drawGap(
-    gap: ScreenPreviewGeometry,
-    colors: ColorScheme,
-) {
-    if (!gap.isDrawable()) return
-    val center = Offset(gap.x + gap.width / 2f, gap.y + gap.height / 2f)
-    val radius = min(8f, min(gap.width, gap.height) / 2f)
-    drawCircle(colors.surface, radius, center)
-    drawCircle(colors.outline, radius, center, style = Stroke(1f))
-    // The marker is a deliberately content-free '?' for an uncertain geometry gap.
-    val mark = colors.outline
-    drawArc(
-        mark,
-        -60f,
-        220f,
-        false,
-        center - Offset(radius / 2f, radius / 2f),
-        Size(radius, radius),
-        style = Stroke(1f, cap = StrokeCap.Round),
-    )
-    drawLine(
-        mark,
-        Offset(center.x + radius / 4f, center.y + radius / 4f),
-        Offset(center.x + radius / 4f, center.y + radius / 2f),
-        1f,
-        cap = StrokeCap.Round,
-    )
-    drawCircle(mark, .7f, Offset(center.x + radius / 4f, center.y + radius * .7f))
-}
-
 /** Compose renderer. It draws only structural geometry; captured text is never rendered or stored. */
 @Composable
 fun ScreenPreviewCanvas(
@@ -286,43 +153,7 @@ fun ScreenPreviewCanvas(
     modifier: Modifier = Modifier,
     background: Color = MaterialTheme.colorScheme.background,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val document = parseScreenPreview(snapshot)
-    Canvas(
-        modifier =
-            modifier.semantics {
-                contentDescription = screenPreviewBoundaryDescriptions(document).joinToString(". ")
-            },
-    ) {
-        drawRect(background)
-        val layout = screenPreviewLayout(document, size.width, size.height)
-        if (layout.scale <= 0f) return@Canvas
-        layout.overlapHalos.forEach { halo ->
-            drawRect(
-                colors.tertiary.copy(alpha = 0.8f),
-                Offset(halo.x - 2f, halo.y - 2f),
-                androidx.compose.ui.geometry
-                    .Size(halo.width + 4f, halo.height + 4f),
-                style = Stroke(2f),
-            )
-        }
-        layout.bands.forEach { band ->
-            val color =
-                if (band.role == "ime") {
-                    colors.surfaceVariant
-                } else {
-                    colors.outlineVariant
-                }
-            drawRect(
-                color,
-                Offset(band.canvas.x, band.canvas.y),
-                androidx.compose.ui.geometry
-                    .Size(band.canvas.width, band.canvas.height),
-            )
-        }
-        layout.elements.filter { it.role !in bandRoles }.forEach { drawRole(it, colors) }
-        layout.gaps.forEach { drawGap(it, colors) }
-    }
+    ScreenPreviewCanvasContent(parseScreenPreview(snapshot), modifier, background)
 }
 
 /** Convenience overload for callers that have already decoded the envelope. */
@@ -332,40 +163,89 @@ fun ScreenPreviewCanvas(
     modifier: Modifier = Modifier,
     background: Color = MaterialTheme.colorScheme.background,
 ) {
+    ScreenPreviewCanvasContent(document, modifier, background)
+}
+
+@Composable
+private fun ScreenPreviewCanvasContent(
+    document: ScreenPreviewDocument,
+    modifier: Modifier,
+    background: Color,
+) {
     val colors = MaterialTheme.colorScheme
-    Canvas(
-        modifier =
-            modifier.semantics {
-                contentDescription = screenPreviewBoundaryDescriptions(document).joinToString(". ")
-            },
-    ) {
-        drawRect(background)
-        val layout = screenPreviewLayout(document, size.width, size.height)
-        if (layout.scale <= 0f) return@Canvas
-        layout.overlapHalos.forEach { halo ->
-            drawRect(
-                colors.tertiary.copy(alpha = 0.8f),
-                Offset(halo.x - 2f, halo.y - 2f),
-                androidx.compose.ui.geometry
-                    .Size(halo.width + 4f, halo.height + 4f),
-                style = Stroke(2f),
-            )
-        }
-        layout.bands.forEach { band ->
-            val color =
-                if (band.role == "ime") {
-                    colors.surfaceVariant
-                } else {
-                    colors.outlineVariant
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier = modifier) {
+        val canvasWidth = with(density) { maxWidth.toPx() }
+        val canvasHeight = with(density) { maxHeight.toPx() }
+        val layout = screenPreviewLayout(document, canvasWidth, canvasHeight)
+        Box {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawPreview(layout, colors, background)
+            }
+            val descriptions = screenPreviewBoundaryDescriptions(document)
+            layout.elements.forEachIndexed { index, placement ->
+                if (placement.role !in bandRoles) {
+                    ScreenPreviewSemanticsNode(
+                        geometry = placement.canvas,
+                        description = descriptions[index],
+                        traversalOrder = index.toFloat(),
+                        density = density,
+                    )
                 }
-            drawRect(
-                color,
-                Offset(band.canvas.x, band.canvas.y),
-                androidx.compose.ui.geometry
-                    .Size(band.canvas.width, band.canvas.height),
-            )
+            }
+            layout.gaps.forEachIndexed { index, gap ->
+                ScreenPreviewSemanticsNode(
+                    geometry = gap,
+                    description = descriptions[document.elements.size + index],
+                    traversalOrder = (document.elements.size + index).toFloat(),
+                    density = density,
+                )
+            }
         }
-        layout.elements.filter { it.role !in bandRoles }.forEach { drawRole(it, colors) }
-        layout.gaps.forEach { drawGap(it, colors) }
     }
+}
+
+@Composable
+private fun ScreenPreviewSemanticsNode(
+    geometry: ScreenPreviewGeometry,
+    description: String,
+    traversalOrder: Float,
+    density: androidx.compose.ui.unit.Density,
+) {
+    if (!geometry.isDrawable()) return
+    with(density) {
+        Box(
+            modifier =
+                Modifier
+                    .offset { IntOffset(geometry.x.roundToInt(), geometry.y.roundToInt()) }
+                    .size(geometry.width.toDp(), geometry.height.toDp())
+                    .semantics {
+                        contentDescription = description
+                        traversalIndex = traversalOrder
+                    },
+        )
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPreview(
+    layout: ScreenPreviewLayout,
+    colors: ColorScheme,
+    background: Color,
+) {
+    drawRect(background)
+    if (layout.scale <= 0f) return
+    layout.overlapHalos.forEach { halo ->
+        drawRect(
+            colors.tertiary.copy(alpha = 0.8f),
+            Offset(halo.x - 2f, halo.y - 2f),
+            Size(halo.width + 4f, halo.height + 4f),
+            style = Stroke(2f),
+        )
+    }
+    layout.bands.forEach { band ->
+        val color = if (band.role == "ime") colors.surfaceVariant else colors.outlineVariant
+        drawRect(color, Offset(band.canvas.x, band.canvas.y), Size(band.canvas.width, band.canvas.height))
+    }
+    layout.elements.filter { it.role !in bandRoles }.forEach { drawRole(it, colors) }
+    layout.gaps.forEach { drawGap(it, colors) }
 }

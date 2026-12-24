@@ -239,9 +239,26 @@ jobs:
         working-directory: portal
         run: node --test test/a11y/axe.test.mjs
 
+      # The overlay's own gate: axe-core on the real diary page with the real dialog shell,
+      # the real overlay script and the real fragment route, closed and open (schematic and
+      # bounds) at desktop and phone widths, plus the dialog semantics, heading outline and
+      # focus-trap/focus-return assertions. Layer 2 audits static renders with an empty
+      # /assets script, so it cannot see the behaviour this file exercises.
+      - name: Snapshot modal axe (closed, open, bounds, phone)
+        working-directory: portal
+        run: node --test test/a11y/snapshot-modal.test.mjs
+
       - name: Pa11y (layer 3)
         working-directory: portal
         run: node --test test/a11y/pa11y.test.mjs
+
+      # The snapshot route and page through the real route, in both locales and both
+      # preview modes. This is the one accessibility test that renders from the route
+      # rather than from pages.mjs, so it gets its own step and names the route in its
+      # output; a failure here is a route-level regression, not a page-list one.
+      - name: Snapshot route (axe + Pa11y)
+        working-directory: portal
+        run: node --test test/a11y/screen-snapshot-a11y.test.mjs
 
       # The zero-JS parity gate: every page rendered twice in the same browser, once with
       # scripts disabled and once enabled, and compared. It fails when the no-script page

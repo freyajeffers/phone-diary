@@ -13,22 +13,17 @@ package com.jeffers.phonediary.screens
 // `BackupNoticeLine`: reading and writing a file takes long enough to need saying, and a
 // failure has to be heard rather than found.
 //
-// The preview viewer is the same data from the other side: the screens the family stored, as a
-// content-free schematic or their verbatim text, in a secure dialog. It lives with this card
-// because it is opened from it, and it is the reason this file is longer than a card.
+// The preview viewer is the same data from the other side: a content-free structural schematic
+// stored locally for this child to inspect in a secure dialog.
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,10 +49,8 @@ import com.jeffers.phonediary.data.DiaryExport
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.PhoneDiaryApi
-import com.jeffers.phonediary.data.ScreenSnapshot
-import com.jeffers.phonediary.data.myScreenSnapshot
-import com.jeffers.phonediary.data.myScreenSnapshots
-import com.jeffers.phonediary.ui.LocaleTime
+import com.jeffers.phonediary.data.ScreenSchematicRecord
+import com.jeffers.phonediary.data.ScreenSchematicStore
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PrimaryAction
@@ -82,47 +75,17 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
     val previewsOpenState = rememberDialogOpenState()
     val previewsOpen = previewsOpenState.isOpen
     var previewsLoading by remember { mutableStateOf(false) }
-    var previewsError by remember { mutableStateOf(false) }
-    var previews by remember { mutableStateOf<List<ScreenSnapshot>>(emptyList()) }
-    var previewsLoaded by remember { mutableStateOf(false) }
-    // Loading is a property of the dialog being open, not of the tap that opened it: after a
-    // rotation the flag is restored while this data is not, so the click alone would leave a
-    // restored dialog showing "no previews" without ever asking. `previewsLoaded` keeps an
-    // empty successful answer from re-fetching on every recomposition.
-    LaunchedEffect(previewsOpen, previewsLoaded) {
-        if (!previewsOpen || previewsLoaded) return@LaunchedEffect
+    var previews by remember { mutableStateOf<ScreenSchematicRecord?>(null) }
+    LaunchedEffect(previewsOpen) {
+        if (!previewsOpen) return@LaunchedEffect
         previewsLoading = true
-        previewsError = false
-        val result =
+        previews =
             withContext(Dispatchers.IO) {
-                runCatching {
-                    PhoneDiaryApi(
-                        BuildConfig.SUPABASE_URL,
-                        BuildConfig.SUPABASE_ANON_KEY,
-                    ).also {
-                        it.restoreSession(enrollment.toSession())
-                        it.persistSessionTo(DeviceStore(context))
-                    }.myScreenSnapshots(limit = 30)
-                }
+                runCatching { ScreenSchematicStore(context).latest() }.getOrNull()
             }
-        result.fold(
-            onSuccess = { rows ->
-                previews = rows.filterNot { it.isExpired() }
-                previewsError = false
-            },
-            onFailure = {
-                previews = emptyList()
-                previewsError = true
-            },
-        )
-        previewsLoaded = true
         previewsLoading = false
     }
-    var selectedPreview by remember { mutableStateOf<ScreenSnapshot?>(null) }
-    var selectedLoading by remember { mutableStateOf(false) }
-    var selectedError by remember { mutableStateOf(false) }
-    var selectedExpired by remember { mutableStateOf(false) }
-    var rawPreview by remember { mutableStateOf(false) }
+    var selectedPreview by remember { mutableStateOf<ScreenSchematicRecord?>(null) }
     val saveCopy =
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("text/csv"),
@@ -226,9 +189,6 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
         PrimaryAction(
             label = stringResource(R.string.screen_previews_action),
             onClick = {
-                // Opening (or re-opening) always fetches again: the effect above does the
-                // work, keyed on the dialog being open.
-                previewsLoaded = false
                 previewsOpenState.show()
                 selectedPreview = null
             },
@@ -247,248 +207,63 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
         BackupNoticeLine(notice = exportNotice)
     }
     if (previewsOpen) {
-        if (selectedPreview != null) {
-            Dialog(
-                onDismissRequest = {
+        AlertDialog(
+            onDismissRequest = { previewsOpenState.dismiss() },
+            properties = secureDialogProperties(),
+            title = { Text(stringResource(R.string.screen_previews_title)) },
+            text = {
+                SecureDialogWindow()
+                when {
+                    previewsLoading -> Text(stringResource(R.string.screen_preview_loading))
+                    previews == null -> Text(stringResource(R.string.screen_previews_empty))
+                    else ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.screen_previews_heading))
+                            PdSecondaryButton(
+                                label = "${previews!!.label} · ${previews!!.packageName}",
+                                onClick = { selectedPreview = previews },
+                            )
+                        }
+                }
+            },
+            confirmButton = {
+                TextAction(label = stringResource(android.R.string.ok)) {
+                    previewsOpenState.dismiss()
                     selectedPreview = null
-                    selectedError = false
-                    selectedExpired = false
-                },
-                properties = secureDialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    SecureDialogWindow()
-                    ScreenPreviewFullScreenBody(
-                        selected = selectedPreview,
-                        raw = rawPreview,
-                        onRawChange = { rawPreview = it },
-                        onBack = {
-                            selectedPreview = null
-                            selectedError = false
-                            selectedExpired = false
-                            rawPreview = false
-                        },
-                    )
                 }
-            }
-        } else {
-            AlertDialog(
-                onDismissRequest = { previewsOpenState.dismiss() },
-                properties = secureDialogProperties(),
-                title = { Text(stringResource(R.string.screen_previews_title)) },
-                text = {
-                    SecureDialogWindow()
-                    ScreenPreviewDialogBody(
-                        loading = previewsLoading || selectedLoading,
-                        listError = previewsError,
-                        detailError = selectedError,
-                        detailExpired = selectedExpired,
-                        previews = previews,
-                        selected = null,
-                        onSelect = { eventId ->
-                            selectedLoading = true
-                            selectedError = false
-                            selectedExpired = false
-                            scope.launch {
-                                val result =
-                                    withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            PhoneDiaryApi(
-                                                BuildConfig.SUPABASE_URL,
-                                                BuildConfig.SUPABASE_ANON_KEY,
-                                            ).also {
-                                                it.restoreSession(enrollment.toSession())
-                                                it.persistSessionTo(DeviceStore(context))
-                                            }.myScreenSnapshot(eventId)
-                                        }
-                                    }
-                                result.fold(
-                                    onSuccess = { snapshot ->
-                                        val expired = snapshot?.isExpired() == true
-                                        selectedPreview = snapshot?.takeUnless { expired }
-                                        selectedExpired = expired
-                                        selectedError = snapshot == null
-                                    },
-                                    onFailure = { selectedError = true },
-                                )
-                                selectedLoading = false
-                            }
-                        },
-                        onBack = {
-                            selectedPreview = null
-                            selectedError = false
-                            selectedExpired = false
-                            rawPreview = false
-                        },
-                    )
-                },
-                confirmButton = {
-                    TextAction(label = stringResource(android.R.string.ok)) {
-                        previewsOpenState.dismiss()
-                        selectedPreview = null
-                    }
-                },
-            )
-        }
+            },
+        )
     }
-}
-
-@Composable
-private fun ScreenPreviewFullScreenBody(
-    selected: ScreenSnapshot?,
-    raw: Boolean,
-    onRawChange: (Boolean) -> Unit,
-    onBack: () -> Unit,
-) {
-    if (selected == null) return
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TextAction(label = stringResource(R.string.screen_previews_heading), onClick = onBack)
-        // The same two views the parent's portal offers. The toggle only changes how the
-        // already-fetched payload is drawn; neither branch writes it anywhere.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PdSecondaryButton(
-                label = stringResource(R.string.screen_preview_schematic),
-                onClick = { onRawChange(false) },
-            )
-            PdSecondaryButton(
-                label = stringResource(R.string.screen_preview_raw_data),
-                onClick = { onRawChange(true) },
-            )
-        }
-        Box(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentAlignment = Alignment.Center,
+    selectedPreview?.let { selected ->
+        Dialog(
+            onDismissRequest = { selectedPreview = null },
+            properties = secureDialogProperties(usePlatformDefaultWidth = false),
         ) {
-            if (raw) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                SecureDialogWindow()
                 Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = selected.snapshot.verbatimJson(),
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodySmall,
+                    TextAction(
+                        label = stringResource(R.string.screen_previews_heading),
+                        onClick = { selectedPreview = null },
                     )
-                    Text(
-                        text = stringResource(R.string.screen_preview_screen_text_label),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(
-                        text =
-                            selected.screenText.ifBlank {
-                                stringResource(R.string.screen_preview_no_text)
-                            },
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    if (selected.truncated) {
-                        Text(stringResource(R.string.screen_preview_text_truncated))
-                    }
-                }
-            } else {
-                ScreenPreviewCanvas(
-                    snapshot = selected.schematic,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        if (!raw) Text(stringResource(R.string.screen_preview_canvas_description))
-        selected.expiresAtMillis?.let { expires ->
-            Text(
-                stringResource(
-                    R.string.screen_preview_expires_label,
-                    LocaleTime.short(expires),
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ScreenPreviewDialogBody(
-    loading: Boolean,
-    listError: Boolean,
-    detailError: Boolean,
-    detailExpired: Boolean,
-    previews: List<ScreenSnapshot>,
-    selected: ScreenSnapshot?,
-    onSelect: (String) -> Unit,
-    onBack: () -> Unit,
-) {
-    if (loading) {
-        Text(stringResource(R.string.screen_preview_loading))
-        return
-    }
-    if (selected == null) {
-        when {
-            detailExpired -> Text(stringResource(R.string.screen_preview_expired))
-            detailError -> Text(stringResource(R.string.screen_preview_error))
-            listError -> Text(stringResource(R.string.screen_previews_error))
-            previews.isEmpty() -> Text(stringResource(R.string.screen_previews_empty))
-            else ->
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(stringResource(R.string.screen_previews_heading))
-                    previews.forEach { preview ->
-                        val app =
-                            preview.appLabel?.takeIf { it.isNotBlank() }
-                                ?: preview.appPackage?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.screen_preview_unknown_app)
-                        val timestamp = preview.observedAtMillis?.let { LocaleTime.short(it) } ?: "—"
-                        PdSecondaryButton(
-                            label = "$app · $timestamp",
-                            onClick = { onSelect(preview.eventId) },
+                    Box(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ScreenPreviewCanvas(
+                            snapshot = selected.schematic,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
+                    Text(stringResource(R.string.screen_preview_canvas_description))
                 }
-        }
-        return
-    }
-    if (detailError || selected.isExpired()) {
-        Text(
-            stringResource(
-                if (selected.isExpired()) {
-                    R.string.screen_preview_expired
-                } else {
-                    R.string.screen_preview_unavailable
-                },
-            ),
-        )
-        return
-    }
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TextAction(label = stringResource(R.string.screen_previews_heading), onClick = onBack)
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = 320.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            ScreenPreviewCanvas(
-                snapshot = selected.schematic,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Text(stringResource(R.string.screen_preview_canvas_description))
-        selected.expiresAtMillis?.let { expires ->
-            Text(
-                stringResource(
-                    R.string.screen_preview_expires_label,
-                    LocaleTime.short(expires),
-                ),
-            )
+            }
         }
     }
 }

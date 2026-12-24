@@ -4,12 +4,13 @@
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
-  "description": "Self-hosted parent portal for Phone Diary (docs/04-parent-portal.md \u00a713.10)",
+  "description": "Self-hosted parent portal for Phone Diary (docs/04-parent-portal.md §13.10)",
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "test": "node --test test/*.test.mjs",
-    "test:a11y": "node --test test/a11y/axe.test.mjs test/a11y/pa11y.test.mjs",
+    "test:a11y": "node --test test/a11y/axe.test.mjs test/a11y/pa11y.test.mjs test/a11y/screen-snapshot-a11y.test.mjs",
+    "test:a11y-modal": "node --test test/a11y/snapshot-modal.test.mjs",
     "test:nojs": "node --test test/nojs/zero-js-parity.test.mjs",
     "test:visual": "playwright test",
     "test:verify": "playwright test --config playwright.verify.config.mjs"
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@playwright/test": "1.66.1",
     "axe-core": "4.14.1",
+    "happy-dom": "^21.0.4",
     "pa11y": "10.0.0",
     "puppeteer-core": "26.3.0"
   }
