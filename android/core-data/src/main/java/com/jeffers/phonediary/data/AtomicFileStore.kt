@@ -11,6 +11,7 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -30,8 +31,12 @@ import kotlin.concurrent.withLock
  * rotated token or a newer enrollment. The OS releases the file lock when the
  * process dies, so a crash cannot leave the store permanently locked.
  */
+@Suppress("TooManyFunctions")
 object AtomicFileStore {
     private val locks = ConcurrentHashMap<String, ReentrantLock>()
+
+    /** The mode the staged temporary is created with: the owner, and nobody else. */
+    private const val OWNER_ONLY = "rw-------"
 
     fun <T> withLock(
         file: File,
@@ -113,7 +118,15 @@ object AtomicFileStore {
         }
     }
 
-    /** Writes [content] to a flushed sibling temporary file and hands it back. */
+    /**
+     * Writes [content] to a flushed sibling temporary file and hands it back.
+     *
+     * The temporary is created owner-only *before* any content is written (R9-AN-04): a
+     * default-umask file is readable by the group and others for the moment it exists, and
+     * `deleteOnExit` would leave the diary's next value in a world-readable name if the
+     * process died between the write and the rename. `createNewFile` under a `0600`
+     * FileAttribute is the one call that sets the mode atomically with creation.
+     */
     private fun stageLocked(
         file: File,
         content: String,
@@ -123,7 +136,7 @@ object AtomicFileStore {
             throw IOException("could not create parent directory: $parent")
         }
 
-        val temporary = File.createTempFile(".${file.name}.", ".tmp", parent)
+        val temporary = createOwnerOnly(parent, file.name)
         try {
             FileOutputStream(temporary).use { output ->
                 output.write(content.toByteArray(Charsets.UTF_8))
@@ -134,6 +147,24 @@ object AtomicFileStore {
             throw error
         }
         return temporary
+    }
+
+    /** A fresh `.<name>.<random>.tmp` with mode 0600, created by the filesystem, not by a later chmod. */
+    private fun createOwnerOnly(
+        parent: File,
+        name: String,
+    ): File {
+        val permissions =
+            PosixFilePermissions.asFileAttribute(
+                PosixFilePermissions.fromString(OWNER_ONLY),
+            )
+        return Files
+            .createTempFile(
+                parent.toPath(),
+                ".$name.",
+                ".tmp",
+                permissions,
+            ).toFile()
     }
 
     private fun moveIntoPlace(
@@ -153,6 +184,16 @@ object AtomicFileStore {
             renameIntoPlace(temporary, target, error)
         } catch (_: UnsupportedOperationException) {
             renameIntoPlace(temporary, target, null)
+        } finally {
+            // The rename is durable only when the directory entry is (R9-AN-04): a power
+            // loss after the move but before the parent's own metadata reached the disk
+            // leaves the old document in place, which is the failure this ordering exists
+            // to prevent. A filesystem that cannot sync a directory still has the rename.
+            runCatching {
+                FileChannel.open(target.parentFile!!.toPath(), StandardOpenOption.READ).use {
+                    it.force(true)
+                }
+            }
         }
     }
 

@@ -73,10 +73,37 @@ private fun decode(value: String): ByteArray = Base64.getDecoder().decode(value)
 /** A slot name as the bytes the AEAD authenticates. */
 private fun label(aad: String): ByteArray = aad.toByteArray(Charsets.UTF_8)
 
+@Suppress("TooManyFunctions")
 object DeviceKeyVault {
     private const val TAG = "PD_VAULT"
     private const val KEY_ALIAS = "pd_device_key_wrap"
     private const val KEYSTORE = "AndroidKeyStore"
+
+    /**
+     * Whether this build may run on a key that is not in secure hardware.
+     *
+     * False by default, and the application sets it from `BuildConfig.DEBUG` at process
+     * start (`DiaryEnvironment` carries the same fact for the library modules that have no
+     * `BuildConfig`). The old behaviour was a catch-all fallback to the TEE: a phone whose
+     * StrongBox threw got a software-or-TEE key with one log line, so a silent downgrade
+     * was indistinguishable from a normal start (R9-CR-09). A release build now refuses,
+     * and a debug build still falls back so a developer's emulator can run at all.
+     */
+    @Volatile
+    var allowNonStrongBoxFallback: Boolean = false
+
+    /** What the Keystore reports about a key, as far as this vault cares. */
+    enum class SecurityLevel { STRONGBOX, TRUSTED_ENVIRONMENT, SOFTWARE }
+
+    /**
+     * A phone that cannot put the wrapping key in secure hardware is refused, not downgraded.
+     *
+     * Thrown from [wrappingKey] when StrongBox is unavailable and [allowNonStrongBoxFallback]
+     * is false (a release build), and when the Keystore answers with a software key at all.
+     */
+    class InsecureKeyStore(
+        val level: SecurityLevel,
+    ) : IllegalStateException("the device wrapping key is $level, refused by a release build")
 
     /**
      * One authenticated encryption, with the associated data that binds a ciphertext to its slot.
@@ -202,31 +229,100 @@ object DeviceKeyVault {
     /**
      * Gets or creates the wrapping key.
      *
-     * StrongBox is attempted first because it is a separate security chip;
-     * devices without it throw, and the key is created in the TEE instead. The
-     * attempt is retried once without StrongBox rather than silently downgrading
-     * on every launch.
-     *
-     * Any keystore failure means this device cannot use the StrongBox; falling
-     * back to the TEE is the only safe answer, so the catch is deliberately broad.
+     * StrongBox is attempted first because it is a separate security chip; devices without
+     * it throw. What happens next is the decision this method owns (R9-CR-09): a release
+     * build refuses rather than silently running on a weaker key, and only a debug build
+     * falls back to the TEE. A key that the Keystore itself reports as software-backed is
+     * refused in every build type, because that is not a fallback, it is a downgrade.
      */
     @Suppress("TooGenericExceptionCaught")
     private fun wrappingKey(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { entry ->
+            val level = securityLevel(entry)
+            if (!permitted(level, allowNonStrongBoxFallback)) throw InsecureKeyStore(level)
+            return entry.secretKey
+        }
 
         return try {
             generate(strongBox = true)
         } catch (e: StrongBoxUnavailableException) {
-            Log.i(TAG, "StrongBox unavailable; using the TEE", e)
-            generate(strongBox = false)
+            fallback(e, SecurityLevel.TRUSTED_ENVIRONMENT)
+        } catch (e: InsecureKeyStore) {
+            throw e
         } catch (e: Exception) {
-            // Any other keystore failure still falls back to the TEE: a device with an
-            // unusable StrongBox must not lose its backup key entirely.
-            Log.w(TAG, "StrongBox key generation failed; using the TEE", e)
-            generate(strongBox = false)
+            fallback(e, SecurityLevel.TRUSTED_ENVIRONMENT)
         }
     }
+
+    /**
+     * The one place a weaker key is allowed, and only when [allowNonStrongBoxFallback] says so.
+     *
+     * Kept separate from [wrappingKey] so the rule reads as one line: a release build gets
+     * the exception, a debug build gets a TEE key and a log line saying it is not production.
+     */
+    private fun fallback(
+        cause: Exception,
+        level: SecurityLevel,
+    ): SecretKey {
+        if (!allowNonStrongBoxFallback) {
+            Log.e(TAG, "StrongBox unavailable and this build does not allow a fallback", cause)
+            throw InsecureKeyStore(level)
+        }
+        Log.i(TAG, "StrongBox unavailable; using the TEE (debug build only)", cause)
+        return generate(strongBox = false)
+    }
+
+    /**
+     * What the Keystore says about [entry], read from its `KeyInfo`.
+     *
+     * `KeyInfo.securityLevel` is the platform's own answer (`SECURITY_LEVEL_STRONGBOX`,
+     * `..._TRUSTED_ENVIRONMENT`, `..._SOFTWARE`); anything unreadable is treated as the
+     * strongest claim the entry could make only if it really says so, so an unknown value
+     * is [SecurityLevel.SOFTWARE]. Getting this wrong in the other direction would let a
+     * software key pass as hardware.
+     */
+    private fun securityLevel(entry: KeyStore.SecretKeyEntry): SecurityLevel {
+        val key = entry.secretKey
+        // KeyInfo is not on SecretKey: the Keystore's SecretKeyFactory answers for it.
+        val info =
+            runCatching {
+                javax.crypto.SecretKeyFactory
+                    .getInstance(key.algorithm, KEYSTORE)
+                    .getKeySpec(key, android.security.keystore.KeyInfo::class.java) as android.security.keystore.KeyInfo
+            }.getOrNull() ?: return SecurityLevel.SOFTWARE
+        return securityLevelOf(info.securityLevel)
+    }
+
+    /**
+     * `KeyInfo.securityLevel` mapped to this vault's answer.
+     *
+     * An unknown value is [SecurityLevel.SOFTWARE]: only an explicit strong answer may
+     * count as one. Kept separate from [securityLevel] so the mapping is testable with the
+     * platform's constants and no Keystore.
+     */
+    fun securityLevelOf(keyInfoSecurityLevel: Int): SecurityLevel =
+        when (keyInfoSecurityLevel) {
+            KeyProperties.SECURITY_LEVEL_STRONGBOX -> SecurityLevel.STRONGBOX
+            KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> SecurityLevel.TRUSTED_ENVIRONMENT
+            else -> SecurityLevel.SOFTWARE
+        }
+
+    /**
+     * Whether a key at [level] may be used, given whether this build allows a fallback.
+     *
+     * The rule in one place (R9-CR-09): software is never acceptable; the TEE is acceptable
+     * only where the caller said a fallback is allowed (a debug build); StrongBox always is.
+     */
+    fun permitted(
+        level: SecurityLevel,
+        allowFallback: Boolean = allowNonStrongBoxFallback,
+    ): Boolean =
+        when (level) {
+            SecurityLevel.STRONGBOX -> true
+            SecurityLevel.TRUSTED_ENVIRONMENT -> allowFallback
+            SecurityLevel.SOFTWARE -> false
+        }
 
     private fun generate(strongBox: Boolean): SecretKey {
         val builder =

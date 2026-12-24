@@ -901,10 +901,14 @@ select extensions.is(
   '{}'::text[],
   'R12-PG-06: every SECURITY DEFINER function has an explicit search_path');
 
+-- The list is an allowlist of closed paths. `pg_temp` is no longer accepted: when it
+-- is named anywhere Postgres searches it first, and when it is omitted it is still
+-- searched first for unprefixed names, so pinning `pg_catalog, public` is the closed
+-- form (R9-PG-06). `public` alone is kept for the few functions that predate this.
 select extensions.is(
   (select coalesce(array_agg(n.nspname || '.' || p.proname order by 2)
                    filter (where not (replace(array_to_string(p.proconfig, '; '), '"', '')
-                                        ~ '(^|; )search_path=(public, pg_temp|pg_catalog, public, pg_temp|pg_catalog|pg_catalog, pg_temp)(;|$)')),
+                                        ~ '(^|; )search_path=(public|pg_catalog|pg_catalog, public)(;|$)')),
                    '{}'::text[])
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where p.prosecdef

@@ -146,6 +146,8 @@ export default {
     "That child or limit setting was refused: a name is required, the timezone must be a real one, and the offline grace runs from 0 to 900 seconds.",
   "error.child-failed": "That did not save, so nothing was changed. Try again.",
   "error.sync-request-expired": "That sync form expired. Reload the page and try again.",
+  "error.raw-mode-required": "Raw policy text requires the raw editor mode, so nothing was published.",
+  "error.not-managed": "This phone is not fully managed, so nothing was sent.",
   "error.sync-request-failed": "The sync request could not be queued. The phone was not changed; try again.",
   "error.day-override-unknown":
     "That is not a snow day or a sick day, so nothing was sent. Use one of the two buttons.",

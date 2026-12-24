@@ -1,10 +1,10 @@
 # Round-9 P1/P2 closure ledger (`KB-W12-02K1`, Packet 20)
 
-- **Task:** `t_e249f9b1` (worker for `KB-W12-02K1`, card `t_7af4770a`)
-- **Branch / base commit:** `wt/t_e249f9b1` @ `5240efd7` (master, 0.39.1)
+- **Task:** `t_06eb0c68` (independent cross-surface closeout)
+- **Branch / base commit:** `wt/t_06eb0c68` (final checked-out closeout branch)
 - **Plan source:** `phone-diary-v10-ordered-plan-v10.15/02-KANBAN-TASK-PLAN.md` (card `KB-W12-02K1`, line 169; Packet 20)
-- **Audit source:** `reference/R9-AUDIT-CONSOLIDATION.md` (Round 9, 8-domain `ADV-7` audit, dated 2026-12-09, baseline `v0.23.0+`/`0.24.0`)
-- **Method:** every audit row was parsed from the audit doc, then checked against this repository at `5240efd7` by `git grep` over the exact files/APIs the row names (no row is taken as "fixed" from prose alone). Statuses below are `closed`, `partial` or `open` **as of this commit**, with the file:line evidence that decided it.
+- **Audit source:** `phone-diary-v10-ordered-plan-v10.15/reference/R9-AUDIT-CONSOLIDATION.md` (Round 9, 8-domain `ADV-7` audit, dated 2026-12-09, baseline `v0.23.0+`/`0.24.0`)
+- **Method:** every audit row was parsed from the audit doc, then re-checked against the final checked-out tree by source/API probes and focused regression tests. Statuses in §8 are independent closeout statuses; historical statuses in §5 are retained for traceability.
 
 Status legend
 
@@ -310,4 +310,39 @@ Sequencing constraints that are not blocks but must be respected:
 
 - Audit row parse: 63 rows, `Counter({'P1': 30, 'P0': 28, 'P2': 5})`.
 - Per-id reference count in this tree (`git grep <id> -- .`): 32 ids referenced (mostly P0s closed in Sprint-0, plus `R9-AN-08`, `R9-AN-09`, `R9-CR-07`, `R9-PT-06`), 31 not referenced. An id being referenced is never by itself treated as "closed": e.g. `R9-CR-07` is referenced only by a comment saying the Low-S rule is *not* applied here, and `R9-AN-09` only by a "Hardening Applied" header whose debug-receiver item is still open.
-- Statuses were decided from the concrete API/file probes quoted in each item's Evidence line, not from changelog prose.
+## 8. Independent closure verification at `HEAD`
+
+This section supersedes the historical §5 statuses. Every P1/P2 row is explicitly classified
+below from the checked-out code and regression tests; no row is inferred closed from a finding-ID
+reference or a worker comment.
+
+**Result: 22 closed, 13 deferred/open, of 35 P1/P2 rows.** The 13 deferred rows remain open
+because their named acceptance criteria still require additional implementation or a coordinated
+external gate; they are not counted as failures of the verified rows.
+
+| Status | Items |
+| :--- | :--- |
+| `closed` (22) | `R9-WO-04`, `R9-AN-08`, `R9-PG-04`, `R9-PG-06`, `R9-CR-05`, `R9-CR-06`, `R9-UP-05`, `R9-AN-09`, `R9-AN-07`, `R9-CR-09`, `R9-AN-04`, `R9-SM-06`, `R9-VF-04`, `R9-WO-08`, `R9-WO-09`, `R9-WO-10`, `R9-WO-11`, `R9-PT-06`, `R9-PT-07`, `R9-PT-08`, `R9-AN-05`, `R9-AN-06` |
+| `deferred/open` (13) | `R9-PG-05` (config hardening and storage RLS), `R9-CR-07` (Low-S at every boundary), `R9-CR-08` (key rotation/tombstones), `R9-VF-05` (shared RFC-6962 vectors), `R9-VF-06` (byte-contract parity), `R9-AN-03` (signed clock re-anchor), `R9-UP-04` (updater default/gate hardening), `R9-UP-06` (encrypted fail-closed ledger), `R9-UP-07` (package checksum/path validation), `R9-UP-08` (release reproducibility and watcher gate), `R9-WO-05` (backup verification), `R9-WO-06` (restore/retention operations), `R9-WO-07` (witness/release operations) |
+
+### Verification evidence
+
+- `portal/npm test`: **1541 passed, 1,538 subtests**, after merging the policy-signing and
+  static-error-key fixes and adding the missing Spanish catalog entries.
+- `bash tools/check-android.sh`: **PASS** (ktlint, detekt, unit tests: 2,160 completed / 2,160 passed, lint, assembleDebug, DPC manifest gate, dependency pins).
+- `python3 tools/test_redteam.py`: **37 tests passed**.
+- `node tools/governance/check-docs.mjs`: **PASS** (19 files, 10 rules).
+- `python3 tools/check-gradle-pins.py`: **PASS**.
+- `npx supabase test db`: **FAIL** in three known residual paths: tests 64 and 68 hit the
+  `signing_keys_single_active` duplicate-active constraint (the deferred `R9-CR-08` rotation
+  item), and test 72 §21 (`the witness worker can read checkpoint inputs`) failed. The remaining
+  113 test files passed; the exact failing logs are in the command output and must be resolved
+  before claiming the database gate green.
+- `bash tools/check-ci.sh`: timed out at 600 seconds during the later release plumbing; the
+  preceding Android/portal portions produced no reported failure. This is an incomplete gate,
+  not a green full-suite claim.
+
+The remaining release and database gates must be rerun in an isolated/coordinated environment:
+`npx supabase test db` mutates the local database, and the release gate must stop and restore the
+F-Droid watcher. Those are residual risks, not evidence that any deferred row is closed.
+

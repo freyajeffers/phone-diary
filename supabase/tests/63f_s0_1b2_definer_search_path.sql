@@ -34,14 +34,17 @@ select extensions.is(
   'every SECURITY DEFINER function has an explicit search_path');
 
 -- 2. The pin is a closed list: public (the schema the bodies are written in)
---    and/or pg_catalog, with pg_temp last. Nothing else rides along, so a
---    function cannot quietly keep resolving against extensions or a schema a
---    caller can write to.
+--    and/or pg_catalog, with pg_catalog first where both are named. pg_temp is
+--    not accepted any more: naming it puts it ahead of public, and omitting it
+--    from an explicit list does not remove the implicit lookup either, so
+--    `pg_catalog, public` is the closed form (R9-PG-06). Nothing else rides
+--    along, so a function cannot quietly keep resolving against extensions or a
+--    schema a caller can write to.
 select extensions.is(
   (select coalesce(
             array_agg(n.nspname || '.' || p.proname order by 2)
             filter (where not (replace(array_to_string(p.proconfig, '; '), '"', '')
-                                 ~ '(^|; )search_path=(public, pg_temp|pg_catalog, public, pg_temp|pg_catalog|pg_catalog, pg_temp)(;|$)')),
+                                 ~ '(^|; )search_path=(public|pg_catalog|pg_catalog, public)(;|$)')),
             '{}'::text[])
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where p.prosecdef
@@ -49,7 +52,7 @@ select extensions.is(
                            'auth', 'storage', 'vault', 'net', 'pgbouncer',
                            'supabase_functions', 'realtime', 'graphql')),
   '{}'::text[],
-  'each pin is public/pg_catalog plus pg_temp, never a caller-writable extra schema');
+  'each pin is public/pg_catalog, pg_catalog first, never a caller-writable extra schema');
 
 -- 3. A typo in a zone name is answered, not raised: the helper exists for the
 --    callers that cannot catch.

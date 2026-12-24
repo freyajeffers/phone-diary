@@ -114,6 +114,8 @@ export const FORM_ERROR_CODES = Object.freeze([
   "child-invalid",
   "child-failed",
   "sync-request-expired",
+  "raw-mode-required",
+  "not-managed",
   "sync-request-failed",
   "day-override-unknown",
   "day-override-no-policy",

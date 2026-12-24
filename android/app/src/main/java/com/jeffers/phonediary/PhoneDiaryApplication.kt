@@ -28,6 +28,7 @@ import com.jeffers.phonediary.guard.Updates
 import com.jeffers.phonediary.network.PrivateDnsManager
 import com.jeffers.phonediary.pairing.ZeroTouchPairWorker
 import com.jeffers.phonediary.push.PushEndpointCleanup
+import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,10 @@ class PhoneDiaryApplication : Application() {
             // not, and refuses every request to an http:// backend (R10-NET-01).
             allowCleartext = BuildConfig.DEBUG,
         )
+        // A release build refuses a wrapping key that is not in secure hardware instead
+        // of silently downgrading to the TEE (R9-CR-09); a debug build keeps the fallback
+        // so an emulator without StrongBox can still run.
+        DeviceKeyVault.allowNonStrongBoxFallback = BuildConfig.DEBUG
         // Installed before anything can accept a policy: the pin is what makes a key id a
         // key, and a policy verified through the trust-on-first-use fallback because this
         // ran late would have taught the phone the wrong key for good (R12-A2-02).

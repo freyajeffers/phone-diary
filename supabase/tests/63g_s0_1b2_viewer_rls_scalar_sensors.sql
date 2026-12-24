@@ -212,8 +212,8 @@ select extensions.is(
   (select p.proconfig from pg_proc p
     where p.pronamespace = 'public'::regnamespace
       and p.proname = 'pd_context_snapshot_fields_valid'),
-  array['search_path=public, pg_temp']::text[],
-  'and pins its search_path like every other guard');
+  array['search_path=pg_catalog, public']::text[],
+  'and pins its search_path like every other guard (R9-PG-06: pg_catalog first, no pg_temp)');
 
 -- ---------------------------------------------------------------------------
 -- §4 an entry is exactly what its state says it is

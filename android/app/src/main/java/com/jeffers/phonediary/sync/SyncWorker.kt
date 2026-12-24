@@ -280,7 +280,9 @@ private suspend fun performSyncOnce(
     ensureBreakGlassSeed(context, api)
     uploadDeviceInfo(api, context)
 
-    val usage = UsageCollector(context).todayBuckets()
+    val usageToday = UsageCollector(context).collectToday()
+    val usage = usageToday.buckets
+    val usageTruncated = usageToday.truncatedPackageCount
     val events = EventStore(context)
     // The file inventory, once a day and only behind the file_system consent, its policy
     // requirement and the all-files grant. It queues FILE_INVENTORY rows, so it runs before
@@ -303,6 +305,7 @@ private suspend fun performSyncOnce(
                 // notification/accessibility collectors; usage is what exists now.
                 events = pending,
                 usage = usage,
+                usageTruncatedPackageCount = usageTruncated,
                 heartbeat =
                     Heartbeat(
                         appVersion = BuildConfig.VERSION_NAME,

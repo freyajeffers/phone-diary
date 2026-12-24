@@ -43,15 +43,26 @@ class UsageCollector(
     fun todayBuckets(
         now: Instant = Instant.now(),
         zone: ZoneId = ZoneId.systemDefault(),
-    ): List<UsageBucket> {
+    ): List<UsageBucket> = collectToday(now, zone).buckets
+
+    /**
+     * [todayBuckets] with the cap's cost: how many packages did not fit.
+     *
+     * The sync envelope sends the count so a capped day is not read as a complete one
+     * (R9-AN-07); the guard and the UI want only the buckets and call [todayBuckets].
+     */
+    fun collectToday(
+        now: Instant = Instant.now(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): CappedUsage {
         // An emergency stop halts usage collection before the usage service is queried (R9-SM-01).
-        if (!CollectionGateStore.isOpen(context)) return emptyList()
-        if (!hasAccess()) return emptyList()
+        if (!CollectionGateStore.isOpen(context)) return CappedUsage(emptyList(), 0)
+        if (!hasAccess()) return CappedUsage(emptyList(), 0)
 
         val bounds = UsageWindow.of(now, zone)
         val manager =
             context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-                ?: return emptyList()
+                ?: return CappedUsage(emptyList(), 0)
 
         // Transitions rather than pre-summed buckets: `queryUsageStats(INTERVAL_DAILY, …)`
         // rounds its answer outwards to an interval boundary of the platform's choosing,
@@ -59,7 +70,7 @@ class UsageCollector(
         // The events are the same source, unsummarised, and [UsageWindow] clamps them.
         val events =
             runCatching { foregroundEvents(manager, bounds) }.getOrNull()
-                ?: return emptyList()
+                ?: return CappedUsage(emptyList(), 0)
 
         return UsageWindow
             .foregroundMillis(events, bounds)
@@ -78,7 +89,7 @@ class UsageCollector(
                 )
             }.filter { it.foregroundSeconds > 0 }
             .sortedByDescending { it.foregroundSeconds }
-            .take(SyncLimits.MAX_USAGE_BUCKETS)
+            .let(::capToLimit)
     }
 
     /**
@@ -92,7 +103,11 @@ class UsageCollector(
         manager: UsageStatsManager,
         bounds: UsageWindow.Bounds,
     ): List<UsageWindow.Event> {
-        val replay = manager.queryEvents(bounds.startMillis, bounds.endMillis) ?: return emptyList()
+        val replay =
+            manager.queryEvents(
+                bounds.startMillis - UsageWindow.LOOKBACK_MILLIS,
+                bounds.endMillis,
+            ) ?: return emptyList()
         val event = UsageEvents.Event()
         val events = ArrayList<UsageWindow.Event>()
         while (replay.hasNextEvent()) {
@@ -113,4 +128,29 @@ class UsageCollector(
     fun todayIsoDate(zone: ZoneId = ZoneId.systemDefault()): String = LocalDate.now(zone).toString()
 
     fun nowIsoInstant(): String = Instant.now().toString()
+
+    /** The capped buckets, and how many packages the cap left out. */
+    data class CappedUsage(
+        val buckets: List<UsageBucket>,
+        val truncatedPackageCount: Int,
+    )
+
+    companion object {
+        /**
+         * Applies the envelope's bucket cap and reports what it cost (R9-AN-07).
+         *
+         * The cap is the server's (§16.4), so it cannot be raised here. What it may not do
+         * is drop buckets silently: a family with more apps in use than the cap would read
+         * a day that looks complete. The count is what the sync envelope carries, and
+         * `[0]` is always the busiest app because the caller sorted by foreground time.
+         */
+        fun capToLimit(
+            buckets: List<UsageBucket>,
+            limit: Int = SyncLimits.MAX_USAGE_BUCKETS,
+        ): CappedUsage =
+            CappedUsage(
+                buckets = buckets.take(limit),
+                truncatedPackageCount = (buckets.size - limit).coerceAtLeast(0),
+            )
+    }
 }

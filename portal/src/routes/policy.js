@@ -24,7 +24,7 @@ import { resolvePolicyMerge, threeWayPolicyMerge } from "../lib/policy-merge.js"
 import { blockingFindings, lintPolicyChange } from "../lib/policy-linter.js";
 import { applyTrustPreset } from "../lib/trust-presets.js";
 import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
-import { requestPolicySignature } from "../lib/policy-signing.js";
+import { digestMatches, requestPolicySignature } from "../lib/policy-signing.js";
 import { coSignRequired, cosignConsequence, operationSas, readCarriedBody, readCosignature } from "../lib/custody.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
@@ -218,10 +218,14 @@ export async function postPolicy(c) {
   // never opened, and a CSRF bounce to /policy drops an advanced edit on the floor.
   // The raw box only exists on the advanced page, so a raw publish is an advanced edit.
   const section = String(formValue(c, "section") ?? "").trim();
-  const advanced = section === "advanced" || rawBody.length > 0;
+  const rawMode = String(formValue(c, "mode") ?? "").trim() === "raw";
+  const advanced = section === "advanced" || rawMode;
   const pagePath = advanced
     ? `/f/${family.id}/devices/${deviceId}/policy/advanced`
     : `/f/${family.id}/devices/${deviceId}/policy`;
+  if (rawBody.length > 0 && !rawMode) {
+    return c.redirect(`${pagePath}?error=raw-mode-required`, 303);
+  }
 
   const render = async (opts) => {
     const [device, policy, revision, installedApps, usedPackages, ack] = await Promise.all([
@@ -685,10 +689,16 @@ export async function postPolicy(c) {
    * One function for every signing call in this handler, so the co-signature cannot be
    * attached on the retry and forgotten on the first attempt.
    *
+   * The answer is checked, not just used (R9-PT-08): the signature names a `key_id`,
+   * a `sha256` and the `canonical` bytes it covers. When this portal can compute the
+   * canonical form itself, the three have to agree with each other and with that form;
+   * otherwise the signature is over something other than the policy being published and
+   * is reported as a refusal rather than written.
+   *
    * @param {any} body
    */
-  const signBody = async (body) =>
-    requestPolicySignature({
+  const signBody = async (body) => {
+    const result = await requestPolicySignature({
       url: `${config.functionsUrl}/sign-policy`,
       headers: {
         apikey: config.anonKey,
@@ -696,6 +706,18 @@ export async function postPolicy(c) {
       },
       request: { device_id: deviceId, body, ...(cosignature ? { parent_cosignature: cosignature } : {}) },
     });
+    if (!result.ok || !result.fields) return { ok: false, reason: result.reason ?? "rejected" };
+    // The canonical form of the body being published, from the same RPC the
+    // co-sign page shows. A failed read is not a reason to refuse: the fields
+    // are still checked for internal agreement below, and the database
+    // re-verifies the digest at publish time anyway.
+    const prepared = await client.rpc("rpc_policy_canonical_v1", { p_device: deviceId, p_body: body });
+    const submitted = prepared?.error ? "" : String(prepared?.data?.canonical ?? "");
+    if (!digestMatches(result.fields, submitted)) {
+      return { ok: false, reason: "rejected" };
+    }
+    return result;
+  };
   // A parent who pressed "Approve" on a waiting app is publishing an approval, not a
   // limit: the package joins device_owner.quarantine.approved, and the phone releases the
   // app when this revision is applied. The value comes from the button, so it is checked
@@ -736,23 +758,14 @@ export async function postPolicy(c) {
     });
   }
 
-  // The first signature, made *with* the other parent's when the household is in split
-  // custody: `sign-policy` verifies the co-signature and refuses to sign without it, so a
-  // publish that omitted it here would come back as a refusal the parent could not act on.
-  const signResult = await signBody(parsed);
-  if (!signResult.ok) {
-    // One sentence per reason, from policy-errors.js: the same failure described two ways
-    // in two places is how "nothing was published" starts reading like "try again and it
-    // might have worked". The page it returns to is the form she submitted, re-rendered
-    // with the body she posted: a link back to the same URL would reload the stored
-    // revision and lose every value she had typed.
-    return render({ error: policySignFailureMessage(signResult.reason), draftBody: parsed, draft: form });
-  }
-  const { signed } = signResult;
-
-  // 2. An unchanged body is not a new revision. Without this an impatient second click
-  //    publishes revision N+1 with identical content, and the phone re-applies limits it
-  //    already has — which reads to a parent as "it did something" when nothing changed.
+  // A body that changed while this form was open is not signed first.
+  //
+  // `rpc_publish_policy_v2` refuses a stale `expected_revision` anyway, but only after
+  // the server has signed: the parent would then get a signature over a revision that
+  // can never be published, and the useful page (the merge, or the unchanged
+  // confirmation) would be replaced by a conflict error. Reading the latest revision
+  // here means every signing call below is made against the revision that is still
+  // current (R9-PT-08).
   const latest = await latestRevision(client, deviceId);
   if (latest?.body && stableStringify(latest.body) === stableStringify(parsed)) {
     if (captureAction) {
@@ -762,6 +775,22 @@ export async function postPolicy(c) {
     }
     return c.redirect(`${pagePath}?ok=unchanged`, 303);
   }
+
+  // The first signature, made *with* the other parent's when the household is in split
+  // custody: `sign-policy` verifies the co-signature and refuses to sign without it, so a
+  // publish that omitted it here would come back as a refusal the parent could not act on.
+  const signResult = await signBody(parsed);
+  if (!signResult.ok || !("signed" in signResult) || !signResult.signed) {
+    // One sentence per reason, from policy-errors.js: the same failure described two ways
+    // in two places is how "nothing was published" starts reading like "try again and it
+    // might have worked". The page it returns to is the form she submitted, re-rendered
+    // with the body she posted: a link back to the same URL would reload the stored
+    // revision and lose every value she had typed.
+    return render({ error: policySignFailureMessage(signResult.reason), draftBody: parsed, draft: form });
+  }
+  const { signed } = signResult;
+
+  // 2. The unchanged check has already run above, before the first signature.
 
   // 3. Split custody: the other parent's key has to sign the same body (W12-02B).
   //

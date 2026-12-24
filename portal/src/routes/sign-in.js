@@ -114,8 +114,9 @@ export async function postMagicLink(c) {
 
   // Remember the verdict so the page itself stops offering the form: a parent should not
   // have to discover the mailer is broken by trying twice.
-  if (failure?.status === 429) recordMailFailure();
-  else if (!result.error) recordMailSuccess();
+  const scope = `${email.toLowerCase()}|${String(c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for") ?? "unknown").split(",")[0].trim()}`;
+  if (failure?.status === 429) recordMailFailure(Date.now(), scope);
+  else if (!result.error) recordMailSuccess(scope);
 
   return html(
     c,

@@ -13,25 +13,35 @@
 /** Six hours: long enough to stop a parent retrying all evening, short enough to recover. */
 export const BROKEN_FOR_MS = 6 * 60 * 60 * 1000;
 
-let lastFailureAt = 0;
+/** @type {Map<string, number>} */
+const failures = new Map();
 
-/** @param {number} [now] */
-export function recordMailFailure(now = Date.now()) {
-  lastFailureAt = now;
+function keyFor(scope) {
+  return String(scope ?? "global").trim().toLowerCase() || "global";
 }
 
-/** A success means the mailer works again, whatever happened before. */
-export function recordMailSuccess() {
-  lastFailureAt = 0;
+/** @param {number} [now] @param {string} [scope] */
+export function recordMailFailure(now = Date.now(), scope = "global") {
+  failures.set(keyFor(scope), now);
 }
 
-/** @param {number} [now] */
-export function mailLooksBroken(now = Date.now()) {
+/** A success means this normalized sender scope works again. */
+export function recordMailSuccess(scope = "global") {
+  failures.delete(keyFor(scope));
+}
+
+/** @param {number} [now] @param {string} [scope] */
+export function mailLooksBroken(now = Date.now(), scope = "global") {
+  const lastFailureAt = failures.get(keyFor(scope));
   if (!lastFailureAt) return false;
-  return now - lastFailureAt < BROKEN_FOR_MS;
+  if (now - lastFailureAt >= BROKEN_FOR_MS) {
+    failures.delete(keyFor(scope));
+    return false;
+  }
+  return true;
 }
 
 /** Test seam: the module is process-wide. */
 export function resetMailHealth() {
-  lastFailureAt = 0;
+  failures.clear();
 }

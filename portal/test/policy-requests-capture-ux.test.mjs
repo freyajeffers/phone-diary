@@ -259,7 +259,7 @@ test("a field problem is a sentence in the summary, never [object Object]", () =
 
 test("the policy route re-renders the half it was posted to, with the draft", () => {
   const handler = route('app.post("/f/:familyId/devices/:deviceId/policy"');
-  assert.match(handler, /const advanced = section === "advanced" \|\| rawBody\.length > 0/);
+  assert.match(handler, /const advanced = section === "advanced" \|\| rawMode/);
   assert.match(handler, /advancedPolicyPage\(shared\)/);
   assert.match(handler, /draftBody: parsed, draft: form, problems/);
   assert.match(handler, /policySignFailureMessage\(signResult\.reason\), draftBody: parsed, draft: form/);

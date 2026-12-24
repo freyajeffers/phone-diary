@@ -97,7 +97,7 @@ test("the type is allowlisted, and an unstated one is the magic link", () => {
   assert.equal(magicLinkType(undefined), "magiclink");
   assert.equal(magicLinkType("MAGICLINK"), "magiclink");
   assert.equal(magicLinkType("email"), "email");
-  assert.equal(magicLinkType("recovery"), "recovery");
+  assert.equal(magicLinkType("recovery"), "");
   // Anything else names a flow this portal does not run: GoTrue would answer with its own
   // error, in its own words, after a round trip.
   for (const bad of ["signup", "invitee", "magic-link", "constructor", "__proto__"]) {

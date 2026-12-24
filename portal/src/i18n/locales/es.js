@@ -123,6 +123,8 @@ export default {
   "error.already": "Ese teléfono ya está retirado.",
   "error.missing": "Ese teléfono ya no está en esta familia.",
   "error.failed": "Ese teléfono no pudo retirarse ahora mismo. Inténtalo de nuevo.",
+  "error.not-managed": "Este teléfono no está completamente gestionado, así que no se envió nada.",
+  "error.raw-mode-required": "El texto de la política requiere el modo de edición sin formato; no se publicó nada.",
   "error.role-last-owner":
     "Una familia siempre conserva un propietario, así que ese cambio fue rechazado. Da antes el rol de propietario a otra persona.",
   "error.role-forbidden":

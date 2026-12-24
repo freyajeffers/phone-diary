@@ -18,6 +18,7 @@ const { Hono } = await import("hono");
 const { config } = await import("../src/env.js");
 const { postPolicy } = await import("../src/routes/policy.js");
 const { newCsrfToken } = await import("../src/lib/csrf.js");
+const { sha256Hex } = await import("../src/lib/policy-signing.js");
 const { csrfGuard, parseFormBody } = await import("../src/routes/middleware.js");
 
 const FAMILY = "family-1";
@@ -25,6 +26,18 @@ const DEVICE = "device-1";
 // A token this instance signed: a made-up string would be refused by the guard for the
 // wrong reason, and the test would pass on a lie.
 const CSRF = newCsrfToken();
+
+/**
+ * The canonical form the fake database returns, and its digest.
+ *
+ * The route compares what sign-policy says it signed against this, so the stand-in has
+ * to be a real function of the body and a real digest of its text -- a constant would
+ * make the mismatch test pass without proving the comparison happened. The digest is
+ * the signing module's own `sha256Hex`, imported below with the route, so the test and
+ * the check cannot use two different hashes.
+ */
+const canonicalOf = (/** @type {any} */ body) => JSON.stringify(body);
+const digestOf = sha256Hex;
 
 /**
  * A Supabase client with the shapes the handler reads, and the signing service's answer.
@@ -40,8 +53,12 @@ function fakeClient({ revisionBody: body = {} } = {}) {
       const chain = {
         select: () => chain,
         eq: () => chain,
+        gte: () => chain,
         order: () => chain,
         limit: () => chain,
+        // PostgREST's builder is a thenable: a query without `maybeSingle` is awaited
+        // directly, and the policy route does exactly that for the usage list.
+        then: (resolve) => Promise.resolve({ data: [], error: null }).then(resolve),
         maybeSingle: async () => {
           if (table === "devices") {
             return { data: { id: DEVICE, family_id: FAMILY, nickname: "Phone", info: {} }, error: null };
@@ -63,6 +80,9 @@ function fakeClient({ revisionBody: body = {} } = {}) {
     async rpc(name, args) {
       rpcCalls.push({ name, args });
       if (name === "rpc_publish_policy_v2") return { data: { revision: 3 }, error: null };
+      if (name === "rpc_policy_canonical_v1") {
+        return { data: { canonical: canonicalOf(args.p_body), sha256: digestOf(canonicalOf(args.p_body)) }, error: null };
+      }
       return { data: {}, error: null };
     },
   };
@@ -88,22 +108,33 @@ function appFor(client) {
  * Post the advanced form and publish through the signing service.
  *
  * `globalThis.fetch` stands in for sign-policy: the portal's own signing call is the one
- * thing this test cannot make, and everything around it is real.
+ * thing this test cannot make, and everything around it is real. The stand-in answers the
+ * way the real function does -- with the canonical bytes of the body it was asked to sign
+ * and their digest -- so the portal's own check of that answer is exercised rather than
+ * bypassed. `signAnswer` overrides one field, for the tests that publish a signature over
+ * something other than the policy.
  */
-async function publish(client, fields) {
+async function publish(client, fields, { signAnswer = (answer) => answer } = {}) {
   const previousFetch = globalThis.fetch;
-  globalThis.fetch = async () =>
-    new Response(
-      JSON.stringify({
-        signature: "sig",
-        key_id: "key-1",
-        sha256: "hash",
-        envelope_version: 2,
-        expected_revision: 2,
-        signed_payload: Buffer.from("PD_POLICY_V1\u0000{}").toString("base64"),
-      }),
+  globalThis.fetch = async (_url, init) => {
+    const sent = JSON.parse(String(init?.body ?? "{}"));
+    const canonical = canonicalOf(sent.body);
+    return new Response(
+      JSON.stringify(
+        signAnswer({
+          signature: "sig",
+          key_id: "key-1",
+          sha256: digestOf(`PD_POLICY_V1\u0000${canonical}`),
+          body_sha256: digestOf(canonical),
+          canonical,
+          envelope_version: 2,
+          expected_revision: 2,
+          signed_payload: Buffer.from(`PD_POLICY_V1\u0000${canonical}`).toString("base64"),
+        }),
+      ),
       { status: 200 },
     );
+  };
   try {
     const form = new URLSearchParams(fields);
     form.set("csrf", CSRF);
@@ -140,6 +171,37 @@ test("a form that does not carry the token drops file_system instead of keeping 
   const publishCall = client.rpcCalls.find((call) => call.name === "rpc_publish_policy_v2");
   assert.ok(publishCall, "the cleared selection still publishes");
   assert.deepEqual(publishCall.args.p_body.rules.collection.required, ["usage"]);
+});
+
+// R9-PT-08: the answer names a key id, a digest and the bytes it covers. A signature
+// over a different document must not be written, even though everything about it is
+// well-formed -- the body digest is what ties the two together.
+test("a signature whose digest is not the policy's is refused, not published", async () => {
+  const client = fakeClient({ revisionBody: { rules: { collection: { required: ["usage"] } } } });
+  const response = await publish(client, [["require_category", "collection_9"]], {
+    signAnswer: (answer) => ({ ...answer, body_sha256: digestOf('{"some":"other document"}') }),
+  });
+  assert.equal(response.status, 400, "the form comes back with a sentence, not a redirect");
+  const body = await response.text();
+  assert.match(body, /Nothing was published/);
+  assert.equal(
+    client.rpcCalls.find((call) => call.name === "rpc_publish_policy_v2"),
+    undefined,
+    "nothing reached the publish RPC",
+  );
+});
+
+test("an answer missing its key id is refused, not published", async () => {
+  const client = fakeClient({ revisionBody: { rules: { collection: { required: ["usage"] } } } });
+  const response = await publish(client, [["require_category", "collection_9"]], {
+    signAnswer: ({ key_id: _keyId, ...rest }) => rest,
+  });
+  assert.equal(response.status, 400);
+  assert.equal(
+    client.rpcCalls.find((call) => call.name === "rpc_publish_policy_v2"),
+    undefined,
+    "nothing reached the publish RPC",
+  );
 });
 
 test("a form without the session's csrf token changes nothing", async () => {

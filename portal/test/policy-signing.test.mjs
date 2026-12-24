@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { requestPolicySignature } from "../src/lib/policy-signing.js";
+import { digestMatches, requestPolicySignature, sha256Hex } from "../src/lib/policy-signing.js";
 
 const request = { device_id: "device-1", body: { rules: {} } };
 
@@ -42,13 +42,46 @@ test("HTTP signing failures do not return backend text", async () => {
 });
 
 test("a signed response is returned only when it contains a signature", async () => {
-  const signed = { signature: "sig", key_id: "key-1", sha256: "hash" };
+  const signed = { signature: "sig", key_id: "key-1", sha256: "hash", canonical: "{}" };
   const result = await requestPolicySignature({
     url: "https://example.test/sign-policy",
     request,
     fetchImpl: async () => response(200, signed),
   });
-  assert.deepEqual(result, { ok: true, signed });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.signed, signed);
+  assert.deepEqual(result.fields, { keyId: "key-1", sha256: "hash", canonical: "{}", bodySha256: "" });
+});
+
+test("an answer without key_id, sha256 or signature is refused", async () => {
+  for (const incomplete of [
+    { signature: "sig", sha256: "hash" },
+    { signature: "sig", key_id: "key-1" },
+    { key_id: "key-1", sha256: "hash" },
+  ]) {
+    const result = await requestPolicySignature({
+      url: "https://example.test/sign-policy",
+      request,
+      fetchImpl: async () => response(200, incomplete),
+    });
+    assert.deepEqual(result, { ok: false, reason: "rejected" }, JSON.stringify(incomplete));
+  }
+});
+
+test("the digest is checked against the bytes it names and the bytes submitted", async () => {
+  const canonical = '{"rules":{}}';
+  const bodySha256 = sha256Hex(canonical);
+  const fields = (/** @type {any} */ over) => ({ sha256: "envelope-digest", canonical, bodySha256, ...over });
+
+  assert.equal(digestMatches(fields({}), canonical), true);
+  // The answer pairs one document's body digest with another's text.
+  assert.equal(digestMatches(fields({ bodySha256: sha256Hex('{"rules":{"apps":[]}}') }), ""), false);
+  // The body digest is not the submitted document's.
+  assert.equal(digestMatches(fields({ bodySha256: "0".repeat(64) }), canonical), false);
+  // The answer's canonical text is not the document the portal is publishing.
+  assert.equal(digestMatches(fields({ canonical: '{"rules":{"apps":[]}}' }), canonical), false);
+  // A v1 shape: no canonical text and no body digest, so there is nothing to compare.
+  assert.equal(digestMatches({ sha256: "envelope-digest", canonical: "", bodySha256: "" }, canonical), true);
 });
 
 // A publish that waits is worse than one that fails: the parent cannot tell a spinning

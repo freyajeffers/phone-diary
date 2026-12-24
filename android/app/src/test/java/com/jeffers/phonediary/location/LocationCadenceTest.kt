@@ -69,6 +69,11 @@ class LocationCadenceTest {
     }
 
     @Test
+    fun `a fix more than a minute in the future is rejected as stale`() {
+        assertTrue(LocationCollector.isStale(fixTimeMillis = now + 60_001, nowMillis = now))
+    }
+
+    @Test
     fun `a sample keeps the time it was measured`() {
         // The diary's timeline is built from observed_at. If a replayed fix is stamped
         // with the upload time, the page shows her somewhere she was not, hours later.

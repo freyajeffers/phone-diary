@@ -2,6 +2,7 @@ package com.jeffers.phonediary.notifications
 
 import android.app.Notification
 import android.content.Context
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -41,6 +42,7 @@ import java.util.UUID
 class NotificationCollector : NotificationListenerService() {
     private val capturePolicy by lazy { CaptureBlocklist(applicationContext) }
 
+    @Suppress("CyclomaticComplexMethod")
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
         val pkg = sbn.packageName ?: return
@@ -49,7 +51,11 @@ class NotificationCollector : NotificationListenerService() {
         if (!CollectionGateStore.isOpen(applicationContext)) return
 
         if (pkg == applicationContext.packageName || pkg == SYSTEM_UI) return
-        if (sbn.isOngoing) return
+        // An ongoing notification is state, not a message -- except for a call or a
+        // conversation, where "ongoing" is exactly what an in-progress call looks like and
+        // dropping it loses the only record that it happened (R9-AN-07).
+        val commsOngoing = sbn.isOngoing && isCommsNotification(notification)
+        if (sbn.isOngoing && !commsOngoing) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
         // Before anything is read, including the title: a family that blocked this
@@ -103,10 +109,20 @@ class NotificationCollector : NotificationListenerService() {
                     text(Notification.EXTRA_TEXT)?.let { put("text", it) }
                     text(Notification.EXTRA_BIG_TEXT)?.let { put("big_text", it) }
                     text(Notification.EXTRA_SUB_TEXT)?.let { put("sub_text", it) }
+                    // A conversation's lines live in the style, not the flat extras: a
+                    // MessagingStyle keeps its history in EXTRA_MESSAGES and an InboxStyle
+                    // its lines in EXTRA_TEXT_LINES, so a chat read only through
+                    // EXTRA_TEXT was one line of a conversation (R9-AN-07).
+                    textLines(Notification.EXTRA_MESSAGES, extras)?.let { put("messages", it) }
+                    textLines(Notification.EXTRA_TEXT_LINES, extras)?.let { put("text_lines", it) }
                     put("consent_category", "notification_text")
                 } else {
                     put("consent_category", "notifications")
                 }
+                // Metadata only (no text): which kind of comms notification this was, so
+                // an ongoing call is still a record when the child has not consented to
+                // text. Same rate limit as every other metadata field.
+                if (commsOngoing) put("comms_category", notification.category)
             }
 
         // A short content hash makes "did this actually change?" answerable, so
@@ -141,6 +157,51 @@ class NotificationCollector : NotificationListenerService() {
     companion object {
         private const val TAG = "PD_NOTIF"
         private const val SYSTEM_UI = "com.android.systemui"
+
+        /**
+         * True for a notification that is part of a call or a conversation.
+         *
+         * The platform marks these `CATEGORY_CALL` / `CATEGORY_MESSAGE`, and a messaging app
+         * may also answer with a `MessagingStyle` without a category, so both are read. This
+         * is the one test that lets an *ongoing* notification through: an ongoing call is
+         * exactly the case where the notification is the only record.
+         */
+        internal fun isCommsNotification(notification: Notification): Boolean {
+            val category = notification.category
+            if (category == Notification.CATEGORY_CALL || category == Notification.CATEGORY_MESSAGE) return true
+            return notification.extras.containsKey(Notification.EXTRA_MESSAGES)
+        }
+
+        /**
+         * The styled lines of a conversation notification, as one string, or null.
+         *
+         * `EXTRA_MESSAGES` is a `Bundle[]` (or a `Parcelable[]` of them) of
+         * `MessagingStyle.Message` bundles; `EXTRA_TEXT_LINES` is a `CharSequence[]` from
+         * `InboxStyle`. Both are read defensively: an app can put anything in an extra, and
+         * a notification from an untrusted app must not crash the listener.
+         */
+        internal fun textLines(
+            key: String,
+            extras: Bundle,
+        ): String? {
+            val raw = extras.get(key) ?: return null
+            val lines =
+                when (raw) {
+                    is Array<*> -> raw.mapNotNull { item -> styledLine(item) }
+                    is Iterable<*> -> raw.mapNotNull { item -> styledLine(item) }
+                    is CharSequence -> listOf(raw.toString())
+                    else -> emptyList()
+                }.filter { it.isNotBlank() }
+            return lines.takeIf { it.isNotEmpty() }?.joinToString("\n")
+        }
+
+        private fun styledLine(item: Any?): String? =
+            when (item) {
+                // MessagingStyle.Message parcelled as a Bundle: text lives under "text".
+                is Bundle -> item.getCharSequence("text")?.toString()
+                is CharSequence -> item.toString()
+                else -> null
+            }
     }
 }
 
