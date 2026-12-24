@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.45.0] — 2026-12-24
+
 ## [0.44.0] — 2026-12-24
 
 ### Android notification copy reads as short sentences, not one run-on
