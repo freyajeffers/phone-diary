@@ -479,9 +479,25 @@ export function timeZoneBadge(timeZone) {
   return `<p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> Times and days are the phone's own, not this server's.</p>`;
 }
 
-/** Empty dialog shell for the same-origin snapshot enhancement. */
+/**
+ * The dialog shell for the same-origin snapshot enhancement.
+ *
+ * The shell owns what the fragment does not: the close control and the content area the
+ * overlay fills. The fragment is content-only, so without this the modal would open with
+ * a preview and no way to dismiss it except Escape or a click on the backdrop. The
+ * placeholder heading gives the dialog its accessible name while the fragment loads and
+ * is replaced by the fragment's own h1, which carries the same id for aria-labelledby.
+ * @returns {string}
+ */
 export function snapshotModal() {
-  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(t("diary.snapshot.close"))}"></dialog>`;
+  const closeLabel = t("diary.snapshot.close");
+  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
+  <div class="snapshot-modal-panel">
+    <button type="button" class="secondary" data-snapshot-close>${escapeHtml(closeLabel)}</button>
+    <h2 id="snapshot-modal-title" data-snapshot-title-placeholder class="sr-only">${escapeHtml(t("diary.snapshot.loading"))}</h2>
+    <div class="snapshot-modal-body" data-snapshot-body></div>
+  </div>
+</dialog>`;
 }
 
 /** The frame-level enhancement tag, kept out of the diary body for zero-JS parity. */
