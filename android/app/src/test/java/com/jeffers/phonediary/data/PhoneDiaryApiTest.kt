@@ -537,6 +537,13 @@ class PhoneDiaryApiTest {
     }
 
     @Test
+    fun `an oversized refresh response during 401 retry maps to retryable unknown error`() {
+        ServerSocket(0).use { server ->
+            val responses =
+                listOf(
+                    401 to """{"message":"JWT expired"}""",
+                    413 to """{"message":"payload too large"}""",
+
     fun `a refused refresh token recovers via device-session and persists the new session`() {
         ServerSocket(0).use { server ->
             val paths = Collections.synchronizedList(mutableListOf<String>())
@@ -620,6 +627,7 @@ class PhoneDiaryApiTest {
                 }
             try {
                 val api = api("http://127.0.0.1:${server.localPort}")
+<<<<<<< HEAD
                 api.deviceSessionRecovery =
                     DeviceSessionRecovery {
                         """{"device_id":"d1","install_id":"i1","ts":1766500000,"nonce":"n1234567890abcdef","signature_b64":"c2ln"}"""
@@ -629,6 +637,13 @@ class PhoneDiaryApiTest {
                 val exception = runCatching { api.refreshSession() }.exceptionOrNull()
                 assertTrue(exception is ApiException)
                 assertEquals(ApiError.FORBIDDEN, (exception as ApiException).error)
+=======
+                api.restoreSession(Session("expired-token", "refresh-413-test", "device-user", 4102444800L))
+
+                val exception = runCatching { api.renameDevice("device-id", "Phone") }.exceptionOrNull()
+                assertTrue(exception is ApiException)
+                assertEquals(ApiError.UNKNOWN, (exception as ApiException).error)
+>>>>>>> fix/android-session-persistence
             } finally {
                 server.close()
                 worker.join()
