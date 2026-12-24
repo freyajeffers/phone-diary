@@ -49,6 +49,18 @@ else
   fail=1
 fi
 
+# Layer 2b: the snapshot overlay's own axe run. Layer 2 serves static renders with an empty
+# /assets script, so it never runs the overlay's script and never sees the dialog it builds
+# or the fragment it injects. This drives the real page, script and fragment route and audits
+# the modal shut and open (schematic and bounds, desktop and phone), plus focus/dialog
+# semantics. A gate that only sees the closed page would pass a modal with no close control.
+if ( cd portal && node --test test/a11y/snapshot-modal.test.mjs ); then
+  echo "A11Y LAYER 2b (snapshot modal axe, closed and open): PASS"
+else
+  echo "A11Y LAYER 2b (snapshot modal axe, closed and open): FAIL" >&2
+  fail=1
+fi
+
 # Layer 3: Pa11y, WCAG2AA, errors only.
 if ( cd portal && node --test test/a11y/pa11y.test.mjs ); then
   echo "A11Y LAYER 3 (Pa11y, WCAG2AA): PASS"
@@ -95,11 +107,14 @@ echo "########## stage 1b exit gate: the visual matrices ##########"
 # is a different kind of answer: the gates above say "this rule is broken", these say "this
 # page is not the page we agreed to ship".
 #
-# Portal: 72 images — four layout archetypes, five themes, three widths, 200% type in every
+# Portal: 72 page images — four layout archetypes, five themes, three widths, 200% type in every
 # theme and 100% in the light one — each preceded by a horizontal-overflow measurement, so a
-# golden that was "accepted" without being read still fails when a row stops fitting.
+# golden that was "accepted" without being read still fails when a row stops fitting. The
+# snapshot modal adds six more: the open dialog at each of the three widths, as a viewport
+# photograph (with the backdrop) and as an element capture (the panel alone), so a layout
+# change inside the modal is caught without re-recording the whole page matrix.
 if ( cd portal && npx playwright test ); then
-  echo "VISUAL MATRIX (portal, 5 themes x 3 widths x 200% type): PASS"
+  echo "VISUAL MATRIX (portal, page matrix + snapshot modal): PASS"
 else
   echo "VISUAL MATRIX (portal): FAIL" >&2
   fail=1
