@@ -240,6 +240,7 @@ object DiaryAudit {
             "category",
             "channel_id",
             "priority",
+            "importance",
             "visibility",
             "number",
             "is_ongoing",
