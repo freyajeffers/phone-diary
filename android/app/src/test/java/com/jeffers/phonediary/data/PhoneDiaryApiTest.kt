@@ -494,6 +494,48 @@ class PhoneDiaryApiTest {
         }
     }
 
+    @Test
+    fun `a rate-limited refresh during 401 retry propagates as retryable instead of unauthenticated`() {
+        ServerSocket(0).use { server ->
+            val responses =
+                listOf(
+                    401 to """{"message":"JWT expired"}""",
+                    429 to """{"error":"over_request_rate_limit","error_description":"rate limit exceeded"}""",
+                )
+            val worker =
+                thread(start = true) {
+                    for ((status, body) in responses) {
+                        server.accept().use { socket ->
+                            val reader =
+                                BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                            val contentLength = readHeaders(reader)
+                            repeat(contentLength) { reader.read() }
+                            val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().bufferedWriter(StandardCharsets.UTF_8).use { writer ->
+                                writer.write("HTTP/1.1 $status Test\r\n")
+                                writer.write("Content-Type: application/json\r\n")
+                                writer.write("Content-Length: ${bytes.size}\r\n")
+                                writer.write("Connection: close\r\n")
+                                writer.write("\r\n")
+                                writer.write(body)
+                            }
+                        }
+                    }
+                }
+            try {
+                val api = api("http://127.0.0.1:${server.localPort}")
+                api.restoreSession(Session("expired-token", "refresh-429-test", "device-user", 4102444800L))
+
+                val exception = runCatching { api.renameDevice("device-id", "Phone") }.exceptionOrNull()
+                assertTrue(exception is ApiException)
+                assertEquals(ApiError.RATE_LIMITED, (exception as ApiException).error)
+            } finally {
+                server.close()
+                worker.join()
+            }
+        }
+    }
+
     private fun withHttpResponse(
         status: Int,
         body: String,
