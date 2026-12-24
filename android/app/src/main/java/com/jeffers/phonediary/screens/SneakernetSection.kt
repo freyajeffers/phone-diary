@@ -4,7 +4,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.jeffers.phonediary.sneakernet.SneakernetCopy
 import com.jeffers.phonediary.sneakernet.SneakernetFormat
 import com.jeffers.phonediary.sneakernet.SneakernetTransfer
@@ -48,7 +49,8 @@ import kotlinx.coroutines.launch
 fun SneakernetSection() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var passphrase by remember { mutableStateOf("") }
+    val passphraseState = rememberTextFieldState()
+    val passphrase = passphraseState.text.toString()
     var notice by remember { mutableStateOf<BackupNotice?>(null) }
     val busy = notice?.tone == BackupNotice.Tone.Working
     val ready = passphrase.length >= SneakernetFormat.MIN_PASSPHRASE_LENGTH && !busy
@@ -101,11 +103,8 @@ fun SneakernetSection() {
             "When this phone has no signal, carry the diary as a file. Both directions are " +
                 "encrypted with a passphrase you type here and on the portal.",
         )
-        @Suppress("DEPRECATION")
-        val passwordTransformation = PasswordVisualTransformation()
-        OutlinedTextField(
-            value = passphrase,
-            onValueChange = { typed -> passphrase = typed },
+        OutlinedSecureTextField(
+            state = passphraseState,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Bundle passphrase") },
             supportingText = {
@@ -114,9 +113,8 @@ fun SneakernetSection() {
                         "Use the same one on the portal.",
                 )
             },
-            visualTransformation = passwordTransformation,
+            textObfuscationMode = TextObfuscationMode.Hidden,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
         )
         PdActionFlow {
             PrimaryAction(

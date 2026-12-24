@@ -68,21 +68,23 @@ object ManagedBrowserRestrictions {
      * for a number. A missing key is a mismatch: the browser would fall back to its own
      * default, which is the state this control exists to prevent.
      */
-    @Suppress("DEPRECATION")
     fun matches(
         applied: Bundle,
         expected: Map<String, Any>,
-    ): Boolean = expected.all { (key, value) -> sameValue(applied.get(key), value) }
+    ): Boolean = expected.all { (key, value) -> sameValue(applied, key, value) }
 
     private fun sameValue(
-        applied: Any?,
+        applied: Bundle,
+        key: String,
         expected: Any,
-    ): Boolean =
-        when (expected) {
-            is Int -> applied is Number && applied.toInt() == expected
-            is Boolean -> applied is Boolean && applied == expected
-            else -> applied is String && applied == expected
+    ): Boolean {
+        if (!applied.containsKey(key)) return false
+        return when (expected) {
+            is Int -> applied.getInt(key, expected + 1) == expected
+            is Boolean -> applied.getBoolean(key, !expected) == expected
+            else -> applied.getString(key) == expected
         }
+    }
 
     /** The sentence the child's status screen shows, or "" when the control is off. */
     fun describe(policy: BrowserPolicy): String {
