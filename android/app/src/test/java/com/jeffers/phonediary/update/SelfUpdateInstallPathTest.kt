@@ -35,7 +35,7 @@ class SelfUpdateInstallPathTest {
     fun `a staged archive inside the updater tree is deletable`() {
         setUp()
         val staged = File(updates, "com.jeffers.phonediary/fdroid-public/2026122301/0123456789abcdef.apk")
-        staged.parentFile.mkdirs()
+        staged.parentFile!!.mkdirs()
         staged.writeText("apk")
         assertEquals(staged.canonicalFile, containable(staged.path))
     }
@@ -45,7 +45,7 @@ class SelfUpdateInstallPathTest {
         setUp()
         val secret =
             File(base, "files/diary.db").apply {
-                parentFile.mkdirs()
+                parentFile!!.mkdirs()
                 writeText("diary")
             }
         assertNull("a relative escape must not resolve to a deletable path", containable("$updates/../../../files/diary.db"))
@@ -67,7 +67,7 @@ class SelfUpdateInstallPathTest {
         setUp()
         val sibling =
             File("$updates-evil/x.apk").apply {
-                parentFile.mkdirs()
+                parentFile!!.mkdirs()
                 writeText("apk")
             }
         assertNull(containable(sibling.path))

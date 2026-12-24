@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.notifications
 
 import android.app.Notification
+import android.app.Person
 import android.os.Bundle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,7 +54,11 @@ class NotificationCommsTest {
             Notification
                 .Builder(context, "messages")
                 .setSmallIcon(android.R.drawable.ic_dialog_email)
-                .setStyle(Notification.MessagingStyle("me").addMessage("hello", 0, "them"))
+                .setStyle(
+                    Notification
+                        .MessagingStyle(Person.Builder().setName("me").build())
+                        .addMessage("hello", 0, Person.Builder().setName("them").build()),
+                )
                 .build()
 
         assertTrue(comms(notification))
@@ -67,9 +72,9 @@ class NotificationCommsTest {
                 .setSmallIcon(android.R.drawable.ic_dialog_email)
                 .setStyle(
                     Notification
-                        .MessagingStyle("me")
-                        .addMessage("first", 1_000, "them")
-                        .addMessage("second", 2_000, "them"),
+                        .MessagingStyle(Person.Builder().setName("me").build())
+                        .addMessage("first", 1_000, Person.Builder().setName("them").build())
+                        .addMessage("second", 2_000, Person.Builder().setName("them").build()),
                 ).build()
 
         val lines = NotificationCollector.textLines(Notification.EXTRA_MESSAGES, notification.extras)

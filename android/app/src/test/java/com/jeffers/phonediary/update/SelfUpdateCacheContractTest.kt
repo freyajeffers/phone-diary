@@ -40,7 +40,7 @@ class SelfUpdateCacheContractTest {
                     SelfUpdateCache.updateDirectory(base, "com.jeffers.phonediary", mirror, 2026122201),
                     digest,
                 )
-            assertTrue(ours.parentFile.mkdirs())
+            assertTrue(ours.parentFile!!.mkdirs())
             ours.writeText("production archive")
             assertFalse("a mirror's archive must not be found under the production channel", theirs.exists())
             assertEquals("production archive", ours.readText())

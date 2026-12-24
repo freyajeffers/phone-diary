@@ -35,10 +35,10 @@ class ManagedDeviceUpdatePlatformTest {
         val expected = ManagedBrowserRestrictions.entries(BrowserPolicy())
         val bundle = ManagedBrowserRestrictions.bundle(expected)
 
-        assertEquals("off", bundle.get(ManagedBrowserRestrictions.DNS_OVER_HTTPS_MODE))
-        assertEquals(1, bundle.get(ManagedBrowserRestrictions.INCOGNITO_MODE_AVAILABILITY))
-        assertEquals(true, bundle.get(ManagedBrowserRestrictions.FORCE_GOOGLE_SAFE_SEARCH))
-        assertEquals(2, bundle.get(ManagedBrowserRestrictions.FORCE_YOUTUBE_RESTRICT))
+        assertEquals("off", bundle.getString(ManagedBrowserRestrictions.DNS_OVER_HTTPS_MODE))
+        assertEquals(1, bundle.getInt(ManagedBrowserRestrictions.INCOGNITO_MODE_AVAILABILITY))
+        assertEquals(true, bundle.getBoolean(ManagedBrowserRestrictions.FORCE_GOOGLE_SAFE_SEARCH))
+        assertEquals(2, bundle.getInt(ManagedBrowserRestrictions.FORCE_YOUTUBE_RESTRICT))
         assertTrue(ManagedBrowserRestrictions.matches(bundle, expected))
     }
 

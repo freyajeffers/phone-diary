@@ -92,7 +92,7 @@ class RestoreGateTest {
                 expected
             }
 
-        assertTrue(failure is PersonFacing)
+        assertTrue(PersonFacing::class.isInstance(failure))
         assertTrue(failure.message!!.contains("doesn't recognise this file"))
         assertTrue("it must say nothing was changed", failure.message!!.contains("Nothing on this phone was changed"))
         assertEquals(failure.message, ErrorText.forRestore(failure))

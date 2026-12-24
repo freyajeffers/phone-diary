@@ -53,6 +53,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PdErrorDialogTest {
     @get:Rule
+    @Suppress("DEPRECATION")
     val compose = createComposeRule()
 
     /**

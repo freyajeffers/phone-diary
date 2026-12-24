@@ -35,6 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdaptiveCardWallTest {
     @get:Rule
+    @Suppress("DEPRECATION")
     val compose = createComposeRule()
 
     @Test
