@@ -955,22 +955,24 @@ class ChangelogSummaryTest(unittest.TestCase):
         self.assertEqual(seen["body"]["options"], {"temperature": 0, "seed": 0})
         self.assertEqual(seen["body"]["prompt"], watcher.summary_prompt("long text"))
 
-    def test_summary_rules_ask_for_user_facing_present_tense_prose_and_full_budget(self) -> None:
+    def test_summary_rules_ask_for_concise_user_facing_prose_without_padding(self) -> None:
         prompt = watcher.summary_prompt("release notes")
         self.assertIn("store-listing 'What's new' paragraph", prompt)
         self.assertIn("people who use this Android app, not for developers", prompt)
         self.assertIn("Use present tense and plain, friendly everyday English", prompt)
-        self.assertIn("Keep only concrete changes a user directly sees or experiences", prompt)
+        self.assertIn("Keep only concrete changes a user directly sees or experiences in the Android app", prompt)
         self.assertIn("Omit tests, test coverage, verification, CI, build tooling, documentation, refactors", prompt)
         self.assertIn("Supabase backend changes, and parent portal changes", prompt)
-        self.assertIn("Use only facts in the changelog; never invent or generalize", prompt)
-        self.assertIn("Never use developer terms such as PRAGMA, SQLite, hook, signer, VPN", prompt)
-        self.assertIn("Say update downloads for cache or redirect behaviour", prompt)
+        self.assertIn("Use only facts in the changelog; never invent, embellish, or generalize", prompt)
+        self.assertIn("reply with exactly: NONE", prompt)
+        self.assertIn("Avoid developer terms such as PRAGMA, SQLite, hook, signer, VPN", prompt)
+        self.assertNotIn("Say update downloads for cache or redirect behaviour", prompt)
+        self.assertNotIn("Aim for 400-490 characters", prompt)
+        self.assertIn("Write 1 to 3 concise sentences covering only the facts below", prompt)
+        self.assertIn("Never pad with vague claims", prompt)
         self.assertIn("Start directly with a verb such as Fixes, Adds, Resolves, Stops, or Improves", prompt)
         self.assertIn("Do not write a heading, intro, or filler", prompt)
         self.assertIn("No markdown, bullets, numbered lists, version numbers, release tags, repository names", prompt)
-        self.assertIn("Aim for 400-490 characters when there are enough concrete user-facing changes", prompt)
-        self.assertIn("never pad with vague claims", prompt)
         self.assertTrue(prompt.endswith("\n\nrelease notes"))
 
     def test_summary_normalizer_removes_headings_versions_and_bullets(self) -> None:
@@ -1031,6 +1033,82 @@ class ChangelogSummaryTest(unittest.TestCase):
         with mock.patch.object(watcher.urllib.request, "urlopen", side_effect=OSError("refused")), \
              mock.patch.object(watcher, "ask_hermes", return_value="Hermes said this."):
             self.assertEqual(watcher.summarize_notes("text"), "Hermes said this.")
+
+    def test_summary_source_returns_empty_when_all_sections_are_internal_or_portal(self) -> None:
+        for notes in [
+            "## [0.45.0] — 2026-12-24\n",
+            "## [0.42.0] — 2026-12-24\n### The portal prints dark themes as one ink\n- portal/test/a11y.test.mjs\n",
+            "## [0.40.0] — 2026-12-23\n### The release workflow pinned versionCode's date\n- signed-release.yml\n",
+        ]:
+            with self.subTest(notes=notes):
+                self.assertEqual(watcher.user_facing_source(notes), "")
+
+    def test_summary_source_filters_portal_only_sections_by_body(self) -> None:
+        notes = (
+            "## [0.41.0] — 2026-12-24\n"
+            "### The snapshot modal's accessibility is a gate, not a manual check\n"
+            "- `portal/test/a11y/snapshot-modal.test.mjs` runs axe-core in real Chromium.\n\n"
+            "### The snapshot preview can be fetched as a fragment\n"
+            "- `?fragment=1` returns SSR SVG markup with no script.\n\n"
+            "### The child can inspect the latest structural screen schematic on their own phone (t_8b801cd3)\n"
+            "- `AppGuardService` writes a sanitized copy for `ScreenPreviewCanvas` with TalkBack support.\n"
+        )
+        source = watcher.user_facing_source(notes)
+        self.assertIn("The child can inspect the latest structural screen schematic on their own phone", source)
+        self.assertNotIn("snapshot modal", source.lower())
+        self.assertNotIn("fragment", source.lower())
+
+    def test_summarize_notes_uses_maintenance_summary_without_calling_models_when_filtered_empty(self) -> None:
+        notes = "## [0.42.0] — 2026-12-24\n### The portal prints dark themes as one ink\n- portal/test/print.test.mjs\n"
+        with mock.patch.object(watcher.urllib.request, "urlopen") as urlopen, \
+             mock.patch.object(watcher, "ask_hermes") as hermes:
+            answer = watcher.summarize_notes(notes)
+        self.assertEqual(answer, watcher.MAINTENANCE_SUMMARY)
+        urlopen.assert_not_called()
+        hermes.assert_not_called()
+
+    def test_ollama_meta_refusal_or_none_maps_to_maintenance_summary(self) -> None:
+        refusals = [
+            "NONE",
+            'There are no user-facing changes in the provided text—it only describes how the release was built.',
+            "Nothing in this entry changes the Android app for users; it only adjusts the print styles.",
+            "Nothing here is something a person using the app would see or notice.",
+        ]
+        for refusal in refusals:
+            with self.subTest(refusal=refusal):
+                class FakeResponse:
+                    def __enter__(self):
+                        return self
+                    def __exit__(self, *args):
+                        return False
+                    def read(self):
+                        return json.dumps({"response": refusal}).encode()
+
+                with mock.patch.object(watcher.urllib.request, "urlopen", return_value=FakeResponse()), \
+                     mock.patch.object(watcher, "ask_hermes") as hermes:
+                    answer = watcher.summarize_notes("plain internal text")
+                self.assertEqual(answer, watcher.MAINTENANCE_SUMMARY)
+                hermes.assert_not_called()
+
+    def test_hermes_meta_refusal_maps_to_maintenance_summary(self) -> None:
+        class Completed:
+            returncode = 0
+            stdout = "Nothing in this entry changes the Android app for users."
+            stderr = ""
+
+        with mock.patch.object(watcher.shutil, "which", return_value="/usr/bin/hermes"), \
+             mock.patch.object(watcher.subprocess, "run", return_value=Completed()):
+            self.assertEqual(watcher.ask_hermes("notes"), watcher.MAINTENANCE_SUMMARY)
+
+    def test_hermes_internal_wording_is_rejected(self) -> None:
+        class Completed:
+            returncode = 0
+            stdout = "Fixes the VPN signer and Supabase portal tests."
+            stderr = ""
+
+        with mock.patch.object(watcher.shutil, "which", return_value="/usr/bin/hermes"), \
+             mock.patch.object(watcher.subprocess, "run", return_value=Completed()):
+            self.assertIsNone(watcher.ask_hermes("notes"))
 
 
 if __name__ == "__main__":

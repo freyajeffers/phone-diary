@@ -940,13 +940,18 @@ OLLAMA_URL = os.environ.get("PD_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/
 SUMMARY_MODEL = os.environ.get("PD_SUMMARY_MODEL", "qwen2.5:1.5b")
 
 
+MAINTENANCE_SUMMARY = (
+    "Maintenance release to keep the Android app version in sync. "
+    "No user-facing changes in the Android app."
+)
+
+
 def summary_prompt(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
     """Prompt for store-listing notes that fit F-Droid's display window.
 
     The output is shown verbatim as one short paragraph under the app's \"What's
     new\". It must read as direct, friendly present-tense prose about changes an
-    end user can see, using the available space for as many such changes as
-    possible without filler or developer jargon.
+    end user can see, without filler, developer jargon, or length padding.
     """
     budget = max(200, limit - 10)
     return (
@@ -954,27 +959,28 @@ def summary_prompt(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
         "people who use this Android app, not for developers.\n"
         "Rules:\n"
         "- Use present tense and plain, friendly everyday English.\n"
-        "- Keep only concrete changes a user directly sees or experiences: features, bug fixes, "
-        "privacy, permissions, battery policy, and reliability.\n"
+        "- Keep only concrete changes a user directly sees or experiences in the Android app: "
+        "features, bug fixes, privacy, permissions, battery policy, and reliability.\n"
         "- Omit tests, test coverage, verification, CI, build tooling, documentation, refactors, "
         "Supabase backend changes, and parent portal changes.\n"
-        "- Use only facts in the changelog; never invent or generalize. If a change cannot be "
-        "stated plainly, leave it out.\n"
-        "- Never use developer terms such as PRAGMA, SQLite, hook, signer, VPN, co-signed, "
-        "break-glass, DNS, redirect, HTTP 200, cache key, RLS, RPC, migration, or endpoint. "
-        "Say update downloads for cache or redirect behaviour, update security for signing "
-        "checks, emergency code for break-glass, and network pause for DNS.\n"
+        "- Use only facts in the changelog; never invent, embellish, or generalize. If a change "
+        "cannot be stated plainly, leave it out.\n"
+        "- If there are no user-facing Android app changes in the text below, reply with "
+        "exactly: NONE\n"
+        "- Avoid developer terms such as PRAGMA, SQLite, hook, signer, VPN, co-signed, "
+        "break-glass, DNS, redirect, HTTP 200, cache key, RLS, RPC, migration, or endpoint; "
+        "describe any real change in plain everyday words.\n"
         "- Start directly with a verb such as Fixes, Adds, Resolves, Stops, or Improves. "
         "Do not write a heading, intro, or filler such as 'This release includes...' or "
         "'Addresses several changes:'.\n"
         "- No markdown, bullets, numbered lists, version numbers, release tags, repository names, "
         "or the app name.\n"
-        f"- Aim for 400-{budget} characters when there are enough concrete user-facing changes, "
-        f"but never pad with vague claims. Stay under {budget}.\n"
-        "Return only the paragraph.\n\n"
+        f"- Write 1 to 3 concise sentences covering only the facts below; a single short "
+        f"sentence is ideal for a small change. Never pad with vague claims, and stay under "
+        f"{budget} characters.\n"
+        "Return only the paragraph (or NONE).\n\n"
         + notes
     )
-
 
 def normalize_summary(answer: str) -> str:
     """Reduce a model's answer to one plain-prose paragraph without filler."""
@@ -1033,7 +1039,7 @@ def user_facing_source(notes: str) -> str:
             if heading is not None:
                 sections.append((heading, body))
             candidate = match.group(1).strip()
-            heading = "" if re.match(r"^(?:phone\s+diary|release\b|v?\d)", candidate, re.I) else candidate
+            heading = "" if re.match(r"^(?:phone\s+diary|release\b|\[?v?\d)", candidate, re.I) else candidate
             body = []
         elif heading is None:
             preamble.append(line)
@@ -1047,7 +1053,7 @@ def user_facing_source(notes: str) -> str:
         if not section_heading:
             kept.extend(_strip_task_ids(line) for line in section_body if line.strip())
             continue
-        if INTERNAL_SECTION_RE.search(section_heading):
+        if _is_non_android_section(section_heading, section_body):
             continue
         safe_heading = re.sub(r"\s*\([^)]*(?:KB-|R\d+-|t_)[^)]*\)\s*$", "", section_heading).strip()
         safe_heading = _strip_task_ids(safe_heading)
@@ -1060,6 +1066,8 @@ def user_facing_source(notes: str) -> str:
     kept = [line for line in kept if line and not re.match(r"^\s*#", line)]
     if kept:
         return "\n".join(kept).strip()
+    if sections:
+        return ""
     return notes
 
 
@@ -1079,6 +1087,29 @@ INTERNAL_SECTION_RE = re.compile(
     r"\bassertions?\b|\bprovenance\b|\brelease\s+pipeline\b|\bcoroutine\b",
     re.IGNORECASE,
 )
+NON_ANDROID_BODY_RE = re.compile(
+    r"(?:\bportal/|\bsupabase/|\bdeploy/|\btools/|\.github/|"
+    r"\bpgTAP\b|\baxe-core\b|\bPlaywright\b|\bhappy-dom\b|\bPa11y\b|"
+    r"\bChromium\b|\?fragment=1|/assets/|\bSSR\s+SVG\b|\bparent\s+portal\b)",
+    re.IGNORECASE,
+)
+ANDROID_SIGNAL_RE = re.compile(
+    r"(?:\bandroid/|\bAndroid\b|\bAPK\b|\bTalkBack\b|\bSQLCipher\b|"
+    r"\bMainActivity\b|\bAppGuardService\b|\bScreenPreview\w*\b|"
+    r"\bPairedScreen\b|\bDiaryWrites\b|\bDevice\s+(?:Admin|Owner)\b|"
+    r"\bRoborazzi\b|\bktlint\w*\b|\bdetekt\b|\bRoom\s+database\b)",
+    re.IGNORECASE,
+)
+META_REFUSAL_RE = re.compile(
+    r"^\s*NONE\s*\.?\s*$|"
+    r"\bno\s+user[- ]facing\s+(?:android\s+(?:app\s+)?)?changes?\s+in\s+(?:the\s+)?(?:provided|given|this)\b|"
+    r"\bnothing\s+(?:in\s+this\s+(?:entry|changelog|release|text)|here)\s+(?:changes?|is\s+something|affects?|applies)\b|"
+    r"\bin\s+the\s+provided\s+(?:text|changelog|notes?)\b|"
+    r"\bnothing\s+factual\s+to\s+(?:put|include|report)\b|"
+    r"\bthere\s+(?:are|is)\s+no\s+(?:user[- ]facing|user[- ]visible)\s+changes?\b|"
+    r"\b(?:changelog|entry|text)\s+(?:only\s+describes?|contains?\s+no|does\s+not\s+(?:contain|include|mention))\b",
+    re.IGNORECASE,
+)
 INTERNAL_SUMMARY_RE = re.compile(
     r"\btests?\b|\btesting\b|\bverification\b|\bverified\b|\bCI\b|\bSupabase\b|"
     r"\bportal\b|\bRLS\b|\bRPC\b|\bpgTAP\b|\bworkflow\b|\bwatcher\b|\bF-Droid\b|"
@@ -1089,6 +1120,18 @@ INTERNAL_SUMMARY_RE = re.compile(
     r"\bschema\b|\bJSON\b|\bAPI\b",
     re.IGNORECASE,
 )
+
+
+def _is_non_android_section(heading: str, body: list[str]) -> bool:
+    """True when a changelog section describes internal, backend, or portal-only work."""
+    if INTERNAL_SECTION_RE.search(heading):
+        return True
+    if not body:
+        return False
+    body_text = "\n".join(body)
+    if NON_ANDROID_BODY_RE.search(body_text) and not ANDROID_SIGNAL_RE.search(f"{heading}\n{body_text}"):
+        return True
+    return False
 
 
 def summarize_notes(notes: str, model: str = SUMMARY_MODEL) -> str | None:
@@ -1119,19 +1162,30 @@ def summarize_notes(notes: str, model: str = SUMMARY_MODEL) -> str | None:
             log("SUMMARY-ERR", f"{model}: {error}")
             return None
         answer = normalize_summary(answer)
+        if not answer:
+            return None
+        if META_REFUSAL_RE.search(answer):
+            log("SUMMARY-NO-CHANGES", f"{model}: no user-facing Android changes; using maintenance summary")
+            return MAINTENANCE_SUMMARY
         if INTERNAL_SUMMARY_RE.search(answer):
             log("SUMMARY-REJECT", f"{model}: internal-only wording in summary")
             return None
-        return answer or None
+        return answer
 
     source = user_facing_source(notes)
+    if not source:
+        log("SUMMARY-NO-CHANGES", "all sections filtered as internal/portal; using maintenance summary")
+        return MAINTENANCE_SUMMARY
     chunks = [source[i : i + 6000] for i in range(0, len(source), 6000)]
     if len(chunks) == 1:
         return ask(source) or ask_hermes(source)
     partials = [part for chunk in chunks if (part := ask(chunk))]
     if not partials:
         return ask_hermes(source)
-    return ask("\n".join(partials)) or ask_hermes(source)
+    if all(part == MAINTENANCE_SUMMARY for part in partials):
+        return MAINTENANCE_SUMMARY
+    meaningful = [part for part in partials if part != MAINTENANCE_SUMMARY]
+    return ask("\n".join(meaningful)) or ask_hermes(source)
 
 
 def ask_hermes(notes: str, timeout: int = 600) -> str | None:
@@ -1160,7 +1214,15 @@ def ask_hermes(notes: str, timeout: int = 600) -> str | None:
         log("SUMMARY-ERR", f"hermes exited {result.returncode}: {(result.stderr or '').strip()[-200:]}")
         return None
     answer = normalize_summary(result.stdout)
-    return answer or None
+    if not answer:
+        return None
+    if META_REFUSAL_RE.search(answer):
+        log("SUMMARY-NO-CHANGES", "hermes: no user-facing Android changes; using maintenance summary")
+        return MAINTENANCE_SUMMARY
+    if INTERNAL_SUMMARY_RE.search(answer):
+        log("SUMMARY-REJECT", "hermes: internal-only wording in summary")
+        return None
+    return answer
 
 
 def is_plain_summary(text: str, limit: int = CHANGELOG_LIMIT) -> bool:
