@@ -64,9 +64,12 @@ function makeRepo({
   readme = null,
   functionImport = "./local.js",
   assetsNotice = null,
+  apacheLicence = null,
+  assetsApacheLicence = null,
 } = {}) {
   const dir = mkdtempSync(join(SCRATCH, "pd-licence-"));
   mkdirSync(join(dir, "tools/licensing"), { recursive: true });
+  mkdirSync(join(dir, "LICENSES"), { recursive: true });
   mkdirSync(join(dir, "android/app/src/main/assets"), { recursive: true });
   mkdirSync(join(dir, "android/gradle"), { recursive: true });
   mkdirSync(join(dir, "portal"), { recursive: true });
@@ -74,6 +77,10 @@ function makeRepo({
 
   writeFileSync(join(dir, "LICENSE"), licence ?? readFileSync(join(ROOT, "LICENSE"), "utf8"));
   cpSync(join(HERE, "gpl-3.0.sha256"), join(dir, "tools/licensing/gpl-3.0.sha256"));
+  const apacheText = apacheLicence ?? readFileSync(join(ROOT, "LICENSES/Apache-2.0.txt"), "utf8");
+  writeFileSync(join(dir, "LICENSES/Apache-2.0.txt"), apacheText);
+  writeFileSync(join(dir, "android/app/src/main/assets/Apache-2.0.txt"), assetsApacheLicence ?? apacheText);
+  cpSync(join(HERE, "apache-2.0.sha256"), join(dir, "tools/licensing/apache-2.0.sha256"));
   writeFileSync(join(dir, "tools/licensing/policy.json"), JSON.stringify(policy, null, 2));
   writeFileSync(join(dir, "tools/licensing/android-dependencies.json"), JSON.stringify(android, null, 2));
   writeFileSync(join(dir, "tools/licensing/portal-packages.json"), JSON.stringify(portal, null, 2));
@@ -376,4 +383,18 @@ test("an unknown licence identifier is refused rather than assumed allowed", () 
   const { status, codes } = run(repo);
   assert.equal(status, 1);
   assert.ok(codes.includes("android-licence-not-allowed"), codes.join(","));
+});
+
+test("an edited Apache-2.0.txt is a finding", () => {
+  const repo = makeRepo({ apacheLicence: "Apache License\nVersion 2.0, January 2004\nedited\n" });
+  const { status, codes } = run(repo);
+  assert.equal(status, 1);
+  assert.ok(codes.includes("apache-licence-altered"), codes.join(","));
+});
+
+test("a shipped Apache-2.0.txt that differs from LICENSES/Apache-2.0.txt is a finding", () => {
+  const repo = makeRepo({ assetsApacheLicence: "stale copy\n" });
+  const { status, codes } = run(repo);
+  assert.equal(status, 1);
+  assert.ok(codes.includes("apache-licence-shipped-drift"), codes.join(","));
 });

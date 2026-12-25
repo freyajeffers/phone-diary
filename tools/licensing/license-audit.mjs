@@ -203,6 +203,63 @@ function auditLicenceText() {
   summary.licenceDigest = sha256(text).slice(0, 12);
 }
 
+function auditApacheLicenceText() {
+  const repoPath = join(root, "LICENSES/Apache-2.0.txt");
+  if (!existsSync(repoPath)) {
+    fail(
+      "apache-licence-missing",
+      "LICENSES/Apache-2.0.txt is absent; Apache-2.0 §4(a) requires shipping a copy of the licence text",
+    );
+    return;
+  }
+
+  const text = normalise(readText(repoPath));
+  const digestFile = dataFile("apache-2.0.sha256");
+  if (!existsSync(digestFile)) {
+    fail(
+      "apache-licence-digest-missing",
+      "tools/licensing/apache-2.0.sha256 is absent, so LICENSES/Apache-2.0.txt cannot be verified",
+    );
+  } else {
+    const expected = readText(digestFile)
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line && !line.startsWith("#"))
+      ?.split(/\s+/)[0];
+    const actual = sha256(text);
+    if (actual !== expected) {
+      fail(
+        "apache-licence-altered",
+        `LICENSES/Apache-2.0.txt is not the verbatim Apache-2.0 text (expected ${expected.slice(0, 12)}…, got ${actual.slice(0, 12)}…)`,
+      );
+    }
+  }
+
+  for (const phrase of ["Apache License", "Version 2.0, January 2004"]) {
+    if (!text.includes(phrase)) {
+      fail("apache-licence-incomplete", `LICENSES/Apache-2.0.txt does not contain "${phrase}"`);
+    }
+  }
+  summary.apacheLicenceDigest = sha256(text).slice(0, 12);
+
+  const shippedPath = join(root, "android/app/src/main/assets/Apache-2.0.txt");
+  if (!existsSync(shippedPath)) {
+    fail(
+      "apache-licence-not-shipped",
+      "android/app/src/main/assets/Apache-2.0.txt is absent; copy LICENSES/Apache-2.0.txt into assets/",
+    );
+    return;
+  }
+
+  const shipped = normalise(readText(shippedPath));
+  if (shipped !== text) {
+    fail(
+      "apache-licence-shipped-drift",
+      "android/app/src/main/assets/Apache-2.0.txt differs from LICENSES/Apache-2.0.txt; copy the repository file (`cp LICENSES/Apache-2.0.txt android/app/src/main/assets/Apache-2.0.txt`)",
+    );
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * 2. What the repository says the licence is
  * ------------------------------------------------------------------------- */
@@ -671,6 +728,7 @@ function auditFunctionsImports(policy) {
 
 const policy = readJson(dataFile("policy.json"));
 auditLicenceText();
+auditApacheLicenceText();
 auditDeclarations(policy);
 auditAndroid(policy);
 auditPortal(policy);
@@ -684,6 +742,7 @@ if (asJson) {
 } else {
   console.log("licence audit");
   console.log(`  licence text        LICENSE is the GPL-3.0 text verbatim (sha256 ${summary.licenceDigest}…)`);
+  console.log(`  apache licence      LICENSES/Apache-2.0.txt is the Apache-2.0 text verbatim (sha256 ${summary.apacheLicenceDigest}…)`);
   console.log(`  application notice  NOTICE names ${summary.noticeAttributions ?? 0} attribution-bearing component(s), ${summary.noticeBytes ?? 0} bytes`);
   console.log(
     `  android             ${summary.androidDeclared ?? 0} declared coordinate(s), ${summary.androidShipped ?? 0} shipped; ` +
