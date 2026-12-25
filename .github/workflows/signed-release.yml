@@ -382,11 +382,30 @@ jobs:
             --pinned-signer-sha256 "$WANT"
           echo "verified: Device Owner QR assets regenerated for com.jeffers.phonediary version code $PD_APK_CODE"
 
+      - name: Verify REUSE compliance before release
+        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+
+      - name: Generate REUSE SPDX SBOM
+        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+        with:
+          args: >-
+            spdx
+            -o phone-diary-source.spdx
+            --add-license-concluded
+            --creator-person "Freya Mae Jeffers"
+
+      - name: Stage and hash REUSE SPDX SBOM
+        run: |
+          SBOM_NAME="com.jeffers.phonediary_${PD_APK_CODE}.spdx"
+          mv phone-diary-source.spdx "$PD_APK_DIR/$SBOM_NAME"
+          (cd "$PD_APK_DIR" && sha256sum "$SBOM_NAME" > "${SBOM_NAME}.sha256")
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-release-${{ env.PD_APK_CODE }}
           path: |
             ${{ env.PD_APK_DIR }}/*.apk
+            ${{ env.PD_APK_DIR }}/*.spdx
             ${{ env.PD_APK_DIR }}/*.sha256
             docs/assets/device-owner/device-owner-provisioning*
           retention-days: 90
@@ -436,6 +455,8 @@ jobs:
           gh release create "$TAG" \
             "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.apk" \
             "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.apk.sha256" \
+            "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.spdx" \
+            "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.spdx.sha256" \
             "${TARGET_FLAG[@]}" \
             --title "Phone Diary $PD_APK_NAME" \
             "${NOTES_FLAG[@]}" \
