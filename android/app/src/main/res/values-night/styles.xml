@@ -2,8 +2,16 @@
 <resources>
     <!--
       The launch window (night). The same declarations as values/styles.xml, pointed at the
-      night token, with the system bars' icons left light because the window is charcoal —
-      a dark bar with dark icons is a bar nobody can read.
+      night token. windowLightStatusBar and windowLightNavigationBar are false because the
+      attribute means "compatible with a light background", i.e. dark icons on paper; on
+      charcoal they select the platform's light icons, which is what a dark bar needs.
+
+      The window is the page token, not the raised surface the root Composable paints
+      (colorScheme.surface), so the first frame is one step off the first composed frame;
+      that difference is deliberate and is documented in values/styles.xml. The XML follows
+      the system night qualifier only, so an OLED or high-contrast cold start on a light
+      system can show this window for one frame before Compose paints the requested root;
+      no resource qualifier can key to an in-app setting.
     -->
     <style name="PhoneDiaryTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
