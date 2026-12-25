@@ -6,18 +6,38 @@
       Compose paints nothing until the activity exists; before that the window shows this
       theme's background, and until now that was the platform's default white sheet — a
       sterile flash in front of an app drawn on warm paper. Every surface here is
-      @color/window_background, the same token PhoneDiaryLightColors.background uses, so
-      the first frame and the first composed frame are one colour.
+      @color/window_background, the same token PhoneDiaryLightColors.background uses.
 
-      windowLightStatusBar is on because those bars are paper: their default appearance
-      assumes a dark bar and would draw white icons on it. windowSplashScreenBackground is
-      set too, because on Android 12 and later the splash screen — not windowBackground —
-      is what a parent actually sees during a cold start; it would otherwise take its
-      colour from colorBackground, which is the same token here rather than a coincidence.
+      That makes the window the page, not the raised surface: the root Composable paints
+      colorScheme.surface, one step off the page in either mode, so the first frame and
+      the first composed frame are not literally the same colour. The difference is
+      deliberate — the window is the only pre-Compose colour and the paper the app opens
+      on, while surface is the step that sits on top of it. Closing the last step would
+      mean changing AppSurface, which is outside this resource-only card.
+
+      windowLightStatusBar is on because those bars are paper: the attribute means the bar
+      is compatible with a light background, so the system draws dark icons. It would
+      otherwise put light icons on paper. windowSplashScreenBackground is set too, because
+      on Android 12 and later the splash screen — not windowBackground — is what a parent
+      actually sees during a cold start; if it is omitted, the system calculates the splash
+      background from windowBackground, which is the same token here rather than a
+      coincidence.
 
       forceDarkAllowed is off on purpose. This app has a real dark theme of its own, and
       the platform's auto-dark would invert the window background of a light-mode phone
       into a grey-brown that belongs to neither scheme.
+
+      The window follows the system night qualifier, not the app's five in-app modes. A
+      cold start that restores OLED or high-contrast on a light system shows this light
+      window for the one frame before Compose paints the requested root; no resource
+      qualifier can key to an in-app setting. That is a limit of the window, not a
+      regression from this theme.
+
+      On API 35+ the platform enforces edge-to-edge for targetSdk 36, so
+      statusBarColor/navigationBarColor are fallbacks rather than the visible bars and
+      bar appearance comes from the edge-to-edge styling. MainActivity additionally calls
+      enableEdgeToEdge(); the other activities are edge-to-edge by platform default.
+      Below 35 these colours and the icon flags are the real bar styling.
     -->
     <style name="PhoneDiaryTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
