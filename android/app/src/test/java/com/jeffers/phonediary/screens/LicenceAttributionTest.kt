@@ -79,6 +79,8 @@ class LicenceAttributionTest {
                 "licence_dialog_title",
                 "licence_close",
                 "licence_unavailable",
+                "licence_tab_notice",
+                "licence_tab_apache",
             )
         for (name in copy) {
             assertTrue("strings.xml is missing @string/$name", strings.contains("name=\"$name\""))
@@ -87,5 +89,23 @@ class LicenceAttributionTest {
         for (name in listOf("licence_title", "licence_open", "licence_close")) {
             assertTrue("LicenceScreen hardcodes copy instead of R.string.$name", source.contains("R.string.$name"))
         }
+    }
+
+    @Test
+    fun `the Apache-2_0 licence text reaches the phone as an asset and the screen reads it`() {
+        val apache = File("src/main/assets/Apache-2.0.txt").readText()
+        assertTrue(
+            "Apache-2.0.txt is not packaged in the app's assets",
+            apache.contains("Version 2.0, January 2004"),
+        )
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/screens/LicenceScreen.kt"))
+        assertTrue(
+            "LicenceScreen does not read $APACHE_LICENCE_ASSET from assets",
+            Regex("""assets\s*\.\s*open\(\s*APACHE_LICENCE_ASSET\s*\)""").containsMatchIn(source),
+        )
+        assertTrue(
+            "APACHE_LICENCE_ASSET must name the file the audit compares",
+            source.contains("APACHE_LICENCE_ASSET = \"Apache-2.0.txt\""),
+        )
     }
 }
