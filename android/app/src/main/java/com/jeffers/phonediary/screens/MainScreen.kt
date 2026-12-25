@@ -33,6 +33,7 @@ import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EnrollmentLoad
+import com.jeffers.phonediary.data.PairLinkRequest
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.update.SelfUpdatePrompt
@@ -44,7 +45,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun MainScreen(
-    prefillCode: String?,
+    pairLink: PairLinkRequest? = null,
     tabRequest: PairedTabRequest? = null,
 ) {
     val appContext = LocalContext.current.applicationContext
@@ -80,7 +81,7 @@ fun MainScreen(
         val paired = enrollment
         if (paired == null) {
             OnboardingScreen(
-                prefillCode = prefillCode,
+                pairLink = pairLink,
                 // The setup screen is the same screen for three different situations, and
                 // it used to say the same thing for all of them. A record that exists but
                 // cannot be read is not a fresh install: it is this phone's own setup data

@@ -191,6 +191,25 @@ object PairingCode {
     }
 
     /**
+     * What a link that arrived as an app intent should say, in this app's own words.
+     *
+     * [diagnose] reads the code field, where a forwarded portal URL is still a code, and
+     * so accepts any link that carries one. An incoming intent is different: this app only
+     * answers its own `phonediary://pair` link, so a link to another host is
+     * [Reason.WrongSchemeHost] even when the code in it is good. The sentences are the same
+     * ones [diagnose] uses for the same reason; only the decision about the link differs.
+     */
+    fun diagnoseLink(raw: String): PairingDiagnosis {
+        // Refused before the field's lenient reading, which would otherwise fill the field
+        // with a code that belongs to somebody else's link.
+        return if (PairingUri.parse(raw, deepLink = true) is PairingLink.WrongSchemeHost) {
+            PairingDiagnosis(sentence = NOT_A_PAIRING_LINK, reason = Reason.WrongSchemeHost)
+        } else {
+            diagnose(raw)
+        }
+    }
+
+    /**
      * One candidate code, judged by the same rules whatever it arrived as.
      *
      * [fromLink] and [foundInPaste] only change the words on a valid code: a link says the
@@ -209,7 +228,24 @@ object PairingCode {
         if (code.length > LENGTH) return PairingDiagnosis(sentence = TOO_LONG, reason = Reason.TooLong)
         val wrong = code.indexOfFirst { it !in ALPHABET }
         if (wrong >= 0) {
-            return PairingDiagnosis(sentence = misread(code[wrong], wrong), reason = Reason.InvalidGlyph)
+            val glyph = code[wrong]
+            val place =
+                (wrong + 1).toString() +
+                    when (wrong) {
+                        0 -> "st"
+                        1 -> "nd"
+                        2 -> "rd"
+                        else -> "th"
+                    }
+            val kind = if (glyph in '0'..'9') "digit" else "letter"
+            val like = LOOKALIKES[glyph]
+            val sentence =
+                if (like == null) {
+                    "Codes never use the $kind $glyph. Check the $place character against the parent's screen."
+                } else {
+                    "Codes never use the $kind $glyph. The $place character is probably the letter $like."
+                }
+            return PairingDiagnosis(sentence = sentence, reason = Reason.InvalidGlyph)
         }
         return when {
             code.length < LENGTH -> PairingDiagnosis(sentence = TOO_SHORT, reason = Reason.TooShort)
@@ -227,34 +263,6 @@ object PairingCode {
                     fromLink = fromLink,
                     reason = Reason.Valid,
                 )
-        }
-    }
-
-    /**
-     * One sentence naming the character that cannot be in a code, and what to do about it.
-     *
-     * A gap in the alphabet is a reading mistake, so the answer is the letter it was
-     * probably meant to be — and where there is no such letter, the position to re-read
-     * against the parent's screen.
-     */
-    private fun misread(
-        glyph: Char,
-        at: Int,
-    ): String {
-        val place =
-            (at + 1).toString() +
-                when (at) {
-                    0 -> "st"
-                    1 -> "nd"
-                    2 -> "rd"
-                    else -> "th"
-                }
-        val kind = if (glyph in '0'..'9') "digit" else "letter"
-        val like = LOOKALIKES[glyph]
-        return if (like == null) {
-            "Codes never use the $kind $glyph. Check the $place character against the parent's screen."
-        } else {
-            "Codes never use the $kind $glyph. The $place character is probably the letter $like."
         }
     }
 }
