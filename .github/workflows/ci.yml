@@ -44,6 +44,12 @@ jobs:
           node tools/licensing/test_license_audit.mjs
           node tools/licensing/license-audit.mjs
 
+      # REUSE Specification 3.3 check: verifies every tracked file carries copyright and
+      # SPDX licence metadata (inline or via REUSE.toml) and all referenced texts exist
+      # under LICENSES/.
+      - name: REUSE compliance check (SPDX metadata & LICENSES/)
+        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+
       # The repository's own promises, in the same cheap window: a security policy that
       # names its private channel and its severity tiers, contribution terms with the DCO,
       # a privacy notice with no placeholder left in it, a storefront inside F-Droid's
