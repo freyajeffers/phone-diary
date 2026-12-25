@@ -1,0 +1,4 @@
+# The Apache Software Foundation's Apache-2.0 text (https://www.apache.org/licenses/LICENSE-2.0.txt).
+# tools/licensing/license-audit.mjs refuses an Apache-2.0.txt that does not hash to this,
+# because an edited licence document is not that licence. Line endings are normalised first.
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  LICENSES/Apache-2.0.txt
