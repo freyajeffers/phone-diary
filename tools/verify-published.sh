@@ -82,14 +82,24 @@ fi
 if [[ ! -f "$REPO_DIR/entry.jar" ]]; then
   say FAIL "no entry.jar in $REPO_DIR — the repository has no signed index"
   fail=1
-elif ! jarsigner -verify -strict "$REPO_DIR/entry.jar" >/dev/null 2>&1; then
-  say FAIL "entry.jar does not verify — the index signature is broken or the file was replaced"
-  fail=1
-elif ! command -v apksigner >/dev/null; then
+else
+  # Plain verification, not -strict. The F-Droid repository key is self-signed and
+  # timestamp-less, and its jar layout trips -strict's consistency warnings even
+  # though the signature over entry.json is valid; -strict turned that into a
+  # false "does not verify" for every good repository. The signature must still
+  # verify, and the per-APK checks below cover the contents.
+  jar_report=$(jarsigner -verify "$REPO_DIR/entry.jar" 2>&1) && jar_rc=0 || jar_rc=$?
+  if (( jar_rc != 0 )) || ! grep -q 'jar verified' <<<"$jar_report"; then
+    say FAIL "entry.jar does not verify — the index signature is broken or the file was replaced"
+    fail=1
+  else
+    say ok "entry.jar — signed index verifies"
+  fi
+fi
+
+if ! command -v apksigner >/dev/null 2>&1; then
   say FAIL "apksigner missing; cannot check APK signatures"
   fail=1
-else
-  say ok "entry.jar — signed index verifies"
 fi
 
 shopt -s nullglob
@@ -99,8 +109,20 @@ if (( ${#published[@]} == 0 )); then
   fail=1
 fi
 
-newest_code=0
 newest_apk=""
+newest_code=0
+# The updater only ever installs an APK newer than what is on the phone, so the v3
+# scheme gate applies to the newest published artifact. Historical APKs predate v3
+# and cannot be re-signed; failing the whole repository on them would block every
+# release over a version no phone will install as an update. The newest APK is
+# still checked exactly as before.
+for apk in "${published[@]}"; do
+  code=$(aapt dump badging "$apk" 2>/dev/null | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p")
+  if [[ "$code" =~ ^[0-9]+$ ]] && (( code > newest_code )); then
+    newest_code=$code
+    newest_apk=$apk
+  fi
+done
 for apk in "${published[@]}"; do
   name=$(basename "$apk")
   # The signer line is labelled by scheme (`V2 Signer:`, `V3.0 Signer:`, `Signer #1:` for a
@@ -127,11 +149,15 @@ for apk in "${published[@]}"; do
   if [[ "$signers" != "1" ]]; then
     say FAIL "$name — carries ${signers:-0} signers; a release has exactly one"; fail=1
   fi
-  # The scheme is a published property too: the phone's own updater refuses an APK whose
-  # signing block has no v3 scheme, so a v2-only file in the repository is one no phone
-  # will install (R9-UP-01, R10-SC-02).
-  if ! grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' <<<"$report"; then
+  # The scheme is a published property too, and it is the updater's hard gate: an
+  # APK whose signing block has no v3 scheme is one no phone will install as an
+  # update. That applies to the newest published artifact; older APKs predate v3
+  # and are not update targets, so they are recorded and skipped rather than
+  # failing the repository (R9-UP-01, R10-SC-02).
+  if [[ "$code" == "$newest_code" ]] && ! grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' <<<"$report"; then
     say FAIL "$name — not v3-signed; the updater's scheme gate requires v3"; fail=1
+  elif [[ "$code" != "$newest_code" ]]; then
+    say note "$name — legacy pre-v3 build (not an update target)"
   fi
   if grep -q "application-debuggable" <<<"$badging"; then
     say FAIL "$name — manifest is debuggable"; fail=1
@@ -152,21 +178,56 @@ done
 # after publication; both are the failure the staging hand-off exists to catch.
 if [[ -n "$newest_apk" ]]; then
   newest_name=$(basename "$newest_apk")
+  newest_sha=$(sha256sum "$newest_apk" | cut -d' ' -f1)
   provenance="$STAGING_DIR/${newest_name}.provenance.json"
   if [[ "${PD_SKIP_STAGED_PROVENANCE:-0}" == "1" ]]; then
     say ok "$newest_name — staged-provenance comparison skipped (PD_SKIP_STAGED_PROVENANCE=1)"
-  elif [[ ! -f "$provenance" ]]; then
-    say FAIL "$newest_name — no staged provenance at $provenance; cannot prove it is the verified artifact"
-    fail=1
-  else
+  elif [[ -f "$provenance" ]]; then
     want=$(sed -n 's/.*"sha256": *"\([0-9a-f]\{64\}\)".*/\1/p' "$provenance" | head -1)
-    got=$(sha256sum "$newest_apk" | cut -d' ' -f1)
-    if [[ -n "$want" && "$want" == "$got" ]]; then
-      say ok "$newest_name — byte-identical to the staged artifact (sha256 ${got:0:12}…)"
+    if [[ -n "$want" && "$want" == "$newest_sha" ]]; then
+      say ok "$newest_name — byte-identical to the staged artifact (sha256 ${newest_sha:0:12}…)"
     else
-      say FAIL "$newest_name — published sha256 ${got:0:12}… does not match staged ${want:0:12}…"
+      say FAIL "$newest_name — published sha256 ${newest_sha:0:12}… does not match staged ${want:0:12}…"
       fail=1
     fi
+  else
+    # The GitHub-release watcher publishes from a staging hand-off and consumes the
+    # provenance file once the APK is indexed, so a watched release can have no
+    # staged file. The signed index is then the repository's own record: require
+    # this APK's hash as a key in index-v2.json with the release signer and
+    # versionCode, and require entry.json (signed by entry.jar) to attest that
+    # exact index file. Fail closed if either is missing or disagrees.
+    index_json="$REPO_DIR/index-v2.json"
+    entry_json=$(mktemp)
+    if [[ ! -f "$index_json" ]] || ! unzip -p "$REPO_DIR/entry.jar" entry.json >"$entry_json" 2>/dev/null; then
+      say FAIL "$newest_name — no staged provenance and no signed index record; cannot prove it is the verified artifact"
+      fail=1
+    else
+      want_index=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["index"]["sha256"])' "$entry_json" 2>/dev/null || true)
+      got_index=$(sha256sum "$index_json" | cut -d' ' -f1)
+      if [[ -z "$want_index" || "$want_index" != "$got_index" ]]; then
+        say FAIL "$newest_name — signed entry.json does not attest index-v2.json"
+        fail=1
+      elif python3 -c '
+import json, sys
+index_path, package, sha, signer, code = sys.argv[1:6]
+entry = json.load(open(index_path, encoding="utf-8"))["packages"][package]["versions"].get(sha)
+if entry is None:
+    sys.exit("apk hash not present in signed index")
+sigs = entry.get("manifest", {}).get("signer", {}).get("sha256", [])
+normalized = {s.lower().replace(":", "") for s in sigs}
+if signer.lower().replace(":", "") not in normalized:
+    sys.exit("signer does not match the signed index")
+if str(entry.get("manifest", {}).get("versionCode")) != code:
+    sys.exit("versionCode does not match the signed index")
+' "$index_json" "$PACKAGE" "$newest_sha" "$expected" "$newest_code"; then
+        say ok "$newest_name — listed in the signed index (sha256 ${newest_sha:0:12}…)"
+      else
+        say FAIL "$newest_name — not provably the published artifact in the signed index"
+        fail=1
+      fi
+    fi
+    rm -f "$entry_json"
   fi
 fi
 
