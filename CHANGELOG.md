@@ -1,8 +1,17 @@
 ## [Unreleased]
 
+### Pairing diagnoses carry the rule that decided them, and one parser reads every link
+- `PairingCode.diagnose` returns a `PairingDiagnosis` with a `Reason` (`Empty`, `Malformed`, `MissingCode`, `WrongSchemeHost`, `TooShort`, `TooLong`, `InvalidGlyph`, `Valid`) next to the sentence and the code, so the field can act on the kind of refusal instead of matching on wording. The sentences are unchanged for every input the old code answered, and a diagnosis carries a code exactly when it is valid.
+- The `code` parameter has one reader, `PairingUri`, used by the typed field, `PairingCode.carve`/`toSendable`/`fromUri`, and — in its strict mode — an incoming `phonediary://pair` intent. A link that carries a usable code is read for the code under either policy; only an intent that is not the app's own link is refused for its scheme or host.
+- `PairingUriTest` and `PairingDiagnosisTest` cover the parser and every reason; the full unit suite stays green.
+
 ## [0.45.0] — 2026-12-24
 
 ## [0.44.0] — 2026-12-24
+
+### Fixed
+
+- **Nothing on `/demo` sends a visitor to a sign-in page.** The demo is composed from the real device page and the real stats page, so it inherited their real navigation — Home, Device status, Limits, Stats, Advanced collection, Diary — pointed at `/f/demo-family/...`, and every one of those routes is behind the session guard: someone who had installed nothing clicked *Change the limits*, *Diary* or either export button and was asked to sign in, which reads as a broken demo rather than a demo. The page a parent sees before installing anything is now self-contained. Its navigation names the four sections it actually renders (`#device-live-summary`, `#limits`, `#stats`, `#device-live-commands`); where a real family would have a control it says what that control would do instead — *"In a real family this is where you would change the limits, read the diary, or make this phone managed"*, and the same for the JSON and CSV export — and the *Will a limit hold?* fact keeps its sentence while dropping its link to an owner page that does not exist. The banner names the data as illustrative and offers the one link that does work (*sign in and set one up*), and the page carries `<meta name="robots" content="noindex">`, because invented names and numbers surfacing in a search result would look like a page about a real child. `portal/test/demo-page.test.mjs` pins that the demo has no `/f/` link, no form, no CSRF field, that every fragment it links to exists on the page, and — the other half of the contract — that the real device and stats pages still carry their real links; `portal/test/e2e.sh` now walks every `href` and `action` on the served page and fails on a 404, an anchor with no target, or any leftover family route.
 
 ### Android notification copy reads as short sentences, not one run-on
 - The guard's "time limits are paused" notice now reads as three short sentences in English and Spanish, so a child on the lock screen gets one idea at a time. The meaning, the placeholders, the resource names and the channel are unchanged; only the sentence break changed.
