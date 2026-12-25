@@ -1110,6 +1110,63 @@ class ChangelogSummaryTest(unittest.TestCase):
              mock.patch.object(watcher.subprocess, "run", return_value=Completed()):
             self.assertIsNone(watcher.ask_hermes("notes"))
 
+    def test_maintenance_summary_translates_to_spanish_deterministically(self) -> None:
+        with mock.patch.object(watcher.urllib.request, "urlopen") as urlopen, \
+             mock.patch.object(watcher.shutil, "which") as which:
+            es = watcher.localized_changelog_text(watcher.MAINTENANCE_SUMMARY + "\n", locale="es-ES")
+        self.assertEqual(es, watcher.MAINTENANCE_SUMMARY_ES + "\n")
+        self.assertLessEqual(len(es), 500)
+        urlopen.assert_not_called()
+        which.assert_not_called()
+
+    def test_translate_summary_posts_to_ollama_and_bounds_length(self) -> None:
+        seen = {}
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return json.dumps({"response": "Corrige el inicio de sesión y mejora el diario."}).encode()
+
+        def fake_urlopen(request, timeout=None):
+            seen["body"] = json.loads(request.data.decode())
+            return FakeResponse()
+
+        with mock.patch.object(watcher.urllib.request, "urlopen", side_effect=fake_urlopen):
+            es = watcher.localized_changelog_text("Fixes login and improves the diary.\n", locale="es-ES")
+        self.assertEqual(es, "Corrige el inicio de sesión y mejora el diario.\n")
+        self.assertIn("Spanish", seen["body"]["prompt"])
+        self.assertTrue(seen["body"]["prompt"].endswith("\n\nFixes login and improves the diary."))
+
+    def test_translate_summary_falls_back_to_hermes_when_ollama_fails(self) -> None:
+        class Completed:
+            returncode = 0
+            stdout = "Añade un botón Cancelar al volver a vincular.\n"
+            stderr = ""
+
+        with mock.patch.object(watcher.urllib.request, "urlopen", side_effect=OSError("refused")), \
+             mock.patch.object(watcher.shutil, "which", return_value="/usr/bin/hermes"), \
+             mock.patch.object(watcher.subprocess, "run", return_value=Completed()):
+            es = watcher.translate_summary("Adds a Cancel button during re-pairing.", locale="es-ES")
+        self.assertEqual(es, "Añade un botón Cancelar al volver a vincular.")
+
+    def test_write_release_notes_writes_both_en_and_es_files(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pd-watcher-i18n-") as tmp:
+            root = Path(tmp)
+            with mock.patch.object(watcher, "FDROID_ROOT", root), \
+                 mock.patch.object(watcher, "CHANGELOG_LOCALES", ("en-US", "es-ES")), \
+                 mock.patch.object(watcher, "translate_summary", return_value="Corrige el error de sincronización."):
+                changed = watcher.write_release_notes(
+                    "com.jeffers.phonediary", "0.46.0", 2026122501, "Fixes sync error."
+                )
+            self.assertTrue(changed)
+            en_file = root / "metadata/com.jeffers.phonediary/en-US/changelogs/2026122501.txt"
+            es_file = root / "metadata/com.jeffers.phonediary/es-ES/changelogs/2026122501.txt"
+            self.assertEqual(en_file.read_text(encoding="utf-8"), "Fixes sync error.\n")
+            self.assertEqual(es_file.read_text(encoding="utf-8"), "Corrige el error de sincronización.\n")
+
 
 if __name__ == "__main__":
     unittest.main()
