@@ -79,4 +79,32 @@ class PairingDeepLinkTest {
         // one exported solely for the link would be a second way in.
         assertTrue(mainActivity.contains("""android:exported="true""""))
     }
+
+    @Test
+    fun `the activity reads the link on a cold start and again on every new intent`() {
+        // The manifest test proves the link arrives; this pins that the activity actually
+        // looks at it both times it can: as the launch intent, and through onNewIntent
+        // while the singleTop instance is already running. Without the second read a warm
+        // start would leave the field empty and the parent would have to retype the code.
+        val source = File("src/main/java/com/jeffers/phonediary/MainActivity.kt").readText()
+        val onNewIntent =
+            source.substring(
+                source.indexOf("override fun onNewIntent"),
+                source.indexOf("override fun onCreate"),
+            )
+        val onCreate = source.substring(source.indexOf("override fun onCreate"))
+
+        assertTrue(
+            "a warm start must hand the new intent to the link state",
+            onNewIntent.contains("pairLink.onLink("),
+        )
+        assertTrue(
+            "a cold start must read the launch intent's link before the first frame",
+            onCreate.contains("savedInstanceState == null") && onCreate.contains("pairLink.onLink("),
+        )
+        assertFalse(
+            "the field's lenient reader must not be what an intent goes through",
+            source.contains("PairingCode.fromUri"),
+        )
+    }
 }
