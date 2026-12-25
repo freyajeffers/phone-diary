@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.47.0] — 2026-12-25
+
 ## [0.46.0] — 2026-12-25
 
 ### Pairing diagnoses carry the rule that decided them, and one parser reads every link
