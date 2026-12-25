@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.46.0] — 2026-12-25
+
 ### Pairing diagnoses carry the rule that decided them, and one parser reads every link
 - `PairingCode.diagnose` returns a `PairingDiagnosis` with a `Reason` (`Empty`, `Malformed`, `MissingCode`, `WrongSchemeHost`, `TooShort`, `TooLong`, `InvalidGlyph`, `Valid`) next to the sentence and the code, so the field can act on the kind of refusal instead of matching on wording. The sentences are unchanged for every input the old code answered, and a diagnosis carries a code exactly when it is valid.
 - The `code` parameter has one reader, `PairingUri`, used by the typed field, `PairingCode.carve`/`toSendable`/`fromUri`, and — in its strict mode — an incoming `phonediary://pair` intent. A link that carries a usable code is read for the code under either policy; only an intent that is not the app's own link is refused for its scheme or host.
