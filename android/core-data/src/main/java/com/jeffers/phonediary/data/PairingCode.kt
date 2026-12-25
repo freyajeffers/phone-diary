@@ -23,6 +23,13 @@ object PairingCode {
     const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private const val SHAPE = "8 characters, like ABCD-EFGH"
 
+    private const val NO_CODE_IN_LINK = "That link didn't carry a pairing code. Ask the parent to send it again."
+    private const val NOT_A_PAIRING_LINK =
+        "That isn't a Phone Diary link. Paste the code itself, or open the link from the parent's screen."
+    private const val NOT_A_CODE = "That isn't a pairing code — $SHAPE."
+    private const val TOO_LONG = "That is longer than a pairing code — $SHAPE."
+    private const val TOO_SHORT = "That code is not complete yet — $SHAPE."
+
     /**
      * The gaps in the alphabet whose meaning is not in doubt: a typed `1` or `I` is the
      * letter L. `0` and `O` are deliberately absent — there is no character they were
@@ -44,8 +51,10 @@ object PairingCode {
      * ambiguous, and a wrong guess spends a pairing attempt, so that returns empty too.
      */
     fun carve(raw: String): String {
-        val fromParameter = codeParameter(raw)?.let(::normalize)?.takeIf(::isCode)
-        val found = if (fromParameter != null) listOf(fromParameter) else codesInWords(raw)
+        // A link is read by the same parser the field and the deep link use, so a URL that
+        // carries a code is that code and not whatever the words around it happen to contain.
+        val fromLink = (PairingUri.parse(raw) as? PairingLink.Valid)?.code
+        val found = if (fromLink != null) listOf(fromLink) else codesInWords(raw)
         return found.distinct().singleOrNull().orEmpty()
     }
 
@@ -82,7 +91,7 @@ object PairingCode {
     }
 
     /** True when [code] has the shape the server issues: eight symbols of [ALPHABET]. */
-    private fun isCode(code: String): Boolean = code.length == LENGTH && code.all { it in ALPHABET }
+    internal fun isCode(code: String): Boolean = code.length == LENGTH && code.all { it in ALPHABET }
 
     /**
      * Returns the code to send, or null when it cannot be valid. Callers must
@@ -123,8 +132,13 @@ object PairingCode {
      * carrying a damaged code returns null rather than pre-filling something that cannot
      * pair — the setup screen is already the place to fix it by hand, and [diagnose] has
      * a sentence for the case where the link is pasted into the field instead.
+     *
+     * This is the same reading [diagnose] uses, in its lenient mode: the `code` parameter
+     * is what matters, so a portal URL forwarded by a parent fills the field exactly as the
+     * app's own link does. An incoming intent uses the strict mode, which only answers for
+     * `phonediary://pair`; see [PairingUri.parse].
      */
-    fun fromUri(raw: String): String? = codeParameter(raw.trim())?.let(::normalize)?.takeIf(::isCode)
+    fun fromUri(raw: String): String? = (PairingUri.parse(raw) as? PairingLink.Valid)?.code
 
     /**
      * What a code looks like, for a field nothing has been typed into yet.
@@ -144,85 +158,76 @@ object PairingCode {
      * Ordered by what the person can act on: a character the alphabet cannot contain will
      * never arrive by typing more, so it is said before the length; and a pasted link is
      * read for the code inside it rather than counted as thirty-odd characters.
+     *
+     * The reading itself lives in [PairingUri], so the typed field, the scanner and the deep
+     * link all decide "is this a link, and what code does it carry" the same way. This
+     * function only chooses the sentence for that reading: [Reason.Valid] when there is a
+     * code, and one case per way it can be missing or damaged otherwise.
      */
     fun diagnose(raw: String): PairingDiagnosis {
         val typed = raw.trim()
-        if (typed.isEmpty()) return PairingDiagnosis()
-        val insideLink = codeParameter(typed)
-        if (insideLink == null && "://" in typed) {
-            return PairingDiagnosis(
-                sentence = "That link didn't carry a pairing code. Ask the parent to send it again.",
-            )
+        if (typed.isEmpty()) return PairingDiagnosis(reason = Reason.Empty)
+
+        return when (val link = PairingUri.parse(typed)) {
+            is PairingLink.Valid -> diagnoseCandidate(link.code, fromLink = true)
+            is PairingLink.InvalidCode -> diagnoseCandidate(link.code, fromLink = true)
+            is PairingLink.MissingCode -> PairingDiagnosis(sentence = NO_CODE_IN_LINK, reason = Reason.MissingCode)
+            is PairingLink.WrongSchemeHost ->
+                PairingDiagnosis(sentence = NOT_A_PAIRING_LINK, reason = Reason.WrongSchemeHost)
+            PairingLink.PlainText -> {
+                val code = normalize(typed)
+                // A code pasted inside a message is a code: say what will be used and that the
+                // rest is being ignored, instead of counting the message as a long code. A field
+                // holding nothing but the code itself (ABCD-2345) is not "carved": it takes the
+                // ordinary path below, so its sentence stays "Will pair with ...".
+                val carved = carve(typed).takeIf { it.isNotEmpty() && it != code }
+                if (carved != null) {
+                    diagnoseCandidate(carved, foundInPaste = true)
+                } else {
+                    diagnoseCandidate(code)
+                }
+            }
         }
-        val code = normalize(insideLink ?: typed)
-        if (code.isEmpty()) {
-            return PairingDiagnosis(sentence = "That isn't a pairing code — $SHAPE.")
-        }
-        // A code pasted inside a message is a code: say what will be used and that the
-        // rest is being ignored, instead of counting the message as a long code. A field
-        // holding nothing but the code itself (ABCD-2345) is not "carved": it takes the
-        // ordinary path below, so its sentence stays "Will pair with ...".
-        val carved = carve(typed).takeIf { it.isNotEmpty() && it != code }
-        if (carved != null) {
-            return PairingDiagnosis(
-                code = carved,
-                sentence =
-                    if (insideLink != null) {
-                        "Code taken from that link. Will pair with ${format(carved)}."
-                    } else {
-                        "Found ${format(carved)} in what was pasted. The rest is ignored."
-                    },
-                fromLink = insideLink != null,
-            )
-        }
-        // Length before the glyph scan, so the position in the sentence is always one of
-        // the eight positions a code has. A pasted paragraph that happens to contain an O
-        // is too long, not "wrong at the twenty-first character".
-        if (code.length > LENGTH) {
-            return PairingDiagnosis(sentence = "That is longer than a pairing code — $SHAPE.")
-        }
+    }
+
+    /**
+     * One candidate code, judged by the same rules whatever it arrived as.
+     *
+     * [fromLink] and [foundInPaste] only change the words on a valid code: a link says the
+     * code was taken from it, a paste says the rest was ignored. A damaged code is named the
+     * same way either way, because the person has to fix the character, not the container.
+     */
+    private fun diagnoseCandidate(
+        code: String,
+        fromLink: Boolean = false,
+        foundInPaste: Boolean = false,
+    ): PairingDiagnosis {
+        if (code.isEmpty()) return PairingDiagnosis(sentence = NOT_A_CODE, reason = Reason.Malformed)
+        // A pasted paragraph that happens to contain an O is too long, not "wrong at the
+        // twenty-first character". A short code with a bad glyph still names the glyph:
+        // that character will never arrive by typing more.
+        if (code.length > LENGTH) return PairingDiagnosis(sentence = TOO_LONG, reason = Reason.TooLong)
         val wrong = code.indexOfFirst { it !in ALPHABET }
-        if (wrong >= 0) return PairingDiagnosis(sentence = misread(code[wrong], wrong))
-        val fromLink = insideLink != null
+        if (wrong >= 0) {
+            return PairingDiagnosis(sentence = misread(code[wrong], wrong), reason = Reason.InvalidGlyph)
+        }
         return when {
-            code.length < LENGTH ->
-                PairingDiagnosis(sentence = "That code is not complete yet — $SHAPE.")
+            code.length < LENGTH -> PairingDiagnosis(sentence = TOO_SHORT, reason = Reason.TooShort)
             else ->
                 PairingDiagnosis(
                     code = code,
                     sentence =
                         if (fromLink) {
                             "Code taken from that link. Will pair with ${format(code)}."
+                        } else if (foundInPaste) {
+                            "Found ${format(code)} in what was pasted. The rest is ignored."
                         } else {
                             "Will pair with ${format(code)}."
                         },
                     fromLink = fromLink,
+                    reason = Reason.Valid,
                 )
         }
-    }
-
-    /**
-     * The `code` value of a link or a pasted query, exactly as it was written.
-     *
-     * Kept to the parameter rather than the whole URI so that a link, a message that
-     * copied only `?code=…`, and a link with other parameters all read the same way. The
-     * host is not consulted: a code is what the parameter holds, and the host only
-     * decides which app screen a link opens.
-     */
-    private fun codeParameter(raw: String): String? {
-        val query =
-            when {
-                '?' in raw -> raw.substringAfter('?')
-                raw.startsWith("code=", ignoreCase = true) || "&code=" in raw.lowercase() -> raw
-                else -> return null
-            }
-        val parameter =
-            query
-                .substringBefore('#')
-                .split('&')
-                .firstOrNull { it.substringBefore('=').trim().equals("code", ignoreCase = true) }
-                ?: return null
-        return parameter.substringAfter('=', missingDelimiterValue = "").trim().ifEmpty { null }
     }
 
     /**
