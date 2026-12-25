@@ -43,18 +43,28 @@ while [ "$i" -le "${STUB_SIGNERS:-1}" ]; do
 done
 # The scheme lines only appear with `--verbose`, exactly as the real tool behaves. A check
 # that forgets the flag reads every v3 APK as unsigned, so the stub refuses to hide that.
-[ "$verbose" = 1 ] && printf 'Verified using v3 scheme (APK Signature Scheme v3): %s\n' "${STUB_V3:-true}"
+[ "$verbose" = 1 ] || exit 0
+last=""
+for last in "$@"; do :; done
+code=$(basename "$last" | sed -n 's/.*_\([0-9]\{4,\}\)\.apk$/\1/p')
+if [ "$code" = "${STUB_LEGACY_CODE:-0}" ]; then v3=false; else v3="${STUB_V3:-true}"; fi
+printf 'Verified using v3 scheme (APK Signature Scheme v3): %s\n' "$v3"
 exit 0
 EOF
 cat >"$work/bin/aapt" <<'EOF'
 #!/bin/sh
-printf "package: name='com.jeffers.phonediary' versionCode='2026121301' versionName='0.29.0'\n"
+last=""
+for last in "$@"; do :; done
+code=$(basename "$last" | sed -n 's/.*_\([0-9]\{4,\}\)\.apk$/\1/p')
+printf "package: name='com.jeffers.phonediary' versionCode='${code:-2026121301}' versionName='0.29.0'\n"
 [ "${STUB_DEBUGGABLE:-0}" = "1" ] && printf 'application-debuggable\n'
 exit 0
 EOF
 cat >"$work/bin/jarsigner" <<'EOF'
 #!/bin/sh
-exit "${STUB_JARSIGNER_EXIT:-0}"
+rc=${STUB_JARSIGNER_EXIT:-0}
+if [ "$rc" = 0 ]; then echo "jar verified."; fi
+exit "$rc"
 EOF
 chmod +x "$work/bin/"*
 
@@ -101,6 +111,65 @@ expect_fail() {
 
 setup
 expect_pass "a verified repository"
+
+# The v3 gate is the updater's gate, so it applies to the newest artifact only:
+# an older pre-v3 build in the repository must not fail the release.
+setup
+cp "$work/repo/com.jeffers.phonediary_2026121301.apk" \
+   "$work/repo/com.jeffers.phonediary_2026110101.apk"
+export STUB_LEGACY_CODE=2026110101
+expect_pass "an older pre-v3 APK does not block the repository"
+unset STUB_LEGACY_CODE
+
+# A GitHub-release-watched APK has no staged provenance: the watcher consumes it
+# after indexing. The signed index must then carry the exact hash, signer and
+# versionCode, and entry.json must attest that index file.
+setup
+rm -f "$work/staging/"*.provenance.json
+apk="$work/repo/com.jeffers.phonediary_2026121301.apk"
+sha=$(sha256sum "$apk" | cut -d' ' -f1)
+python3 - "$work" "$sha" "$REAL" <<'PY'
+import hashlib, json, os, sys, zipfile
+work, sha, signer = sys.argv[1], sys.argv[2], sys.argv[3]
+apk = os.path.join(work, "repo/com.jeffers.phonediary_2026121301.apk")
+index = {"packages": {"com.jeffers.phonediary": {"versions": {sha: {
+    "file": {"sha256": sha, "size": os.path.getsize(apk)},
+    "manifest": {"versionCode": "2026121301", "signer": {"sha256": [signer]}},
+}}}}}
+ip = os.path.join(work, "repo/index-v2.json")
+with open(ip, "w", encoding="utf-8") as fh:
+    fh.write(json.dumps(index))
+raw = open(ip, "rb").read()
+entry = {"index": {"name": "/index-v2.json", "sha256": hashlib.sha256(raw).hexdigest(),
+                   "size": len(raw), "numPackages": 1}}
+with zipfile.ZipFile(os.path.join(work, "repo/entry.jar"), "w") as zf:
+    zf.writestr("entry.json", json.dumps(entry))
+PY
+expect_pass "a watched release is verified through the signed index without staged provenance"
+
+# The index path is not tautological: a signed index naming another signer must refuse.
+setup
+rm -f "$work/staging/"*.provenance.json
+apk="$work/repo/com.jeffers.phonediary_2026121301.apk"
+sha=$(sha256sum "$apk" | cut -d' ' -f1)
+python3 - "$work" "$sha" "$OTHER" <<'PY'
+import hashlib, json, os, sys, zipfile
+work, sha, signer = sys.argv[1], sys.argv[2], sys.argv[3]
+apk = os.path.join(work, "repo/com.jeffers.phonediary_2026121301.apk")
+index = {"packages": {"com.jeffers.phonediary": {"versions": {sha: {
+    "file": {"sha256": sha, "size": os.path.getsize(apk)},
+    "manifest": {"versionCode": "2026121301", "signer": {"sha256": [signer]}},
+}}}}}
+ip = os.path.join(work, "repo/index-v2.json")
+with open(ip, "w", encoding="utf-8") as fh:
+    fh.write(json.dumps(index))
+raw = open(ip, "rb").read()
+entry = {"index": {"name": "/index-v2.json", "sha256": hashlib.sha256(raw).hexdigest(),
+                   "size": len(raw), "numPackages": 1}}
+with zipfile.ZipFile(os.path.join(work, "repo/entry.jar"), "w") as zf:
+    zf.writestr("entry.json", json.dumps(entry))
+PY
+expect_fail "a signed index naming another signer is refused"
 
 # The keystore is one statement of the signer and the allowlist is the published one; a
 # repository signed by a certificate the allowlist does not name must not pass.
