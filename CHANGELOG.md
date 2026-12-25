@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.48.0] — 2026-12-25
+
 ## [0.47.0] — 2026-12-25
 ### Android: a refused pairing link says why, on cold start and warm
 
