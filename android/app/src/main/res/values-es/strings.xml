@@ -42,6 +42,8 @@
     <string name="licence_dialog_title">Licencias</string>
     <string name="licence_close">Cerrar</string>
     <string name="licence_unavailable">Esta versión no pudo leer su archivo de licencias. Los mismos avisos están en NOTICE, en el repositorio del código.</string>
+    <string name="licence_tab_notice">Avisos</string>
+    <string name="licence_tab_apache">Apache 2.0</string>
     <string name="error_dialog_ok">Aceptar</string>
 
     <!-- Previsualizaciones de pantalla propias del menor. El contenido de la captura permanece en
