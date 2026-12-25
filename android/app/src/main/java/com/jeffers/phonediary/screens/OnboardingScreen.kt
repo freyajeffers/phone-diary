@@ -64,6 +64,7 @@ import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
+import com.jeffers.phonediary.data.PairLinkRequest
 import com.jeffers.phonediary.data.PairingAttempt
 import com.jeffers.phonediary.data.PairingCancelled
 import com.jeffers.phonediary.data.PairingCode
@@ -171,8 +172,13 @@ internal sealed interface PairState {
  */
 @Composable
 fun OnboardingScreen(
-    /** A code a `phonediary://pair?code=…` link carried; filled in, never acted on. */
-    prefillCode: String? = null,
+    /**
+     * A link this app was given: a code to fill in, or the sentence explaining why the
+     * link could not be used. It is only ever a prefill — the consent tick and the button
+     * are still the only things that pair this phone — and a link that does not parse
+     * shows its diagnosis rather than leaving the field empty with no explanation.
+     */
+    pairLink: PairLinkRequest? = null,
     /**
      * True when this phone holds setup records that cannot be read.
      *
@@ -207,18 +213,21 @@ fun OnboardingScreen(
     val run = remember { PairingRun.holder(scope) }
 
     val context = LocalContext.current
-    // A link can arrive while this screen is already up, so the field follows the code it
-    // carries rather than reading the intent once and forgetting it. A phonediary://pair
-    // link is always a pairing code, so it also puts the tabs back on Pair: a link opened
-    // while Recover was selected would otherwise try to recover with a pairing code.
-    LaunchedEffect(prefillCode) {
-        if (!prefillCode.isNullOrBlank()) {
-            code = prefillCode
-            recoveryTab = false
-            // A link is a fresh reading of the field: the last square's refusal is not
-            // about this code and must not stay under it.
-            refusal = ""
-        }
+    // A link can arrive while this screen is already up, so the field follows the link it
+    // carries rather than reading the intent once and forgetting it. The serial is what
+    // makes each arrival a new request: the same code tapped twice still re-reads, and a
+    // link that was refused shows its sentence instead of leaving the field empty with
+    // nothing to explain. A link is always a pairing code, so it also puts the tabs back
+    // on Pair: a link opened while Recover was selected would otherwise try to recover
+    // with a pairing code.
+    LaunchedEffect(pairLink?.serial) {
+        // Applying the link is a pure step (PairLinkField.apply) so both the cold-start and
+        // the warm-start path can be tested without the screen. The effect re-runs only
+        // when a new link arrives, never while the person is typing.
+        val field = applyPairLink(pairLink, PairLinkField(code, refusal, recoveryTab))
+        code = field.code
+        refusal = field.refusal
+        recoveryTab = field.recoveryTab
     }
     val diagnosis = PairingCode.diagnose(code)
     val sendable = diagnosis.code

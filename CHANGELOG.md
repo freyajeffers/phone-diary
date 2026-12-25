@@ -1,6 +1,11 @@
 ## [Unreleased]
 
 ## [0.47.0] — 2026-12-25
+### Android: a refused pairing link says why, on cold start and warm
+
+- An incoming `phonediary://pair` intent now carries a `PairLinkRequest` (the code to fill in, or the reason it was refused) into the setup screen, which fills the field or shows the diagnosis under it. A link that does not parse is no longer dropped silently: the field was previously left empty with nothing on screen.
+- The intent path reads the link with `PairingCode.diagnoseLink`, the strict reading of the one `PairingUri` parser: only `phonediary://pair` is answered, and a link to another host is refused even when the code in it is good. Pasting a forwarded portal URL into the field still works, because the field's own reading stays lenient.
+- `PairLinkIntentTest` (what an intent carries), `PairLinkStateTest` (cold start, warm start, a repeated link, and a refusal being replaced) and a Robolectric `OnboardingPairLinkTest` that renders the setup screen and reads the field's accessible message cover the wiring — including a link that arrives while the setup screen is already up, which replaces the refusal and the field — and the wrong-host case.
 
 ## [0.46.0] — 2026-12-25
 

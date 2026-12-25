@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
 import com.jeffers.phonediary.data.DeviceStore
-import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.device.FoldPostureReporter
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.screens.MainScreen
@@ -53,15 +52,17 @@ class MainActivity : ComponentActivity() {
     private var lastForegroundSyncAt = 0L
 
     /**
-     * A code a `phonediary://pair?code=…` link carried, waiting for the setup screen.
+     * The link this app was started by, or one that arrived while it was already running:
+     * a code to fill in, or the sentence explaining why the link could not be used.
      *
      * Held by the activity rather than by the screen because the same link arrives twice
      * in the two ways a link can: as the intent that started the app, and later through
-     * [onNewIntent] while it is already running. It only ever fills the field — pairing
-     * still needs the consent tick and the button — so a link can point at the right
-     * screen but can never enrol a phone by itself.
+     * [onNewIntent]. It only ever fills the field — pairing still needs the consent tick
+     * and the button — so a link can point at the right screen but can never enrol a
+     * phone by itself, and a link that does not parse shows its diagnosis instead of
+     * leaving the field empty and saying nothing.
      */
-    private var incomingCode by mutableStateOf<String?>(null)
+    private val pairLink = PairLinkState()
 
     /**
      * A page a launch intent asked for, and a number that makes each arrival a new request.
@@ -112,8 +113,10 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         // The second half of the deep link: the app was already running when the parent
         // tapped it. Filling the field is the whole of it — the consent tick and the
-        // button are still the only things that can pair this phone.
-        PairingCode.fromUri(intent.data?.toString().orEmpty())?.let { incomingCode = it }
+        // button are still the only things that can pair this phone. A link that does not
+        // parse is recorded as a refusal, so the words that say why it was refused are
+        // on the screen instead of the link disappearing.
+        pairLink.onLink(intent.data?.toString())
         // A notice tapped while the app is open: the screen is already composed, so the
         // request has to arrive as state with a new serial rather than as a new composition.
         readTabRequest(intent)
@@ -140,10 +143,12 @@ class MainActivity : ComponentActivity() {
         FoldPostureReporter.watch(this, lifecycleScope)
 
         // The intent that started the app may be a pairing link. Read once, on a fresh
-        // start: after a rotation the field restores its own text, and re-reading the same
-        // intent would overwrite whatever had been typed over the prefilled code.
+        // start: after a rotation the field restores its own value, and re-reading the
+        // same intent would overwrite whatever had been typed over the prefilled code.
+        // A link that does not parse records its refusal, so the first frame already
+        // says why it was refused instead of arriving empty.
         if (savedInstanceState == null) {
-            incomingCode = PairingCode.fromUri(intent?.data?.toString().orEmpty())
+            pairLink.onLink(intent?.data?.toString())
             readTabRequest(intent)
         }
 
@@ -165,7 +170,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             PhoneDiaryTheme {
                 AppSurface {
-                    MainScreen(prefillCode = incomingCode, tabRequest = incomingTab)
+                    MainScreen(
+                        pairLink = pairLink.request,
+                        tabRequest = incomingTab,
+                    )
                 }
             }
         }
