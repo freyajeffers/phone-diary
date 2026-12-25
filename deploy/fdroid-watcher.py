@@ -944,6 +944,15 @@ MAINTENANCE_SUMMARY = (
     "Maintenance release to keep the Android app version in sync. "
     "No user-facing changes in the Android app."
 )
+MAINTENANCE_SUMMARY_ES = (
+    "Versión de mantenimiento para mantener la app de Android sincronizada. "
+    "Sin cambios visibles en la app de Android."
+)
+CHANGELOG_LOCALES = tuple(
+    loc.strip()
+    for loc in os.environ.get("PD_CHANGELOG_LOCALES", "en-US,es-ES").split(",")
+    if loc.strip()
+) or ("en-US",)
 
 
 def summary_prompt(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
@@ -1271,8 +1280,131 @@ def changelog_text(notes: str, limit: int = CHANGELOG_LIMIT) -> str:
     return clipped + "…\n"
 
 
-def changelog_path(package: str, version_code: int) -> Path:
-    return FDROID_ROOT / "metadata" / package / "en-US" / "changelogs" / f"{version_code}.txt"
+def translation_prompt(
+    en_summary: str, locale: str = "es-ES", limit: int = CHANGELOG_LIMIT
+) -> str:
+    """Prompt to translate a verified English store-listing note into another locale."""
+    budget = max(200, limit - 10)
+    language = "Spanish (Spain / neutral everyday Spanish)" if locale.startswith("es") else locale
+    return (
+        f"Translate the short Android app 'What's new' paragraph below into natural, "
+        f"plain everyday {language}.\n"
+        "Rules:\n"
+        "- Preserve only the exact facts stated in the English paragraph; never add, "
+        "invent, or embellish anything.\n"
+        "- Use present tense and friendly everyday wording suitable for F-Droid.\n"
+        "- No markdown, bullets, headings, version numbers, or intro text.\n"
+        f"- Stay strictly under {budget} characters.\n"
+        "Return only the translated paragraph.\n\n"
+        + en_summary.strip()
+    )
+
+
+def translate_summary(
+    en_summary: str,
+    locale: str = "es-ES",
+    model: str = SUMMARY_MODEL,
+    limit: int = CHANGELOG_LIMIT,
+) -> str | None:
+    """Translate a verified en-US summary to another locale via Ollama with Hermes fallback."""
+    clean_en = en_summary.strip()
+    if not clean_en:
+        return None
+    if locale.startswith("es") and clean_en == MAINTENANCE_SUMMARY:
+        return MAINTENANCE_SUMMARY_ES
+
+    prompt = translation_prompt(clean_en, locale=locale, limit=limit)
+
+    def _validate_translation(raw: str, label: str) -> str | None:
+        answer = normalize_summary(raw)
+        if not answer:
+            return None
+        if META_REFUSAL_RE.search(answer):
+            log("TRANSLATE-REJECT", f"{label} ({locale}): meta-refusal in translation")
+            return None
+        if INTERNAL_SUMMARY_RE.search(answer):
+            log("TRANSLATE-REJECT", f"{label} ({locale}): internal-only wording in translation")
+            return None
+        return answer
+
+    request = urllib.request.Request(
+        f"{OLLAMA_URL}/api/generate",
+        data=json.dumps(
+            {
+                "model": model,
+                "prompt": prompt,
+                "stream": False,
+                "options": {"temperature": 0, "seed": 0},
+            }
+        ).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            raw = json.loads(response.read().decode("utf-8")).get("response", "")
+        translated = _validate_translation(raw, model)
+        if translated:
+            return translated
+    except Exception as error:  # noqa: BLE001 - translation failure must not stop ingestion
+        log("TRANSLATE-ERR", f"{model} ({locale}): {error}")
+
+    hermes = shutil.which("hermes")
+    if not hermes:
+        return None
+    try:
+        result = subprocess.run(
+            [hermes, "-z", prompt],
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        log("TRANSLATE-ERR", f"hermes ({locale}): {error}")
+        return None
+    if result.returncode:
+        log("TRANSLATE-ERR", f"hermes ({locale}) exited {result.returncode}: {(result.stderr or '').strip()[-200:]}")
+        return None
+    return _validate_translation(result.stdout, "hermes")
+
+
+def localized_changelog_text(
+    en_formatted: str, locale: str = "es-ES", limit: int = CHANGELOG_LIMIT
+) -> str | None:
+    """Format a localized changelog entry bounded to F-Droid's 500-char limit."""
+    translated = translate_summary(en_formatted, locale=locale, limit=limit)
+    if not translated:
+        return None
+    candidates = [translated]
+    sentences = re.split(r"(?<=[.!?])\s+", translated)
+    while len(sentences) > 1:
+        sentences = sentences[:-1]
+        candidates.append(" ".join(sentences))
+    for candidate in candidates:
+        if candidate and len(candidate) <= limit - 1:
+            return candidate + "\n"
+    clipped = translated[: limit - 2].rstrip()
+    return clipped + "…\n"
+
+
+def changelog_path(package: str, version_code: int, locale: str = "en-US") -> Path:
+    return FDROID_ROOT / "metadata" / package / locale / "changelogs" / f"{version_code}.txt"
+
+
+def _write_if_changed(target: Path, content: str) -> bool:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.is_file():
+        target.write_text(content, encoding="utf-8")
+        log("CHANGELOG-WRITTEN", target)
+        return True
+    try:
+        if target.read_text(encoding="utf-8") != content:
+            target.write_text(content, encoding="utf-8")
+            log("CHANGELOG-WRITTEN", target)
+            return True
+    except OSError:
+        pass
+    return False
 
 
 def write_release_notes(
@@ -1280,7 +1412,9 @@ def write_release_notes(
 ) -> bool:
     """Write release notes into F-Droid metadata changelogs directory for fdroid update.
 
-    Returns True if a new changelog file was written or metadata was updated.
+    Writes en-US first and then any additional configured locales (such as es-ES)
+    by translating the verified English summary. Returns True if any changelog
+    file or metadata entry was written/updated.
     """
     if not notes or not notes.strip():
         return False
@@ -1288,21 +1422,18 @@ def write_release_notes(
     if ensure_metadata_build(package, version_name, version_code):
         changed = True
 
-    target = changelog_path(package, version_code)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    formatted = changelog_text(notes)
-    if not target.is_file():
-        target.write_text(formatted, encoding="utf-8")
-        log("CHANGELOG-WRITTEN", target)
+    formatted_en = changelog_text(notes)
+    if _write_if_changed(changelog_path(package, version_code, "en-US"), formatted_en):
         changed = True
-    else:
-        try:
-            if target.read_text(encoding="utf-8") != formatted:
-                target.write_text(formatted, encoding="utf-8")
-                log("CHANGELOG-WRITTEN", target)
-                changed = True
-        except OSError:
-            pass
+
+    for locale in CHANGELOG_LOCALES:
+        if locale == "en-US":
+            continue
+        formatted_loc = localized_changelog_text(formatted_en, locale=locale)
+        if formatted_loc and _write_if_changed(
+            changelog_path(package, version_code, locale), formatted_loc
+        ):
+            changed = True
 
     return changed
 
