@@ -522,6 +522,21 @@ jobs:
       - name: Release script audit
         run: python3 tools/release_audit.py
 
+      - name: Verify REUSE compliance
+        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+
+      - name: Generate REUSE SPDX SBOM
+        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+        with:
+          args: >-
+            spdx
+            -o phone-diary-source.spdx
+            --add-license-concluded
+            --creator-person "Freya Mae Jeffers"
+
+      - name: Stage REUSE SPDX SBOM in runner temp
+        run: mv phone-diary-source.spdx "${{ runner.temp }}/phone-diary-source.spdx"
+
       # The published-versionCode guard runs on the release host, where the signed APK is
       # checked against the real F-Droid repository before ingestion. This job builds
       # unsigned evidence in an isolated runner with a synthetic versionCode and has no
@@ -556,6 +571,7 @@ jobs:
           subject-path: |
             ${{ runner.temp }}/release-evidence.json
             ${{ runner.temp }}/unsigned-sha256.txt
+            ${{ runner.temp }}/phone-diary-source.spdx
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -563,6 +579,7 @@ jobs:
           path: |
             ${{ runner.temp }}/release-evidence.json
             ${{ runner.temp }}/unsigned-sha256.txt
+            ${{ runner.temp }}/phone-diary-source.spdx
           retention-days: 90
 
       - name: Sum up
