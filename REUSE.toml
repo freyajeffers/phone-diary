@@ -1,0 +1,30 @@
+version = 1
+SPDX-PackageName = "Phone Diary"
+SPDX-PackageSupplier = "Freya Mae Jeffers <fboniface@unr.edu>"
+SPDX-PackageDownloadLocation = "https://github.com/freyajeffers/phone-diary"
+
+# Repository-wide default: source code, scripts, workflows, docs, and tests are
+# licensed under GPL-3.0-or-later unless a more specific annotation or file header
+# overrides them.
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Freya Mae Jeffers"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Trivial configuration, lockfiles, checksums, and REUSE metadata.
+[[annotations]]
+path = [
+    ".gitattributes",
+    ".gitignore",
+    ".npmrc",
+    "REUSE.toml",
+    "package-lock.json",
+    "portal/package-lock.json",
+    "android/.editorconfig",
+    "android/gradle/verification-metadata.xml",
+    "tools/licensing/gpl-3.0.sha256",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Freya Mae Jeffers"
+SPDX-License-Identifier = "CC0-1.0"

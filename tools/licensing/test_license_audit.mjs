@@ -34,7 +34,9 @@ const BASE_POLICY = JSON.parse(readFileSync(join(HERE, "policy.json"), "utf8"));
 const NOTICE_HEAD = [
   "Phone Diary",
   "Copyright (C) 2026 Freya Mae Jeffers",
+  // REUSE-IgnoreStart
   "SPDX-License-Identifier: GPL-3.0-or-later",
+  // REUSE-IgnoreEnd
   "",
   "This program is free software under the GNU General Public License, version 3 or later (GPL-3.0-or-later).",
   "Corresponding source: https://github.com/freyajeffers/phone-diary",
