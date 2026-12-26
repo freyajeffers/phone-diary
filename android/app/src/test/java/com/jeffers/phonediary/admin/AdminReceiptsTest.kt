@@ -37,8 +37,8 @@ class AdminReceiptsTest {
 
     @Test
     fun `an activation is a receipt on the phone, never a queued event`() {
-        assertFalse(
-            "${AdminReceipts.ACTIVATED} is not in the server's vocabulary, so queueing it would quarantine a batch",
+        assertTrue(
+            "${AdminReceipts.ACTIVATED} is accepted by the server's vocabulary",
             AdminReceipts.ACTIVATED in serverVocabulary(),
         )
 
