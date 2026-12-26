@@ -228,6 +228,27 @@ object DiaryAudit {
      * An unknown key is not dropped and not hidden: the audit shows every key it finds and
      * uses this set only to mark which ones are this build's vocabulary and which are not.
      */
+    /**
+     * The top-level keys of a serialized [DeviceEvent] envelope stored in `events.payload`
+     * and `dead_letters.payload`.
+     */
+    val KNOWN_ENVELOPE_KEYS: Set<String> =
+        setOf(
+            "event_id",
+            "event_type",
+            "schema_version",
+            "observed_at",
+            "recorded_at",
+            "timezone",
+            "status",
+            "source",
+            "consent_category",
+            "consent_version",
+            "policy_revision",
+            "payload",
+            "local_seq",
+        )
+
     val KNOWN_PAYLOAD_KEYS: Set<String> =
         setOf(
             "package",
@@ -270,6 +291,32 @@ object DiaryAudit {
             "event_types",
             "security_events",
             "digest",
+            "capability",
+            "capture_monotonic",
+            "duration_seconds",
+            "budget_seconds",
+            "used_seconds",
+            "paused",
+            "call_type",
+            "direction",
+            "address",
+            "peer_hash",
+            "occurred_at",
+            "initiated_by",
+            "sha256",
+            "bytes",
+            "status",
+            "source",
+            "failed_revision",
+            "restored_revision",
+            "reason",
+            "file_name",
+            "relative_path",
+            "size_bytes",
+            "mime_type",
+            "modified_at",
+            "is_directory",
+            "action",
         )
 
     /**
@@ -483,15 +530,10 @@ object DiaryAudit {
                 else -> Integrity.INTACT
             }
         val readable = parsed as? DiaryPayload.Parsed.Object
+        val inspected = DiaryPayload.inspect(readable, KNOWN_ENVELOPE_KEYS, KNOWN_PAYLOAD_KEYS)
         val at = readable?.instant("observed_at")
-        val app = readable?.let { payload -> payload.text("package") ?: payload.text("package_name") } ?: ""
+        val app = inspected.app
         val sentence = eventSentence(row, at, app, integrity, link?.state)
-        val known =
-            readable
-                ?.entries
-                ?.map { it.first }
-                ?.toSet()
-                .orEmpty()
         return RowReport(
             table = EVENTS_TABLE,
             rowId = "#${row.seq}",
@@ -520,8 +562,8 @@ object DiaryAudit {
                     "payload_sha256" to (row.payloadSha256 ?: "(not recorded)"),
                     "chain_hash" to (row.chainHash ?: "(not recorded)"),
                 ),
-            payload = readable?.entries.orEmpty(),
-            unknownKeys = known.filterNot { key -> key in KNOWN_PAYLOAD_KEYS }.sorted(),
+            payload = inspected.entries,
+            unknownKeys = inspected.unknownKeys,
         )
     }
 
@@ -571,6 +613,7 @@ object DiaryAudit {
                 }
             }
         val readable = parsed as? DiaryPayload.Parsed.Object
+        val inspected = DiaryPayload.inspect(readable, KNOWN_ENVELOPE_KEYS, KNOWN_PAYLOAD_KEYS)
         val signature = readable?.json?.let { payload -> DiarySignatures.receipt(payload, deviceKeyPem) }
         return RowReport(
             table = DEAD_LETTERS_TABLE,
@@ -608,14 +651,8 @@ object DiaryAudit {
                     "payload" to row.payload,
                     "payload_sha256" to (row.payloadSha256 ?: "(not recorded)"),
                 ),
-            payload = readable?.entries.orEmpty(),
-            unknownKeys =
-                readable
-                    ?.entries
-                    ?.map { it.first }
-                    ?.filterNot { key -> key in KNOWN_PAYLOAD_KEYS }
-                    ?.sorted()
-                    .orEmpty(),
+            payload = inspected.entries,
+            unknownKeys = inspected.unknownKeys,
         )
     }
 

@@ -67,4 +67,49 @@ object DiaryPayload {
             is JsonPrimitive -> element.contentOrNull ?: element.toString()
             else -> element.toString()
         }
+
+    data class Inspection(
+        val entries: List<Pair<String, String>>,
+        val unknownKeys: List<String>,
+        val app: String,
+    )
+
+    /**
+     * Unwraps a serialized [DeviceEvent] envelope so outer keys are checked against
+     * [knownEnvelopeKeys] and nested `payload.*` keys are checked against [knownPayloadKeys].
+     * Flat payloads (legacy rows or test fixtures) keep their direct [knownPayloadKeys] check.
+     */
+    fun inspect(
+        readable: Parsed.Object?,
+        knownEnvelopeKeys: Set<String>,
+        knownPayloadKeys: Set<String>,
+    ): Inspection {
+        if (readable == null) return Inspection(emptyList(), emptyList(), "")
+        val json = readable.json
+        val inner = json["payload"] as? JsonObject
+        if (inner == null || ("event_id" !in json && "event_type" !in json)) {
+            val app = readable.text("package") ?: readable.text("package_name") ?: ""
+            val unknown = readable.entries.map { it.first }.filterNot { it in knownPayloadKeys }.sorted()
+            return Inspection(readable.entries, unknown, app)
+        }
+        val innerParsed = Parsed.Object(inner, emptyList())
+        val app =
+            innerParsed.text("package")
+                ?: innerParsed.text("package_name")
+                ?: readable.text("package")
+                ?: readable.text("package_name")
+                ?: ""
+        val entries =
+            buildList {
+                readable.entries.forEach { (key, value) ->
+                    if (key != "payload" || inner.isEmpty()) add(key to value)
+                }
+                inner.entries.forEach { (innerKey, innerValue) ->
+                    add("payload.$innerKey" to render(innerValue))
+                }
+            }.sortedBy { it.first }
+        val unknownOuter = json.keys.filterNot { it in knownEnvelopeKeys }
+        val unknownInner = inner.keys.filterNot { it in knownPayloadKeys }.map { "payload.$it" }
+        return Inspection(entries, (unknownOuter + unknownInner).sorted(), app)
+    }
 }
