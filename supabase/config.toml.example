@@ -244,10 +244,13 @@ token_verifications = 30
 web3 = 30
 
 # Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
+# Production uses Cloudflare Turnstile to protect GoTrue sign-up and magic-link
+# endpoints; keep commented out for local `supabase start` unless
+# SUPABASE_AUTH_CAPTCHA_SECRET is exported in the host environment.
 # [auth.captcha]
 # enabled = true
-# provider = "hcaptcha"
-# secret = ""
+# provider = "turnstile"
+# secret = "env(SUPABASE_AUTH_CAPTCHA_SECRET)"
 
 [auth.email]
 # Allow/disallow new user signups via email to your project.
