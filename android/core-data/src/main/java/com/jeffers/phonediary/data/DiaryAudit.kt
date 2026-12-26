@@ -8,7 +8,6 @@ import com.jeffers.phonediary.db.EventRow
 import com.jeffers.phonediary.db.MetaRow
 import com.jeffers.phonediary.db.PolicyRow
 import com.jeffers.phonediary.security.Sha256
-import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -531,7 +530,7 @@ object DiaryAudit {
                 else -> Integrity.INTACT
             }
         val readable = parsed as? DiaryPayload.Parsed.Object
-        val inspected = inspectPayload(readable)
+        val inspected = DiaryPayload.inspect(readable, KNOWN_ENVELOPE_KEYS, KNOWN_PAYLOAD_KEYS)
         val at = readable?.instant("observed_at")
         val app = inspected.app
         val sentence = eventSentence(row, at, app, integrity, link?.state)
@@ -614,7 +613,7 @@ object DiaryAudit {
                 }
             }
         val readable = parsed as? DiaryPayload.Parsed.Object
-        val inspected = inspectPayload(readable)
+        val inspected = DiaryPayload.inspect(readable, KNOWN_ENVELOPE_KEYS, KNOWN_PAYLOAD_KEYS)
         val signature = readable?.json?.let { payload -> DiarySignatures.receipt(payload, deviceKeyPem) }
         return RowReport(
             table = DEAD_LETTERS_TABLE,
@@ -655,49 +654,6 @@ object DiaryAudit {
             payload = inspected.entries,
             unknownKeys = inspected.unknownKeys,
         )
-    }
-
-    private data class InspectedPayload(
-        val entries: List<Pair<String, String>>,
-        val unknownKeys: List<String>,
-        val app: String,
-    )
-
-    /**
-     * Unwraps a serialized [DeviceEvent] envelope so outer keys are checked against
-     * [KNOWN_ENVELOPE_KEYS] and nested `payload.*` keys are checked against [KNOWN_PAYLOAD_KEYS].
-     * Flat payloads (legacy rows or test fixtures) keep their direct [KNOWN_PAYLOAD_KEYS] check.
-     */
-    private fun inspectPayload(readable: DiaryPayload.Parsed.Object?): InspectedPayload {
-        if (readable == null) return InspectedPayload(emptyList(), emptyList(), "")
-        val json = readable.json
-        val inner = json["payload"] as? JsonObject
-        val isEnvelope = inner != null && ("event_id" in json || "event_type" in json)
-        if (!isEnvelope) {
-            val app = readable.text("package") ?: readable.text("package_name") ?: ""
-            val unknown = readable.entries.map { it.first }.filterNot { it in KNOWN_PAYLOAD_KEYS }.sorted()
-            return InspectedPayload(readable.entries, unknown, app)
-        }
-        val innerObj = inner!!
-        val innerParsed = DiaryPayload.Parsed.Object(innerObj, emptyList())
-        val app =
-            innerParsed.text("package")
-                ?: innerParsed.text("package_name")
-                ?: readable.text("package")
-                ?: readable.text("package_name")
-                ?: ""
-        val entries =
-            buildList {
-                readable.entries.forEach { (key, value) ->
-                    if (key != "payload" || innerObj.isEmpty()) add(key to value)
-                }
-                innerObj.entries.forEach { (innerKey, innerValue) ->
-                    add("payload.$innerKey" to DiaryPayload.render(innerValue))
-                }
-            }.sortedBy { it.first }
-        val unknownOuter = json.keys.filterNot { it in KNOWN_ENVELOPE_KEYS }
-        val unknownInner = innerObj.keys.filterNot { it in KNOWN_PAYLOAD_KEYS }.map { "payload.$it" }
-        return InspectedPayload(entries, (unknownOuter + unknownInner).sorted(), app)
     }
 
     private fun capture(row: CaptureRow): RowReport {
