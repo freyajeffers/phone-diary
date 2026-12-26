@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.data
 
 import com.jeffers.phonediary.db.ChainLink
+import com.jeffers.phonediary.db.DeadLetterRow
 import com.jeffers.phonediary.db.EventRow
 import com.jeffers.phonediary.db.MetaRow
 import com.jeffers.phonediary.security.Sha256
@@ -152,5 +153,70 @@ class DiaryAuditExportTest {
     fun `the export parses as one JSON object`() {
         val parsed = Json.parseToJsonElement(DiaryAuditExport.json(report(), "device-1"))
         assertTrue(parsed is JsonObject)
+    }
+
+    @Test
+    fun `a dead-letter DeviceEvent envelope unwraps cleanly with zero unknown keys`() {
+        val encoded =
+            """{"event_id":"e-dl-1","event_type":"COLLECTION_ACCESS_REVOKED","observed_at":"2026-12-26T03:13:06.502202Z","recorded_at":"2026-12-26T03:13:06.502202Z","payload":{"capability":"usage_access","capture_monotonic":{"elapsed_realtime_ms":42550772,"boot_count":15}},"local_seq":2}"""
+        val deadLetter =
+            DeadLetterRow(
+                seq = 1,
+                eventId = "e-dl-1",
+                eventType = "COLLECTION_ACCESS_REVOKED",
+                observedAt = "2026-12-26T03:13:06.502202Z",
+                localSeq = 2,
+                quarantinedAt = generatedAt,
+                security = 0,
+                payload = encoded,
+                payloadSha256 = Sha256.hex(encoded),
+            )
+        val report = DiaryAudit.audit(DiaryAudit.Snapshot(deadLetters = listOf(deadLetter)), now = generatedAt)
+        val document = Json.parseToJsonElement(DiaryAuditExport.json(report, "device-1")).jsonObject
+        val row = document["rows"]!!.jsonArray.single().jsonObject
+
+        assertEquals(
+            "known envelope and inner payload keys produce no false-positive unknowns",
+            emptyList<String>(),
+            row["unknown_payload_keys"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertTrue(
+            "inner payload keys are preserved under payload.*",
+            row["payload"]!!.jsonObject.containsKey("payload.capability") &&
+                row["payload"]!!.jsonObject.containsKey("payload.capture_monotonic"),
+        )
+        assertTrue(
+            "text form does not flag known envelope keys",
+            !DiaryAuditExport.text(report, "device-1").contains("(not a key this app writes)"),
+        )
+    }
+
+    @Test
+    fun `unknown outer and inner keys inside a dead-letter envelope are both flagged`() {
+        val encoded =
+            """{"event_id":"e-dl-2","event_type":"COLLECTION_ACCESS_REVOKED","observed_at":"2026-12-26T03:13:06Z","recorded_at":"2026-12-26T03:13:06Z","rogue_outer":"x","payload":{"capability":"usage_access","rogue_inner":"y"},"local_seq":3}"""
+        val deadLetter =
+            DeadLetterRow(
+                seq = 2,
+                eventId = "e-dl-2",
+                eventType = "COLLECTION_ACCESS_REVOKED",
+                observedAt = "2026-12-26T03:13:06Z",
+                localSeq = 3,
+                quarantinedAt = generatedAt,
+                security = 0,
+                payload = encoded,
+                payloadSha256 = Sha256.hex(encoded),
+            )
+        val report = DiaryAudit.audit(DiaryAudit.Snapshot(deadLetters = listOf(deadLetter)), now = generatedAt)
+        val document = Json.parseToJsonElement(DiaryAuditExport.json(report, "device-1")).jsonObject
+        val row = document["rows"]!!.jsonArray.single().jsonObject
+        val text = DiaryAuditExport.text(report, "device-1")
+
+        assertEquals(
+            listOf("payload.rogue_inner", "rogue_outer"),
+            row["unknown_payload_keys"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertTrue(text.contains("rogue_outer: x (not a key this app writes)"))
+        assertTrue(text.contains("payload.rogue_inner: y (not a key this app writes)"))
     }
 }
