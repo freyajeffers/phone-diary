@@ -83,4 +83,19 @@ class AppInventoryDigestTest {
             AppInventory.canonicalBatchSha256(device, listOf(entry("com.example.chat", "com.example.chat", "1.2"))),
         )
     }
+
+    @Test
+    fun `prefix-sharing package names sort by code point like Postgres C collation`() {
+        // Under ICU en-US, '|' sorts before 's', so gm|... precedes gms|...; under C collation
+        // and Kotlin's String.sorted(), 's' (0x73) precedes '|' (0x7c), so gms|... comes first.
+        val apps =
+            listOf(
+                entry("com.google.android.gm", "Gmail", "1.0", isSystem = true),
+                entry("com.google.android.gms", "Google Play services", "2.0", isSystem = true),
+            )
+        assertEquals(
+            "950a3ffac46adf4562c628a4d18e2f111156d030f48eaa950b7125f50a971a83",
+            AppInventory.canonicalBatchSha256(device, apps),
+        )
+    }
 }
