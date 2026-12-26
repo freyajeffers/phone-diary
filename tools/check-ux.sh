@@ -192,6 +192,7 @@ else
   # before the seeded portal process asks for the new custody RPCs.
   docker exec supabase_db_phone-diary psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';" >/dev/null
   if ! npx supabase test db; then fail=1; fi
+  if ! ./tools/check-plpgsql.sh; then fail=1; fi
   # The test runner can reload extensions/functions while exercising the schema; refresh
   # PostgREST again before dev-seed and the live portal checks.
   docker exec supabase_db_phone-diary psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';" >/dev/null
