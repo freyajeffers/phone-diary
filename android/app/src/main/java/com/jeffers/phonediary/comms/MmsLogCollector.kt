@@ -16,6 +16,7 @@ import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.advanceCommsWatermark
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -205,18 +206,20 @@ object MmsLogCollector {
 
                     if (contentType.equals("text/plain", ignoreCase = true)) {
                         if (wantBody) {
-                            val inlineText = c.optionalString("text")
+                            val textIdx = c.getColumnIndex("text")
+                            val hasInlineText = textIdx >= 0 && !c.isNull(textIdx)
+                            val hasDataFile = c.optionalString("_data") != null
                             val resolved =
-                                if (inlineText != null) {
-                                    inlineText
-                                } else if (partId != null) {
-                                    val stream =
-                                        context.contentResolver
-                                            .openInputStream(Uri.parse("content://mms/part/$partId"))
-                                            ?: return@use null
-                                    stream.bufferedReader().use { it.readText() }.takeIf { it.isNotBlank() }
-                                } else {
-                                    null
+                                when {
+                                    hasInlineText -> c.getString(textIdx)?.takeIf { it.isNotBlank() }
+                                    hasDataFile && partId != null -> {
+                                        val stream =
+                                            context.contentResolver
+                                                .openInputStream(Uri.parse("content://mms/part/$partId"))
+                                                ?: return@use null
+                                        stream.bufferedReader().use { it.readText() }.takeIf { it.isNotBlank() }
+                                    }
+                                    else -> null
                                 }
                             resolved?.let(texts::add)
                         }
@@ -262,19 +265,6 @@ object MmsLogCollector {
         val threadId = cursor.optionalLong(Telephony.Mms.THREAD_ID)
         val isGroup = (participants.to + participants.cc + participants.bcc).distinct().size > 1
         val address = primaryAddress(direction, participants, threadId)
-        val dateSentSec = cursor.optionalLong(Telephony.Mms.DATE_SENT)?.takeIf { it > 0L }
-        val subject = cursor.optionalString(Telephony.Mms.SUBJECT)
-        val contentType = cursor.optionalString(Telephony.Mms.CONTENT_TYPE)
-        val messageSize = cursor.optionalLong(Telephony.Mms.MESSAGE_SIZE)
-        val mmsMessageId = cursor.optionalString(Telephony.Mms.MESSAGE_ID)
-        val transactionId = cursor.optionalString(Telephony.Mms.TRANSACTION_ID)
-        val read = cursor.optionalInt(Telephony.Mms.READ)
-        val seen = cursor.optionalInt(Telephony.Mms.SEEN)
-        val locked = cursor.optionalInt(Telephony.Mms.LOCKED)
-        val subscriptionId = cursor.optionalInt(Telephony.Mms.SUBSCRIPTION_ID)
-        val creator = cursor.optionalString(Telephony.Mms.CREATOR)
-        val textOnly = cursor.optionalInt(Telephony.Mms.TEXT_ONLY)
-
         return DeviceEvent(
             eventId = UUID.randomUUID().toString(),
             eventType = if (wantBody) "MMS_MESSAGE" else "MMS_METADATA",
@@ -302,18 +292,7 @@ object MmsLogCollector {
                     }
                     if (isGroup) put("is_group", true)
                     threadId?.let { put("thread_id", it) }
-                    dateSentSec?.let { put("date_sent", Instant.ofEpochMilli(it * 1000L).toString()) }
-                    if (wantBody) subject?.let { put("subject", it) }
-                    contentType?.let { put("content_type", it) }
-                    messageSize?.let { put("message_size", it) }
-                    mmsMessageId?.let { put("mms_message_id", it) }
-                    transactionId?.let { put("transaction_id", it) }
-                    read?.let { put("read", it != 0) }
-                    seen?.let { put("seen", it != 0) }
-                    locked?.let { put("locked", it != 0) }
-                    subscriptionId?.let { put("subscription_id", it) }
-                    creator?.let { put("creator", it) }
-                    textOnly?.let { put("text_only", it != 0) }
+                    putMmsCursorMetadata(cursor, wantBody)
                 },
         )
     }
@@ -391,3 +370,24 @@ private fun attachmentJson(meta: MmsLogCollector.AttachmentMeta): JsonObject =
         meta.charset?.let { put("charset", it) }
         meta.sizeBytes?.let { put("size_bytes", it) }
     }
+
+private fun JsonObjectBuilder.putMmsCursorMetadata(
+    cursor: Cursor,
+    wantBody: Boolean,
+) {
+    val dateSentSec = cursor.optionalLong(Telephony.Mms.DATE_SENT)
+    if (dateSentSec != null && dateSentSec > 0L) {
+        put("date_sent", Instant.ofEpochMilli(dateSentSec * 1000L).toString())
+    }
+    if (wantBody) cursor.optionalString(Telephony.Mms.SUBJECT)?.let { put("subject", it) }
+    cursor.optionalString(Telephony.Mms.CONTENT_TYPE)?.let { put("content_type", it) }
+    cursor.optionalLong(Telephony.Mms.MESSAGE_SIZE)?.let { put("message_size", it) }
+    cursor.optionalString(Telephony.Mms.MESSAGE_ID)?.let { put("mms_message_id", it) }
+    cursor.optionalString(Telephony.Mms.TRANSACTION_ID)?.let { put("transaction_id", it) }
+    cursor.optionalInt(Telephony.Mms.READ)?.let { put("read", it != 0) }
+    cursor.optionalInt(Telephony.Mms.SEEN)?.let { put("seen", it != 0) }
+    cursor.optionalInt(Telephony.Mms.LOCKED)?.let { put("locked", it != 0) }
+    cursor.optionalInt(Telephony.Mms.SUBSCRIPTION_ID)?.let { put("subscription_id", it) }
+    cursor.optionalString(Telephony.Mms.CREATOR)?.let { put("creator", it) }
+    cursor.optionalInt(Telephony.Mms.TEXT_ONLY)?.let { put("text_only", it != 0) }
+}
