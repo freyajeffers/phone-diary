@@ -887,7 +887,8 @@ class AppGuardService : AccessibilityService() {
                     if (cause == BlockCause.PARENT_PAUSE) windowEndMillis else 0L,
                 )
             }
-        startActivity(intent)
+        runCatching { startActivity(intent) }
+            .onFailure { error -> Log.w(TAG, "could not launch BlockActivity for $pkg", error) }
     }
 
     /**
