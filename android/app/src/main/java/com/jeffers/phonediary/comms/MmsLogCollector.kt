@@ -40,6 +40,14 @@ object MmsLogCollector {
     private const val ADDR_TYPE_FROM = 137
     private const val ADDR_TYPE_TO = 151
     private const val INSERT_ADDRESS_TOKEN = "insert-address-token"
+    private const val PERSISTENCE_GRACE_SECONDS = 30L
+    private const val MIB_US_ASCII = 3
+    private const val MIB_ISO_8859_1 = 4
+    private const val MIB_UTF_8 = 106
+    private const val MIB_UCS2 = 1000
+    private const val MIB_UTF_16BE = 1013
+    private const val MIB_UTF_16LE = 1014
+    private const val MIB_UTF_16 = 1015
     private val lock = Any()
 
     data class Participants(
@@ -69,6 +77,7 @@ object MmsLogCollector {
     data class PartsSummary(
         val textBody: String?,
         val attachments: List<AttachmentMeta>,
+        val hasParts: Boolean = textBody != null || attachments.isNotEmpty(),
     )
 
     private val PROJECTION =
@@ -79,6 +88,7 @@ object MmsLogCollector {
             Telephony.Mms.DATE_SENT,
             Telephony.Mms.MESSAGE_BOX,
             Telephony.Mms.SUBJECT,
+            Telephony.Mms.SUBJECT_CHARSET,
             Telephony.Mms.CONTENT_TYPE,
             Telephony.Mms.MESSAGE_SIZE,
             Telephony.Mms.MESSAGE_ID,
@@ -107,7 +117,8 @@ object MmsLogCollector {
             }
 
             val watermarks = CommsWatermarkStore.forContext(context)
-            val fallbackSec = (System.currentTimeMillis() / 1000L) - 15 * 60L
+            val nowSec = System.currentTimeMillis() / 1000L
+            val fallbackSec = nowSec - 15 * 60L
             val lastDateSec = cursorValue(watermarks, KEY_LAST_MMS_DATE_SEC, fallbackSec)
             val lastId = cursorValue(watermarks, KEY_LAST_MMS_ID, -1L)
             var watermark = lastDateSec to lastId
@@ -130,12 +141,15 @@ object MmsLogCollector {
                         val dateSec = cursor.getLong(idxDate)
 
                         val participants = readAddresses(context, rowId) ?: break
+                        val hasAddresses = participants.all().isNotEmpty()
+                        if (shouldDeferIncompleteRow(dateSec, nowSec, hasAddresses, hasParts = true)) break
                         if (participants.all().any(SmsLogCollector::isCrisisAddress)) {
                             watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
                             continue
                         }
 
                         val parts = readParts(context, rowId, wantBody) ?: break
+                        if (shouldDeferIncompleteRow(dateSec, nowSec, hasAddresses, parts.hasParts)) break
                         store.append(mmsEvent(cursor, rowId, dateSec, participants, parts, wantBody))
                         watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
                         count++
@@ -199,7 +213,9 @@ object MmsLogCollector {
             cursor.use { c ->
                 val texts = mutableListOf<String>()
                 val attachments = mutableListOf<AttachmentMeta>()
+                var sawPart = false
                 while (c.moveToNext()) {
+                    sawPart = true
                     val partId = c.optionalLong("_id")
                     val contentType = c.optionalString("ct") ?: continue
                     if (contentType.equals("application/smil", ignoreCase = true)) continue
@@ -247,6 +263,7 @@ object MmsLogCollector {
                 PartsSummary(
                     textBody = texts.takeIf { it.isNotEmpty() }?.joinToString("\n"),
                     attachments = attachments,
+                    hasParts = sawPart,
                 )
             }
         }.getOrNull()
@@ -295,6 +312,31 @@ object MmsLogCollector {
                     putMmsCursorMetadata(cursor, wantBody)
                 },
         )
+    }
+
+    internal fun shouldDeferIncompleteRow(
+        dateSec: Long,
+        nowSec: Long,
+        hasAddresses: Boolean,
+        hasParts: Boolean,
+    ): Boolean = (!hasAddresses || !hasParts) && (nowSec - dateSec) < PERSISTENCE_GRACE_SECONDS
+
+    internal fun decodeMmsSubject(
+        rawSubject: String?,
+        charsetMibEnum: Int?,
+    ): String? {
+        if (rawSubject.isNullOrEmpty()) return null
+        val charset =
+            when (charsetMibEnum) {
+                MIB_UTF_8 -> Charsets.UTF_8
+                MIB_US_ASCII -> Charsets.US_ASCII
+                MIB_UCS2, MIB_UTF_16BE -> Charsets.UTF_16BE
+                MIB_UTF_16LE -> Charsets.UTF_16LE
+                MIB_UTF_16 -> Charsets.UTF_16
+                MIB_ISO_8859_1, null -> return rawSubject
+                else -> return rawSubject
+            }
+        return String(rawSubject.toByteArray(Charsets.ISO_8859_1), charset)
     }
 
     internal fun directionLabel(box: Int): String =
@@ -379,7 +421,13 @@ private fun JsonObjectBuilder.putMmsCursorMetadata(
     if (dateSentSec != null && dateSentSec > 0L) {
         put("date_sent", Instant.ofEpochMilli(dateSentSec * 1000L).toString())
     }
-    if (wantBody) cursor.optionalString(Telephony.Mms.SUBJECT)?.let { put("subject", it) }
+    if (wantBody) {
+        MmsLogCollector
+            .decodeMmsSubject(
+                cursor.optionalString(Telephony.Mms.SUBJECT),
+                cursor.optionalInt(Telephony.Mms.SUBJECT_CHARSET),
+            )?.let { put("subject", it) }
+    }
     cursor.optionalString(Telephony.Mms.CONTENT_TYPE)?.let { put("content_type", it) }
     cursor.optionalLong(Telephony.Mms.MESSAGE_SIZE)?.let { put("message_size", it) }
     cursor.optionalString(Telephony.Mms.MESSAGE_ID)?.let { put("mms_message_id", it) }
