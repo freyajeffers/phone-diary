@@ -290,6 +290,50 @@ class ScreenPreviewGeometryTest {
     }
 
     @Test
+    fun `parses and propagates unredacted node text into placements and descriptions`() {
+        val snapshot =
+            JsonObject(
+                mapOf(
+                    "env" to JsonObject(mapOf("w" to JsonPrimitive(360), "h" to JsonPrimitive(720))),
+                    "nodes" to
+                        JsonArray(
+                            listOf(
+                                JsonObject(
+                                    mapOf(
+                                        "role" to JsonPrimitive("txt"),
+                                        "x" to JsonPrimitive(16),
+                                        "y" to JsonPrimitive(24),
+                                        "w" to JsonPrimitive(200),
+                                        "h" to JsonPrimitive(32),
+                                        "text" to JsonPrimitive("Homework due at 5pm"),
+                                    ),
+                                ),
+                                JsonObject(
+                                    mapOf(
+                                        "role" to JsonPrimitive("edit"),
+                                        "x" to JsonPrimitive(16),
+                                        "y" to JsonPrimitive(72),
+                                        "w" to JsonPrimitive(200),
+                                        "h" to JsonPrimitive(48),
+                                        "t" to JsonPrimitive("hunter2"),
+                                    ),
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+        val parsed = parseScreenPreview(snapshot)
+        val layout = screenPreviewLayout(parsed, 360f, 720f)
+        val descriptions = screenPreviewBoundaryDescriptions(parsed)
+
+        assertEquals(listOf("Homework due at 5pm", "hunter2"), parsed.elements.map { it.text })
+        assertEquals(listOf("Homework due at 5pm", "hunter2"), layout.elements.map { it.text })
+        assertTrue(descriptions[0].contains("Homework due at 5pm"))
+        assertTrue(descriptions[1].contains("hunter2"))
+    }
+
+    @Test
     fun `ime band is clamped to the viewport and sys band is pinned to its top`() {
         val document =
             ScreenPreviewDocument(

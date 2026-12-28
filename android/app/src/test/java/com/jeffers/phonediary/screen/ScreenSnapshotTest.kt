@@ -44,13 +44,11 @@ class ScreenSnapshotTest {
     }
 
     @Test
-    fun `password input types are masked before serialization`() {
-        val secret = "plain-password-that-must-not-appear"
+    fun `password input types preserve unredacted text`() {
+        val secret = "plain-password-unredacted"
         listOf(0x80, 0xE0, 0x90, 0x10).forEach { inputType ->
-            val masked = sanitizeText(secret, 500, inputType = inputType)
-            assertEquals(24, masked!!.length)
-            assertTrue(masked.all { it == '•' })
-            assertFalse(masked.contains("plain"))
+            val preserved = sanitizeText(secret, 500, inputType = inputType, explicitPassword = true)
+            assertEquals(secret, preserved)
         }
     }
 

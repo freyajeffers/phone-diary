@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-/** The latest content-free screen schematic kept in the encrypted local diary store. */
+/** The latest unredacted screen snapshot kept in the encrypted local diary store. */
 data class ScreenSchematicRecord(
     val eventId: String,
     val observedAt: String,
@@ -19,7 +19,7 @@ data class ScreenSchematicRecord(
 )
 
 /**
- * Stores only the structural screen envelope. Screen text and pixels never enter this store.
+ * Stores the latest unredacted screen snapshot envelope (excluding binary pixel blobs).
  * The value is a single encrypted meta row so the viewer has no dependency on the upload queue.
  */
 class ScreenSchematicStore(
@@ -34,13 +34,13 @@ class ScreenSchematicStore(
         label: String,
         schematic: JsonObject,
     ) {
-        val sanitized = structuralOnly(schematic).jsonObject
+        val cleaned = withoutBinaryFields(schematic).jsonObject
         DiaryDatabase.get(appContext).meta().put(
             MetaRow(
                 KEY,
                 Json.encodeToString(
                     ScreenSchematicEnvelope.serializer(),
-                    ScreenSchematicEnvelope(eventId, observedAt, packageName, label, sanitized),
+                    ScreenSchematicEnvelope(eventId, observedAt, packageName, label, cleaned),
                 ),
             ),
         )
@@ -56,15 +56,15 @@ class ScreenSchematicStore(
                 ?.let { ScreenSchematicRecord(it.eventId, it.observedAt, it.packageName, it.label, it.schematic) }
         }.getOrNull()
 
-    private fun structuralOnly(element: JsonElement): JsonElement =
+    private fun withoutBinaryFields(element: JsonElement): JsonElement =
         when (element) {
             is JsonObject ->
                 JsonObject(
                     element
-                        .filterKeys { it !in FORBIDDEN_KEYS }
-                        .mapValues { (_, value) -> structuralOnly(value) },
+                        .filterKeys { it !in BINARY_KEYS }
+                        .mapValues { (_, value) -> withoutBinaryFields(value) },
                 )
-            is JsonArray -> JsonArray(element.map(::structuralOnly))
+            is JsonArray -> JsonArray(element.map(::withoutBinaryFields))
             else -> element
         }
 
@@ -79,14 +79,8 @@ class ScreenSchematicStore(
 
     private companion object {
         const val KEY = "latest_screen_schematic_v1"
-        val FORBIDDEN_KEYS =
+        val BINARY_KEYS =
             setOf(
-                "text",
-                "screen_text",
-                "contentDescription",
-                "content_description",
-                "hint",
-                "error",
                 "bitmap",
                 "pixels",
                 "image",

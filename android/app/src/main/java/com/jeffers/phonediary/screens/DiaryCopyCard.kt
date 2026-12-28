@@ -13,7 +13,7 @@ package com.jeffers.phonediary.screens
 // `BackupNoticeLine`: reading and writing a file takes long enough to need saying, and a
 // failure has to be heard rather than found.
 //
-// The preview viewer is the same data from the other side: a content-free structural schematic
+// The preview viewer is the same data from the other side: the unredacted screen snapshot
 // stored locally for this child to inspect in a secure dialog.
 
 import androidx.activity.compose.rememberLauncherForActivityResult

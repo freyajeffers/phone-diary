@@ -288,7 +288,6 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
     const web = isWeb(node);
     const inWeb = isInsideWeb(node);
     const label = textOf(node);
-    const type = k.includes("password") || attr(a, "inputType", "type") === "password" || (number(attr(a, "f", "flags")) & 0x80) !== 0 ? "password" : "";
     if (inWeb && !web) {
       // Web content is represented by its WebView: no nested borders and no gap marks,
       // clipped to its ancestor WebView bounds.
@@ -298,7 +297,7 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
           if (webClipByNode.has(p)) { ancestorClip = webClipByNode.get(p); break; }
         }
         const extra = ancestorClip ? ` clip-path="url(#${safe(ancestorClip)})"` : "";
-        body.push(svgText(type ? "••••••" : label, round2(g.x + 4), round2(g.y + Math.min(g.h - 2, 16)), "screen-preview-web-text", extra));
+        body.push(svgText(label, round2(g.x + 4), round2(g.y + Math.min(g.h - 2, 16)), "screen-preview-web-text", extra));
       }
       continue;
     }
@@ -349,14 +348,14 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
     if (clipped) {
       clipDefs.push(`<clipPath id="${safe(clipId)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
       body.push(`<g class="screen-preview-clipped-text" clip-path="url(#${safe(clipId)})">`);
-      body.push(svgText(type ? "••••••" : label, g.x + 4, g.y + Math.min(g.h - 2, 16), "screen-preview-text screen-preview-font-floor", ` data-font-floor="${safe(fontFloor)}"`));
+      body.push(svgText(label, g.x + 4, g.y + Math.min(g.h - 2, 16), "screen-preview-text screen-preview-font-floor", ` data-font-floor="${safe(fontFloor)}"`));
       body.push("</g>");
       body.push(`<path class="screen-preview-scroll-track" d="M${safe(g.x + g.w - 2)} ${safe(g.y + 2)}v${safe(Math.max(0, g.h - 4))}" aria-hidden="true"/>`);
       body.push(`<path class="screen-preview-truncation-footer" d="M${safe(g.x)} ${safe(g.y + g.h - 1)}h${safe(g.w)}" role="img" aria-label="${safe(labels.truncated ?? "Truncated")}"/>`);
-    } else if (label || type) {
+    } else if (label) {
       const txtClip = `sp-txt-clip-${clipNo++}`;
       clipDefs.push(`<clipPath id="${safe(txtClip)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
-      body.push(svgText(type ? "••••••" : label, round2(g.x + 4), round2(g.y + Math.min(g.h - 2, 14)), "screen-preview-text", ` clip-path="url(#${safe(txtClip)})"`));
+      body.push(svgText(label, round2(g.x + 4), round2(g.y + Math.min(g.h - 2, 14)), "screen-preview-text", ` clip-path="url(#${safe(txtClip)})"`));
     }
     textNo += label.length;
   }

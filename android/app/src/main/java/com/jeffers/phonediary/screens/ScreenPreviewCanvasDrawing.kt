@@ -11,6 +11,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.TextOverflow
 import kotlin.math.max
 import kotlin.math.min
 
@@ -43,6 +47,8 @@ private fun DrawScope.hatch(
 internal fun DrawScope.drawRole(
     element: ScreenPreviewPlacement,
     colors: ColorScheme,
+    textMeasurer: TextMeasurer,
+    labelStyle: TextStyle,
 ) {
     val rect =
         Rect(
@@ -59,7 +65,9 @@ internal fun DrawScope.drawRole(
     when {
         role in roleHatching -> {
             drawRect(fill, rect.topLeft, rect.size)
-            hatch(element.canvas, outline)
+            if (element.text.isNullOrBlank()) {
+                hatch(element.canvas, outline)
+            }
             drawRect(outline, rect.topLeft, rect.size, style = Stroke(1f))
         }
         role == "fab" -> {
@@ -76,20 +84,25 @@ internal fun DrawScope.drawRole(
             drawLine(accent, Offset(rect.left + 4f, rect.bottom - 4f), Offset(rect.right - 4f, rect.bottom - 4f))
         }
         role == "txt" -> {
-            val lineHeight = max(2f, rect.height / 5f)
-            drawRoundRect(
-                accent,
-                Offset(rect.left, rect.top + lineHeight),
-                Size(rect.width, lineHeight),
-                CornerRadius(1f, 1f),
-            )
-            if (rect.height > 8f) {
+            if (!element.text.isNullOrBlank()) {
+                drawRoundRect(fill, rect.topLeft, rect.size, CornerRadius(2f, 2f))
+                drawRoundRect(outline, rect.topLeft, rect.size, CornerRadius(2f, 2f), style = Stroke(1f))
+            } else {
+                val lineHeight = max(2f, rect.height / 5f)
                 drawRoundRect(
-                    outline,
-                    Offset(rect.left, rect.top + lineHeight * 3f),
-                    Size(rect.width * .7f, lineHeight),
+                    accent,
+                    Offset(rect.left, rect.top + lineHeight),
+                    Size(rect.width, lineHeight),
                     CornerRadius(1f, 1f),
                 )
+                if (rect.height > 8f) {
+                    drawRoundRect(
+                        outline,
+                        Offset(rect.left, rect.top + lineHeight * 3f),
+                        Size(rect.width * .7f, lineHeight),
+                        CornerRadius(1f, 1f),
+                    )
+                }
             }
         }
         role == "chk" -> {
@@ -117,6 +130,32 @@ internal fun DrawScope.drawRole(
             drawCircle(accent, max(2f, rect.height / 3f), rect.center)
         }
         else -> drawRoundRect(outline, rect.topLeft, rect.size, CornerRadius(2f, 2f), style = Stroke(1f))
+    }
+    drawRoleLabel(rect, element.text, textMeasurer, labelStyle)
+}
+
+private fun DrawScope.drawRoleLabel(
+    rect: Rect,
+    label: String?,
+    textMeasurer: TextMeasurer,
+    labelStyle: TextStyle,
+) {
+    if (label.isNullOrBlank() || rect.width <= 4f || rect.height <= 4f) return
+    clipRect(
+        left = rect.left,
+        top = rect.top,
+        right = rect.right,
+        bottom = rect.bottom,
+    ) {
+        drawText(
+            textMeasurer = textMeasurer,
+            text = label,
+            topLeft = Offset(rect.left + 2f, rect.top + 1f),
+            style = labelStyle,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
+            size = Size(rect.width - 4f, rect.height - 2f),
+        )
     }
 }
 

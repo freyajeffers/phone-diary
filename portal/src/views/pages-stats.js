@@ -131,7 +131,7 @@ ${demo
       ? `<p class="meta">In a real family this is where you would download that copy as JSON or CSV.</p>`
       : `<div class="take-copy">
   <ul class="export-notes">
-    <li><strong>No passwords, ever.</strong> The phone skips a password field before it reads a character, so no password can appear in this file.</li>
+    <li><strong>Unredacted screen text.</strong> Visible fields, including passwords, can appear in this file; handle downloads carefully.</li>
     <li><strong>A blocked app is missing, not blank.</strong> Events from an app on your block list are never recorded, so they are absent from the file rather than empty rows.</li>
     <li><strong>Text is stored only with consent.</strong> Notification and screen text appear only with your child's consent; where the text is absent it was withheld, and the manifest reports how many screen captures that affected.</li>
   </ul>

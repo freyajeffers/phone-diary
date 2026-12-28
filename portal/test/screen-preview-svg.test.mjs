@@ -20,7 +20,7 @@ const SNAPSHOT = `<?xml version="1.0" encoding="UTF-8"?>
   <WebView x="188" y="500" width="160" height="80" />
   <FAB x="250" y="104" width="56" height="56" text="Add" id="fab" />
   <Card x="270" y="120" width="72" height="48" text="Later" clickable="true" paddedSides="4" parentRatio="0.8" id="later" />
-  <EditText x="16" y="610" width="120" height="48" text="••••" class="password" inputType="password" />
+  <EditText x="16" y="610" width="120" height="48" text="s3cr3t!" class="password" inputType="password" />
 </screen>`;
 
 function render(snapshot = SNAPSHOT, options = {}) {
@@ -215,10 +215,10 @@ test("a button is a control, never a card surface, however padded it is", () => 
   assert.doesNotMatch(svg, /aria-label="Go"/);
 });
 
-test("renders password fields as bullets rather than source text", () => {
+test("renders password fields unredacted with their source text", () => {
   const svg = render();
-  assert.match(svg, />••••••<\/text>/);
-  assert.doesNotMatch(svg, />••••<\/text>/);
+  assert.match(svg, />s3cr3t!<\/text>/);
+  assert.doesNotMatch(svg, />••••••<\/text>/);
 });
 
 test("is deterministic for the same snapshot and options", () => {
@@ -337,7 +337,7 @@ test("wide 1080x2400 wire snapshots preserve exact source bounds and draw sys/im
   assert.match(svg, />Algebra Notes</);
 });
 
-test("JSON wire WebView restores parent links, clips children, masks passwords, and avoids duplicate title", () => {
+test("JSON wire WebView restores parent links, clips children, keeps passwords unredacted, and avoids duplicate title", () => {
   const svg = renderScreenPreviewSvg({
     v: "pd.screen_snapshot.v1",
     windows: [
@@ -358,8 +358,8 @@ test("JSON wire WebView restores parent links, clips children, masks passwords, 
   });
   assert.match(svg, /screen-preview-webview-surface/);
   assert.equal((svg.match(/Web Heading/g) || []).length, 1, "child text is not duplicated on the WebView");
-  assert.doesNotMatch(svg, /hunter2/, "password inside WebView is masked");
-  assert.match(svg, /••••••/);
+  assert.match(svg, />hunter2<\/text>/, "password inside WebView renders unredacted");
+  assert.doesNotMatch(svg, /••••••/);
   assert.ok((svg.match(/clip-path="url\(#sp-web-clip-0\)"/g) || []).length >= 3, "WebView and children share clipPath");
 });
 

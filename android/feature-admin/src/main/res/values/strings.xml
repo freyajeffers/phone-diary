@@ -17,7 +17,7 @@
     <string name="policy_compliance_see_body">Which apps you open and for how long, how much you use the phone each day, your location, and the words on screen — each one only if your family turns it on for this phone. Every one of them is shown to you in the app, and you can export your own copy of all of it.</string>
 
     <string name="policy_compliance_not_heading">What they cannot do</string>
-    <string name="policy_compliance_not_body">They cannot see anything you type into a password field: those are skipped before a single character is read. They cannot change a rule without it appearing in the rules the app shows you. And when a daily limit runs out, you can ask for more time yourself.</string>
+    <string name="policy_compliance_not_body">When screen text capture is on, visible fields — including password fields — are recorded unredacted. They cannot change a rule without it appearing in the rules the app shows you. And when a daily limit runs out, you can ask for more time yourself.</string>
 
     <string name="policy_compliance_graduation_heading">Until when</string>
     <string name="policy_compliance_graduation_set">This phone stops being managed on %1$s.</string>

@@ -8,9 +8,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
 
-/** Source-level accessibility contracts for the content-free screen schematic viewer. */
+/** Source-level accessibility contracts for the screen snapshot preview viewer. */
 class ScreenPreviewAccessibilityContractTest {
     private val canvas = mainSource("java/com/jeffers/phonediary/screens/ScreenPreviewCanvas.kt")
+    private val drawing = mainSource("java/com/jeffers/phonediary/screens/ScreenPreviewCanvasDrawing.kt")
     private val model = mainSource("java/com/jeffers/phonediary/screens/ScreenPreviewModel.kt")
     private val diaryCopy = mainSource("java/com/jeffers/phonediary/screens/DiaryCopyCard.kt")
     private val screen = pairedHomeSource()
@@ -18,16 +19,17 @@ class ScreenPreviewAccessibilityContractTest {
     private val accessibility = mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibility.kt")
 
     @Test
-    fun `schematic exposes role and redacted-area boundary descriptions`() {
+    fun `preview exposes role, unredacted text, and unmapped-area boundary descriptions`() {
         assertTrue("ScreenPreviewCanvas must expose Compose semantics", canvas.contains("semantics"))
         assertTrue(
-            "each schematic boundary must have its own semantics node",
+            "each preview boundary must have its own semantics node",
             canvas.contains("ScreenPreviewSemanticsNode(") &&
                 canvas.contains("contentDescription = description"),
         )
+        assertTrue("canvas must render unredacted node text in stacking order", drawing.contains("drawText("))
         assertTrue("model must label boundaries", model.contains("Boundary ${'$'}{index + 1}"))
-        assertTrue("model must label redacted areas", model.contains("Redacted area ${'$'}{index + 1}"))
-        assertTrue("media boundaries must not expose captured content", model.contains("redacted media boundary"))
+        assertTrue("model must label unmapped areas", model.contains("Unmapped area ${'$'}{index + 1}"))
+        assertTrue("media boundaries must use non-redacted label", model.contains("\"media boundary\""))
     }
 
     @Test
