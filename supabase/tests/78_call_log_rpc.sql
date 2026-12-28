@@ -1,4 +1,4 @@
--- 78 — KB-CALL-01 call-log capability, parent RPC, pagination and audit.
+-- 78 — KB-CALL-01 call-log capability, parent RPC, full metadata, pagination and audit.
 -- pgTAP: run with `npx supabase test db`
 begin;
 
@@ -6,7 +6,7 @@ create extension if not exists pgtap with schema extensions;
 grant usage on schema extensions to authenticated;
 -- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
 -- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
-select extensions.plan(20);
+select extensions.plan(22);
 
 insert into auth.users (id) values
   ('78000000-0000-0000-0000-000000000001'),
@@ -47,7 +47,8 @@ select extensions.throws_ok(
   'PT400', 'VALIDATION_FAILED', 'unknown capabilities remain rejected');
 reset role;
 
--- Three rows exercise newest-first ordering, a redacted raw number, and a peer hash.
+-- Five rows exercise newest-first ordering, unredacted raw numbers, full metadata,
+-- extended Android call types (blocked), and legacy peer_hash/redacted_peer fallback.
 insert into public.device_events
   (family_id, device_id, event_id, event_type, schema_version, observed_at,
    recorded_at, status, source, payload, retention_expires_at)
@@ -63,7 +64,12 @@ values
    'observed', 'test', '{"call_type":"rejected","redacted_peer":"blocked-peer","duration_seconds":null}'::jsonb, now() + interval '7 days'),
   ('78000000-0000-0000-0000-000000000010', '78000000-0000-0000-0000-000000000011',
    '78000000-0000-0000-0000-000000000104', 'CALL_LOG', 1, '2026-12-16T09:00:00Z', now(),
-   'observed', 'test', '{"call_type":"incoming","duration_seconds":"999999999999999999999"}'::jsonb, now() + interval '7 days');
+   'observed', 'test', '{"call_type":"incoming","duration_seconds":"999999999999999999999"}'::jsonb, now() + interval '7 days'),
+  ('78000000-0000-0000-0000-000000000010', '78000000-0000-0000-0000-000000000011',
+   '78000000-0000-0000-0000-000000000105', 'CALL_LOG', 1, '2026-12-16T13:00:00Z', now(),
+   'observed', 'test',
+   '{"call_type":"blocked","number":"+17755550199","duration_seconds":0,"call_id":"901","cached_name":"Alex Rivera","country_iso":"US","geocoded_location":"Reno, NV","features":["hd_call"],"is_read":true,"is_new":false}'::jsonb,
+   now() + interval '7 days');
 
 -- A direct table read remains closed to the API role.
 select extensions.ok(
@@ -81,30 +87,34 @@ select extensions.is(
   2, 'parent receives the first page');
 select extensions.is(
   (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 0) ->> 'total'),
-  '4', 'parent receives the total count');
+  '5', 'parent receives the total count');
 select extensions.is(
   (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 0) -> 'results' -> 0 ->> 'call_type'),
-  'rejected', 'page is ordered newest first');
+  'blocked', 'page is ordered newest first and includes extended call types');
 select extensions.is(
-  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 0) -> 'results' -> 1 ->> 'number'),
+  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 0) -> 'results' -> 0 ->> 'number'),
+  '+17755550199', 'newest call returns unredacted phone number');
+select extensions.is(
+  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 0) -> 'results' -> 0 ->> 'cached_name'),
+  'Alex Rivera', 'full call metadata fields such as cached_name are projected');
+select extensions.is(
+  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 2) -> 'results' -> 0 ->> 'number'),
   'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-  'peer hash is returned through the number response key');
+  'legacy peer hash is still returned through the number response key');
 select extensions.is(
-  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 0) -> 'results' -> 1 ->> 'duration_seconds'),
+  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 2) -> 'results' -> 0 ->> 'duration_seconds'),
   '0', 'duration is returned in seconds');
-select extensions.ok(
-  not exists (
-    select 1 from jsonb_array_elements(public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 0) -> 'results') item
-    where item ->> 'number' = '5551234'
-  ), 'raw phone numbers are never returned');
 select extensions.is(
-  jsonb_array_length(public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 1, 2) -> 'results'),
-  1, 'offset returns the final page');
+  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 2) -> 'results' -> 1 ->> 'number'),
+  '5551234', 'raw phone numbers are returned unredacted');
 select extensions.is(
-  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 1, 2) -> 'results' -> 0 ->> 'call_type'),
-  'incoming', 'offset pagination reaches the oldest valid row');
+  jsonb_array_length(public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 1, 3) -> 'results'),
+  1, 'offset returns the requested page');
+select extensions.is(
+  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 1, 3) -> 'results' -> 0 ->> 'call_type'),
+  'incoming', 'offset pagination reaches the incoming row');
 select extensions.ok(
-  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 2) -> 'results' -> 1 ->> 'duration_seconds') is null,
+  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 3) -> 'results' -> 1 ->> 'duration_seconds') is null,
   'out-of-range duration is returned as null rather than failing the RPC');
 select extensions.is(
   (select count(*)::int from public.audit_log
@@ -112,7 +122,7 @@ select extensions.is(
      and action = 'READ_SENSITIVE_DATA'
      and target_id = '78000000-0000-0000-0000-000000000011'
      and detail ->> 'category' = 'calls'),
-  9, 'each call-log read appends an audited calls entry');
+  11, 'each call-log read appends an audited calls entry');
 select extensions.is(
   jsonb_array_length(public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 1, 999) -> 'results'),
   0, 'an empty page still returns results');
@@ -125,7 +135,7 @@ select extensions.is(
      and action = 'READ_SENSITIVE_DATA'
      and target_id = '78000000-0000-0000-0000-000000000011'
      and detail ->> 'category' = 'calls'),
-  10, 'and audits the empty page like any other read');
+  12, 'and audits the empty page like any other read');
 reset role;
 
 -- A child and a stranger cannot use the parent-facing reader.
