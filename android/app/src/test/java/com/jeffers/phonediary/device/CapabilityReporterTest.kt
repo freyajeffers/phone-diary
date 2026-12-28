@@ -57,8 +57,7 @@ class CapabilityReporterTest {
                 callLogState,
                 smsState,
                 fileSystemState,
-            )
-            .associate {
+            ).associate {
                 val obj = it.jsonObject
                 obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
             }
