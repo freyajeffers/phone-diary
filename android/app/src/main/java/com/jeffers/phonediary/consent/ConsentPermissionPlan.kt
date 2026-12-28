@@ -118,7 +118,8 @@ object ConsentPermissionPlan {
     }
 
     internal fun fileSystemForSdk(sdkInt: Int): ConsentPermission {
-        return permissions.getValue("file_system").copyForStorageSdk(sdkInt)
+        val base = permissions.getValue("file_system")
+        return base.copyForStorageSdk(sdkInt)
     }
 
     private fun ConsentPermission.copyForStorageSdk(sdkInt: Int): ConsentPermission {
