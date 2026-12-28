@@ -14,7 +14,7 @@
     <string name="policy_compliance_see_heading">Lo que tu familia puede ver</string>
     <string name="policy_compliance_see_body">Qué apps abres y durante cuánto tiempo, cuánto usas el teléfono cada día, tu ubicación y las palabras en pantalla: cada cosa solo si tu familia la activa para este teléfono. Todo eso se te muestra en la app, y puedes exportar tu propia copia.</string>
     <string name="policy_compliance_not_heading">Lo que no pueden hacer</string>
-    <string name="policy_compliance_not_body">No pueden ver nada de lo que escribes en un campo de contraseña: se omiten antes de leer un solo carácter. No pueden cambiar una regla sin que aparezca en las reglas que la app te muestra. Y cuando se acaba un límite diario, puedes pedir más tiempo tú mismo.</string>
+    <string name="policy_compliance_not_body">Cuando la captura de texto de pantalla está activada, los campos visibles —incluidos los campos de contraseña— se guardan sin redactar. No pueden cambiar una regla sin que aparezca en las reglas que la app te muestra. Y cuando se acaba un límite diario, puedes pedir más tiempo tú mismo.</string>
     <string name="policy_compliance_graduation_heading">Hasta cuándo</string>
     <string name="policy_compliance_graduation_set">Este teléfono deja de estar administrado el %1$s.</string>
     <string name="policy_compliance_graduation_unknown">Aún no hay una fecha de fin. Tu familia puede poner una, y se mostrará aquí y en la app.</string>
