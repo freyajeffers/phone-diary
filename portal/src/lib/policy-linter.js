@@ -50,17 +50,41 @@ const LAUNCHER_PACKAGES = Object.freeze([
   "com.oneplus.launcher",
 ]);
 
-/** Dialers shipped by AOSP, Google, Samsung, Motorola, Xiaomi and OnePlus images. */
+/** Dialers and telephony packages shipped by AOSP, Google, Samsung, Motorola, Xiaomi and OnePlus images. */
 const DIALER_PACKAGES = Object.freeze([
   "com.android.dialer",
   "com.android.phone",
+  "com.android.server.telecom",
+  "com.android.emergency",
   "com.google.android.dialer",
   "com.samsung.android.dialer",
+  "com.samsung.android.incallui",
+  "com.samsung.android.phone",
   "com.motorola.dialer",
+  "com.motorola.incallui",
   "com.miui.dialer",
+  "com.miui.incall",
   "com.huawei.contacts",
   "com.oneplus.dialer",
   "com.android.incallui",
+]);
+
+/** Default SMS apps backing Text-to-911, 988 and 741741, aligned with Android EmergencySafetyFloor. */
+const MESSAGING_PACKAGES = Object.freeze([
+  "com.android.messaging",
+  "com.google.android.apps.messaging",
+  "com.samsung.android.messaging",
+  "com.android.mms",
+  "com.android.mms.service",
+]);
+
+/** System UI hosts lock-screen emergency calling and status controls. */
+const SYSTEM_UI_PACKAGES = Object.freeze(["com.android.systemui"]);
+
+/** Storage Access Framework document picker, required for graduation export and Sneakernet sync. */
+const DOCUMENTS_UI_PACKAGES = Object.freeze([
+  "com.android.documentsui",
+  "com.google.android.documentsui",
 ]);
 
 const SETTINGS_PACKAGE = "com.android.settings";
@@ -201,6 +225,40 @@ export function lintPolicy(body) {
       code: "HIDDEN_DIALER",
       path: "device_owner.system_apps.hidden",
       sentence: `The dialer is hidden (${hiddenDialers.join(", ")}), so emergency calls would not be possible.`,
+    });
+  }
+
+  // Text-to-911, 988 and 741741 run through the default messaging app (Android EmergencySafetyFloor).
+  const hiddenMessaging = intersections(hidden, MESSAGING_PACKAGES);
+  if (hiddenMessaging.length > 0) {
+    findings.push({
+      severity: "block",
+      code: "HIDDEN_MESSAGING",
+      path: "device_owner.system_apps.hidden",
+      sentence: `The messaging app is hidden (${hiddenMessaging.join(", ")}), which blocks crisis texting (988, 741741, Text-to-911).`,
+    });
+  }
+
+  // System UI hosts lock-screen emergency info and the emergency dialer.
+  const hiddenSystemUi = intersections(hidden, SYSTEM_UI_PACKAGES);
+  if (hiddenSystemUi.length > 0) {
+    findings.push({
+      severity: "block",
+      code: "HIDDEN_SYSTEM_UI",
+      path: "device_owner.system_apps.hidden",
+      sentence: "Android System UI is hidden (com.android.systemui), which breaks lock-screen emergency access.",
+    });
+  }
+
+  // DocumentsUI backs Android's Storage Access Framework picker, needed for graduation hand-back
+  // archive exports, diary/proof self-exports and Sneakernet offline bundles.
+  const hiddenDocumentsUi = intersections(hidden, DOCUMENTS_UI_PACKAGES);
+  if (hiddenDocumentsUi.length > 0) {
+    findings.push({
+      severity: "block",
+      code: "HIDDEN_DOCUMENTS_UI",
+      path: "device_owner.system_apps.hidden",
+      sentence: `The system file picker is hidden (${hiddenDocumentsUi.join(", ")}), which breaks graduation exports and offline bundles.`,
     });
   }
 

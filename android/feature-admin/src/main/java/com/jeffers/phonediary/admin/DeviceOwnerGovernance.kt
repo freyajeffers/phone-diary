@@ -70,8 +70,10 @@ object SystemAppController {
         val admin = PhoneDiaryAdmin.component(context)
         // The fixed floor covers AOSP/OEM fallbacks; the resolved floor covers an OEM package
         // name that is not in that list. Resolution is additive and may never shrink the floor.
-        val unblockablePackages =
-            EmergencySafetyFloor.unblockablePackages(DialerPackages.resolve(context))
+        val resolvedUnblockable =
+            DialerPackages.resolve(context) +
+                setOfNotNull(LauncherPackages.resolve(context.packageManager))
+        val unblockablePackages = EmergencySafetyFloor.unblockablePackages(resolvedUnblockable)
         val refused = EmergencySafetyFloor.refused(packages, unblockablePackages)
         if (refused.isNotEmpty()) {
             CaptureLog.forContext(context).record(
