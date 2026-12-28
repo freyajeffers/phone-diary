@@ -50,11 +50,11 @@ object MmsLogCollector {
     ) {
         fun all(): List<String> =
             buildList {
-            from?.let(::add)
-            addAll(to)
-            addAll(cc)
-            addAll(bcc)
-        }
+                from?.let(::add)
+                addAll(to)
+                addAll(cc)
+                addAll(bcc)
+            }
     }
 
     data class AttachmentMeta(
