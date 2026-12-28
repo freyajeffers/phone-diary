@@ -120,12 +120,18 @@ fun SneakernetSection() {
             PrimaryAction(
                 label = "Save unsent diary as a file",
                 enabled = ready,
-                onClick = { createDocument.launch(EXPORT_FILE_NAME) },
+                onClick = {
+                    runCatching { createDocument.launch(EXPORT_FILE_NAME) }
+                        .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
+                },
             )
         }
         PdActionFlow {
             TextAction(label = "Load a policy from a file") {
-                if (ready) openDocument.launch(arrayOf("*/*"))
+                if (ready) {
+                    runCatching { openDocument.launch(arrayOf("*/*")) }
+                        .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
+                }
             }
         }
         notice?.let { current -> BackupNoticeLine(current) }

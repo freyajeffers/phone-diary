@@ -51,8 +51,9 @@ object ConsentEscalation {
         when (category) {
             "screen_text" -> "what is on your screen"
             "comms" -> "who you message and call"
+            "sms_metadata" -> "when you send or receive messages"
             "sms_text" -> "your messages"
-            "call_text" -> "your call history"
+            "call_log", "call_text" -> "your call history"
             "notification_text" -> "the words in your notifications"
             "audio" -> "sound around your phone"
             "camera" -> "photos taken for a check-in"
