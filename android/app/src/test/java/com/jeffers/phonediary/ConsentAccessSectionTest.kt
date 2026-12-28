@@ -275,4 +275,18 @@ class ConsentAccessSectionTest {
         // and the inventory reads metadata only (FileInventory.Entry has no digest field).
         assertFalse("the row must not promise a hash the inventory does not produce", row.contains("hash"))
     }
+
+    @Test
+    fun `settings launches go through ConsentSettingsLauncher rather than a bare action intent`() {
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
+
+        assertTrue(
+            "all-files access requires a package: URI and fallback via ConsentSettingsLauncher",
+            source.contains("ConsentSettingsLauncher.open(context, category, plan.settingsAction)"),
+        )
+        assertFalse(
+            "a bare Intent(settingsActionFor(...)) crashes with ActivityNotFoundException on Android 11+",
+            source.contains("Intent(StoragePermissions.settingsActionFor("),
+        )
+    }
 }
