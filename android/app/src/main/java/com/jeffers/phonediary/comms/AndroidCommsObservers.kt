@@ -4,7 +4,7 @@ import android.content.Context
 import com.jeffers.phonediary.guard.CommsObserverHost
 
 /**
- * Registers the two system content observers so a message or call is captured as it lands,
+ * Registers the system content observers so an SMS, MMS, or call is captured as it lands,
  * rather than waiting for the next 15-minute sync window to find it deleted (R7-06).
  *
  * The collectors themselves check permission, policy, consent and the emergency-stop gate on
@@ -14,12 +14,14 @@ import com.jeffers.phonediary.guard.CommsObserverHost
  */
 class AndroidCommsObservers : CommsObserverHost {
     private var sms: SmsLogCollector.ObserverHandle? = null
+    private var mms: MmsLogCollector.ObserverHandle? = null
     private var calls: CallLogCollector.ObserverHandle? = null
 
     @Synchronized
     override fun start(context: Context) {
         val appContext = context.applicationContext
         if (sms == null) sms = SmsLogCollector.registerObserver(appContext)
+        if (mms == null) mms = MmsLogCollector.registerObserver(appContext)
         if (calls == null) calls = CallLogCollector.registerObserver(appContext)
     }
 
@@ -32,6 +34,12 @@ class AndroidCommsObservers : CommsObserverHost {
                 handle.thread.quitSafely()
             }
         }
+        mms?.let { handle ->
+            runCatching {
+                appContext.contentResolver.unregisterContentObserver(handle.observer)
+                handle.thread.quitSafely()
+            }
+        }
         calls?.let { handle ->
             runCatching {
                 appContext.contentResolver.unregisterContentObserver(handle.observer)
@@ -39,6 +47,7 @@ class AndroidCommsObservers : CommsObserverHost {
             }
         }
         sms = null
+        mms = null
         calls = null
     }
 }

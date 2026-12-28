@@ -1,0 +1,375 @@
+package com.jeffers.phonediary.comms
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.net.Uri
+import android.os.Handler
+import android.os.HandlerThread
+import android.provider.Telephony
+import androidx.core.content.ContextCompat
+import com.jeffers.phonediary.data.CollectionGateStore
+import com.jeffers.phonediary.data.CommsWatermarkStore
+import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.data.advanceCommsWatermark
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * Policy-gated, consent-gated, crisis-filtered MMS diary collector capturing unredacted message
+ * bodies (when `sms_text` is consented), all participants (from/to/cc/bcc), and full attachment
+ * and header metadata from Android's `Telephony.Mms` provider (API 33+).
+ *
+ * `Telephony.Mms.DATE` is stored in Unix seconds rather than milliseconds, so the composite
+ * watermark `(DATE, _ID)` tracks seconds and converts to milliseconds for `observedAt`.
+ */
+object MmsLogCollector {
+    private const val KEY_LAST_MMS_DATE_SEC = "comms.mms.last_date_sec"
+    private const val KEY_LAST_MMS_ID = "comms.mms.last_id"
+    private const val MAX_BATCH = 100
+    private const val ADDR_TYPE_BCC = 129
+    private const val ADDR_TYPE_CC = 130
+    private const val ADDR_TYPE_FROM = 137
+    private const val ADDR_TYPE_TO = 151
+    private const val INSERT_ADDRESS_TOKEN = "insert-address-token"
+    private val lock = Any()
+
+    data class Participants(
+        val from: String?,
+        val to: List<String>,
+        val cc: List<String>,
+        val bcc: List<String>,
+    ) {
+        fun all(): List<String> = buildList {
+            from?.let(::add)
+            addAll(to)
+            addAll(cc)
+            addAll(bcc)
+        }
+    }
+
+    data class AttachmentMeta(
+        val contentType: String,
+        val name: String? = null,
+        val filename: String? = null,
+        val contentId: String? = null,
+        val charset: Int? = null,
+        val sizeBytes: Long? = null,
+    )
+
+    data class PartsSummary(
+        val textBody: String?,
+        val attachments: List<AttachmentMeta>,
+    )
+
+    private val PROJECTION =
+        arrayOf(
+            Telephony.Mms._ID,
+            Telephony.Mms.THREAD_ID,
+            Telephony.Mms.DATE,
+            Telephony.Mms.DATE_SENT,
+            Telephony.Mms.MESSAGE_BOX,
+            Telephony.Mms.SUBJECT,
+            Telephony.Mms.CONTENT_TYPE,
+            Telephony.Mms.MESSAGE_SIZE,
+            Telephony.Mms.MESSAGE_ID,
+            Telephony.Mms.TRANSACTION_ID,
+            Telephony.Mms.READ,
+            Telephony.Mms.SEEN,
+            Telephony.Mms.LOCKED,
+            Telephony.Mms.SUBSCRIPTION_ID,
+            Telephony.Mms.CREATOR,
+            Telephony.Mms.TEXT_ONLY,
+        )
+
+    fun collect(
+        context: Context,
+        emergencyStopActive: Boolean = false,
+    ): Int =
+        synchronized(lock) {
+            if (emergencyStopActive || !CollectionGateStore.isOpen(context)) return 0
+            val wantMeta = SmsLogCollector.mayCollect(context, "sms_metadata")
+            val wantBody = SmsLogCollector.mayCollect(context, "sms_text")
+            if (!wantMeta && !wantBody) return 0
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return 0
+            }
+
+            val watermarks = CommsWatermarkStore.forContext(context)
+            val fallbackSec = (System.currentTimeMillis() / 1000L) - 15 * 60L
+            val lastDateSec = cursorValue(watermarks, KEY_LAST_MMS_DATE_SEC, fallbackSec)
+            val lastId = cursorValue(watermarks, KEY_LAST_MMS_ID, -1L)
+            var watermark = lastDateSec to lastId
+            var count = 0
+
+            context.contentResolver
+                .query(
+                    Telephony.Mms.CONTENT_URI,
+                    PROJECTION,
+                    "(${Telephony.Mms.DATE} > ?) OR (${Telephony.Mms.DATE} = ? AND ${Telephony.Mms._ID} > ?)",
+                    arrayOf(lastDateSec.toString(), lastDateSec.toString(), lastId.toString()),
+                    "${Telephony.Mms.DATE} ASC, ${Telephony.Mms._ID} ASC",
+                )?.use { cursor ->
+                    val store = EventStore(context)
+                    val idxId = cursor.getColumnIndexOrThrow(Telephony.Mms._ID)
+                    val idxDate = cursor.getColumnIndexOrThrow(Telephony.Mms.DATE)
+
+                    while (cursor.moveToNext() && count < MAX_BATCH) {
+                        val rowId = cursor.getLong(idxId)
+                        val dateSec = cursor.getLong(idxDate)
+                        watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
+
+                        val participants = readAddresses(context, rowId)
+                        if (participants.all().any(SmsLogCollector::isCrisisAddress)) continue
+
+                        val parts = readParts(context, rowId, wantBody)
+                        store.append(mmsEvent(cursor, rowId, dateSec, participants, parts, wantBody))
+                        count++
+                    }
+                }
+
+            if (watermark != (lastDateSec to lastId)) {
+                watermarks.put(
+                    mapOf(
+                        KEY_LAST_MMS_DATE_SEC to watermark.first.toString(),
+                        KEY_LAST_MMS_ID to watermark.second.toString(),
+                    ),
+                )
+            }
+            count
+        }
+
+    private fun readAddresses(
+        context: Context,
+        mmsId: Long,
+    ): Participants {
+        var from: String? = null
+        val to = mutableListOf<String>()
+        val cc = mutableListOf<String>()
+        val bcc = mutableListOf<String>()
+        val uri = Uri.parse("content://mms/$mmsId/addr")
+        runCatching {
+            context.contentResolver.query(uri, arrayOf("address", "type"), null, null, null)?.use { cursor ->
+                val idxAddr = cursor.getColumnIndex("address")
+                val idxType = cursor.getColumnIndex("type")
+                if (idxAddr < 0 || idxType < 0) return@use
+                while (cursor.moveToNext()) {
+                    val addr = cursor.getString(idxAddr)?.trim().orEmpty()
+                    if (addr.isEmpty() || addr.equals(INSERT_ADDRESS_TOKEN, ignoreCase = true)) continue
+                    when (cursor.getInt(idxType)) {
+                        ADDR_TYPE_FROM -> if (from == null) from = addr
+                        ADDR_TYPE_TO -> to.add(addr)
+                        ADDR_TYPE_CC -> cc.add(addr)
+                        ADDR_TYPE_BCC -> bcc.add(addr)
+                    }
+                }
+            }
+        }
+        return Participants(from = from, to = to, cc = cc, bcc = bcc)
+    }
+
+    private fun readParts(
+        context: Context,
+        mmsId: Long,
+        wantBody: Boolean,
+    ): PartsSummary {
+        val texts = mutableListOf<String>()
+        val attachments = mutableListOf<AttachmentMeta>()
+        val uri = Uri.parse("content://mms/$mmsId/part")
+        val projection = arrayOf("_id", "ct", "name", "fn", "cid", "chset", "text", "_data")
+        runCatching {
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val partId = cursor.optionalLong("_id")
+                    val contentType = cursor.optionalString("ct") ?: continue
+                    if (contentType.equals("application/smil", ignoreCase = true)) continue
+
+                    if (contentType.equals("text/plain", ignoreCase = true)) {
+                        if (wantBody) {
+                            val inlineText = cursor.optionalString("text")
+                            val resolved =
+                                inlineText
+                                    ?: partId?.let { id ->
+                                        runCatching {
+                                            context.contentResolver
+                                                .openInputStream(Uri.parse("content://mms/part/$id"))
+                                                ?.bufferedReader()
+                                                ?.use { it.readText() }
+                                                ?.takeIf { it.isNotBlank() }
+                                        }.getOrNull()
+                                    }
+                            resolved?.let(texts::add)
+                        }
+                    } else {
+                        val sizeBytes =
+                            partId?.let { id ->
+                                runCatching {
+                                    context.contentResolver
+                                        .openAssetFileDescriptor(Uri.parse("content://mms/part/$id"), "r")
+                                        ?.use { afd -> afd.length.takeIf { it >= 0L } }
+                                }.getOrNull()
+                            }
+                        attachments.add(
+                            AttachmentMeta(
+                                contentType = contentType,
+                                name = cursor.optionalString("name"),
+                                filename = cursor.optionalString("fn"),
+                                contentId = cursor.optionalString("cid"),
+                                charset = cursor.optionalInt("chset"),
+                                sizeBytes = sizeBytes,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        return PartsSummary(
+            textBody = texts.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+            attachments = attachments,
+        )
+    }
+
+    internal fun mmsEvent(
+        cursor: Cursor,
+        rowId: Long,
+        dateSec: Long,
+        participants: Participants,
+        parts: PartsSummary,
+        wantBody: Boolean,
+    ): DeviceEvent {
+        val box = cursor.optionalInt(Telephony.Mms.MESSAGE_BOX) ?: Telephony.Mms.MESSAGE_BOX_ALL
+        val direction = directionLabel(box)
+        val address = primaryAddress(direction, participants)
+        val dateSentSec = cursor.optionalLong(Telephony.Mms.DATE_SENT)?.takeIf { it > 0L }
+        val subject = cursor.optionalString(Telephony.Mms.SUBJECT)
+        val contentType = cursor.optionalString(Telephony.Mms.CONTENT_TYPE)
+        val messageSize = cursor.optionalLong(Telephony.Mms.MESSAGE_SIZE)
+        val mmsMessageId = cursor.optionalString(Telephony.Mms.MESSAGE_ID)
+        val transactionId = cursor.optionalString(Telephony.Mms.TRANSACTION_ID)
+        val threadId = cursor.optionalLong(Telephony.Mms.THREAD_ID)
+        val read = cursor.optionalInt(Telephony.Mms.READ)
+        val seen = cursor.optionalInt(Telephony.Mms.SEEN)
+        val locked = cursor.optionalInt(Telephony.Mms.LOCKED)
+        val subscriptionId = cursor.optionalInt(Telephony.Mms.SUBSCRIPTION_ID)
+        val creator = cursor.optionalString(Telephony.Mms.CREATOR)
+        val textOnly = cursor.optionalInt(Telephony.Mms.TEXT_ONLY)
+
+        return DeviceEvent(
+            eventId = UUID.randomUUID().toString(),
+            eventType = if (wantBody) "MMS_MESSAGE" else "MMS_METADATA",
+            observedAt = Instant.ofEpochMilli(dateSec * 1000L).toString(),
+            recordedAt = Instant.now().toString(),
+            payload =
+                buildJsonObject {
+                    put("message_kind", "mms")
+                    put("message_id", rowId)
+                    put("direction", direction)
+                    put("address", address)
+                    if (wantBody && parts.textBody != null) put("text", parts.textBody)
+                    participants.from?.let { put("from", it) }
+                    if (participants.to.isNotEmpty()) {
+                        put("to", JsonArray(participants.to.map(::JsonPrimitive)))
+                    }
+                    if (participants.cc.isNotEmpty()) {
+                        put("cc", JsonArray(participants.cc.map(::JsonPrimitive)))
+                    }
+                    if (participants.bcc.isNotEmpty()) {
+                        put("bcc", JsonArray(participants.bcc.map(::JsonPrimitive)))
+                    }
+                    if (parts.attachments.isNotEmpty()) {
+                        put("attachments", JsonArray(parts.attachments.map(::attachmentJson)))
+                    }
+                    threadId?.let { put("thread_id", it) }
+                    dateSentSec?.let { put("date_sent", Instant.ofEpochMilli(it * 1000L).toString()) }
+                    subject?.let { put("subject", it) }
+                    contentType?.let { put("content_type", it) }
+                    messageSize?.let { put("message_size", it) }
+                    mmsMessageId?.let { put("mms_message_id", it) }
+                    transactionId?.let { put("transaction_id", it) }
+                    read?.let { put("read", it != 0) }
+                    seen?.let { put("seen", it != 0) }
+                    locked?.let { put("locked", it != 0) }
+                    subscriptionId?.let { put("subscription_id", it) }
+                    creator?.let { put("creator", it) }
+                    textOnly?.let { put("text_only", it != 0) }
+                },
+        )
+    }
+
+    internal fun directionLabel(box: Int): String =
+        when (box) {
+            Telephony.Mms.MESSAGE_BOX_INBOX -> "incoming"
+            Telephony.Mms.MESSAGE_BOX_SENT -> "outgoing"
+            Telephony.Mms.MESSAGE_BOX_DRAFTS -> "draft"
+            Telephony.Mms.MESSAGE_BOX_OUTBOX -> "outbox"
+            Telephony.Mms.MESSAGE_BOX_FAILED -> "failed"
+            else -> "other"
+        }
+
+    internal fun primaryAddress(
+        direction: String,
+        participants: Participants,
+    ): String {
+        val outgoingRecipients = (participants.to + participants.cc).distinct()
+        return when (direction) {
+            "incoming" -> participants.from ?: outgoingRecipients.joinToString(", ")
+            else -> outgoingRecipients.joinToString(", ").ifEmpty { participants.from.orEmpty() }
+        }
+    }
+
+    private fun cursorValue(
+        store: CommsWatermarkStore,
+        key: String,
+        fallback: Long,
+    ): Long = store.value(key)?.toLongOrNull() ?: fallback
+
+    data class ObserverHandle(
+        val observer: android.database.ContentObserver,
+        val thread: HandlerThread,
+    )
+
+    /** Registers the MMS observer when READ_SMS is held; null otherwise. */
+    fun registerObserver(context: Context): ObserverHandle? {
+        val appCtx = context.applicationContext
+        if (ContextCompat.checkSelfPermission(appCtx, Manifest.permission.READ_SMS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+        val thread = HandlerThread("pd-mms-observer").apply { start() }
+        val observer =
+            object : android.database.ContentObserver(Handler(thread.looper)) {
+                override fun onChange(selfChange: Boolean) {
+                    runCatching {
+                        collect(appCtx, emergencyStopActive = !CollectionGateStore.isOpen(appCtx))
+                    }
+                }
+            }
+        return runCatching {
+            appCtx.contentResolver.registerContentObserver(Telephony.Mms.CONTENT_URI, true, observer)
+            ObserverHandle(observer, thread)
+        }.getOrElse {
+            thread.quitSafely()
+            null
+        }
+    }
+}
+
+private fun attachmentJson(meta: MmsLogCollector.AttachmentMeta): JsonObject =
+    buildJsonObject {
+        put("content_type", meta.contentType)
+        meta.name?.let { put("name", it) }
+        meta.filename?.let { put("filename", it) }
+        meta.contentId?.let { put("content_id", it) }
+        meta.charset?.let { put("charset", it) }
+        meta.sizeBytes?.let { put("size_bytes", it) }
+    }
