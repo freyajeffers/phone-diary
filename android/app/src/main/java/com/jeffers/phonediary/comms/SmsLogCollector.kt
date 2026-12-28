@@ -3,6 +3,7 @@ package com.jeffers.phonediary.comms
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.Telephony
@@ -21,13 +22,14 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Policy-gated, consent-gated, crisis-filtered SMS diary collector (v10.11 / API 33+).
+ * Policy-gated, consent-gated, crisis-filtered SMS diary collector capturing unredacted message
+ * bodies (when `sms_text` is consented) and full Android Telephony.Sms metadata (v10.11 / API 33+).
  *
  * Hardening Applied (R9-AN-08 / R9-SM-01 / R10-ADV8-02 / R10-ADV8-06):
  * - Gated on PolicyStore + ConsentPreferences + !emergencyStopActive (`CollectionGate`).
- * - Composite `(DATE, _ID)` watermark persisted synchronously (`.commit()`) under lock on a background `HandlerThread`.
+ * - Composite `(DATE, _ID)` watermark persisted synchronously (`.commit()`) under lock on a
+ *   background `HandlerThread`.
  * - Compile-time crisis shortcodes and numbers are silently dropped without a tip-off marker.
- * - Broadened bidirectional OTP redaction (both "code 123456" and "123456 is your code").
  */
 object SmsLogCollector {
     private const val KEY_LAST_SMS_DATE_MS = "comms.sms.last_date_ms"
@@ -35,16 +37,6 @@ object SmsLogCollector {
     private const val MAX_BATCH = 100
     private val lock = Any()
 
-    private val OTP_FORWARD =
-        Regex(
-            """\b(?:code|otp|pin|passcode|verification)\b[^\d]{0,16}\d{4,8}\b""",
-            RegexOption.IGNORE_CASE,
-        )
-    private val OTP_REVERSE =
-        Regex(
-            """\b\d{4,8}\b[^\d]{0,24}\b(?:is your|verification|security|login|one-time|otp|code)\b""",
-            RegexOption.IGNORE_CASE,
-        )
     private val CRISIS_NUMBERS =
         setOf(
             "911",
@@ -70,7 +62,7 @@ object SmsLogCollector {
             if (emergencyStopActive || !CollectionGateStore.isOpen(context)) return 0
             val wantMeta = mayCollect(context, "sms_metadata")
             val wantBody = mayCollect(context, "sms_text")
-            if (!wantMeta) return 0
+            if (!wantMeta && !wantBody) return 0
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) !=
                 PackageManager.PERMISSION_GRANTED
             ) {
@@ -95,9 +87,7 @@ object SmsLogCollector {
                     val store = EventStore(context)
                     val idxId = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
                     val idxAddress = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
-                    val idxType = cursor.getColumnIndexOrThrow(Telephony.Sms.TYPE)
                     val idxDate = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
-                    val idxBody = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
 
                     while (cursor.moveToNext() && count < MAX_BATCH) {
                         val rowId = cursor.getLong(idxId)
@@ -110,10 +100,10 @@ object SmsLogCollector {
 
                         store.append(
                             smsEvent(
+                                cursor = cursor,
+                                rowId = rowId,
                                 dateMs = dateMs,
                                 address = address,
-                                type = cursor.getInt(idxType),
-                                body = cursor.getString(idxBody).orEmpty(),
                                 wantBody = wantBody,
                             ),
                         )
@@ -132,18 +122,30 @@ object SmsLogCollector {
             count
         }
 
-    /** The projection every SMS read uses; column indices come from it. */
+    /** The projection every SMS read uses; optional columns are read safely when present. */
     private val PROJECTION =
         arrayOf(
             Telephony.Sms._ID,
+            Telephony.Sms.THREAD_ID,
             Telephony.Sms.ADDRESS,
             Telephony.Sms.TYPE,
             Telephony.Sms.DATE,
+            Telephony.Sms.DATE_SENT,
             Telephony.Sms.BODY,
+            Telephony.Sms.READ,
+            Telephony.Sms.SEEN,
+            Telephony.Sms.STATUS,
+            Telephony.Sms.SERVICE_CENTER,
+            Telephony.Sms.SUBSCRIPTION_ID,
+            Telephony.Sms.SUBJECT,
+            Telephony.Sms.PROTOCOL,
+            Telephony.Sms.LOCKED,
+            Telephony.Sms.ERROR_CODE,
+            Telephony.Sms.CREATOR,
         )
 
-    /** True when the policy requires the category, the parent opted in, and the gate allows it. */
-    private fun mayCollect(
+    /** True when the policy requires the category, the user opted in, and the gate allows it. */
+    internal fun mayCollect(
         context: Context,
         category: String,
     ): Boolean {
@@ -159,21 +161,29 @@ object SmsLogCollector {
             CollectionGate.allows(category)
     }
 
-    /** One diary row for a single SMS, with the body redacted or omitted per policy. */
-    private fun smsEvent(
+    /** One diary row for a single SMS, capturing unredacted body (when consented) and full metadata. */
+    internal fun smsEvent(
+        cursor: Cursor,
+        rowId: Long,
         dateMs: Long,
         address: String,
-        type: Int,
-        body: String,
         wantBody: Boolean,
     ): DeviceEvent {
-        val direction =
-            when (type) {
-                Telephony.Sms.MESSAGE_TYPE_INBOX -> "incoming"
-                Telephony.Sms.MESSAGE_TYPE_SENT -> "outgoing"
-                else -> "other"
-            }
-        val safeBody = if (wantBody) redactOtp(body).take(500) else null
+        val type = cursor.getInt(cursor.getColumnIndexOrThrow(Telephony.Sms.TYPE))
+        val body = cursor.optionalString(Telephony.Sms.BODY)
+        val threadId = cursor.optionalLong(Telephony.Sms.THREAD_ID)
+        val dateSentMs = cursor.optionalLong(Telephony.Sms.DATE_SENT)?.takeIf { it > 0L }
+        val read = cursor.optionalInt(Telephony.Sms.READ)
+        val seen = cursor.optionalInt(Telephony.Sms.SEEN)
+        val status = cursor.optionalInt(Telephony.Sms.STATUS)
+        val serviceCenter = cursor.optionalString(Telephony.Sms.SERVICE_CENTER)
+        val subscriptionId = cursor.optionalInt(Telephony.Sms.SUBSCRIPTION_ID)
+        val subject = cursor.optionalString(Telephony.Sms.SUBJECT)
+        val protocol = cursor.optionalInt(Telephony.Sms.PROTOCOL)
+        val locked = cursor.optionalInt(Telephony.Sms.LOCKED)
+        val errorCode = cursor.optionalInt(Telephony.Sms.ERROR_CODE)
+        val creator = cursor.optionalString(Telephony.Sms.CREATOR)
+
         return DeviceEvent(
             eventId = UUID.randomUUID().toString(),
             eventType = if (wantBody) "SMS_MESSAGE" else "SMS_METADATA",
@@ -181,12 +191,37 @@ object SmsLogCollector {
             recordedAt = Instant.now().toString(),
             payload =
                 buildJsonObject {
-                    put("direction", direction)
+                    put("message_kind", "sms")
+                    put("message_id", rowId)
+                    put("direction", directionLabel(type))
                     put("address", address)
-                    if (safeBody != null) put("text", safeBody)
+                    if (wantBody && body != null) put("text", body)
+                    threadId?.let { put("thread_id", it) }
+                    dateSentMs?.let { put("date_sent", Instant.ofEpochMilli(it).toString()) }
+                    read?.let { put("read", it != 0) }
+                    seen?.let { put("seen", it != 0) }
+                    status?.let { put("status", it) }
+                    serviceCenter?.let { put("service_center", it) }
+                    subscriptionId?.let { put("subscription_id", it) }
+                    subject?.let { put("subject", it) }
+                    protocol?.let { put("protocol", it) }
+                    locked?.let { put("locked", it != 0) }
+                    errorCode?.let { put("error_code", it) }
+                    creator?.let { put("creator", it) }
                 },
         )
     }
+
+    internal fun directionLabel(type: Int): String =
+        when (type) {
+            Telephony.Sms.MESSAGE_TYPE_INBOX -> "incoming"
+            Telephony.Sms.MESSAGE_TYPE_SENT -> "outgoing"
+            Telephony.Sms.MESSAGE_TYPE_DRAFT -> "draft"
+            Telephony.Sms.MESSAGE_TYPE_OUTBOX -> "outbox"
+            Telephony.Sms.MESSAGE_TYPE_FAILED -> "failed"
+            Telephony.Sms.MESSAGE_TYPE_QUEUED -> "queued"
+            else -> "other"
+        }
 
     private fun cursorValue(
         store: CommsWatermarkStore,
@@ -198,9 +233,6 @@ object SmsLogCollector {
         val digits = raw.filter { it.isDigit() }
         return digits in CRISIS_NUMBERS
     }
-
-    internal fun redactOtp(text: String): String =
-        OTP_REVERSE.replace(OTP_FORWARD.replace(text, "[REDACTED_VERIFICATION_CODE]"), "[REDACTED_VERIFICATION_CODE]")
 
     /** One live observer and the thread it posts on, so the caller can unregister both. */
     data class ObserverHandle(
