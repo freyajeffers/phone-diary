@@ -203,7 +203,7 @@ object SmsLogCollector {
                     status?.let { put("status", it) }
                     serviceCenter?.let { put("service_center", it) }
                     subscriptionId?.let { put("subscription_id", it) }
-                    subject?.let { put("subject", it) }
+                    if (wantBody) subject?.let { put("subject", it) }
                     protocol?.let { put("protocol", it) }
                     locked?.let { put("locked", it != 0) }
                     errorCode?.let { put("error_code", it) }

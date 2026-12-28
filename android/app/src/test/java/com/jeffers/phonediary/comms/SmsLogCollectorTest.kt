@@ -107,6 +107,7 @@ class SmsLogCollectorTest {
             )
         assertEquals("SMS_METADATA", metaOnly.eventType)
         assertNull(metaOnly.payload["text"])
+        assertNull(metaOnly.payload["subject"])
         assertEquals("+17755550123", metaOnly.payload["address"]!!.jsonPrimitive.content)
     }
 }

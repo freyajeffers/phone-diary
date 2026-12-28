@@ -127,13 +127,16 @@ object MmsLogCollector {
                     while (cursor.moveToNext() && count < MAX_BATCH) {
                         val rowId = cursor.getLong(idxId)
                         val dateSec = cursor.getLong(idxDate)
-                        watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
 
-                        val participants = readAddresses(context, rowId)
-                        if (participants.all().any(SmsLogCollector::isCrisisAddress)) continue
+                        val participants = readAddresses(context, rowId) ?: break
+                        if (participants.all().any(SmsLogCollector::isCrisisAddress)) {
+                            watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
+                            continue
+                        }
 
-                        val parts = readParts(context, rowId, wantBody)
+                        val parts = readParts(context, rowId, wantBody) ?: break
                         store.append(mmsEvent(cursor, rowId, dateSec, participants, parts, wantBody))
+                        watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
                         count++
                     }
                 }
@@ -149,65 +152,72 @@ object MmsLogCollector {
             count
         }
 
-    private fun readAddresses(
+    internal fun readAddresses(
         context: Context,
         mmsId: Long,
-    ): Participants {
-        var from: String? = null
-        val to = mutableListOf<String>()
-        val cc = mutableListOf<String>()
-        val bcc = mutableListOf<String>()
+    ): Participants? {
         val uri = Uri.parse("content://mms/$mmsId/addr")
-        runCatching {
-            context.contentResolver.query(uri, arrayOf("address", "type"), null, null, null)?.use { cursor ->
-                val idxAddr = cursor.getColumnIndex("address")
-                val idxType = cursor.getColumnIndex("type")
-                if (idxAddr < 0 || idxType < 0) return@use
-                while (cursor.moveToNext()) {
-                    val addr = cursor.getString(idxAddr)?.trim().orEmpty()
+        return runCatching {
+            val cursor =
+                context.contentResolver.query(uri, arrayOf("address", "type"), null, null, null)
+                    ?: return@runCatching null
+            cursor.use { c ->
+                val idxAddr = c.getColumnIndex("address")
+                val idxType = c.getColumnIndex("type")
+                if (idxAddr < 0 || idxType < 0) return@use null
+                var from: String? = null
+                val to = mutableListOf<String>()
+                val cc = mutableListOf<String>()
+                val bcc = mutableListOf<String>()
+                while (c.moveToNext()) {
+                    val addr = c.getString(idxAddr)?.trim().orEmpty()
                     if (addr.isEmpty() || addr.equals(INSERT_ADDRESS_TOKEN, ignoreCase = true)) continue
-                    when (cursor.getInt(idxType)) {
+                    when (c.getInt(idxType)) {
                         ADDR_TYPE_FROM -> if (from == null) from = addr
                         ADDR_TYPE_TO -> to.add(addr)
                         ADDR_TYPE_CC -> cc.add(addr)
                         ADDR_TYPE_BCC -> bcc.add(addr)
                     }
                 }
+                Participants(from = from, to = to, cc = cc, bcc = bcc)
             }
-        }
-        return Participants(from = from, to = to, cc = cc, bcc = bcc)
+        }.getOrNull()
     }
 
-    private fun readParts(
+    internal fun readParts(
         context: Context,
         mmsId: Long,
         wantBody: Boolean,
-    ): PartsSummary {
-        val texts = mutableListOf<String>()
-        val attachments = mutableListOf<AttachmentMeta>()
+    ): PartsSummary? {
         val uri = Uri.parse("content://mms/$mmsId/part")
         val projection = arrayOf("_id", "ct", "name", "fn", "cid", "chset", "text", "_data")
-        runCatching {
-            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    val partId = cursor.optionalLong("_id")
-                    val contentType = cursor.optionalString("ct") ?: continue
+        return runCatching {
+            val cursor =
+                context.contentResolver.query(uri, projection, null, null, null)
+                    ?: return@runCatching null
+            cursor.use { c ->
+                val texts = mutableListOf<String>()
+                val attachments = mutableListOf<AttachmentMeta>()
+                while (c.moveToNext()) {
+                    val partId = c.optionalLong("_id")
+                    val contentType = c.optionalString("ct") ?: continue
                     if (contentType.equals("application/smil", ignoreCase = true)) continue
 
                     if (contentType.equals("text/plain", ignoreCase = true)) {
                         if (wantBody) {
-                            val inlineText = cursor.optionalString("text")
+                            val inlineText = c.optionalString("text")
                             val resolved =
-                                inlineText
-                                    ?: partId?.let { id ->
-                                        runCatching {
-                                            context.contentResolver
-                                                .openInputStream(Uri.parse("content://mms/part/$id"))
-                                                ?.bufferedReader()
-                                                ?.use { it.readText() }
-                                                ?.takeIf { it.isNotBlank() }
-                                        }.getOrNull()
-                                    }
+                                if (inlineText != null) {
+                                    inlineText
+                                } else if (partId != null) {
+                                    val stream =
+                                        context.contentResolver
+                                            .openInputStream(Uri.parse("content://mms/part/$partId"))
+                                            ?: return@use null
+                                    stream.bufferedReader().use { it.readText() }.takeIf { it.isNotBlank() }
+                                } else {
+                                    null
+                                }
                             resolved?.let(texts::add)
                         }
                     } else {
@@ -222,21 +232,21 @@ object MmsLogCollector {
                         attachments.add(
                             AttachmentMeta(
                                 contentType = contentType,
-                                name = cursor.optionalString("name"),
-                                filename = cursor.optionalString("fn"),
-                                contentId = cursor.optionalString("cid"),
-                                charset = cursor.optionalInt("chset"),
+                                name = c.optionalString("name"),
+                                filename = c.optionalString("fn"),
+                                contentId = c.optionalString("cid"),
+                                charset = c.optionalInt("chset"),
                                 sizeBytes = sizeBytes,
                             ),
                         )
                     }
                 }
+                PartsSummary(
+                    textBody = texts.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+                    attachments = attachments,
+                )
             }
-        }
-        return PartsSummary(
-            textBody = texts.takeIf { it.isNotEmpty() }?.joinToString("\n"),
-            attachments = attachments,
-        )
+        }.getOrNull()
     }
 
     internal fun mmsEvent(
@@ -249,14 +259,15 @@ object MmsLogCollector {
     ): DeviceEvent {
         val box = cursor.optionalInt(Telephony.Mms.MESSAGE_BOX) ?: Telephony.Mms.MESSAGE_BOX_ALL
         val direction = directionLabel(box)
-        val address = primaryAddress(direction, participants)
+        val threadId = cursor.optionalLong(Telephony.Mms.THREAD_ID)
+        val isGroup = (participants.to + participants.cc + participants.bcc).distinct().size > 1
+        val address = primaryAddress(direction, participants, threadId)
         val dateSentSec = cursor.optionalLong(Telephony.Mms.DATE_SENT)?.takeIf { it > 0L }
         val subject = cursor.optionalString(Telephony.Mms.SUBJECT)
         val contentType = cursor.optionalString(Telephony.Mms.CONTENT_TYPE)
         val messageSize = cursor.optionalLong(Telephony.Mms.MESSAGE_SIZE)
         val mmsMessageId = cursor.optionalString(Telephony.Mms.MESSAGE_ID)
         val transactionId = cursor.optionalString(Telephony.Mms.TRANSACTION_ID)
-        val threadId = cursor.optionalLong(Telephony.Mms.THREAD_ID)
         val read = cursor.optionalInt(Telephony.Mms.READ)
         val seen = cursor.optionalInt(Telephony.Mms.SEEN)
         val locked = cursor.optionalInt(Telephony.Mms.LOCKED)
@@ -289,9 +300,10 @@ object MmsLogCollector {
                     if (parts.attachments.isNotEmpty()) {
                         put("attachments", JsonArray(parts.attachments.map(::attachmentJson)))
                     }
+                    if (isGroup) put("is_group", true)
                     threadId?.let { put("thread_id", it) }
                     dateSentSec?.let { put("date_sent", Instant.ofEpochMilli(it * 1000L).toString()) }
-                    subject?.let { put("subject", it) }
+                    if (wantBody) subject?.let { put("subject", it) }
                     contentType?.let { put("content_type", it) }
                     messageSize?.let { put("message_size", it) }
                     mmsMessageId?.let { put("mms_message_id", it) }
@@ -319,11 +331,16 @@ object MmsLogCollector {
     internal fun primaryAddress(
         direction: String,
         participants: Participants,
+        threadId: Long? = null,
     ): String {
-        val outgoingRecipients = (participants.to + participants.cc).distinct()
+        val outgoingRecipients = (participants.to + participants.cc + participants.bcc).distinct()
+        if (outgoingRecipients.size > 1 && threadId != null) {
+            return "thread:$threadId"
+        }
+        val sortedRecipients = outgoingRecipients.sorted().joinToString(", ")
         return when (direction) {
-            "incoming" -> participants.from ?: outgoingRecipients.joinToString(", ")
-            else -> outgoingRecipients.joinToString(", ").ifEmpty { participants.from.orEmpty() }
+            "incoming" -> participants.from ?: sortedRecipients
+            else -> sortedRecipients.ifEmpty { participants.from.orEmpty() }
         }
     }
 

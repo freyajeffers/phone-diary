@@ -3,6 +3,7 @@ package com.jeffers.phonediary.comms
 import android.app.Application
 import android.database.MatrixCursor
 import android.provider.Telephony
+import androidx.test.core.app.ApplicationProvider
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -102,7 +103,8 @@ class MmsLogCollectorTest {
         assertEquals(7L, payload["message_id"]!!.jsonPrimitive.long)
         assertEquals(21L, payload["thread_id"]!!.jsonPrimitive.long)
         assertEquals("incoming", payload["direction"]!!.jsonPrimitive.content)
-        assertEquals("+17755550111", payload["address"]!!.jsonPrimitive.content)
+        assertEquals("thread:21", payload["address"]!!.jsonPrimitive.content)
+        assertEquals(true, payload["is_group"]!!.jsonPrimitive.boolean)
         assertEquals("Here is the code 654321 and photo", payload["text"]!!.jsonPrimitive.content)
         assertEquals("Soccer photos", payload["subject"]!!.jsonPrimitive.content)
         assertEquals(245_760L, payload["message_size"]!!.jsonPrimitive.long)
@@ -128,18 +130,38 @@ class MmsLogCollectorTest {
             )
         assertEquals("MMS_METADATA", metaOnly.eventType)
         assertNull(metaOnly.payload["text"])
+        assertNull(metaOnly.payload["subject"])
         assertEquals(1, metaOnly.payload["attachments"]!!.jsonArray.size)
     }
 
     @Test
-    fun outgoingGroupMmsUsesRecipientListAsPrimaryAddress() {
-        val participants =
+    fun groupMmsUsesStableThreadKeyAcrossIncomingAndOutgoing() {
+        val incomingGroup =
             MmsLogCollector.Participants(
                 from = "+17755550111",
-                to = listOf("+17755550222", "+17755550333"),
+                to = listOf("+17755550222", "+17755550999"),
                 cc = emptyList(),
                 bcc = emptyList(),
             )
-        assertEquals("+17755550222, +17755550333", MmsLogCollector.primaryAddress("outgoing", participants))
+        val outgoingGroup =
+            MmsLogCollector.Participants(
+                from = "+17755550999",
+                to = listOf("+17755550111", "+17755550222"),
+                cc = emptyList(),
+                bcc = emptyList(),
+            )
+        assertEquals("thread:42", MmsLogCollector.primaryAddress("incoming", incomingGroup, threadId = 42L))
+        assertEquals("thread:42", MmsLogCollector.primaryAddress("outgoing", outgoingGroup, threadId = 42L))
+        assertEquals(
+            "+17755550111, +17755550222",
+            MmsLogCollector.primaryAddress("outgoing", outgoingGroup, threadId = null),
+        )
+    }
+
+    @Test
+    fun readAddressesAndReadPartsFailClosedWhenProviderReturnsNull() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        assertNull(MmsLogCollector.readAddresses(context, 999L))
+        assertNull(MmsLogCollector.readParts(context, 999L, wantBody = true))
     }
 }
