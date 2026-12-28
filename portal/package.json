@@ -16,9 +16,9 @@
     "test:verify": "playwright test --config playwright.verify.config.mjs"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.13",
-    "@supabase/supabase-js": "2.120.1",
-    "hono": "5.0.3"
+    "@hono/node-server": "2.2.0",
+    "@supabase/supabase-js": "2.121.0",
+    "hono": "5.0.5"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
