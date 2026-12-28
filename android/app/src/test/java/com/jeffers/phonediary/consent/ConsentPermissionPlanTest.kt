@@ -34,24 +34,21 @@ class ConsentPermissionPlanTest {
     }
 
     @Test
-    fun `file system consent maps to the storage permission set for this sdk`() {
-        val plan = ConsentPermissionPlan.forCategory("file_system")
-        assertEquals("file_system", plan.capability)
-        assertEquals(StoragePermissions.current(), plan.runtimePermissions)
-        assertEquals(StoragePermissions.current(), plan.requiredRuntimePermissions)
-        // The set is decided per call, not frozen when the object was first touched:
-        // on this host (API 33+) that is the three granular media grants.
-        assertEquals(StoragePermissions.forSdk(android.os.Build.VERSION.SDK_INT), plan.runtimePermissions)
-        // All-files access has no runtime prompt: where the platform has it, the plan names
-        // the Settings page that holds the switch, so the consent screen has one action.
-        assertEquals(
-            if (StoragePermissions.allFilesSupported()) {
-                "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"
-            } else {
-                null
-            },
-            plan.settingsAction,
-        )
+    fun `file system consent opens all-files settings directly on api 30+ and prompts below`() {
+        val api33 = ConsentPermissionPlan.fileSystemForSdk(33)
+        assertEquals("file_system", api33.capability)
+        assertEquals(emptyList<String>(), api33.runtimePermissions)
+        assertEquals(emptyList<String>(), api33.requiredRuntimePermissions)
+        assertEquals("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", api33.settingsAction)
+
+        val api29 = ConsentPermissionPlan.fileSystemForSdk(29)
+        assertEquals("file_system", api29.capability)
+        assertEquals(StoragePermissions.LEGACY_PERMISSIONS, api29.runtimePermissions)
+        assertEquals(StoragePermissions.LEGACY_PERMISSIONS, api29.requiredRuntimePermissions)
+        assertEquals(null, api29.settingsAction)
+
+        val current = ConsentPermissionPlan.forCategory("file_system")
+        assertEquals(ConsentPermissionPlan.fileSystemForSdk(android.os.Build.VERSION.SDK_INT), current)
     }
 
     @Test

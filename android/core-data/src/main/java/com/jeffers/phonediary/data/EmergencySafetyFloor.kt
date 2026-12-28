@@ -48,6 +48,10 @@ object EmergencySafetyFloor {
             "com.google.android.apps.messaging",
             "com.samsung.android.messaging",
             "com.android.mms.service",
+            // Storage Access Framework document picker: required for graduation archive
+            // export, diary/proof self-export, and Sneakernet offline bundle sync.
+            "com.android.documentsui",
+            "com.google.android.documentsui",
         )
 
     /** True when [packageName] is one of the ways out. */

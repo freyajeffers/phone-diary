@@ -357,7 +357,7 @@ class BlockActivity : ComponentActivity() {
             Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_HOME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startActivity(home)
+        runCatching { startActivity(home) }
         finishAndRemoveTask()
     }
 

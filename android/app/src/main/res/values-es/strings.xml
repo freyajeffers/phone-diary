@@ -73,5 +73,5 @@
     <string name="screen_preview_canvas_description">Previsualización esquemática de la pantalla capturada</string>
     <string name="screen_preview_raw_description">Datos sin procesar de la previsualización de pantalla</string>
     <string name="consent_call_log_label">Historial de llamadas</string>
-    <string name="consent_call_log_description">Metadatos de llamadas, como entrantes, salientes, perdidas y duración. Los números de teléfono no se muestran a la familia y nunca se recopilan números de crisis.</string>
+    <string name="consent_call_log_description">Historial completo de llamadas, incluidos números de teléfono, nombres de contacto, tipos de llamada y duración. Nunca se recopilan números de crisis.</string>
 </resources>

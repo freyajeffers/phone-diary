@@ -17,6 +17,7 @@ import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.comms.CallLogCollector
+import com.jeffers.phonediary.comms.MmsLogCollector
 import com.jeffers.phonediary.comms.SmsLogCollector
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.ApiException
@@ -298,6 +299,7 @@ private suspend fun performSyncOnce(
     // Communication collectors are invoked only from policy/consent-gated paths; they
     // advance composite watermarks even when crisis records are silently excluded.
     runCatching { SmsLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
+    runCatching { MmsLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
     runCatching { CallLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
     uploadInventory(api, context)
     rememberCapturePolicy(api, context)

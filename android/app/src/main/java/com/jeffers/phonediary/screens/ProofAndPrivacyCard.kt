@@ -122,9 +122,14 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
                                 summary = latest
                                 pendingExport = latest
                                 exportNotice = null
-                                saveProof.launch(
-                                    ProofSummary.fileName(enrollment.deviceName, Instant.now()),
-                                )
+                                runCatching {
+                                    saveProof.launch(
+                                        ProofSummary.fileName(enrollment.deviceName, Instant.now()),
+                                    )
+                                }.onFailure {
+                                    pendingExport = null
+                                    exportNotice = BackupNotice.failed("No file picker is available on this phone.")
+                                }
                             }
                         }
                     },
@@ -166,7 +171,7 @@ private fun ProofFacts(
     val rekorIndex = proof.rekorLogIndex
     if (rekorIndex != null) {
         TextAction(label = "Open the public log entry") {
-            uriHandler.openUri("https://search.sigstore.dev/?logIndex=$rekorIndex")
+            runCatching { uriHandler.openUri("https://search.sigstore.dev/?logIndex=$rekorIndex") }
         }
         Text(
             "Public log entry: search.sigstore.dev/?logIndex=$rekorIndex",

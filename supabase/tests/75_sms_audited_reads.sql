@@ -1,8 +1,8 @@
--- KB-SMS-01 — audited SMS capability and conversation readers.
+-- KB-SMS-01 — audited SMS and MMS capability and conversation readers.
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(15);
+select extensions.plan(19);
 
 insert into auth.users (id) values
   ('51515151-5151-5151-5151-515151515151'),
@@ -36,9 +36,9 @@ select extensions.is(
 select public.rpc_report_capabilities_v1('[{"capability":"sms","state":"granted"},{"capability":"sms_metadata","state":"granted"}]'::jsonb);
 
 reset role;
--- SMS bodies require the sms_text consent; the capability rows reported above are
+-- SMS and MMS bodies require the sms_text consent; the capability rows reported above are
 -- granted and fresh, so the helper falls through to consent and retains these
--- fixtures. Without this row the new backstop correctly strips the bodies.
+-- fixtures. Without this row the backstop strips text, body, and subject.
 insert into public.permission_consents
   (family_id, device_id, category, disclosure_version, enabled, source)
 values
@@ -50,13 +50,17 @@ insert into public.device_events (
 values
   ('51505050-5150-5150-5150-515050505050', '53505050-5350-5350-5350-535050505050',
    '53500000-0000-0000-0000-000000000001', 'SMS_MESSAGE', '2026-12-16T10:00:00Z', '2026-12-16T10:00:01Z',
-   '{"address":"+15550001","direction":"incoming","text":"first"}', now() + interval '7 days'),
+   '{"address":"+15550001","direction":"incoming","text":"first","message_kind":"sms","thread_id":"7"}', now() + interval '7 days'),
   ('51505050-5150-5150-5150-515050505050', '53505050-5350-5350-5350-535050505050',
    '53500000-0000-0000-0000-000000000002', 'SMS_METADATA', '2026-12-16T10:05:00Z', '2026-12-16T10:05:01Z',
    '{"address":"+15550001","direction":"outgoing"}', now() + interval '7 days'),
   ('51505050-5150-5150-5150-515050505050', '53505050-5350-5350-5350-535050505050',
    '53500000-0000-0000-0000-000000000003', 'SMS_MESSAGE', '2026-12-16T10:10:00Z', '2026-12-16T10:10:01Z',
    '{"address":"+15550001","direction":"incoming","text":"third"}', now() + interval '7 days'),
+  ('51505050-5150-5150-5150-515050505050', '53505050-5350-5350-5350-535050505050',
+   '53500000-0000-0000-0000-000000000005', 'MMS_MESSAGE', '2026-12-16T10:15:00Z', '2026-12-16T10:15:01Z',
+   '{"address":"+15550001","direction":"incoming","message_kind":"mms","subject":"Weekend photos","text":"Check this out","from":"+15550001","to":["+15559999"],"attachments":[{"content_type":"image/jpeg","filename":"hike.jpg","size_bytes":42000}]}',
+   now() + interval '7 days'),
   ('51505050-5150-5150-5150-515050505050', '53505050-5350-5350-5350-535050505050',
    '53500000-0000-0000-0000-000000000004', 'SMS_MESSAGE', '2026-12-16T09:00:00Z', '2026-12-16T09:00:01Z',
    '{"address":"+15550002","direction":"incoming","text":"other"}', now() + interval '7 days');
@@ -69,7 +73,13 @@ select extensions.is(
   '+15550001', 'threads are ordered by latest observation');
 select extensions.is(
   (public.rpc_sms_threads_v1('53505050-5350-5350-5350-535050505050', 50, 0) #>> '{0,message_count}'),
-  '3', 'thread aggregation counts all messages');
+  '4', 'thread aggregation counts both SMS and MMS messages');
+select extensions.is(
+  (public.rpc_sms_threads_v1('53505050-5350-5350-5350-535050505050', 50, 0) #>> '{0,last_message_kind}'),
+  'mms', 'thread summary surfaces latest message kind');
+select extensions.is(
+  (public.rpc_sms_threads_v1('53505050-5350-5350-5350-535050505050', 50, 0) #>> '{0,has_attachments}'),
+  'true', 'thread summary flags MMS attachments');
 select extensions.is(
   (public.rpc_sms_threads_v1('53505050-5350-5350-5350-535050505050', 1, 1) #>> '{0,peer_address}'),
   '+15550002', 'thread pagination applies offset');
@@ -80,11 +90,17 @@ select extensions.is(
   (public.rpc_sms_messages_v1('53505050-5350-5350-5350-535050505050', '+15550001', 50, 0) #>> '{1,metadata_only}'),
   'true', 'uncaptured bodies are marked metadata-only');
 select extensions.is(
+  (public.rpc_sms_messages_v1('53505050-5350-5350-5350-535050505050', '+15550001', 50, 0) #>> '{3,subject}'),
+  'Weekend photos', 'MMS subject metadata is projected');
+select extensions.is(
+  (public.rpc_sms_messages_v1('53505050-5350-5350-5350-535050505050', '+15550001', 50, 0) #>> '{3,attachment_count}'),
+  '1', 'MMS attachment count is projected');
+select extensions.is(
   (public.rpc_sms_messages_v1('53505050-5350-5350-5350-535050505050', '+15550001', 1, 1) #>> '{0,body}'),
   null, 'message pagination selects the second row');
 select extensions.is(
   (jsonb_array_length(public.rpc_sms_messages_v1('53505050-5350-5350-5350-535050505050', '+15550001', 50, 0)))::text,
-  '3', 'message result contains the selected conversation only');
+  '4', 'message result contains the selected conversation only');
 select extensions.throws_ok(
   $$select public.rpc_sms_messages_v1('53505050-5350-5350-5350-535050505050', '', 50, 0)$$,
   'PT400', null, 'blank peer is rejected');
@@ -98,7 +114,7 @@ select extensions.is(
    where family_id = '51505050-5150-5150-5150-515050505050'
      and action = 'READ_SENSITIVE_DATA'
      and detail ->> 'category' = 'sms'),
-  7, 'each SMS read appends a sensitive-read audit row');
+  11, 'each SMS/MMS read appends a sensitive-read audit row');
 select extensions.is(
   (select count(*)::int from public.device_capabilities
    where device_id = '53505050-5350-5350-5350-535050505050'

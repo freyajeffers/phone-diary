@@ -258,3 +258,16 @@ test("every finding names a path in the document and a sentence a parent can act
   }
   assert.ok(findings.length >= 8);
 });
+
+test("hiding messaging, System UI, or DocumentsUI blocks the publish in parity with Android EmergencySafetyFloor", () => {
+  for (const sms of ["com.android.messaging", "com.google.android.apps.messaging", "com.samsung.android.messaging"]) {
+    assert.deepEqual(codes(safeOwner({ system_apps: { hidden: [sms] } })), ["HIDDEN_MESSAGING"], sms);
+  }
+  assert.deepEqual(
+    codes(safeOwner({ system_apps: { hidden: ["com.android.systemui"] } })),
+    ["HIDDEN_SYSTEM_UI"],
+  );
+  for (const docs of ["com.android.documentsui", "com.google.android.documentsui"]) {
+    assert.deepEqual(codes(safeOwner({ system_apps: { hidden: [docs] } })), ["HIDDEN_DOCUMENTS_UI"], docs);
+  }
+});
