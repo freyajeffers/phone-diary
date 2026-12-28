@@ -211,7 +211,7 @@ export function resultHref(row, { familyId = "", deviceId = "" } = {}) {
   const type = String(row?.event_type ?? "");
   const base = `/f/${familyId}/devices/${deviceId}`;
   if (type === "CALL_LOG") return `${base}/calls`;
-  if (type === "SMS_MESSAGE" || type === "SMS_METADATA" || type === "SMS_TEXT") return `${base}/sms`;
+  if (type === "SMS_MESSAGE" || type === "SMS_METADATA" || type === "SMS_TEXT" || type === "MMS_MESSAGE" || type === "MMS_METADATA") return `${base}/sms`;
   return `${base}/diary`;
 }
 
@@ -224,7 +224,7 @@ export function resultHref(row, { familyId = "", deviceId = "" } = {}) {
 export function resultLinkLabel(eventType) {
   const type = String(eventType ?? "");
   if (type === "CALL_LOG") return t("diary.result.openCallLog");
-  if (type === "SMS_MESSAGE" || type === "SMS_METADATA" || type === "SMS_TEXT") return t("diary.result.openSms");
+  if (type === "SMS_MESSAGE" || type === "SMS_METADATA" || type === "SMS_TEXT" || type === "MMS_MESSAGE" || type === "MMS_METADATA") return t("diary.result.openSms");
   return t("diary.result.openDiary");
 }
 
