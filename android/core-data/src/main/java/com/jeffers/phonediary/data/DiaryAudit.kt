@@ -223,12 +223,6 @@ object DiaryAudit {
     )
 
     /**
-     * The keys the app itself writes into a queued payload.
-     *
-     * An unknown key is not dropped and not hidden: the audit shows every key it finds and
-     * uses this set only to mark which ones are this build's vocabulary and which are not.
-     */
-    /**
      * The top-level keys of a serialized [DeviceEvent] envelope stored in `events.payload`
      * and `dead_letters.payload`.
      */
@@ -249,6 +243,12 @@ object DiaryAudit {
             "local_seq",
         )
 
+    /**
+     * The keys the app itself writes into a queued payload.
+     *
+     * An unknown key is not dropped and not hidden: the audit shows every key it finds and
+     * uses this set only to mark which ones are this build's vocabulary and which are not.
+     */
     val KNOWN_PAYLOAD_KEYS: Set<String> =
         setOf(
             "package",

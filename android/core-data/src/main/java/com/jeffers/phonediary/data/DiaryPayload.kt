@@ -89,7 +89,11 @@ object DiaryPayload {
         val inner = json["payload"] as? JsonObject
         if (inner == null || ("event_id" !in json && "event_type" !in json)) {
             val app = readable.text("package") ?: readable.text("package_name") ?: ""
-            val unknown = readable.entries.map { it.first }.filterNot { it in knownPayloadKeys }.sorted()
+            val unknown =
+                readable.entries
+                    .map { it.first }
+                    .filterNot { it in knownPayloadKeys }
+                    .sorted()
             return Inspection(readable.entries, unknown, app)
         }
         val innerParsed = Parsed.Object(inner, emptyList())
