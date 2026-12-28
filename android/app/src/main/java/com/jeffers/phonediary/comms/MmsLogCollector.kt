@@ -136,23 +136,34 @@ object MmsLogCollector {
                     val idxId = cursor.getColumnIndexOrThrow(Telephony.Mms._ID)
                     val idxDate = cursor.getColumnIndexOrThrow(Telephony.Mms.DATE)
 
-                    while (cursor.moveToNext() && count < MAX_BATCH) {
+                    var keepGoing = true
+                    while (keepGoing && cursor.moveToNext() && count < MAX_BATCH) {
                         val rowId = cursor.getLong(idxId)
                         val dateSec = cursor.getLong(idxDate)
-
-                        val participants = readAddresses(context, rowId) ?: break
-                        val hasAddresses = participants.all().isNotEmpty()
-                        if (shouldDeferIncompleteRow(dateSec, nowSec, hasAddresses, hasParts = true)) break
-                        if (participants.all().any(SmsLogCollector::isCrisisAddress)) {
-                            watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
-                            continue
+                        val participants =
+                            readAddresses(context, rowId)?.takeUnless {
+                                shouldDeferIncompleteRow(dateSec, nowSec, it.all().isNotEmpty(), hasParts = true)
+                            }
+                        val isCrisis = participants?.all()?.any(SmsLogCollector::isCrisisAddress) == true
+                        val parts =
+                            if (participants != null && !isCrisis) {
+                                readParts(context, rowId, wantBody)?.takeUnless {
+                                    shouldDeferIncompleteRow(dateSec, nowSec, hasAddresses = true, it.hasParts)
+                                }
+                            } else {
+                                null
+                            }
+                        when {
+                            participants == null -> keepGoing = false
+                            isCrisis ->
+                                watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
+                            parts == null -> keepGoing = false
+                            else -> {
+                                store.append(mmsEvent(cursor, rowId, dateSec, participants, parts, wantBody))
+                                watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
+                                count++
+                            }
                         }
-
-                        val parts = readParts(context, rowId, wantBody) ?: break
-                        if (shouldDeferIncompleteRow(dateSec, nowSec, hasAddresses, parts.hasParts)) break
-                        store.append(mmsEvent(cursor, rowId, dateSec, participants, parts, wantBody))
-                        watermark = advanceCommsWatermark(watermark.first, watermark.second, dateSec, rowId)
-                        count++
                     }
                 }
 
