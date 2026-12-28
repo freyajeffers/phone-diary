@@ -28,7 +28,11 @@ export const COLLECTION_CATEGORIES = Object.freeze([
   ["location_precise", POLICY_COLLECTION_FORM_TOKENS.location_precise, "Precise location (GPS-level; needs the child's consent)",
     "exactly where the phone is"],
   ["call_log", POLICY_COLLECTION_FORM_TOKENS.call_log, "Call history (needs the child's consent)",
-    "which calls were made or received, and when"],
+    "full call history including phone numbers, contact names, call types, and duration"],
   ["file_system", POLICY_COLLECTION_FORM_TOKENS.file_system, "File names and storage details (needs the child's consent)",
     "which files are on it, by name and size — from shared storage, Downloads, Documents and the media folders"],
+  ["sms_metadata", POLICY_COLLECTION_FORM_TOKENS.sms_metadata, "Text and MMS message metadata (needs the child's consent)",
+    "who texts and MMS messages were exchanged with, when, and attachment details"],
+  ["sms_text", POLICY_COLLECTION_FORM_TOKENS.sms_text, "Full SMS and MMS message text (needs the child's consent)",
+    "the full unredacted text of SMS and MMS messages"],
 ]);

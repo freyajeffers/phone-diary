@@ -57,17 +57,24 @@ export function captureFieldsHtml(body, { draft = null, problems = [] } = {}) {
  */
 export function collectionBoxesHtml(body) {
   const required = new Set(Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : []);
+  /** @type {Record<string, [string, string]>} */
+  const i18nCategoryKeys = {
+    call_log: ["body.w11b.policy-forms.call-log-label", "body.w11b.policy-forms.call-log-mirror"],
+    file_system: ["body.w11b.policy-forms.file-system-label", "body.w11b.policy-forms.file-system-mirror"],
+    sms_metadata: ["body.w11b.policy-forms.sms-metadata-label", "body.w11b.policy-forms.sms-metadata-mirror"],
+    sms_text: ["body.w11b.policy-forms.sms-text-label", "body.w11b.policy-forms.sms-text-mirror"],
+  };
   const switches = COLLECTION_CATEGORIES.map(
     ([category, token, label]) => `<label class="switch">
           <input type="checkbox" name="require_category" value="${token}" ${required.has(category) ? "checked" : ""}>
           <span class="switch-track" aria-hidden="true"></span>
-          <span>${escapeHtml(category === "call_log" ? t("body.w11b.policy-forms.call-log-label") : category === "file_system" ? t("body.w11b.policy-forms.file-system-label") : label)}</span>
+          <span>${escapeHtml(i18nCategoryKeys[category] ? t(i18nCategoryKeys[category][0]) : label)}</span>
         </label>`,
   ).join("");
   // `data-mirror` is the token the stylesheet asks about: one attribute, so the
   // generated rules in the components layer and these lines cannot name different things.
   const mirrorLines = COLLECTION_CATEGORIES.map(
-    ([category, token, , collecting]) => `<li data-mirror="${token}">${escapeHtml(category === "call_log" ? t("body.w11b.policy-forms.call-log-mirror") : category === "file_system" ? t("body.w11b.policy-forms.file-system-mirror") : collecting)}</li>`,
+    ([category, token, , collecting]) => `<li data-mirror="${token}">${escapeHtml(i18nCategoryKeys[category] ? t(i18nCategoryKeys[category][1]) : collecting)}</li>`,
   ).join("");
   return `<div class="collection-editor">
       <div class="stack">${switches}</div>
