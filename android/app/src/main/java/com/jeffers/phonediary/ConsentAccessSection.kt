@@ -127,8 +127,21 @@ private val CONSENT_LABELS =
         "location" to ("Approximate location" to "A coarse location when the family's policy asks for it."),
         "location_precise" to
             ("Precise location (GPS-level detail)" to "More exact location, off until explicitly enabled."),
+        "location_coarse" to
+            ("Coarse location" to "General area for family place profiles, without GPS-level precision."),
         "screen_text" to
             ("Text visible on the screen" to "A short text excerpt, never password fields or a screen recording."),
+        "sms_metadata" to
+            (
+                "Text message activity" to
+                    "When text messages are sent or received, without their words. Crisis numbers are never collected."
+            ),
+        "sms_text" to
+            (
+                "Text message content" to
+                    "Text message words, only with this separate opt-in. " +
+                    "Crisis numbers and one-time codes are excluded."
+            ),
         // The metadata boundary is the sentence, not a footnote: this category reads the
         // shape of a file (its name and where it lives) and never opens it past a short
         // head sample. A child deciding this one is deciding whether her family may see
@@ -455,6 +468,8 @@ private fun capabilitySettingName(row: ConsentRow): String =
         "accessibility" -> "Accessibility"
         "notification_access" -> "Notification Listener"
         "location", "location_precise" -> "location"
+        "call_log" -> "Call Log"
+        "sms" -> "SMS"
         // The card's own title already says "File access is off"; naming the permission
         // again would be the same fact twice in one screen.
         "file_system" -> "file access"

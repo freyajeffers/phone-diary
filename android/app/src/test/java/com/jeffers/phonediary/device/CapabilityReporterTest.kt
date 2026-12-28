@@ -45,11 +45,19 @@ class CapabilityReporterTest {
         notificationAccess: Boolean = true,
         accessibility: Boolean = true,
         callLogState: String = "denied",
+        smsState: String = "denied",
         fileSystemState: String = "denied",
     ): Map<String, String> =
         CapabilityReporter
-            .describe(location, usageAccess, notificationAccess, accessibility, callLogState, fileSystemState)
-            .associate {
+            .describe(
+                location,
+                usageAccess,
+                notificationAccess,
+                accessibility,
+                callLogState,
+                smsState,
+                fileSystemState,
+            ).associate {
                 val obj = it.jsonObject
                 obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
             }
@@ -127,6 +135,7 @@ class CapabilityReporterTest {
                 "notification_access",
                 "accessibility",
                 "call_log",
+                "sms",
                 "file_system",
                 // R10-05: this build can verify a tagged envelope, which is what makes a v2
                 // policy safe to hand it. It travels with the optional set, because a server
@@ -139,7 +148,8 @@ class CapabilityReporterTest {
 
     @Test
     fun `each capability carries a state the server accepts`() {
-        val granted = report(grantedLocation, callLogState = "granted", fileSystemState = "granted")
+        val granted =
+            report(grantedLocation, callLogState = "granted", smsState = "granted", fileSystemState = "granted")
         // `envelope_v2` is always granted — it is a statement about this build, not a
         // permission — so it is removed before the all-denied phone is compared.
         assertEquals(setOf("granted"), (granted - "envelope_v2").values.toSet())
@@ -159,6 +169,7 @@ class CapabilityReporterTest {
         assertEquals(setOf("denied"), (denied - "envelope_v2").values.toSet())
         assertEquals("granted", denied["envelope_v2"])
         assertEquals("denied", denied["call_log"])
+        assertEquals("denied", denied["sms"])
     }
 
     @Test
@@ -210,6 +221,7 @@ class CapabilityReporterTest {
                 "notification_access" to "granted",
                 "accessibility" to "granted",
                 "call_log" to "denied",
+                "sms" to "denied",
                 "file_system" to "denied",
                 "envelope_v2" to "granted",
             ),
@@ -243,6 +255,17 @@ class CapabilityReporterTest {
         assertEquals(
             "granted",
             report(grantedLocation, callLogState = "granted")["call_log"],
+        )
+    }
+
+    @Test
+    fun `sms permission reports granted, denied, or unavailable`() {
+        assertEquals("granted", CapabilityReporter.smsState(true, true))
+        assertEquals("denied", CapabilityReporter.smsState(false, true))
+        assertEquals("unavailable", CapabilityReporter.smsState(false, false))
+        assertEquals(
+            "granted",
+            report(grantedLocation, smsState = "granted")["sms"],
         )
     }
 
@@ -363,7 +386,7 @@ class CapabilityReporterTest {
         val optional = capabilityNames(calls[1])
         assertTrue(
             "the base report must carry the grants it always had",
-            base.containsAll(listOf("location", "location_precise", "file_system")),
+            base.containsAll(listOf("location", "location_precise", "sms", "file_system")),
         )
         assertFalse("the new name must not be in the base call", base.contains("device_admin"))
         assertFalse("location_background is deliberately an optional name, so it is not in the base", base.contains("location_background"))

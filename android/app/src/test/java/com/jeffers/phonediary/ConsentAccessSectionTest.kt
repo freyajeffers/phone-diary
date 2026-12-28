@@ -277,6 +277,37 @@ class ConsentAccessSectionTest {
     }
 
     @Test
+    fun `all consent categories have labels and capability setting names`() {
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
+        val labelsBlock =
+            source
+                .substringAfter("private val CONSENT_LABELS =", "")
+                .substringBefore("fun ConsentAccessSection(")
+        listOf(
+            "usage",
+            "screen",
+            "notifications",
+            "notification_text",
+            "location",
+            "location_coarse",
+            "location_precise",
+            "screen_text",
+            "sms_metadata",
+            "sms_text",
+            "ConsentPreferences.CATEGORY_FILE_SYSTEM",
+        ).forEach { key ->
+            assertTrue("CONSENT_LABELS must describe $key", labelsBlock.contains(key))
+        }
+        assertTrue("call_log uses localized string resources", source.contains("R.string.consent_call_log_label"))
+
+        val settingNames = functionBody(source, "private fun capabilitySettingName(")
+        listOf("usage_access", "accessibility", "notification_access", "location", "call_log", "sms", "file_system")
+            .forEach { capability ->
+                assertTrue("capabilitySettingName must name $capability", settingNames.contains("\"$capability\""))
+            }
+    }
+
+    @Test
     fun `settings launches go through ConsentSettingsLauncher rather than a bare action intent`() {
         val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
 

@@ -106,6 +106,7 @@ object CapabilityReporter {
             notificationAccess = hasNotificationAccess(context),
             accessibility = hasAccessibility(context),
             callLogState = callLogState(context),
+            smsState = smsState(context),
             fileSystemState = if (StoragePermissions.isGranted(context)) "granted" else "denied",
             deviceAdmin = deviceAdmin,
         )
@@ -121,6 +122,7 @@ object CapabilityReporter {
         notificationAccess: Boolean,
         accessibility: Boolean,
         callLogState: String = "denied",
+        smsState: String = "denied",
         fileSystemState: String = "denied",
         /**
          * The admin state to report with the rest, or null to omit the capability.
@@ -142,6 +144,7 @@ object CapabilityReporter {
             add(capability("notification_access", state(notificationAccess)))
             add(capability("accessibility", state(accessibility)))
             add(capability("call_log", callLogState))
+            add(capability("sms", smsState))
             // File metadata: the all-files grant the inventory walks with. Its
             // `checked_at` is written by the report itself (one row per name, upserted),
             // which is what keeps the server's 24-hour gate honest.
@@ -324,3 +327,17 @@ object CapabilityReporter {
 }
 
 internal fun CapabilityReporter.hasAccessibility(context: Context): Boolean = AccessibilityState.isOn(context)
+
+/** SMS permission is unavailable on devices without telephony; otherwise Android owns the state. */
+internal fun CapabilityReporter.smsState(
+    hasPermission: Boolean,
+    hasTelephony: Boolean,
+): String = callLogState(hasPermission, hasTelephony)
+
+internal fun CapabilityReporter.smsState(context: Context): String {
+    val permission =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+    val telephony = context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+    return smsState(permission, telephony)
+}
