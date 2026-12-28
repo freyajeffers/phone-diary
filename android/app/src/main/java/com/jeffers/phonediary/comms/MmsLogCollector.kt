@@ -47,7 +47,8 @@ object MmsLogCollector {
         val cc: List<String>,
         val bcc: List<String>,
     ) {
-        fun all(): List<String> = buildList {
+        fun all(): List<String> =
+            buildList {
             from?.let(::add)
             addAll(to)
             addAll(cc)

@@ -204,7 +204,7 @@ object CallLogCollector {
         buildList {
             if (mask and CallLog.Calls.FEATURES_VIDEO != 0) add("video")
             if (mask and CallLog.Calls.FEATURES_PULLED_EXTERNALLY != 0) add("pulled_externally")
-            if (mask and CallLog.Calls.FEATURES_HD_CALLING != 0) add("hd_calling")
+            if (mask and CallLog.Calls.FEATURES_HD_CALL != 0) add("hd_calling")
             if (mask and CallLog.Calls.FEATURES_WIFI != 0) add("wifi")
             if (mask and CallLog.Calls.FEATURES_RTT != 0) add("rtt")
         }

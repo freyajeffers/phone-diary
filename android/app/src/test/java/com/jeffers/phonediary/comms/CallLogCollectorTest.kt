@@ -69,7 +69,7 @@ class CallLogCollectorTest {
                 "US",
                 "Reno, NV",
                 CallLog.Calls.PRESENTATION_ALLOWED,
-                CallLog.Calls.FEATURES_HD_CALLING or CallLog.Calls.FEATURES_WIFI,
+                CallLog.Calls.FEATURES_HD_CALL or CallLog.Calls.FEATURES_WIFI,
                 "sim-slot-1",
                 1,
                 0,
