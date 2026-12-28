@@ -425,7 +425,14 @@ begin
     from public.all_device_events e
     where e.device_id = p_device
       and e.event_type in ('SMS_MESSAGE', 'SMS_METADATA', 'MMS_MESSAGE', 'MMS_METADATA')
-      and btrim(coalesce(e.payload ->> 'address', '')) = v_peer
+      and (
+        btrim(coalesce(e.payload ->> 'address', '')) = v_peer
+        or (
+          v_peer like 'thread:%'
+          and btrim(coalesce(e.payload ->> 'thread_id', '')) = substr(v_peer, 8)
+          and coalesce((e.payload ->> 'is_group')::boolean, false)
+        )
+      )
     order by e.observed_at asc, e.id asc limit p_limit offset p_offset
   ) x;
   perform public.pd_audit_sensitive_read(v_family, p_device, 'sms', jsonb_array_length(v_result), null);
