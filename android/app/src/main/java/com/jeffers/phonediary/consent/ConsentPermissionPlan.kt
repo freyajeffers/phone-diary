@@ -117,8 +117,7 @@ object ConsentPermissionPlan {
         }
     }
 
-    internal fun fileSystemForSdk(sdkInt: Int): ConsentPermission =
-        permissions.getValue("file_system").copyForStorageSdk(sdkInt)
+    internal fun fileSystemForSdk(sdkInt: Int): ConsentPermission = permissions.getValue("file_system").copyForStorageSdk(sdkInt)
 
     private fun ConsentPermission.copyForStorageSdk(sdkInt: Int): ConsentPermission {
         // All-files access is special access with no runtime prompt: on API 30+ the only
