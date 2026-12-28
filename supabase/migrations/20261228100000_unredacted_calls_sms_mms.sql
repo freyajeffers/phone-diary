@@ -58,7 +58,7 @@ returns boolean
 language plpgsql
 stable
 security definer
-set search_path = public, pg_temp
+set search_path = pg_catalog, public
 as $$
 declare
   v_category text;
@@ -134,7 +134,7 @@ create or replace function public.device_events_enforce_consent()
 returns trigger
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = pg_catalog, public
 as $$
 begin
   if public.pd_content_should_strip(
@@ -157,7 +157,7 @@ returns jsonb
 language plpgsql
 volatile
 security definer
-set search_path = public, pg_temp
+set search_path = pg_catalog, public
 as $function$
 declare
   v_family uuid;
@@ -257,7 +257,7 @@ create or replace function public.rpc_sms_threads_v1(
   p_device uuid, p_limit integer default 50, p_offset integer default 0
 )
 returns jsonb language plpgsql volatile security definer
-set search_path = public, pg_temp
+set search_path = pg_catalog, public
 as $function$
 declare
   v_family uuid;
@@ -336,7 +336,7 @@ create or replace function public.rpc_sms_messages_v1(
   p_device uuid, p_peer text, p_limit integer default 50, p_offset integer default 0
 )
 returns jsonb language plpgsql volatile security definer
-set search_path = public, pg_temp
+set search_path = pg_catalog, public
 as $function$
 declare
   v_family uuid;
