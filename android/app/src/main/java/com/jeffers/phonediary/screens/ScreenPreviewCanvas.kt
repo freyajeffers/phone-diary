@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -18,7 +20,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
 import kotlin.math.min
@@ -98,6 +102,7 @@ fun screenPreviewLayout(
                 element.role.lowercase(),
                 safeGeometry(element.geometry),
                 mapGeometry(element.geometry, transform),
+                element.text,
             )
         }
     val bands =
@@ -146,7 +151,7 @@ fun screenPreviewLayout(
     return ScreenPreviewLayout(transform.scale, offset, viewport, placements, bands, gaps, overlapHalos)
 }
 
-/** Compose renderer. It draws only structural geometry; captured text is never rendered or stored. */
+/** Compose renderer drawing structural geometry and unredacted captured text labels. */
 @Composable
 fun ScreenPreviewCanvas(
     snapshot: JsonObject,
@@ -190,6 +195,7 @@ private fun ScreenPreviewCanvasContent(
                         description = descriptions[index],
                         traversalOrder = index.toFloat(),
                         density = density,
+                        text = placement.text,
                     )
                 }
             }
@@ -211,6 +217,7 @@ private fun ScreenPreviewSemanticsNode(
     description: String,
     traversalOrder: Float,
     density: androidx.compose.ui.unit.Density,
+    text: String? = null,
 ) {
     if (!geometry.isDrawable()) return
     with(density) {
@@ -223,7 +230,18 @@ private fun ScreenPreviewSemanticsNode(
                         contentDescription = description
                         traversalIndex = traversalOrder
                     },
-        )
+        ) {
+            if (!text.isNullOrBlank()) {
+                Text(
+                    text = text,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+            }
+        }
     }
 }
 

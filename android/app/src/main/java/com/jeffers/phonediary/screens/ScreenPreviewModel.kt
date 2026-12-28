@@ -87,6 +87,7 @@ data class ScreenPreviewElement(
     val role: String,
     val geometry: ScreenPreviewGeometry,
     val windowTag: String = "main",
+    val text: String? = null,
 )
 
 data class ScreenPreviewDocument(
@@ -96,19 +97,19 @@ data class ScreenPreviewDocument(
 )
 
 /**
- * TalkBack labels for the content-free schematic. Labels contain only role names and geometry
- * categories; captured text is never copied into the accessibility tree.
+ * TalkBack labels for the screen preview, including captured unredacted node text when present.
  */
 fun screenPreviewBoundaryDescriptions(document: ScreenPreviewDocument): List<String> =
     buildList {
         document.elements.forEachIndexed { index, element ->
+            val labelPart = element.text?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
             add(
-                "Boundary ${index + 1}: ${screenPreviewRoleLabel(element.role)}, " +
+                "Boundary ${index + 1}: ${screenPreviewRoleLabel(element.role)}$labelPart, " +
                     "${screenPreviewBoundsLabel(element.geometry)}, window ${element.windowTag}",
             )
         }
         document.gaps.forEachIndexed { index, gap ->
-            add("Redacted area ${index + 1}, ${screenPreviewBoundsLabel(gap)}")
+            add("Unmapped area ${index + 1}, ${screenPreviewBoundsLabel(gap)}")
         }
     }
 
@@ -129,7 +130,7 @@ private fun screenPreviewRoleLabel(role: String): String =
         "txt" -> "text boundary"
         "btn" -> "button boundary"
         "edit" -> "text-entry boundary"
-        "img", "surf", "vid", "web" -> "redacted media boundary"
+        "img", "surf", "vid", "web" -> "media boundary"
         else -> "window boundary"
     }
 
@@ -137,6 +138,7 @@ data class ScreenPreviewPlacement(
     val role: String,
     val source: ScreenPreviewGeometry,
     val canvas: ScreenPreviewGeometry,
+    val text: String? = null,
 )
 
 data class ScreenPreviewBand(
@@ -285,7 +287,7 @@ private fun roleForNode(node: JsonObject): String {
     }
 }
 
-/** Decode the canonical v1 window tree or the compact test form; text leaves are ignored. */
+/** Decode the canonical v1 window tree or the compact test form, retaining unredacted text. */
 fun parseScreenPreview(snapshot: JsonObject): ScreenPreviewDocument {
     val environment = parseEnvironment(snapshot)
     val parsed =
@@ -302,8 +304,30 @@ fun parseScreenPreview(snapshot: JsonObject): ScreenPreviewDocument {
                         "ime" -> ScreenPreviewGeometry(0f, environment.height - IME_BAND, environment.width, IME_BAND)
                         else -> null
                     }
+                val direct =
+                    node
+                        .value(
+                            "text",
+                            "t",
+                            "label",
+                            "value",
+                            "content",
+                            "desc",
+                            "d",
+                            "contentDescription",
+                            "hint",
+                            "err",
+                            "error",
+                        ).text()
+                        .trim()
+                val fallbackHint =
+                    node["h"]
+                        .text()
+                        .trim()
+                        .takeIf { it.isNotEmpty() && it.toFloatOrNull() == null }
+                val text = direct.takeIf { it.isNotEmpty() } ?: fallbackHint
                 role.takeIf { it.isNotEmpty() }?.let { roleName ->
-                    geometry?.let { ScreenPreviewElement(roleName, it, windowTag) }
+                    geometry?.let { ScreenPreviewElement(roleName, it, windowTag, text) }
                 }
             }.take(MAX_ELEMENTS)
     val elements = parsed.filterNot { it.role == "gap" || it.role == "gap_marker" }

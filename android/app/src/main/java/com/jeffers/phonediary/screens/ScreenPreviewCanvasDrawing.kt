@@ -59,7 +59,9 @@ internal fun DrawScope.drawRole(
     when {
         role in roleHatching -> {
             drawRect(fill, rect.topLeft, rect.size)
-            hatch(element.canvas, outline)
+            if (element.text.isNullOrBlank()) {
+                hatch(element.canvas, outline)
+            }
             drawRect(outline, rect.topLeft, rect.size, style = Stroke(1f))
         }
         role == "fab" -> {
@@ -76,20 +78,25 @@ internal fun DrawScope.drawRole(
             drawLine(accent, Offset(rect.left + 4f, rect.bottom - 4f), Offset(rect.right - 4f, rect.bottom - 4f))
         }
         role == "txt" -> {
-            val lineHeight = max(2f, rect.height / 5f)
-            drawRoundRect(
-                accent,
-                Offset(rect.left, rect.top + lineHeight),
-                Size(rect.width, lineHeight),
-                CornerRadius(1f, 1f),
-            )
-            if (rect.height > 8f) {
+            if (!element.text.isNullOrBlank()) {
+                drawRoundRect(fill, rect.topLeft, rect.size, CornerRadius(2f, 2f))
+                drawRoundRect(outline, rect.topLeft, rect.size, CornerRadius(2f, 2f), style = Stroke(1f))
+            } else {
+                val lineHeight = max(2f, rect.height / 5f)
                 drawRoundRect(
-                    outline,
-                    Offset(rect.left, rect.top + lineHeight * 3f),
-                    Size(rect.width * .7f, lineHeight),
+                    accent,
+                    Offset(rect.left, rect.top + lineHeight),
+                    Size(rect.width, lineHeight),
                     CornerRadius(1f, 1f),
                 )
+                if (rect.height > 8f) {
+                    drawRoundRect(
+                        outline,
+                        Offset(rect.left, rect.top + lineHeight * 3f),
+                        Size(rect.width * .7f, lineHeight),
+                        CornerRadius(1f, 1f),
+                    )
+                }
             }
         }
         role == "chk" -> {
