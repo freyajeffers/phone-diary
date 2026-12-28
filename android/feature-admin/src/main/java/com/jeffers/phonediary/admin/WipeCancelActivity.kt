@@ -64,7 +64,15 @@ class WipeCancelActivity : Activity() {
             finish()
             return
         }
-        startActivityForResult(intent, confirmRequestCode)
+        val launched =
+            runCatching {
+                startActivityForResult(intent, confirmRequestCode)
+                true
+            }.getOrDefault(false)
+        if (!launched) {
+            record("DO_WIPE_CANCEL_DENIED", "credential_activity_unavailable")
+            finish()
+        }
     }
 
     override fun onActivityResult(

@@ -60,6 +60,8 @@ class AdvHardeningTest {
         )
         // A blank name is not a package and must not become a wildcard.
         assertFalse(EmergencySafetyFloor.isUnblockable("  "))
+        assertTrue(EmergencySafetyFloor.isUnblockable("com.android.documentsui"))
+        assertTrue(EmergencySafetyFloor.isUnblockable("com.google.android.documentsui"))
     }
 
     // --- R10-A4-01: only a system dialer is exempt from a pause

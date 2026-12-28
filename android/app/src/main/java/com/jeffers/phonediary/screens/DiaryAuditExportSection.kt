@@ -89,7 +89,14 @@ internal fun AuditExport(
                     }
                 }
             pending = format to text
-            save.launch(DiaryAuditExport.fileName(enrollment.deviceName, format.extension, Instant.now()))
+            runCatching {
+                save.launch(
+                    DiaryAuditExport.fileName(enrollment.deviceName, format.extension, Instant.now()),
+                )
+            }.onFailure {
+                pending = null
+                notice = "No file picker is available on this phone."
+            }
         }
     }
 

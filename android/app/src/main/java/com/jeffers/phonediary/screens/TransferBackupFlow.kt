@@ -359,7 +359,10 @@ fun BackupSection() {
             PrimaryAction(
                 label = "Import backup",
                 enabled = importEnabled(paired, restoreCode, busy),
-                onClick = { openDocument.launch(arrayOf("*/*")) },
+                onClick = {
+                    runCatching { openDocument.launch(arrayOf("*/*")) }
+                        .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
+                },
             )
         }
     }
@@ -368,7 +371,8 @@ fun BackupSection() {
         ExportClearDialog(
             onConfirm = {
                 confirmClear = false
-                createDocument.launch("phone-diary-backup.pdb")
+                runCatching { createDocument.launch("phone-diary-backup.pdb") }
+                    .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
             },
             onCancel = { confirmClear = false },
         )

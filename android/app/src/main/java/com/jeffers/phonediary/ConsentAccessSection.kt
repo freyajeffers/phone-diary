@@ -1,7 +1,6 @@
 package com.jeffers.phonediary
 
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -258,8 +257,9 @@ fun ConsentAccessSection(enrollment: Enrollment) {
             return
         }
         if (plan.settingsAction != null && !isCapabilityGranted(state.rows, category)) {
-            pendingPermissionCategory = category
-            context.startActivity(Intent(StoragePermissions.settingsActionFor(category, plan.settingsAction)))
+            val opened = ConsentSettingsLauncher.open(context, category, plan.settingsAction)
+            pendingPermissionCategory = category.takeIf { opened }
+            actionNotice = ConsentNotice.failed(ConsentSettingsLauncher.failureMessage(opened))
             return
         }
         busyCategory = category
