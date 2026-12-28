@@ -11,6 +11,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.TextOverflow
 import kotlin.math.max
 import kotlin.math.min
 
@@ -43,6 +47,8 @@ private fun DrawScope.hatch(
 internal fun DrawScope.drawRole(
     element: ScreenPreviewPlacement,
     colors: ColorScheme,
+    textMeasurer: TextMeasurer,
+    labelStyle: TextStyle,
 ) {
     val rect =
         Rect(
@@ -124,6 +130,32 @@ internal fun DrawScope.drawRole(
             drawCircle(accent, max(2f, rect.height / 3f), rect.center)
         }
         else -> drawRoundRect(outline, rect.topLeft, rect.size, CornerRadius(2f, 2f), style = Stroke(1f))
+    }
+    drawRoleLabel(rect, element.text, textMeasurer, labelStyle)
+}
+
+private fun DrawScope.drawRoleLabel(
+    rect: Rect,
+    label: String?,
+    textMeasurer: TextMeasurer,
+    labelStyle: TextStyle,
+) {
+    if (label.isNullOrBlank() || rect.width <= 4f || rect.height <= 4f) return
+    clipRect(
+        left = rect.left,
+        top = rect.top,
+        right = rect.right,
+        bottom = rect.bottom,
+    ) {
+        drawText(
+            textMeasurer = textMeasurer,
+            text = label,
+            topLeft = Offset(rect.left + 2f, rect.top + 1f),
+            style = labelStyle,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
+            size = Size(rect.width - 4f, rect.height - 2f),
+        )
     }
 }
 

@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -20,9 +18,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
 import kotlin.math.min
@@ -178,6 +177,8 @@ private fun ScreenPreviewCanvasContent(
     background: Color,
 ) {
     val colors = MaterialTheme.colorScheme
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = colors.onSurface)
+    val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier = modifier) {
         val canvasWidth = with(density) { maxWidth.toPx() }
@@ -185,7 +186,7 @@ private fun ScreenPreviewCanvasContent(
         val layout = screenPreviewLayout(document, canvasWidth, canvasHeight)
         Box {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                drawPreview(layout, colors, background)
+                drawPreview(layout, colors, background, textMeasurer, labelStyle)
             }
             val descriptions = screenPreviewBoundaryDescriptions(document)
             layout.elements.forEachIndexed { index, placement ->
@@ -195,7 +196,6 @@ private fun ScreenPreviewCanvasContent(
                         description = descriptions[index],
                         traversalOrder = index.toFloat(),
                         density = density,
-                        text = placement.text,
                     )
                 }
             }
@@ -217,7 +217,6 @@ private fun ScreenPreviewSemanticsNode(
     description: String,
     traversalOrder: Float,
     density: androidx.compose.ui.unit.Density,
-    text: String? = null,
 ) {
     if (!geometry.isDrawable()) return
     with(density) {
@@ -230,18 +229,7 @@ private fun ScreenPreviewSemanticsNode(
                         contentDescription = description
                         traversalIndex = traversalOrder
                     },
-        ) {
-            if (!text.isNullOrBlank()) {
-                Text(
-                    text = text,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                )
-            }
-        }
+        )
     }
 }
 
@@ -249,6 +237,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPreview(
     layout: ScreenPreviewLayout,
     colors: ColorScheme,
     background: Color,
+    textMeasurer: TextMeasurer,
+    labelStyle: TextStyle,
 ) {
     drawRect(background)
     if (layout.scale <= 0f) return
@@ -264,6 +254,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPreview(
         val color = if (band.role == "ime") colors.surfaceVariant else colors.outlineVariant
         drawRect(color, Offset(band.canvas.x, band.canvas.y), Size(band.canvas.width, band.canvas.height))
     }
-    layout.elements.filter { it.role !in bandRoles }.forEach { drawRole(it, colors) }
+    layout.elements.filter { it.role !in bandRoles }.forEach { drawRole(it, colors, textMeasurer, labelStyle) }
     layout.gaps.forEach { drawGap(it, colors) }
 }

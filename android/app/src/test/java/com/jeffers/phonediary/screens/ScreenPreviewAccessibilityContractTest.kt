@@ -11,6 +11,7 @@ import kotlin.math.pow
 /** Source-level accessibility contracts for the screen snapshot preview viewer. */
 class ScreenPreviewAccessibilityContractTest {
     private val canvas = mainSource("java/com/jeffers/phonediary/screens/ScreenPreviewCanvas.kt")
+    private val drawing = mainSource("java/com/jeffers/phonediary/screens/ScreenPreviewCanvasDrawing.kt")
     private val model = mainSource("java/com/jeffers/phonediary/screens/ScreenPreviewModel.kt")
     private val diaryCopy = mainSource("java/com/jeffers/phonediary/screens/DiaryCopyCard.kt")
     private val screen = pairedHomeSource()
@@ -25,10 +26,10 @@ class ScreenPreviewAccessibilityContractTest {
             canvas.contains("ScreenPreviewSemanticsNode(") &&
                 canvas.contains("contentDescription = description"),
         )
-        assertTrue("canvas must render unredacted node text", canvas.contains("text = placement.text"))
+        assertTrue("canvas must render unredacted node text in stacking order", drawing.contains("drawText("))
         assertTrue("model must label boundaries", model.contains("Boundary ${'$'}{index + 1}"))
         assertTrue("model must label unmapped areas", model.contains("Unmapped area ${'$'}{index + 1}"))
-        assertTrue("media boundaries must use non-redacted label", model.contains(""media boundary""))
+        assertTrue("media boundaries must use non-redacted label", model.contains("\"media boundary\""))
     }
 
     @Test

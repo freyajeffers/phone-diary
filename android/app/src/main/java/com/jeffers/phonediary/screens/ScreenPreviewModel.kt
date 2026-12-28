@@ -102,7 +102,8 @@ data class ScreenPreviewDocument(
 fun screenPreviewBoundaryDescriptions(document: ScreenPreviewDocument): List<String> =
     buildList {
         document.elements.forEachIndexed { index, element ->
-            val labelPart = element.text?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
+            val text = element.text
+            val labelPart = if (text.isNullOrBlank()) "" else ", $text"
             add(
                 "Boundary ${index + 1}: ${screenPreviewRoleLabel(element.role)}$labelPart, " +
                     "${screenPreviewBoundsLabel(element.geometry)}, window ${element.windowTag}",
