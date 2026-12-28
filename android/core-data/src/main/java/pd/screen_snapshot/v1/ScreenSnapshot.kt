@@ -266,6 +266,7 @@ internal fun isPasswordInputType(inputType: Int): Boolean {
     }
 }
 
+@Suppress("UNUSED_PARAMETER")
 fun sanitizeText(
     value: CharSequence?,
     limit: Int,
@@ -273,9 +274,6 @@ fun sanitizeText(
     explicitPassword: Boolean = false,
 ): String? {
     val text = value?.toString()?.takeIf { it.isNotEmpty() } ?: return null
-    if (explicitPassword || isPasswordInputType(inputType)) {
-        return "•".repeat(minOf(text.length, 24))
-    }
     if (text.length <= limit) return text
     val end = if (limit > 0 && Character.isHighSurrogate(text[limit - 1])) limit - 1 else limit
     return text.substring(0, end)
