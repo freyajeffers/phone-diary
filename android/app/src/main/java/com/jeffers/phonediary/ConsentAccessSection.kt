@@ -140,7 +140,8 @@ private val CONSENT_LABELS =
         "sms_text" to
             (
                 "Text message content" to
-                    "Text message words, only with this separate opt-in. Crisis numbers and one-time codes are excluded."
+                    "Text message words, only with this separate opt-in. " +
+                    "Crisis numbers and one-time codes are excluded."
             ),
         // The metadata boundary is the sentence, not a footnote: this category reads the
         // shape of a file (its name and where it lives) and never opens it past a short
