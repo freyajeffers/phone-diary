@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -163,5 +164,71 @@ class MmsLogCollectorTest {
         val context = ApplicationProvider.getApplicationContext<Application>()
         assertNull(MmsLogCollector.readAddresses(context, 999L))
         assertNull(MmsLogCollector.readParts(context, 999L, wantBody = true))
+    }
+
+    @Test
+    fun decodeMmsSubjectDecodesDeclaredUtf8Charset() {
+        val original = "¡Feliz cumpleaños!"
+        val storedAsLatin1 = String(original.toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+        assertEquals(original, MmsLogCollector.decodeMmsSubject(storedAsLatin1, 106))
+        assertEquals("Soccer photos", MmsLogCollector.decodeMmsSubject("Soccer photos", null))
+        assertNull(MmsLogCollector.decodeMmsSubject("", 106))
+
+        val cursor = MatrixCursor(arrayOf(Telephony.Mms.SUBJECT, Telephony.Mms.SUBJECT_CHARSET))
+        cursor.addRow(arrayOf<Any?>(storedAsLatin1, 106))
+        assertTrue(cursor.moveToFirst())
+        val event =
+            MmsLogCollector.mmsEvent(
+                cursor = cursor,
+                rowId = 9L,
+                dateSec = 1_766_800_000L,
+                participants =
+                    MmsLogCollector.Participants(
+                        from = "+17755550111",
+                        to = listOf("+17755550222"),
+                        cc = emptyList(),
+                        bcc = emptyList(),
+                    ),
+                parts = MmsLogCollector.PartsSummary(textBody = "hi", attachments = emptyList()),
+                wantBody = true,
+            )
+        assertEquals(original, event.payload["subject"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun shouldDeferIncompleteRowRetriesDuringPersistenceGraceWindowOnly() {
+        val nowSec = 1_766_800_100L
+        assertTrue(
+            MmsLogCollector.shouldDeferIncompleteRow(
+                dateSec = nowSec - 5L,
+                nowSec = nowSec,
+                hasAddresses = false,
+                hasParts = true,
+            ),
+        )
+        assertTrue(
+            MmsLogCollector.shouldDeferIncompleteRow(
+                dateSec = nowSec - 5L,
+                nowSec = nowSec,
+                hasAddresses = true,
+                hasParts = false,
+            ),
+        )
+        assertFalse(
+            MmsLogCollector.shouldDeferIncompleteRow(
+                dateSec = nowSec - 5L,
+                nowSec = nowSec,
+                hasAddresses = true,
+                hasParts = true,
+            ),
+        )
+        assertFalse(
+            MmsLogCollector.shouldDeferIncompleteRow(
+                dateSec = nowSec - 60L,
+                nowSec = nowSec,
+                hasAddresses = false,
+                hasParts = false,
+            ),
+        )
     }
 }
