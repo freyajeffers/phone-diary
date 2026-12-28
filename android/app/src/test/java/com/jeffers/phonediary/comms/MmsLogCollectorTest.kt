@@ -231,4 +231,14 @@ class MmsLogCollectorTest {
             ),
         )
     }
+
+    @Test
+    fun terminalMessageBoxSelectionExcludesDraftsAndOutbox() {
+        assertTrue(Telephony.Mms.MESSAGE_BOX_INBOX in MmsLogCollector.TERMINAL_MESSAGE_BOXES)
+        assertTrue(Telephony.Mms.MESSAGE_BOX_SENT in MmsLogCollector.TERMINAL_MESSAGE_BOXES)
+        assertTrue(Telephony.Mms.MESSAGE_BOX_FAILED in MmsLogCollector.TERMINAL_MESSAGE_BOXES)
+        assertFalse(Telephony.Mms.MESSAGE_BOX_DRAFTS in MmsLogCollector.TERMINAL_MESSAGE_BOXES)
+        assertFalse(Telephony.Mms.MESSAGE_BOX_OUTBOX in MmsLogCollector.TERMINAL_MESSAGE_BOXES)
+        assertTrue(MmsLogCollector.TERMINAL_BOX_SELECTION.startsWith("${Telephony.Mms.MESSAGE_BOX} IN ("))
+    }
 }

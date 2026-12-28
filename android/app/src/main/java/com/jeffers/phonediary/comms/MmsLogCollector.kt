@@ -48,6 +48,14 @@ object MmsLogCollector {
     private const val MIB_UTF_16BE = 1013
     private const val MIB_UTF_16LE = 1014
     private const val MIB_UTF_16 = 1015
+    internal val TERMINAL_MESSAGE_BOXES =
+        setOf(
+            Telephony.Mms.MESSAGE_BOX_INBOX,
+            Telephony.Mms.MESSAGE_BOX_SENT,
+            Telephony.Mms.MESSAGE_BOX_FAILED,
+        )
+    internal val TERMINAL_BOX_SELECTION =
+        "${Telephony.Mms.MESSAGE_BOX} IN (${TERMINAL_MESSAGE_BOXES.joinToString(",")})"
     private val lock = Any()
 
     data class Participants(
@@ -124,11 +132,14 @@ object MmsLogCollector {
             var watermark = lastDateSec to lastId
             var count = 0
 
+            val selection =
+                "($TERMINAL_BOX_SELECTION) AND " +
+                    "((${Telephony.Mms.DATE} > ?) OR (${Telephony.Mms.DATE} = ? AND ${Telephony.Mms._ID} > ?))"
             context.contentResolver
                 .query(
                     Telephony.Mms.CONTENT_URI,
                     PROJECTION,
-                    "(${Telephony.Mms.DATE} > ?) OR (${Telephony.Mms.DATE} = ? AND ${Telephony.Mms._ID} > ?)",
+                    selection,
                     arrayOf(lastDateSec.toString(), lastDateSec.toString(), lastId.toString()),
                     "${Telephony.Mms.DATE} ASC, ${Telephony.Mms._ID} ASC",
                 )?.use { cursor ->
