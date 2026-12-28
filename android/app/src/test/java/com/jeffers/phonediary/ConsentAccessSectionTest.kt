@@ -305,6 +305,9 @@ class ConsentAccessSectionTest {
             .forEach { capability ->
                 assertTrue("capabilitySettingName must name $capability", settingNames.contains("\"$capability\""))
             }
+    }
+
+    @Test
     fun `settings launches go through ConsentSettingsLauncher rather than a bare action intent`() {
         val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
 
