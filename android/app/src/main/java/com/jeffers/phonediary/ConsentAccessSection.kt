@@ -130,7 +130,10 @@ private val CONSENT_LABELS =
         "location_coarse" to
             ("Coarse location" to "General area for family place profiles, without GPS-level precision."),
         "screen_text" to
-            ("Text visible on the screen" to "A short text excerpt, never password fields or a screen recording."),
+            (
+                "Text visible on the screen" to
+                    "A short unredacted text excerpt (including visible password fields), never a screen recording."
+            ),
         "sms_metadata" to
             (
                 "Text message activity" to
