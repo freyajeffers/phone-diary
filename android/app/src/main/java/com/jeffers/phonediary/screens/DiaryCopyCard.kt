@@ -173,13 +173,18 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                             // The name the portal would give the same file, so a copy kept on
                             // the phone and one downloaded from the portal sort together;
                             // seconds rather than minutes keep two saves out of the same name.
-                            saveCopy.launch(
-                                DeviceExport.fileName(
-                                    enrollment.deviceName,
-                                    "csv",
-                                    java.time.Instant.now(),
-                                ),
-                            )
+                            runCatching {
+                                saveCopy.launch(
+                                    DeviceExport.fileName(
+                                        enrollment.deviceName,
+                                        "csv",
+                                        java.time.Instant.now(),
+                                    ),
+                                )
+                            }.onFailure {
+                                pendingExport = null
+                                exportNotice = BackupNotice.failed("No file picker is available on this phone.")
+                            }
                         },
                         onFailure = { exportNotice = BackupNotice.failed(ErrorText.forExport(it)) },
                     )

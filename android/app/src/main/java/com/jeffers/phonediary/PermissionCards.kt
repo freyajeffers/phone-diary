@@ -175,7 +175,11 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
                             PdPrimaryButton(
                                 label = stringResource(R.string.guard_off_action),
                                 onClick = {
-                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    }.onFailure {
+                                        runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                                    }
                                 },
                             )
                         },
@@ -203,7 +207,16 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
                                     if (runtimePermission) {
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     } else {
-                                        context.startActivity(notificationSettingsIntent(context))
+                                        runCatching {
+                                            context.startActivity(notificationSettingsIntent(context))
+                                        }.onFailure {
+                                            runCatching { context.startActivity(appDetailsIntent(context)) }
+                                                .onFailure {
+                                                    runCatching {
+                                                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                                                    }
+                                                }
+                                        }
                                     }
                                 },
                             )
@@ -303,7 +316,10 @@ private fun FileSystemPermissionCard(onReturn: () -> Unit) {
                                 }
                         }
                         openSettings == StoragePermissions.Next.OPEN_SETTINGS -> {
-                            context.startActivity(appDetailsIntent(context))
+                            runCatching { context.startActivity(appDetailsIntent(context)) }
+                                .onFailure {
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                                }
                         }
                         else -> {
                             askedPreferences.edit().putBoolean(KEY_STORAGE_PERMISSION_ASKED, true).apply()

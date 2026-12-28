@@ -43,12 +43,17 @@ class GraduationExportActivity : ComponentActivity() {
     }
 
     private fun launchNext() {
-        if (nextDocument < documents.size) {
-            createDocument.launch(documents[nextDocument].name)
-        } else if (!writingManifest) {
-            writingManifest = true
-            createDocument.launch(GraduationArchive.MANIFEST)
-        }
+        val target =
+            when {
+                nextDocument < documents.size -> documents[nextDocument].name
+                !writingManifest -> {
+                    writingManifest = true
+                    GraduationArchive.MANIFEST
+                }
+                else -> return
+            }
+        runCatching { createDocument.launch(target) }
+            .onFailure { abort("export_picker_unavailable") }
     }
 
     private fun handleCreated(uri: Uri?) {
