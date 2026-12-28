@@ -88,7 +88,7 @@ test("the page says what the file leaves out, in words a parent reads first", ()
   const html = statsPage({ ...common, stats, screenTime: [] });
 
   assert.match(html, /<ul class="export-notes">/);
-  assert.match(html, /<strong>Screen text is unredacted\.<\/strong>/);
+  assert.match(html, /<strong>Unredacted screen text\.<\/strong>/);
   assert.doesNotMatch(html, /No passwords, ever/);
   assert.match(html, /<strong>A blocked app is missing, not blank\.<\/strong>/);
   assert.match(html, /<strong>Text is stored only with consent\.<\/strong>/);
