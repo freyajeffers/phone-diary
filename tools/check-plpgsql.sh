@@ -19,7 +19,10 @@ run_psql() {
   fi
 }
 
-avail=$(run_psql -c "select count(*) from pg_available_extensions where name = 'plpgsql_check';" 2>/dev/null || echo "0")
+if ! avail=$(run_psql -c "select count(*) from pg_available_extensions where name = 'plpgsql_check';"); then
+  echo "  FAIL  unable to query Postgres for plpgsql_check availability" >&2
+  exit 1
+fi
 if [[ "$avail" != "1" ]]; then
   echo "  SKIP  plpgsql_check extension not available on target Postgres"
   exit 0
