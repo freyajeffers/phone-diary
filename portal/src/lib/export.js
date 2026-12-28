@@ -118,10 +118,11 @@ export function toJson(rows) {
 /**
  * What an export does not contain, so the manifest can say it out loud.
  *
- * Three things are missing from every file by design, and a blank cell cannot tell a
- * parent which one they are looking at:
+ * Three disclosure notes travel with every export so a parent knows what can appear
+ * and what a blank cell means:
  *
- *   * a password field is never read, so no password can appear in any export;
+ *   * captured screen text and snapshots are unredacted and may include text shown in
+ *     password fields;
  *   * an app on the family's block list is never recorded, so its events are absent
  *     rather than empty;
  *   * notification and screen text are stored only with the child's consent, and the
@@ -145,7 +146,8 @@ export function redactionSummary(rows) {
   return {
     screen_text_withheld: withheld,
     note:
-      "Password fields are never captured. Apps on the block list are never recorded. " +
+      "Captured screen text and snapshots are unredacted and may include text shown in " +
+      "password fields. Apps on the block list are never recorded. " +
       "Notification and screen text are stored only with the child's consent, so absent " +
       "text was withheld rather than empty.",
   };

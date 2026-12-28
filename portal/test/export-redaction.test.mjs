@@ -9,7 +9,7 @@ import { buildManifest, redactionSummary, sha256Hex } from "../src/lib/export.js
 // The file itself cannot carry the explanation: the manifest hashes the body exactly as
 // served, so a comment header would change the bytes `sha256sum` is asked to agree with,
 // and the CSV column list is a contract shared byte-for-byte with the phone. What can
-// carry it is the page ("No passwords, ever.") and the manifest's own `redactions`
+// carry it is the page ("Unredacted screen text.") and the manifest's own `redactions`
 // object, which is a separate document from the file it describes.
 
 const family = { id: "family-1", name: "Our family" };
@@ -27,7 +27,8 @@ test("a screen capture with no text in the file is counted as withheld", () => {
 
   const summary = redactionSummary(rows);
   assert.equal(summary.screen_text_withheld, 1);
-  assert.match(summary.note, /Password fields are never captured/);
+  assert.match(summary.note, /unredacted and may include text shown in password fields/);
+  assert.doesNotMatch(summary.note, /Password fields are never captured/);
   assert.match(summary.note, /block list are never recorded/);
   assert.doesNotMatch(summary.note, /screen_text_withheld/);
 });
@@ -87,7 +88,8 @@ test("the page says what the file leaves out, in words a parent reads first", ()
   const html = statsPage({ ...common, stats, screenTime: [] });
 
   assert.match(html, /<ul class="export-notes">/);
-  assert.match(html, /<strong>No passwords, ever\.<\/strong>/);
+  assert.match(html, /<strong>Screen text is unredacted\.<\/strong>/);
+  assert.doesNotMatch(html, /No passwords, ever/);
   assert.match(html, /<strong>A blocked app is missing, not blank\.<\/strong>/);
   assert.match(html, /<strong>Text is stored only with consent\.<\/strong>/);
   // The notices are not a replacement for the buttons, and they cost no script.
