@@ -90,6 +90,11 @@ class FileSystemConsentPersistenceTest {
     fun `the consent plan asks for the storage grants and names the capability`() {
         val plan = ConsentPermissionPlan.forCategory(ConsentPreferences.CATEGORY_FILE_SYSTEM)
         assertEquals("file_system", plan.capability)
-        assertEquals(StoragePermissions.current(), plan.requiredRuntimePermissions)
+        if (StoragePermissions.allFilesSupported(android.os.Build.VERSION.SDK_INT)) {
+            assertEquals(emptyList<String>(), plan.requiredRuntimePermissions)
+            assertEquals("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", plan.settingsAction)
+        } else {
+            assertEquals(StoragePermissions.current(), plan.requiredRuntimePermissions)
+        }
     }
 }
