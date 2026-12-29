@@ -9,21 +9,23 @@ import { humanPackage, timeElement } from "./primitives.js";
 export const ASK_GRANTS = Object.freeze([15, 30]);
 
 /**
- * One answer on an ask: a submit that names the minutes it grants.
+ * One answer on an ask: a submit whose accessible name says what it does and which app it
+ * affects.
  *
- * The visible words are the accessible name's first words — WCAG 2.5.3, so a speech-input
- * user can say what she reads — and the rest of the name lives in a `sr-only` span that
- * says which app on which phone. Six rows of `+15m` are six identical buttons to a screen
- * reader otherwise, and the row's own cells are not part of a button's name.
+ * The visible words remain the accessible name's first words — WCAG 2.5.3, so a speech-input
+ * user can say what she reads — while the explicit `aria-label` adds the action, app and
+ * phone. The `sr-only` text mirrors that name for the non-ARIA fallback without changing the
+ * compact preset visuals.
  *
  * `value` is what the route reads: a number of minutes, or `asked` for "the amount the
  * child asked for", which is a number only the database knows.
  *
- * @param {{value: string|number, label: string, spoken?: string, app: string, on: string}} opts
+ * @param {{value: string|number, label: string, spoken?: string, app: string, on: string, action?: string}} opts
  */
-export function answerButton({ value, label, spoken = "", app, on }) {
-  const middle = spoken ? `: ${spoken}` : "";
-  return `<button type="submit" name="grant" value="${escapeHtml(String(value))}">${escapeHtml(label)}<span class="sr-only">${escapeHtml(middle)} for ${escapeHtml(app)}${escapeHtml(on)}</span></button>`;
+export function answerButton({ value, label, spoken = "", app, on, action = "Approve" }) {
+  const middle = spoken ? `: ${action} ${spoken}` : "";
+  const accessible = `${label}${middle} for ${app}${on}`;
+  return `<button type="submit" name="grant" value="${escapeHtml(String(value))}" aria-label="${escapeHtml(accessible)}">${escapeHtml(label)}<span class="sr-only">${escapeHtml(middle)} for ${escapeHtml(app)}${escapeHtml(on)}</span></button>`;
 }
 
 /**
@@ -91,7 +93,7 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
         answerButton({
           value: preset,
           label: `+${preset}m`,
-          spoken: `give ${preset} more minutes`,
+          spoken: `${preset} more minutes`,
           app,
           on,
         }),
@@ -111,7 +113,7 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
         <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">
         <input type="hidden" name="minutes" value="${escapeHtml(String(minutes))}">
         ${grants.join("\n        ")}
-        <button type="submit" name="decision" value="deny" class="secondary">Decline<span class="sr-only"> the request for ${escapeHtml(app)}${escapeHtml(on)}</span></button>
+        <button type="submit" name="decision" value="deny" class="secondary" aria-label="${escapeHtml(`Decline: Deny the request for ${app}${on}`)}">Decline<span class="sr-only">: Deny the request for ${escapeHtml(app)}${escapeHtml(on)}</span></button>
       </form>
     </td>
   </tr>`;
