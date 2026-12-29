@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.50.0] — 2026-12-29
+
 ### Fixed
 - A restore answer that is missing its device, household or key is now a typed refusal with a sentence instead of an internal error: the gate names what was absent and says nothing on the phone was changed, and an undecodable key is refused the same way. `RestoreGate` now has one sealed `RestoreFailure` for all three states, and `consume` lets a cancellation through rather than reporting it as a refusal about the code. `RestoreGateTest` and `ErrorTextTest` cover each state and its `ErrorText.forRestore` sentence.
 
