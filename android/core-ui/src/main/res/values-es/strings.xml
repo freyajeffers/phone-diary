@@ -18,6 +18,7 @@
     <string name="limits_app_removed">Una app que ya no está en este teléfono</string>
     <string name="limits_row">%1$s — %2$s</string>
     <string name="limits_bonus_added">Tu familia añadió %1$d min hoy.</string>
+    <string name="limits_progress_description">%1$d de %2$d usados</string>
     <string name="limits_urgency_ok">Te queda bastante</string>
     <string name="limits_urgency_low">Queda poco</string>
     <string name="limits_urgency_spent">Ya se usó hoy</string>
