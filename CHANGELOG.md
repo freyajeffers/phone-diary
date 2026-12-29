@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+## [0.49.0] — 2026-12-28
+
+### Added
+- **Unredacted screen snapshots across Android and Parent Portal (#94):** Captures, stores, previews, and renders unredacted visible screen text (including visible password fields) across `ScreenSnapshot`, the Android preview viewer, and the Parent Portal SVG renderer, with aligned consent and export disclosures.
+- **Unredacted full-metadata call log, SMS, and MMS capture (#93):** Captures full unredacted call log metadata, SMS content/metadata, and MMS messages/participants/attachments end to end across Android (`CallLogCollector`, `SmsLogCollector`, `MmsLogCollector`), Supabase RPCs, and the Parent Portal.
+
+### Fixed
+- **SMS capability, consent labels, and escalation alignment (#92):** Reports `sms` capability, adds missing consent labels, and aligns `ConsentEscalation` call/SMS keys.
+- **Safety floor parity and API 30+ file-system consent (#91):** Aligns the Portal policy linter with Android's emergency safety floor and streamlines API 30+ all-files consent settings launches.
+- **Uncaught intent launches (#90):** Guards remaining `startActivity` call sites against `ActivityNotFoundException`.
+- **Dependencies:** Bumped Supabase CLI (`3.8.0`), Portal runtime deps, Roborazzi (`1.84.0`), and ZXing Core (`3.6.0`) with updated Gradle verification checksums.
+
 ## [0.48.0] — 2026-12-25
 
 ## [0.47.0] — 2026-12-25
