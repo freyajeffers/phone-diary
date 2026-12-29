@@ -95,6 +95,41 @@ class ErrorTextTest {
     }
 
     @Test
+    fun `each normalized restore failure keeps its own sentence through forRestore`() {
+        // One state per way a restore can be refused, and no two states may share a
+        // sentence: if they did, the screen could not tell a mistyped code from a file
+        // this phone did not write, which is the whole difference between fixing one
+        // and asking for a new code.
+        val failures =
+            listOf(
+                RestoreGate.CodeUnusable(
+                    "A restore code is 10 characters and is read off the portal. " +
+                        "Check it against the screen and try again.",
+                ),
+                RestoreGate.Unverified(
+                    "The server doesn't recognise this file as one this phone wrote, so " +
+                        "nothing was restored. Nothing on this phone was changed.",
+                ),
+                RestoreGate.UnusableResponse(
+                    "The server answered the restore without saying which device it is for. " +
+                        "Ask a parent for a new code — nothing on this phone was changed.",
+                ),
+            )
+
+        val sentences = failures.map { ErrorText.forRestore(it) }
+        assertEquals(
+            "each restore state should resolve to its own sentence",
+            failures.size,
+            sentences.toSet().size,
+        )
+        for ((failure, text) in failures.zip(sentences)) {
+            assertEquals("${failure::class.simpleName} should show its own sentence", failure.message, text)
+            assertTrue("$text should be a sentence, not a label", text.length > 25)
+            assertFalse("$text leaked a server constant", text.contains("NOT_FOUND") || text.contains("PT4"))
+        }
+    }
+
+    @Test
     fun `everything else on the restore path keeps the import table's words`() {
         // One table reachable from two entry points. A second copy of these sentences would
         // be a second place for the same refusals to drift apart.
