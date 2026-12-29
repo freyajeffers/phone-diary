@@ -23,6 +23,10 @@
 //      beside a semantic <table> with a <caption> and <th scope>, because a picture of a
 //      week is not a record of one — and a parent may be reading this on paper, in a
 //      screen reader, or at 200% zoom.
+//
+// The stats page maps the three renderers to three questions: `dailyScreenTimeChart` is
+// Screen time, `rhythmChart` is By day, and `topAppsChart` is Most used. The diary's compact
+// seven-day strip is page-specific and lives in `intensity-strip.js`, not in this module.
 
 import { accessibleDuration, duration, escapeHtml } from "./format.js";
 
@@ -712,91 +716,4 @@ function eventBar(value, max) {
   const percent = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
   const step = Math.round(percent / 5) * 5;
   return `<div class="meter w${step}" aria-hidden="true"></div>`;
-}
-
-/** How many days the strip draws. A week is what a diary page is read against. */
-export const INTENSITY_DAYS = 7;
-
-/**
- * Seven days at a glance: one small bar per day, as tall as that day was busy.
- *
- * This is the diary's chart, and it exists because the diary is a long list with no shape
- * above it. Height carries the count rather than a colour ramp: a four-step colour scale
- * asks a reader to tell four hues apart, and the two lowest steps of one cannot clear the
- * 3:1 WCAG 1.4.11 asks of a graphical object at the same time. A tall bar and a short bar
- * need no legend and survive a black-and-white print.
- *
- * A day with nothing recorded is an outlined empty cell, so "the diary has nothing for
- * Tuesday" reads as an absence rather than as a very small Tuesday. The screen-time chart
- * uses a dashed tick for the same fact; at a cell's width that tick is three dots, so the
- * strip draws the slot itself.
- *
- * @param {{id?: string, days?: Array<{date: string, events?: number|null}>, caption?: string}} [opts]
- */
-export function intensityStrip({ id = "intensity", days = [], caption = "How much was recorded" } = {}) {
-  const chartId = slug(id);
-  const series = (Array.isArray(days) ? days : [])
-    .filter((day) => day && dateParts(day.date))
-    .map((day) => ({ date: String(day.date), events: count(day.events) }));
-
-  if (series.length === 0) return emptyState("Nothing has been recorded in this window yet.");
-
-  const shown = series.slice(-INTENSITY_DAYS);
-  const truncated = series.length > shown.length;
-  const busiest = shown.reduce((best, day) => (day.events > best.events ? day : best), shown[0]);
-  const drawable = busiest.events > 0;
-
-  const CELL = 24;
-  const GAP = 6;
-  const PAD = 3;
-  const BAR = 38;
-  const LABEL = 16;
-  const width = shown.length * (CELL + GAP) - GAP + PAD * 2;
-  const height = PAD + BAR + LABEL;
-  const baseline = PAD + BAR;
-
-  const marks = shown
-    .map((day, index) => {
-      const x = PAD + index * (CELL + GAP);
-      const parts = dateParts(day.date);
-      const letter = parts ? WEEKDAYS[weekdayIndex(parts)].slice(0, 2) : "";
-      const label = `<text class="chart-label" x="${x + CELL / 2}" y="${height - 3}" text-anchor="middle">${escapeHtml(letter)}</text>`;
-      if (day.events <= 0) {
-        // An outlined empty cell rather than a dashed rule: at this width a dashed rule is
-        // three dots that read as punctuation, and "there is a slot here and nothing in it"
-        // is exactly what an empty cell says.
-        return `<rect class="chart-gap-cell" x="${x}" y="${baseline - 9}" width="${CELL}" height="9" rx="2"/>\n  ${label}`;
-      }
-      const bar = Math.max(2, Math.round((day.events / busiest.events) * BAR));
-      return `<rect class="chart-bar" x="${x}" y="${baseline - bar}" width="${CELL}" height="${bar}" rx="3"/>\n  ${label}`;
-    })
-    .join("\n  ");
-
-  const quiet = shown.filter((day) => day.events === 0).length;
-  const spoken = [
-    `How much was recorded on each of the last ${shown.length} ${shown.length === 1 ? "day" : "days"}, tallest is ${busiest.events} on ${dayText(busiest.date)}`,
-  ];
-  if (quiet === 1) spoken.push("one day has nothing recorded");
-  if (quiet > 1) spoken.push(`${quiet} days have nothing recorded`);
-
-  const svg = `<svg class="chart-svg chart-strip" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="${chartId}-title ${chartId}-desc">
-  <title id="${chartId}-title">${escapeHtml(caption)}</title>
-  <desc id="${chartId}-desc">${escapeHtml(`${spoken.join("; ")}.`)}</desc>
-  ${marks}
-</svg>`;
-
-  const rows = series.map((day) => ({
-    label: dayCell(day.date),
-    cells: [
-      day.events > 0
-        ? escapeHtml(String(day.events))
-        : `<span class="meta">Nothing recorded</span>`,
-    ],
-  }));
-
-  const note = truncated
-    ? `<p class="meta">The strip shows the most recent ${INTENSITY_DAYS} days; the table lists all ${series.length}.</p>`
-    : "";
-
-  return `${drawable ? `${svg}\n` : ""}${note}${dataTable({ caption, columns: ["Day", "Events recorded"], rows })}`;
 }

@@ -22,13 +22,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import {
-  CHART_MAX_DAYS,
-  INTENSITY_DAYS,
-  dailyScreenTimeChart,
-  intensityStrip,
-  topAppsChart,
-} from "../src/lib/charts.js";
+import { CHART_MAX_DAYS, dailyScreenTimeChart, topAppsChart } from "../src/lib/charts.js";
+import { INTENSITY_DAYS, intensityStrip } from "../src/lib/intensity-strip.js";
 import { CSS, THEME_NAMES, diaryPage, statsPage } from "../src/views.js";
 import { viewsBundle } from "./source-bundle.mjs";
 

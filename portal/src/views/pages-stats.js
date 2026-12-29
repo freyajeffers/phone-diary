@@ -2,7 +2,8 @@
 // Statistics and the diary.
 
 import { t } from "../i18n/index.js";
-import { dailyScreenTimeChart, intensityStrip, rhythmChart, topAppsChart } from "../lib/charts.js";
+import { dailyScreenTimeChart, rhythmChart, topAppsChart } from "../lib/charts.js";
+import { intensityStrip } from "../lib/intensity-strip.js";
 import {
   activityTimeline,
   pageHref,
