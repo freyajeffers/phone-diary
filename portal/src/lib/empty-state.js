@@ -15,13 +15,14 @@ import { illustrationSvg } from "./illustrations.js";
  * rather than a problem. `html` is required because an illustration with no sentence is a
  * shrug — the reader learns that something is absent and not what.
  *
- * @param {{illustration: string, html: string, className?: string}} opts
+ * @param {{illustration: string, html: string, className?: string, role?: "status"}} opts
  */
-export function emptyState({ illustration, html, className = "" }) {
+export function emptyState({ illustration, html, className = "", role = "" }) {
   if (typeof html !== "string" || html.trim() === "") {
     throw new Error("an empty state needs the sentence that explains it");
   }
-  return `<div class="empty${className ? ` ${className}` : ""}">
+  const roleAttr = role === "status" ? ` role="${role}"` : "";
+  return `<div class="empty${className ? ` ${className}` : ""}"${roleAttr}>
   ${illustrationSvg(illustration)}
   <div class="empty-copy">${html}</div>
 </div>`;

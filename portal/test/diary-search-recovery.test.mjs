@@ -121,6 +121,51 @@ test("the zero-result page turns the offers into links the pager would build", (
   assert.doesNotMatch(html, /<script/i);
 });
 
+test("the zero-result empty state is a status and exposes the clear-search recovery", () => {
+  const html = diaryPage({
+    ...common,
+    search: emptySearch({
+      q: "unicorn",
+      recovery: [{ label: "Show every diary entry", q: "" }],
+    }),
+  });
+
+  assert.match(html, /<div class="empty" role="status">/);
+  assert.match(html, /<a href="\/f\/family-1\/devices\/device-1\/diary">Show every diary entry<\/a>/);
+});
+
+test("zero matches never render a stale result row", () => {
+  const html = diaryPage({
+    ...common,
+    search: emptySearch({
+      q: "unicorn",
+      results: [{ observed_at: "2026-12-05T18:00:00Z", label: "Stale search result", title: "legacy-search-row" }],
+      total: 0,
+      recovery: [],
+    }),
+  });
+
+  assert.match(html, /No matches\./);
+  assert.doesNotMatch(html, /Stale search result|legacy-search-row/);
+  assert.doesNotMatch(html, /<ul class="timeline">/);
+});
+
+test("clearing the query restores the populated diary without stale empty-state copy", () => {
+  const html = diaryPage({
+    ...common,
+    entries: [{
+      package: "com.example.chat",
+      latest: { title: "Dinner", text: "At seven", channel_id: "family" },
+      latest_at: "2026-12-05T18:00:00Z",
+    }],
+    search: null,
+  });
+
+  assert.match(html, /<input name="q" value=""/);
+  assert.match(html, /<h2>Dinner<\/h2>/);
+  assert.doesNotMatch(html, /No matches\.|Try a smaller search\.|Stale result/);
+});
+
 test("a recovery link encodes its query the way the search box does", () => {
   const html = diaryPage({
     ...common,
