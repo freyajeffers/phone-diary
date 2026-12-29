@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.51.0] — 2026-12-29
+
 ### Fixed
 
 - The family-deletion purge now builds its optional-table list through a query before the dynamic count loop. This preserves the same deletion behavior while preventing `plpgsql_check` from constant-folding the inline array into a false `public.{...}` relation error; the new migration and pgTAP contract keep the repair in the effective function definition.
