@@ -11,11 +11,11 @@ import org.junit.Test
  * The bar a child reads at a glance, the value a screen reader reads in its place, and the
  * badge that says which of the four states the row is in.
  *
- * The ratio is the whole point of this file. A bar that measured *use* would sit at one
- * third beside a sentence that says "20 of 30 min left today", and both are on screen at
- * once — so `remainingFraction` and [LimitsSummary.progress] are checked against the same
- * numbers the sentence is built from, including the two cases that used to have no good
- * answer: a budget already overspent, and no budget at all.
+ * The ratio is the whole point of this file. A row's sentence says "20 of 30 min left today"
+ * while the progress bar and its range semantics expose the complementary consumed progress:
+ * 0% at a fresh budget, one third after 10 minutes, and 100% once the limit is spent. Both
+ * contracts are checked against the same numbers, including the cases that used to have no
+ * good answer: a budget already overspent, and no budget at all.
  *
  * The urgency threshold is checked on both sides of itself, because a boundary is the
  * only place a threshold can be wrong without looking wrong: at exactly a fifth gone, a
@@ -48,13 +48,16 @@ class LimitsProgressTest {
             ).single()
 
     @Test
-    fun `a fresh budget is a full bar`() {
+    fun `a fresh budget is empty consumed progress`() {
         assertEquals(1f, listed().remainingFraction, 0f)
+        assertEquals(0f, listed().usedFraction, 0f)
     }
 
     @Test
-    fun `a third used leaves two thirds of the bar`() {
-        assertEquals(2f / 3f, listed(used = 600).remainingFraction, 0.000001f)
+    fun `a third used leaves two thirds of the remaining-time fact`() {
+        val row = listed(used = 600)
+        assertEquals(2f / 3f, row.remainingFraction, 0.000001f)
+        assertEquals(1f / 3f, row.usedFraction, 0.000001f)
     }
 
     @Test
@@ -65,8 +68,10 @@ class LimitsProgressTest {
     }
 
     @Test
-    fun `overspending cannot draw a negative bar`() {
-        assertEquals(0f, listed(used = 9000).remainingFraction, 0f)
+    fun `overspending cannot draw outside the progress contract`() {
+        val spent = listed(used = 9000)
+        assertEquals(0f, spent.remainingFraction, 0f)
+        assertEquals(1f, spent.usedFraction, 0f)
     }
 
     @Test
@@ -82,23 +87,31 @@ class LimitsProgressTest {
     }
 
     @Test
-    fun `the announcement counts what is left, not what is used`() {
+    fun `the announcement uses normalized consumed progress`() {
         val progress = LimitsSummary.progress(listed(used = 600))
-        assertEquals(1200f, progress.current, 0f)
-        assertEquals(0f..1800f, progress.range)
+        assertEquals(1f / 3f, progress.current, 0.000001f)
+        assertEquals(0f..1f, progress.range)
         assertEquals(0, progress.steps)
     }
 
     @Test
-    fun `a spent budget announces nothing left, never a negative number`() {
-        assertEquals(0f, LimitsSummary.progress(listed(used = 5000)).current, 0f)
+    fun `a spent budget announces full consumed progress`() {
+        assertEquals(1f, LimitsSummary.progress(listed(used = 5000)).current, 0f)
     }
 
     @Test
-    fun `a row with no budget still gets a range the value fits inside`() {
+    fun `a row with no budget gets zero normalized progress`() {
         val progress = LimitsSummary.progress(listed(effectiveBudget = 0))
         assertEquals(0f, progress.current, 0f)
         assertEquals(0f..1f, progress.range)
+    }
+
+    @Test
+    fun `non finite or non positive ratios are safe`() {
+        assertEquals(0f, LimitsSummary.progressFraction(Float.NaN, 1800f), 0f)
+        assertEquals(0f, LimitsSummary.progressFraction(Float.POSITIVE_INFINITY, 1800f), 0f)
+        assertEquals(0f, LimitsSummary.progressFraction(600f, 0f), 0f)
+        assertEquals(1f, LimitsSummary.progressFraction(5000f, 1800f), 0f)
     }
 
     @Test
@@ -263,8 +276,13 @@ class LimitsProgressTest {
             source.contains("announced = if (row.isInstalled) LimitsSummary.progress(row) else null"),
         )
         assertTrue(
-            "the merged node announces the same value the bar draws",
+            "the merged node carries the normalized range the bar draws",
             source.contains("progressBarRangeInfo = range"),
+        )
+        assertTrue(
+            "the merged node announces the concrete used/limit values",
+            source.contains("contentDescription = description") &&
+                source.contains("R.string.limits_progress_description"),
         )
     }
 

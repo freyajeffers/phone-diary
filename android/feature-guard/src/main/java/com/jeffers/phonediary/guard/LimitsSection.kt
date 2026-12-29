@@ -41,10 +41,9 @@ private const val REFRESH_MILLIS = 30_000L
  * the only place that decision is checked. The copy lives in `strings.xml` so the
  * sentence a child reads has one home rather than being scattered through this file.
  *
- * Each row is a sentence, a badge and a bar, and all three measure the same thing — what is
- * left. The sentence is the answer that survives a colour-blind reader, a screen reader and a
- * glance at a black-and-white screenshot; the bar answers in a second; the badge names the
- * state in a word for the reader who can do neither of those comparisons. None is decoration
+ * Each row is a sentence, a badge and a bar. The sentence reports the remaining time, the
+ * bar shows the consumed fraction, and the badge names the state; together they remain useful
+ * to colour-blind readers, screen readers and black-and-white screenshots. None is decoration
  * for the others, and none is drawn here: the row is `PdLimitProgressRow` from the component
  * kit, so the bar and the badge a child reads on this screen are the same ones the next
  * screen gets, and the urgency is decided once in [LimitsSummary].
@@ -123,8 +122,18 @@ fun LimitsSection(modifier: Modifier = Modifier) {
             rows.forEach { row ->
                 PdLimitProgressRow(
                     sentence = stringResource(R.string.limits_row, row.label, LimitsSummary.sentence(row)),
-                    fraction = row.remainingFraction,
+                    fraction = row.usedFraction,
                     announced = if (row.isInstalled) LimitsSummary.progress(row) else null,
+                    contentDescription =
+                        if (row.isInstalled) {
+                            stringResource(
+                                R.string.limits_progress_description,
+                                row.usedSeconds.coerceAtLeast(0),
+                                row.budgetSeconds.coerceAtLeast(0),
+                            )
+                        } else {
+                            null
+                        },
                     note = bonusNote(row),
                     urgency = LimitsSummary.urgency(row),
                 )

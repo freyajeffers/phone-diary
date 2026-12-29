@@ -43,6 +43,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -395,9 +396,10 @@ fun PdDangerButton(
  * thing as the first. It is the caller's decision and the enum's vocabulary, so the badge
  * cannot name one state while the bar draws another.
  *
- * The bar shows what is *left*, from full to empty, because that is what the sentence
- * counts. The numbers are set in tabular figures so a countdown that ticks from 10 to 9
- * minutes does not shift the sentence under the child's eyes.
+ * The sentence reports what is *left*, while the bar shows the consumed fraction from empty
+ * to full. The numbers are set in tabular figures so a countdown that ticks from 10 to 9
+ * minutes does not shift the sentence under the child's eyes. The merged node also carries
+ * the concrete used/limit content description when the caller supplies it.
  *
  * The range is passed in rather than computed here: `LimitsSummary.progress` is the one
  * place that decides what a spent budget announces, and a component that recomputed it
@@ -409,6 +411,7 @@ fun PdLimitProgressRow(
     fraction: Float,
     modifier: Modifier = Modifier,
     announced: ProgressBarRangeInfo? = null,
+    contentDescription: String? = null,
     note: String? = null,
     urgency: LimitUrgency? = null,
 ) {
@@ -417,7 +420,10 @@ fun PdLimitProgressRow(
             modifier
                 .fillMaxWidth()
                 .semantics(mergeDescendants = true) {
-                    announced?.let { range -> progressBarRangeInfo = range }
+                    announced?.let { range ->
+                        progressBarRangeInfo = range
+                        contentDescription?.let { description -> this.contentDescription = description }
+                    }
                 },
         verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
     ) {
