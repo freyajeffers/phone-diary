@@ -261,7 +261,14 @@ export function searchSection({
   familyId = "",
   deviceId = "",
 }) {
-  const rows = results
+  const safeResults = Number(total) > 0 && Array.isArray(results)
+    ? results.filter((result) => result && typeof result === "object")
+    : [];
+  const safeUnknown = Array.isArray(unknown) ? unknown : [];
+  const safeRecovery = Array.isArray(recovery) ? recovery : [];
+  const safeFilters = Array.isArray(filters) ? filters : [];
+
+  const rows = safeResults
     .map((r) => {
       const when = `<time datetime="${escapeHtml(r.observed_at ?? "")}">${escapeHtml(relativeTime(r.observed_at))}</time>`;
       // The name is the diary's word for the event, never the event type: a parent
@@ -287,7 +294,7 @@ export function searchSection({
 
   // "Showing 26–50 of 212" rather than "showing the first 50": on page three the
   // first version is a lie about which rows are on screen.
-  const shown = results.length;
+  const shown = safeResults.length;
   const firstRow = shown === 0 ? 0 : (page - 1) * pageSize + 1;
   const lastRow = (page - 1) * pageSize + shown;
   const range = shown === 0 ? "" : `, showing ${firstRow}–${lastRow}`;
@@ -311,7 +318,7 @@ export function searchSection({
   // only turns its {label, q} pairs into links built by the same pageHref() the pager
   // uses, so a recovery link and a page link cannot encode a query two different ways.
   const recoveryLinks = q && total === 0 && !pastEnd
-    ? recovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q, type }))}">${escapeHtml(offer.label)}</a>`)
+    ? safeRecovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q, type }))}">${escapeHtml(offer.label)}</a>`)
     : [];
   const recoveryNote = recoveryLinks.length
     ? `<div class="notice"><strong>Try a smaller search.</strong> ${orList(recoveryLinks)}.</div>`
@@ -323,11 +330,11 @@ export function searchSection({
   // out of date" is not "your child's phone recorded nothing".
   const zeroResult =
     q && total === 0 && !pastEnd
-      ? emptyState({ illustration: "no_matches", html: `${summary}${recoveryNote}` })
+      ? emptyState({ illustration: "no_matches", role: "status", html: `${summary}${recoveryNote}` })
       : `${summary}${recoveryNote}`;
 
-  const unknownNote = unknown.length
-    ? `<div class="notice warn">Not an app on this phone: ${escapeHtml(unknown.join(", "))}. Try a label from the policy page.</div>`
+  const unknownNote = safeUnknown.length
+    ? `<div class="notice warn">Not an app on this phone: ${escapeHtml(safeUnknown.join(", "))}. Try a label from the policy page.</div>`
     : "";
 
   const searchPager = q && total > 0
@@ -353,7 +360,7 @@ export function searchSection({
   </label>
   <button type="submit">Search</button>
 </form>
-${filterChips({ action, filters })}
+${safeFilters.length ? filterChips({ action, filters: safeFilters }) : ""}
 ${unknownNote}
 ${degradedNote}
 ${modeNote}
