@@ -259,7 +259,7 @@ test("the pages that had nothing to show now show the calm version of nothing", 
       recovery: [{ label: "Search for “homework” on its own", q: "homework" }],
     },
   });
-  assert.match(zero, /<div class="empty">\s*<svg class="pd-illustration"[^>]*data-art="no_matches"/);
+  assert.match(zero, /<div class="empty"(?: role="status")?>\s*<svg class="pd-illustration"[^>]*data-art="no_matches"/);
   assert.match(zero, /No matches\./);
   assert.match(zero, /Try a smaller search\./);
 
