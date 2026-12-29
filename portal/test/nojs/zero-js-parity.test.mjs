@@ -37,11 +37,12 @@ async function open(page, server, key) {
 
 test("every page stands on its own without scripts, and scripts only add", { timeout: 180_000 }, async (t) => {
   const server = await serveParity();
-  const browser = await launchBrowser();
+  let browser;
   t.after(async () => {
-    await browser.close();
+    await browser?.close();
     await server.close();
   });
+  browser = await launchBrowser();
   t.diagnostic(`browser: ${findChrome()}`);
 
   const without = await browser.newPage();
@@ -87,11 +88,12 @@ test("every page stands on its own without scripts, and scripts only add", { tim
 
 test("the enhancement is opt-in: the device page without it has no hooks at all", { timeout: 120_000 }, async (t) => {
   const server = await serveParity();
-  const browser = await launchBrowser();
+  let browser;
   t.after(async () => {
-    await browser.close();
+    await browser?.close();
     await server.close();
   });
+  browser = await launchBrowser();
 
   const page = await browser.newPage();
   await page.setJavaScriptEnabled(false);
@@ -107,11 +109,12 @@ test("the enhancement is opt-in: the device page without it has no hooks at all"
 
 test("the device page without scripts is complete, and says how to update it", { timeout: 120_000 }, async (t) => {
   const server = await serveParity();
-  const browser = await launchBrowser();
+  let browser;
   t.after(async () => {
-    await browser.close();
+    await browser?.close();
     await server.close();
   });
+  browser = await launchBrowser();
 
   const page = await browser.newPage();
   await page.setJavaScriptEnabled(false);
@@ -147,11 +150,12 @@ test("the device page without scripts is complete, and says how to update it", {
 
 test("with scripts on, the enhancement updates the page and the page says so", { timeout: 120_000 }, async (t) => {
   const server = await serveParity();
-  const browser = await launchBrowser();
+  let browser;
   t.after(async () => {
-    await browser.close();
+    await browser?.close();
     await server.close();
   });
+  browser = await launchBrowser();
 
   const page = await browser.newPage();
   /** @type {{url: string, authorization: string}[]} */
