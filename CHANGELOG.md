@@ -1,6 +1,12 @@
 ## [Unreleased]
 
 ### Fixed
+
+- The family-deletion purge now builds its optional-table list through a query before the dynamic count loop. This preserves the same deletion behavior while preventing `plpgsql_check` from constant-folding the inline array into a false `public.{...}` relation error; the new migration and pgTAP contract keep the repair in the effective function definition.
+
+## [0.50.0] — 2026-12-29
+
+### Fixed
 - A restore answer that is missing its device, household or key is now a typed refusal with a sentence instead of an internal error: the gate names what was absent and says nothing on the phone was changed, and an undecodable key is refused the same way. `RestoreGate` now has one sealed `RestoreFailure` for all three states, and `consume` lets a cancellation through rather than reporting it as a refusal about the code. `RestoreGateTest` and `ErrorTextTest` cover each state and its `ErrorText.forRestore` sentence.
 
 ## [0.48.0] — 2026-12-25

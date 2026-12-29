@@ -253,14 +253,14 @@ private fun KitPlate() {
             PdLimitProgressRow(
                 sentence = "Browser — 20 of 30 minutes left",
                 fraction = 0.33f,
-                announced = ProgressBarRangeInfo(0.33f, 0f..1800f),
+                announced = ProgressBarRangeInfo(0.33f, 0f..1f),
                 note = "A parent added 10 minutes this morning.",
                 urgency = LimitUrgency.LOW,
             )
             PdLimitProgressRow(
                 sentence = "Chat — no time left",
                 fraction = 1f,
-                announced = ProgressBarRangeInfo(1f, 0f..900f),
+                announced = ProgressBarRangeInfo(1f, 0f..1f),
                 urgency = LimitUrgency.SPENT,
             )
         }

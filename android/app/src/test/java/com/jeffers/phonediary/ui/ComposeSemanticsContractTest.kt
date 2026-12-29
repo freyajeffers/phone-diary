@@ -33,9 +33,10 @@ import java.io.File
 // 3. **A status is one spoken fact.** `SummaryBlock` merges its children and carries the
 //    sentence `summarySpeech` builds; the bullet and the transfer spinner are cleared from
 //    the tree; a transfer's status is a live region whose politeness comes from its tone.
-// 4. **The limit bar announces the number it draws.** The whole row is one node, the range
-//    is attached only to an installed app, and the range is `LimitsSummary.progress` — a
-//    pure function this test calls, so the announcement cannot drift from the bar.
+// 4. **The limit bar announces the normalized consumed fraction it draws.** The whole row is one
+//    node, the range is attached only to an installed app, and the range is
+//    `LimitsSummary.progress` — a pure function this test calls, so the announcement cannot
+//    drift from the bar. The visible sentence still explains the remaining-time fact.
 // 5. **The child home is six cards, in the order a child reads them.** A status header, the
 //    limits, the guard that says whether limits can stop anything, the receipt, the name and
 //    the copy — each one drawn by the kit, none of them hand-rolled.
@@ -257,24 +258,24 @@ class ComposeSemanticsContractTest {
 
         val example = LimitRow(packageName = "com.example.app", label = "Example", budgetSeconds = 1800, usedSeconds = 600)
         val progress = LimitsSummary.progress(example)
-        assertEquals("what is left, not what is used", 1200f, progress.current, 0f)
+        assertEquals("normalized consumed progress", example.usedFraction, progress.current, 0.0001f)
         assertEquals(0f, progress.range.start, 0f)
-        assertEquals(1800f, progress.range.endInclusive, 0f)
+        assertEquals(1f, progress.range.endInclusive, 0f)
         assertEquals("a continuous bar announces a percentage", 0, progress.steps)
         assertEquals(
             "the announced value and the drawn fraction are the same ratio",
-            example.remainingFraction,
+            example.usedFraction,
             progress.current / progress.range.endInclusive,
             0.0001f,
         )
     }
 
     @Test
-    fun `a spent budget announces zero and never a negative`() {
+    fun `a spent budget announces full consumed progress`() {
         val spent = LimitRow(packageName = "com.example.app", label = "Example", budgetSeconds = 600, usedSeconds = 900)
         val progress = LimitsSummary.progress(spent)
-        assertEquals(0f, progress.current, 0f)
-        assertEquals(0f, spent.remainingFraction, 0f)
+        assertEquals(1f, progress.current, 0f)
+        assertEquals(1f, spent.usedFraction, 0f)
     }
 
     // -----------------------------------------------------------------------

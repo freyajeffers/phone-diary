@@ -24,14 +24,25 @@ data class LimitRow(
     val isSpent: Boolean get() = remainingSeconds == 0
 
     /**
-     * The bar's share, from 1f (nothing used) down to 0f (spent or over).
+     * The share of the budget that has been used, from 0f to 1f.
      *
-     * Deliberately the same ratio [LimitsSummary.sentence] spells out: 20 of 30 minutes
-     * left is two thirds of a bar. A bar that measured *use* would sit at one third
-     * beside a sentence that says two, and a child reads both at once.
+     * This is deliberately defensive because the row may be built from a malformed or
+     * partially migrated policy. A non-positive or non-finite limit has no meaningful
+     * fraction, and an over-budget counter must not hand Compose a value outside its
+     * progress contract.
+     */
+    val usedFraction: Float
+        get() = LimitsSummary.progressFraction(usedSeconds.toFloat(), budgetSeconds.toFloat())
+
+    /**
+     * The share of the budget still left, from 1f (nothing used) down to 0f (spent or over).
+     *
+     * This remains the ratio [LimitsSummary.sentence] spells out: 20 of 30 minutes left
+     * is two thirds of the remaining-time fact, while [usedFraction] drives the consumed
+     * progress indicator.
      */
     val remainingFraction: Float
-        get() = if (budgetSeconds <= 0) 0f else remainingSeconds.toFloat() / budgetSeconds.toFloat()
+        get() = LimitsSummary.progressFraction(remainingSeconds.toFloat(), budgetSeconds.toFloat())
 }
 
 /**
@@ -167,21 +178,30 @@ object LimitsSummary {
         }
 
     /**
-     * The value a screen reader announces for the row's bar.
+     * Clamp a raw usage/limit ratio to the progress indicator's contract.
      *
-     * The range is the whole of today's budget and the value is what is *left*, so the
-     * announcement carries the sentence's ratio rather than its complement. `steps` stays
-     * zero, which leaves the bar continuous and has TalkBack say a percentage; the minutes
-     * a child needs arrive in [sentence], which is part of the same merged node.
-     *
-     * A row with no budget — a caller that could not work one out — gets a one-second
-     * range rather than an empty one, so the value is still inside it.
+     * `Float.coerceIn` alone preserves NaN, so finiteness is checked first. Keeping this
+     * pure makes the malformed-input cases testable without a Compose renderer.
      */
-    fun progress(row: LimitRow): ProgressBarRangeInfo =
-        ProgressBarRangeInfo(
-            current = row.remainingSeconds.toFloat(),
-            range = 0f..row.budgetSeconds.coerceAtLeast(1).toFloat(),
-        )
+    fun progressFraction(
+        used: Float,
+        limit: Float,
+    ): Float =
+        if (!used.isFinite() || !limit.isFinite() || limit <= 0f) {
+            0f
+        } else {
+            (used / limit).coerceIn(0f, 1f)
+        }
+
+    /**
+     * The normalized value a screen reader announces for the row's progress bar.
+     *
+     * The range is intentionally 0..1: it is the same normalized fraction the Material 3
+     * indicator draws, while the merged row's content description carries the concrete
+     * used/limit numbers. This avoids a second, seconds-based range that could disagree with
+     * the component's own progress semantics.
+     */
+    fun progress(row: LimitRow): ProgressBarRangeInfo = ProgressBarRangeInfo(row.usedFraction, 0f..1f)
 
     /**
      * Round up. With 30 seconds left, "1 min left" is true and "0 min left" is not —
