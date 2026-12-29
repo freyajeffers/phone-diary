@@ -3,6 +3,7 @@
 
 import { t } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
+import { timeElement } from "./primitives.js";
 import { namedByPill, pillBadge, policyLabel, statusBadge } from "./badges.js";
 import { badNotice, familyStateNotice, noticeSentence } from "./copy.js";
 import { SILENT_AFTER_SECONDS, fieldKey } from "./device-summary.js";
@@ -33,7 +34,7 @@ export function overviewPage({
   <p class="meta">${guardOff
     .map((d) => {
       const since = guardByDevice[d.id]?.event_type === "GUARD_DISABLED"
-        ? ` It was switched off ${escapeHtml(relativeTime(guardByDevice[d.id].observed_at))}.`
+        ? ` It was switched off ${timeElement(guardByDevice[d.id].observed_at)}.`
         : "";
       return `${escapeHtml(d.nickname)} — the accessibility service is switched off, so nothing stops a limited app from opening.${since} <a href="/f/${family.id}/devices/${d.id}">Fix on this phone</a>`;
     })
@@ -69,9 +70,10 @@ export function overviewPage({
       // phone set up 1h25m ago read "set up an hour ago" beside "1h 21m" of use — true,
       // and arithmetic a parent can disprove by looking at a clock. The age and the usage
       // are compared directly, so they are stated at the same precision.
-      const ageText = ageSeconds !== null && ageSeconds < 172800
-        ? `${escapeHtml(duration(ageSeconds))} ago`
-        : escapeHtml(relativeTime(u.paired_at));
+      const ageWords = ageSeconds !== null && ageSeconds < 172800
+        ? `${duration(ageSeconds)} ago`
+        : relativeTime(u.paired_at);
+      const ageText = timeElement(u.paired_at, ageWords);
 
       const usageLine = u.basis === "since_pairing"
         ? (seconds === 0
@@ -100,7 +102,7 @@ export function overviewPage({
         : "";
 
       const checkIn = d.last_seen_at
-        ? `Last check-in: <time datetime="${escapeHtml(d.last_seen_at)}">${escapeHtml(relativeTime(d.last_seen_at))}</time>`
+        ? `Last check-in: ${timeElement(d.last_seen_at)}`
         : "This phone has not checked in yet";
 
       // An app cannot report its own uninstall: the package is being deleted, so nothing in

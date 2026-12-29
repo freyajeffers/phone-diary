@@ -63,6 +63,20 @@ function asksSection(html) {
   return html.match(/<section class="card asks"[^]*?<\/section>/)?.[0] ?? "";
 }
 
+/** Return the native controls and their explicit accessible names. */
+function triageButtons(section) {
+  return [...section.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g)].map(([markup]) => {
+    const inner = markup.match(/<button\b[^>]*>([\s\S]*?)<\/button>/)[1];
+    const hiddenAt = inner.indexOf('<span class="sr-only">');
+    const visible = inner.slice(0, hiddenAt === -1 ? inner.length : hiddenAt);
+    return {
+      markup,
+      accessible: markup.match(/\baria-label="([^"]*)"/)?.[1] ?? "",
+      visible,
+    };
+  });
+}
+
 test("the overview leads with the ask, above the phones it is about", () => {
   const html = overview({ asks: [ask()], appLabels: labels });
   const asksAt = html.indexOf("1 ask waiting for an answer");
@@ -89,31 +103,40 @@ test("the amount is written as a duration, in words, not as an abbreviation", ()
   assert.match(longer, /<td data-label="Asked for">1 hour 30 minutes<\/td>/);
 });
 
-test("every answer names the app and the phone, so six buttons are not six +15ms", () => {
-  const section = asksSection(
-    overview({ asks: [ask(), ask({ id: "r2", device_id: "d2", package_name: "com.android.chrome" })], devices: [freya, milo], appLabels: labels }),
-  );
-  assert.match(
-    section,
-    /name="grant" value="15">\+15m<span class="sr-only">: give 15 more minutes for YouTube on Freya phone<\/span><\/button>/,
-  );
-  assert.match(
-    section,
-    /name="grant" value="30">\+30m<span class="sr-only">: give 30 more minutes for YouTube on Freya phone<\/span><\/button>/,
-  );
-  assert.match(
-    section,
-    /name="decision" value="deny" class="secondary">Decline<span class="sr-only"> the request for YouTube on Freya phone<\/span><\/button>/,
-  );
-  // The second ask's app has no friendly label stored, so it falls back to the package's
-  // last segment rather than showing "com.android.chrome" raw.
-  assert.match(section, /give 15 more minutes for Chrome on Milo/);
+test("every answer has a unique per-app approve or deny accessible name", () => {
+  const expected = [
+    "+15m: Approve 15 more minutes for YouTube on Freya phone",
+    "+30m: Approve 30 more minutes for YouTube on Freya phone",
+    "Decline: Deny the request for YouTube on Freya phone",
+    "+15m: Approve 15 more minutes for Chrome on Milo",
+    "+30m: Approve 30 more minutes for Chrome on Milo",
+    "Decline: Deny the request for Chrome on Milo",
+  ];
+  const pages = {
+    overview: overview({ asks: [ask(), ask({ id: "r2", device_id: "d2", package_name: "com.android.chrome" })], devices: [freya, milo], appLabels: labels }),
+    requests: requests({ asks: [ask(), ask({ id: "r2", device_id: "d2", package_name: "com.android.chrome" })], devices: [freya, milo], appLabels: labels }),
+  };
+  for (const [page, html] of Object.entries(pages)) {
+    const section = asksSection(html);
+    const controls = triageButtons(section);
+    assert.deepEqual(controls.map(({ accessible }) => accessible), expected, `${page} labels identify each app and action`);
+    assert.equal(new Set(controls.map(({ accessible }) => accessible)).size, controls.length, `${page} labels must be unique`);
+    for (const { accessible, visible, markup } of controls) {
+      assert.ok(accessible.startsWith(visible), `${page}: the visible label is not in "${accessible}"`);
+      assert.match(accessible, /\b(?:Approve|Deny)\b/);
+      assert.match(accessible, /(?:YouTube|Chrome) on (?:Freya phone|Milo)/);
+      assert.match(markup, /<button type="submit"/, `${page}: answers stay native keyboard-submit controls`);
+    }
+    // The second ask's app has no friendly label stored, so it falls back to the package's
+    // last segment rather than showing "com.android.chrome" raw.
+    assert.match(section, /Approve 15 more minutes for Chrome on Milo/);
+  }
 });
 
 test("what is written on the button is the start of what is spoken", () => {
-  // WCAG 2.5.3: a speech-input user says the words she can see, so the accessible name
-  // must contain them rather than replace them with something else. The name is the
-  // button's own text, so this is the whole name, not an aria-label beside it.
+  // WCAG 2.5.3: a speech-input user says the words she can see, so the explicit accessible
+  // name must contain them rather than replace them with something else. The hidden text is
+  // also kept in sync as a fallback for user agents that do not expose aria-label.
   const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
   const buttons = [...section.matchAll(/<button[^>]*>([^]*?)<\/button>/g)];
   assert.equal(buttons.length, 3, "a quarter hour, half an hour, and a no");
@@ -153,8 +176,14 @@ test("the two answers a parent gives are one click each, and the ask's own size 
   // The phone asks for fifteen (`BLOCK_REQUEST_MINUTES`), so the preset that matches the
   // ask and the one that doubles it are the two a parent actually presses.
   const quarterHour = asksSection(overview({ asks: [ask()], appLabels: labels }));
-  assert.match(quarterHour, /name="grant" value="15">\+15m/);
-  assert.match(quarterHour, /name="grant" value="30">\+30m/);
+  assert.match(
+    quarterHour,
+    /name="grant" value="15" aria-label="\+15m: Approve 15 more minutes for YouTube on Freya phone">\+15m<span class="sr-only">: Approve 15 more minutes for YouTube on Freya phone<\/span><\/button>/,
+  );
+  assert.match(
+    quarterHour,
+    /name="grant" value="30" aria-label="\+30m: Approve 30 more minutes for YouTube on Freya phone">\+30m<span class="sr-only">: Approve 30 more minutes for YouTube on Freya phone<\/span><\/button>/,
+  );
   assert.doesNotMatch(quarterHour, /value="asked"/, "fifteen is already one of the presets");
 
   // An hour is not, so the ask gets a button of its own: a request for an hour has to be
@@ -162,10 +191,10 @@ test("the two answers a parent gives are one click each, and the ask's own size 
   const hour = asksSection(overview({ asks: [ask({ minutes_requested: 60 })], appLabels: labels }));
   assert.match(
     hour,
-    /name="grant" value="asked">Approve 1 hour<span class="sr-only"> for YouTube on Freya phone<\/span><\/button>/,
+    /name="grant" value="asked" aria-label="Approve 1 hour for YouTube on Freya phone">Approve 1 hour<span class="sr-only"> for YouTube on Freya phone<\/span><\/button>/,
   );
-  assert.match(hour, /name="grant" value="15">\+15m/);
-  assert.match(hour, /name="grant" value="30">\+30m/);
+  assert.match(hour, /name="grant" value="15" aria-label="\+15m: Approve 15 more minutes for YouTube on Freya phone">\+15m/);
+  assert.match(hour, /name="grant" value="30" aria-label="\+30m: Approve 30 more minutes for YouTube on Freya phone">\+30m/);
 });
 
 test("every grant is a number rpc_resolve_time_request_v1 accepts", () => {
@@ -270,7 +299,8 @@ test("nothing the phone sends can become markup in the ask row", () => {
 test("a nickname with a quote cannot break the label it is spoken in", () => {
   const named = { ...freya, nickname: 'Freya "the" phone' };
   const section = asksSection(overview({ devices: [named], asks: [ask()], appLabels: labels }));
-  assert.match(section, /<span class="sr-only">: give 15 more minutes for YouTube on Freya &quot;the&quot; phone<\/span>/);
+  assert.match(section, /aria-label="\+15m: Approve 15 more minutes for YouTube on Freya &quot;the&quot; phone"/);
+  assert.match(section, /<span class="sr-only">: Approve 15 more minutes for YouTube on Freya &quot;the&quot; phone<\/span>/);
   assert.doesNotMatch(section, /on Freya "the" phone<\/span>/);
 });
 
