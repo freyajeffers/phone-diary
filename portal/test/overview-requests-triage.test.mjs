@@ -67,10 +67,12 @@ function asksSection(html) {
 function triageButtons(section) {
   return [...section.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g)].map(([markup]) => {
     const inner = markup.match(/<button\b[^>]*>([\s\S]*?)<\/button>/)[1];
+    const hiddenAt = inner.indexOf('<span class="sr-only">');
+    const visible = inner.slice(0, hiddenAt === -1 ? inner.length : hiddenAt);
     return {
       markup,
       accessible: markup.match(/\baria-label="([^"]*)"/)?.[1] ?? "",
-      visible: inner.replace(/<span class="sr-only">[\s\S]*?<\/span>/g, "").replace(/<[^>]+>/g, ""),
+      visible,
     };
   });
 }
