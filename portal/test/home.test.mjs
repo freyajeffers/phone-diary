@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Window } from "happy-dom";
 
 import { homeAnswer, homePanel } from "../src/views.js";
 
@@ -73,6 +74,28 @@ test("forgetting home is a closed confirmation, not a button beside the sentence
     "the clear form is inside the disclosure",
   );
   assert.match(html, /<input type="hidden" name="csrf" value="csrf-token">/);
+});
+
+test("the Clear Home summary names a native disclosure and toggles open and closed", () => {
+  const window = new Window();
+  // The renderer output is trusted fixture markup; this DOM mount exercises native details
+  // behavior without introducing a browser or treating user input as HTML.
+  window.document.body.innerHTML = withHome();
+  const details = window.document.querySelector("details.confirm");
+  assert.ok(details, "Clear Home is wrapped in a details disclosure");
+  const summary = details.firstElementChild;
+  assert.equal(summary?.localName, "summary", "the disclosure is named by its summary");
+  assert.equal(summary?.textContent?.trim(), "Forget where home is", "the summary is the accessible name");
+  assert.ok(summary, "the summary is present before exercising native toggling");
+  assert.equal(details.open, false, "the disclosure starts closed");
+
+  summary.click();
+  assert.equal(details.open, true, "the native summary opens the disclosure");
+  assert.equal(details.hasAttribute("open"), true, "opening sets the native open state");
+
+  summary.click();
+  assert.equal(details.open, false, "the native summary closes the disclosure");
+  assert.equal(details.hasAttribute("open"), false, "closing removes the native open state");
 });
 
 test("the confirmation says what goes and what stays before it offers the button", () => {
