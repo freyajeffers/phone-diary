@@ -94,7 +94,8 @@ test("the Requests badge remains part of one spoken link name", () => {
   const entries = links(navBody(layout({ title: "Requests", familyId: family.id, current: "requests", pendingAsksCount: 2, body: "" }), "Family navigation"));
   const requests = entries.find((entry) => entry.href === `/f/${family.id}/requests`);
   assert.ok(requests);
-  const withoutDecorativeDigits = requests.content.replace(/<span class="pill" aria-hidden="true">[\s\S]*?<\/span>/g, "");
-  const spoken = withoutDecorativeDigits.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const spoken = requests.content
+    .replace('<span class="pill" aria-hidden="true">2</span>', "")
+    .replace('<span class="sr-only">(2 pending)</span>', "(2 pending)");
   assert.equal(spoken, "Requests (2 pending)");
 });
