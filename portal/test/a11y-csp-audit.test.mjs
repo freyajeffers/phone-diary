@@ -1,10 +1,36 @@
 // @ts-check
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { securityHeaders } from "../src/lib/http-security.js";
 import * as views from "../src/views.js";
 
 import { RENDERS } from "./a11y/pages.mjs";
+
+const PAGES_SOURCE = readFileSync(new URL("./a11y/pages.mjs", import.meta.url), "utf8");
+const CSP_SOURCE = readFileSync(new URL("../src/lib/http-security.js", import.meta.url), "utf8");
+
+/** @param {string} text @param {number} index */
+function lineNumber(text, index) {
+  return text.slice(0, index).split("\n").length;
+}
+
+/** @param {string} text @param {string} needle */
+function sourceLine(text, needle) {
+  const index = text.indexOf(needle);
+  return index === -1 ? 1 : lineNumber(text, index);
+}
+
+/** @param {{name: string}} render */
+function renderLocation(render) {
+  const needle = `name: ${JSON.stringify(render.name)}`;
+  return `portal/test/a11y/pages.mjs:${sourceLine(PAGES_SOURCE, needle)} (${render.name})`;
+}
+
+function cspLocation() {
+  return `portal/src/lib/http-security.js:${sourceLine(CSP_SOURCE, '"Content-Security-Policy"')}`;
+}
 
 // The Stage 1A exit gate for the portal.
 //
@@ -39,8 +65,65 @@ import { RENDERS } from "./a11y/pages.mjs";
 
 
 // ---------------------------------------------------------------------------
-// The five rules
+// CSP and markup helpers
 // ---------------------------------------------------------------------------
+
+const REQUIRED_CSP_TOKENS = new Map([
+  ["default-src", ["'self'"]],
+  ["img-src", ["'self'"]],
+  ["style-src", ["'self'"]],
+  ["script-src", ["'self'"]],
+  ["connect-src", ["'self'"]],
+  ["frame-ancestors", ["'none'"]],
+  ["base-uri", ["'none'"]],
+  ["form-action", ["'self'"]],
+]);
+const DISALLOWED_CSP_TOKENS = new Set(["*", "'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'"]);
+
+/** @param {string} csp @returns {Map<string, string[]>} */
+function parseCsp(csp) {
+  const directives = new Map();
+  for (const rawDirective of String(csp).split(";")) {
+    const tokens = rawDirective.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) continue;
+    const [name, ...values] = tokens;
+    directives.set(name.toLowerCase(), values);
+  }
+  return directives;
+}
+
+/** @param {string} csp @returns {string[]} */
+function cspViolations(csp) {
+  /** @type {string[]} */
+  const failures = [];
+  if (typeof csp !== "string" || csp.trim() === "") return ["missing Content-Security-Policy header"];
+
+  const directives = parseCsp(csp);
+  for (const [name, required] of REQUIRED_CSP_TOKENS) {
+    const values = directives.get(name);
+    if (!values) {
+      failures.push(`missing ${name} directive`);
+      continue;
+    }
+    for (const token of required) {
+      if (!values.includes(token)) failures.push(`${name} must include ${token}`);
+    }
+  }
+  for (const [name, values] of directives) {
+    for (const token of values) {
+      if (DISALLOWED_CSP_TOKENS.has(token.toLowerCase())) {
+        failures.push(`${name} contains disallowed ${token}`);
+      }
+    }
+  }
+  return failures;
+}
+
+/** @param {string} html @param {number} index */
+function excerpt(html, index) {
+  const start = Math.max(0, index - 30);
+  return `line ${lineNumber(html, index)} ${JSON.stringify(html.slice(start, Math.min(html.length, index + 90)).replace(/\s+/g, " "))}`;
+}
 
 /**
  * A start tag's attributes, lower-cased.
@@ -74,10 +157,10 @@ function attributes(tag) {
 function inlineViolations(html) {
   /** @type {string[]} */
   const found = [];
-  for (const match of html.matchAll(/\sstyle\s*=/gi)) {
+  for (const match of html.matchAll(/\sstyle\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi)) {
     found.push(`inline style at ${excerpt(html, match.index ?? 0)}`);
   }
-  for (const match of html.matchAll(/\son[a-z]+\s*=\s*["']/gi)) {
+  for (const match of html.matchAll(/\son[a-z][a-z0-9:_-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi)) {
     found.push(`inline event handler ${match[0].trim()} at ${excerpt(html, match.index ?? 0)}`);
   }
   return found;
@@ -105,17 +188,53 @@ function countOf(html, name) {
  * @param {string} html
  * @returns {string[]}
  */
+function textContent(fragment) {
+  return fragment
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&(?:nbsp|amp|lt|gt|quot|#39);/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** @param {string} html @param {string} id @returns {boolean} */
+function elementIdExists(html, id) {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const idPattern = new RegExp(`\\bid\\s*=\\s*["']${escaped}["']`, "i");
+  return [...html.matchAll(/<([a-z][a-z0-9:-]*)\b[^>]*>/gi)].some((match) => idPattern.test(match[0]));
+}
+
+/** @param {string} html @param {string} id @returns {boolean} */
+function namedElementExists(html, id) {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const idPattern = new RegExp(`\\bid\\s*=\\s*["']${escaped}["']`, "i");
+  for (const match of html.matchAll(/<([a-z][a-z0-9:-]*)\b[^>]*>/gi)) {
+    if (!idPattern.test(match[0])) continue;
+    const tagName = match[1];
+    const bodyStart = (match.index ?? 0) + match[0].length;
+    const bodyEnd = html.toLowerCase().indexOf(`</${tagName.toLowerCase()}>`, bodyStart);
+    if (bodyEnd === -1) return false;
+    return textContent(html.slice(bodyStart, bodyEnd)).length > 0;
+  }
+  return false;
+}
+
+/** @param {string} html @returns {string[]} */
 function unlabelledControls(html) {
   /** @type {string[]} */
   const found = [];
   const labelSpans = [...html.matchAll(/<label\b[^>]*>[\s\S]*?<\/label>/gi)].map((match) => ({
     start: match.index ?? 0,
     end: (match.index ?? 0) + match[0].length,
+    named: textContent(match[0]).length > 0,
   }));
   const labelTargets = new Set(
     [...html.matchAll(/<label\b[^>]*>/gi)]
-      .map((match) => attributes(match[0]).get("for"))
-      .filter((value) => Boolean(value)),
+      .map((match) => {
+        const attrs = attributes(match[0]);
+        const id = attrs.get("for");
+        return id && elementIdExists(match.input ?? html, id) ? id : "";
+      })
+      .filter(Boolean),
   );
 
   for (const tagName of ["input", "select", "textarea"]) {
@@ -123,10 +242,12 @@ function unlabelledControls(html) {
       const index = match.index ?? 0;
       const attrs = attributes(match[0]);
       if (tagName === "input" && (attrs.get("type") ?? "").toLowerCase() === "hidden") continue;
-      if (attrs.get("aria-label") || attrs.get("aria-labelledby")) continue;
+      const ariaLabel = attrs.get("aria-label")?.trim() ?? "";
+      const ariaLabelledBy = attrs.get("aria-labelledby")?.trim() ?? "";
+      if (ariaLabel || (ariaLabelledBy && ariaLabelledBy.split(/\s+/).every((id) => namedElementExists(html, id)))) continue;
       const id = attrs.get("id");
       if (id && labelTargets.has(id)) continue;
-      if (labelSpans.some((span) => index > span.start && index < span.end)) continue;
+      if (labelSpans.some((span) => span.named && index > span.start && index < span.end)) continue;
       found.push(
         `<${tagName}${id ? ` id="${id}"` : attrs.get("name") ? ` name="${attrs.get("name")}"` : ""}> at ${excerpt(html, index)}`,
       );
@@ -188,15 +309,15 @@ function unnamedSvgs(html) {
   return found;
 }
 
-/**
- * The few characters around a finding, so a failure names the place rather than the page.
- *
- * @param {string} html
- * @param {number} index
- */
-function excerpt(html, index) {
-  const start = Math.max(0, index - 30);
-  return JSON.stringify(html.slice(start, Math.min(html.length, index + 90)).replace(/\s+/g, " "));
+/** @param {string} html @returns {string[]} */
+function imagesWithoutAlt(html) {
+  /** @type {string[]} */
+  const found = [];
+  for (const match of html.matchAll(/<img\b[^>]*>/gi)) {
+    const attrs = attributes(match[0]);
+    if (!attrs.has("alt")) found.push(`image without alt text at ${excerpt(html, match.index ?? 0)}`);
+  }
+  return found;
 }
 
 /**
@@ -266,7 +387,7 @@ function auditPages(rule) {
   const failures = [];
   for (const render of RENDERS) {
     const found = rule(render.html);
-    if (found.length) failures.push(`${render.name}: ${found.join("; ")}`);
+    if (found.length) failures.push(`${renderLocation(render)}: ${found.join("; ")}`);
   }
   return failures;
 }
@@ -274,6 +395,11 @@ function auditPages(rule) {
 // ---------------------------------------------------------------------------
 // The rules, asserted over every render
 // ---------------------------------------------------------------------------
+
+test("the portal response CSP is strict and complete", () => {
+  const csp = securityHeaders({ secureCookies: false, supabaseUrl: "https://supabase.example.test" })["Content-Security-Policy"];
+  assert.deepEqual(cspViolations(csp), [], `${cspLocation()} must keep same-origin CSP without unsafe allowances: ${csp}`);
+});
 
 test("no page carries an inline style or an inline event handler", () => {
   assert.deepEqual(auditPages(inlineViolations), [], "the CSP is default-src 'self'; these would be dropped");
@@ -286,8 +412,9 @@ test("every page has exactly one main and one h1", () => {
     if (render.fullPage === false) continue;
     const mains = countOf(render.html, "main");
     const headings = countOf(render.html, "h1");
-    if (mains !== 1 || headings !== 1) {
-      failures.push(`${render.name}: ${mains} <main>, ${headings} <h1>`);
+    const mainBody = render.html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] ?? "";
+    if (mains !== 1 || headings !== 1 || countOf(mainBody, "h1") !== 1) {
+      failures.push(`${renderLocation(render)}: expected exactly one <main> and one <h1> inside it; found ${mains} <main>, ${headings} total <h1>`);
     }
   }
   assert.deepEqual(failures, []);
@@ -299,6 +426,10 @@ test("every control has a name a screen reader can announce", () => {
 
 test("every POST form carries its CSRF token", () => {
   assert.deepEqual(auditPages(formsWithoutCsrf), []);
+});
+
+test("every rendered image declares alt text", () => {
+  assert.deepEqual(auditPages(imagesWithoutAlt), []);
 });
 
 test("every inline SVG is hidden or a named image", () => {
@@ -344,14 +475,23 @@ test("the audit renders the populated branches, not just the empty ones", () => 
 const broken = {
   style: '<main><h1>t</h1><div style="color: red">x</div></main>',
   handler: "<main><h1>t</h1><button onclick=\"alert('x')\">x</button></main>",
+  unsafeCsp: "default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  missingCspDirective: "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
   twoMains: "<main><h1>one</h1></main><main><h1>two</h1></main>",
   noH1: "<main><h2>subtitle only</h2></main>",
   unlabelled: '<main><h1>t</h1><input name="q"><select name="days"></select></main>',
   unlabelledTextarea: "<main><h1>t</h1><textarea name=\"raw_body\"></textarea></main>",
   formNoCsrf: '<form method="post" action="/x"><input name="a" aria-label="A"></form>',
+  imageNoAlt: '<main><h1>t</h1><img src="phone.png"></main>',
   svgNoName: "<svg viewBox=\"0 0 10 10\"><rect width=\"1\" height=\"1\"/></svg>",
   svgNoTitle: "<svg role=\"img\" viewBox=\"0 0 10 10\"><rect width=\"1\" height=\"1\"/></svg>",
 };
+
+test("negative control: the CSP rule bites", () => {
+  assert.match(cspViolations(broken.unsafeCsp).join("; "), /unsafe-inline/);
+  assert.match(cspViolations(broken.missingCspDirective).join("; "), /form-action/);
+  assert.deepEqual(cspViolations(securityHeaders({ secureCookies: false })["Content-Security-Policy"]), []);
+});
 
 test("negative control: the inline-style and handler rule bites", () => {
   assert.equal(inlineViolations(broken.style).length, 1);
@@ -372,6 +512,8 @@ test("negative control: the control-name rule bites", () => {
   assert.deepEqual(unlabelledControls('<label for="q">Q</label><input id="q" name="q">'), []);
   assert.deepEqual(unlabelledControls('<label>Q<input name="q"></label>'), []);
   assert.deepEqual(unlabelledControls('<input name="q" aria-label="Search">'), []);
+  assert.deepEqual(unlabelledControls('<h2 id="search-title">Search</h2><input name="q" aria-labelledby="search-title">'), []);
+  assert.equal(unlabelledControls('<input name="q" aria-labelledby="missing-title">').length, 1);
   // A hidden input is not a control.
   assert.deepEqual(unlabelledControls('<input type="hidden" name="csrf" value="t">'), []);
 });
@@ -384,6 +526,12 @@ test("negative control: the CSRF rule bites", () => {
   );
   // A GET form carries no token and needs none.
   assert.equal(formsWithoutCsrf('<form method="get" action="/search"><input name="q"></form>').length, 0);
+});
+
+test("negative control: the image alt rule bites", () => {
+  assert.equal(imagesWithoutAlt(broken.imageNoAlt).length, 1);
+  assert.deepEqual(imagesWithoutAlt('<main><h1>t</h1><img src="phone.png" alt="Phone"></main>'), []);
+  assert.deepEqual(imagesWithoutAlt('<main><h1>t</h1><img src="decoration.png" alt=""></main>'), []);
 });
 
 test("negative control: the SVG rule bites", () => {
