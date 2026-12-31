@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Long ADB command/log blocks now keep their original formatting while using a bounded two-axis scroll box, so a long stream stays inside the phone-width layout and remains keyboard-scrollable.
+
 ## [0.68.0] — 2026-12-31
 
 ## [0.67.0] — 2026-12-31

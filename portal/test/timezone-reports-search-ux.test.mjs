@@ -151,13 +151,13 @@ test("search results page through a URL, carrying the query with them", () => {
     ...common,
     entries: [],
     activity: [],
-    search: { q: "mum & dad", results, total: 60, page: 2, pageSize: 25 },
+    search: { q: "parent & family", results, total: 60, page: 2, pageSize: 25 },
   });
 
   assert.match(html, /showing 26–50 of 60 matches|60 matches, showing 26–50/);
   assert.match(html, /aria-label="Search results pages"/);
-  assert.match(html, /rel="prev" href="\/f\/family-1\/devices\/device-1\/diary\?q=mum\+%26\+dad"/);
-  assert.match(html, /rel="next" href="\/f\/family-1\/devices\/device-1\/diary\?q=mum\+%26\+dad&amp;page=3"/);
+  assert.match(html, /rel="prev" href="\/f\/family-1\/devices\/device-1\/diary\?q=parent\+%26\+family"/);
+  assert.match(html, /rel="next" href="\/f\/family-1\/devices\/device-1\/diary\?q=parent\+%26\+family&amp;page=3"/);
   // The entries below are not paged while the results are: one list, one page.
   assert.doesNotMatch(html, /aria-label="Diary pages"/);
 });

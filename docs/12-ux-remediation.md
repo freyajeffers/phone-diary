@@ -294,7 +294,7 @@ impatient second click no longer manufactures one.
 
 **Portal**
 
-- Publishing returns to the device page with a `notice ok`: "Saved. Her limit starts
+- Publishing returns to the device page with a `notice ok`: "Saved. The limit starts
   the next time the phone checks in — usually within 15 minutes." Plus the server time
   the revision was signed.
 - The device page shows the live state in one sentence: "Limits in force since 14:32
@@ -424,7 +424,7 @@ a persistent label and a partial-code hint from Phase 2.
 - Touch targets ≥ 48 dp; the consent checkbox gets a label that is itself tappable.
 - Focus order follows the visual order on both pages; visible focus ring.
 - Every input has a persistent label (the pairing field currently has only a
-  placeholder, which disappears the moment she types).
+  placeholder, which disappears the moment they type).
 - Screen-reader pass on the setup screen and the policy editor with TalkBack; the app
   is the child's phone, and a child using a screen reader must be able to read what is
   recorded.
@@ -611,10 +611,10 @@ now, including the case where the phone has reported nothing (which is not an ac
 
 ## 23.11c After the plan closed: from the number to the control
 
-The review's one remaining sentence was that *"is she home, and how long on TikTok"* was
+The review's one remaining sentence was that *"is the child home, and how long on TikTok"* was
 still two levels down. The first half was answered on the card already (`homeLine`, and
 "Most used every …"). The second half — *"then make it stop eating the evening"* — still
-needed the parent to find the limits page and the right row herself.
+needed the parent to find the limits page and the right row.
 
 Each app on a family card now links to its own row on that device's limits page
 (`…/policy#app-<package>`), and the row is highlighted on arrival. Both ends derive the
@@ -703,9 +703,9 @@ product nobody can start is not improved by search filters.
 
 ## 23.13 Definition of done for this plan
 
-- A new parent, with only a phone number from her sister and her daughter's handset in
-  front of her, can go from `/start` to a live limit without leaving the product, and
-  at every step the screen tells her something true about what just happened.
+- A new parent, with only a phone number from another family member and their child's handset in
+  front of them, can go from `/start` to a live limit without leaving the product, and
+  at every step the screen tells them something true about what just happened.
 - The eight RED findings each have a test that fails if the behaviour returns.
 - `docs/ux-review-0.2.0.md` re-run in character produces no RED findings.
 
@@ -1019,9 +1019,9 @@ local stack and the Waydroid device (`192.168.240.112:5555`) — not against pag
 | Phone, before pairing | reset through the product's own `reset_device` command (typed `RESET`), applied on the next check-in in **4 s**, phone returned to setup |
 | Phone, after the code | *"This phone is set up — Waiting for the first sync. Recording to Acceptance Household starts on the next one"* — the family is named on the phone, immediately, which is the whole of `R2` |
 | Portal | one device, `WayDroid arm64 Device`, *"0m since this phone was set up just now"* and *"Most used since set-up: Browser 7m"* (`R3`'s basis label), **no duplicate row** |
-| Publish a 45-minute limit | *"Saved here as revision 1 … her phone picks it up when it next connects"* with a **not on the phone yet** pill |
+| Publish a 45-minute limit | *"Saved here as revision 1 … the phone picks it up when it next connects"* with a **not on the phone yet** pill |
 | Phone checks in | acknowledgement `applied|1` within 4 s |
-| Portal again | *"in force — Her phone confirmed these limits just now."* |
+| Portal again | *"in force — The phone confirmed these limits just now."* |
 
 Two operating notes this run produced:
 

@@ -48,9 +48,9 @@ export const DEMO = {
     screen_texts: 0, blocked_apps: 1, unembedded: 0,
   },
   activity: [
-    { event_type: "NOTIFICATION_POSTED", label: "Chat", title: "Mum", observed_at: new Date(Date.now() - 40 * 60 * 1000).toISOString() },
+    { event_type: "NOTIFICATION_POSTED", label: "Chat", title: "Parent", observed_at: new Date(Date.now() - 40 * 60 * 1000).toISOString() },
     { event_type: "APP_FOREGROUND_STARTED", label: "School portal", observed_at: new Date(Date.now() - 55 * 60 * 1000).toISOString() },
     { event_type: "APP_INSTALLED", label: "Video", observed_at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString() },
-    { event_type: "NOTIFICATION_POSTED", label: "Chat", title: "Mum", observed_at: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString() },
+    { event_type: "NOTIFICATION_POSTED", label: "Chat", title: "Parent", observed_at: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString() },
   ],
 };

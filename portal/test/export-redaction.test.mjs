@@ -21,7 +21,7 @@ test("a screen capture with no text in the file is counted as withheld", () => {
   const rows = [
     { event_type: "SCREEN_TEXT", payload: { package_name: "com.example.chat", label: "Chat" } },
     { event_type: "SCREEN_TEXT", payload: { screen_text: "Dinner at seven" } },
-    { event_type: "NOTIFICATION_POSTED", payload: { title: "Mum" } },
+    { event_type: "NOTIFICATION_POSTED", payload: { title: "Parent" } },
     { event_type: "APP_FOREGROUND_STARTED", payload: { package_name: "com.example.chat" } },
   ];
 

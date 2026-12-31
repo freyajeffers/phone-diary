@@ -329,7 +329,7 @@ from the same maps — a new key has to be added there, in one place.
 
 #### Sign-in remembers the page that asked
 
-A bookmark to a device page used to sign a parent in and drop her on `/`. Every signed-out
+A bookmark to a device page used to sign a parent in and drop them on `/`. Every signed-out
 redirect now goes through `signInRedirect()`, which parks the relative path in a
 `pd_return_to` cookie (`HttpOnly`, `SameSite=Lax`, ten minutes) before sending the browser
 to `/sign-in`; the callback, the development password route, and the browser-driven
@@ -499,9 +499,9 @@ decoration must not turn a working page into an error.
 - **The header marks the page it is on.** The three family links carried
   `aria-current="page"`; the single *Account* link now carries it on `/account`,
   `/account/passkeys` and `/account/sessions`, so the one header link a signed-in parent
-  uses most is no longer silent about where she is.
+  uses most is no longer silent about where they are.
 
-#### "Is she home?"
+#### "Is the child home?"
 
 Answered on the family card, per phone, once a parent has declared home:
 
@@ -536,7 +536,7 @@ the decision behind that.
   printed — and the exact moment in the `title`, in UTC, because the server does not know
   the reader's zone and a relative time cannot be compared with anything). Every other row
   carries its own CSRF-protected `POST /account/sessions/:id/end`, so signing out a laptop
-  left at work no longer costs the parent the browser she is using; the row that *is* this
+  left at work no longer costs the parent the browser they are using; the row that *is* this
   browser links to the sign-out form instead, because a POST there would revoke the row
   and leave the cookie behind. **Sign out other sessions** (`POST
   /account/sessions/end-others` → `rpc_portal_session_end_others_v1`) is the one-press
@@ -816,7 +816,7 @@ signed-in address — break inside their box rather than widening the page.
 ## The household page
 
 `/f/:familyId/household` is the page that shows what the family actually is: the adults and
-their tiers, each child with her screens and her shared budget, and — for an owner or a
+their tiers, each child with their screens and shared budget, and — for an owner or a
 parent — the controls to change them. It is drawn for all three tiers and editable only
 where the matrix allows, and the controls are absent rather than disabled-and-listed: a
 viewer is not sent a form that posts a role change, and the database would refuse it anyway.
@@ -827,7 +827,7 @@ viewer is not sent a form that posts a role change, and the database would refus
   teaches a parent to distrust the page.
 - **Children.** Each child is a card: the shared figure (used of budget, the overshoot when
   there is one), a row per limited app with its own limit and over-by badge, the screens filed
-  under her with their last check-in, a "move a screen here" select, and the settings (name,
+  under that child with their last check-in, a "move a screen here" select, and the settings (name,
   timezone, offline grace). A silent screen raises the split-brain note: the figure may be
   lower than what the household spent, and the difference is counted when it reconnects.
 - **Every form is a POST that redirects**, with the double-submit token, and refusals come

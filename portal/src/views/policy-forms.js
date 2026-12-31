@@ -195,7 +195,7 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
     </label>
 
     <label class="block" for="device_owner_ice_contact"><span class="meta">${t("body.w11b.policy-forms.15")}</span>
-      <input id="device_owner_ice_contact" name="device_owner_ice_contact" type="text" maxlength="80" value="${escapeHtml(managed.ice_contact)}" placeholder="Mum, 555-0100">
+      <input id="device_owner_ice_contact" name="device_owner_ice_contact" type="text" maxlength="80" value="${escapeHtml(managed.ice_contact)}" placeholder="Parent, 555-0100">
     </label>
 
     <h3>New apps</h3>

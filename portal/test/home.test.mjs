@@ -108,8 +108,8 @@ test("the confirmation says what goes and what stays before it offers the button
   assert.match(disclosure, /diary/i);
 });
 
-test("the home panel talks about a child, not a daughter", () => {
-  // "whether she is home" is a sentence about someone else's family. The panel that
+test("the home panel talks about a child without a gender assumption", () => {
+  // "whether the child is home" is a sentence about someone else's family. The panel that
   // withdraws the only place a family ever declared is not the place to guess a pronoun.
   const html = withHome();
   assert.doesNotMatch(html, /\b(she|her|hers)\b/i);

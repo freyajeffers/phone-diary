@@ -1229,7 +1229,7 @@ phone verifies (`GraduationGate.reconcile`), and can never be moved: a later dat
 `GRADUATION_EXTENSION_REFUSED`, a date beyond five years is refused outright. On the day,
 `DeviceOwnerUnenroller.unenrollSelf` runs the same teardown a signed offboarding does, with no
 parent co-signature — requiring one would turn an eighteen-year-old's autonomy into a request
-she can be refused. Before that day the device-management screen draws the control disabled
+that can be refused. Before that day the device-management screen draws the control disabled
 and says who can do it.
 
 **Verification:** `AdvHardeningTest` (12: floor, dialer exemptions, accessibility permitting,

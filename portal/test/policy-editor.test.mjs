@@ -552,7 +552,7 @@ test("the advanced editor groups the bedtime and explains an overnight window", 
   assert.doesNotMatch(none, /id="bedtime-window"/);
 });
 
-test("a refused bedtime keeps her times and puts the sentence beside the field", () => {
+test("a refused bedtime keeps the chosen times and the other fields", () => {
   const problems = [
     { field: "device_owner_bedtime_end", message: "Bedtime must end at a different time than it starts" },
   ];

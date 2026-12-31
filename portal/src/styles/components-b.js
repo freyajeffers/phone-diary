@@ -184,7 +184,8 @@ export const COMPONENTS_B_CSS = `
      rather than wrapping, because a shell command broken across lines is a command that
      runs wrong, and a box that scrolls has to be reachable by a keyboard — WCAG 2.1.1.
      That is what the tabindex on the element is for; without a focus ring it would be a
-     stop a keyboard user cannot see.
+     stop a keyboard user cannot see. Long ADB output is bounded as well, so a stream stays
+     inside the box instead of pushing the rest of the page below the fold.
 
      "min-width: 0" is the difference between a box that scrolls and a page that does:
      a block child of the page is as wide as its container and its overflow scrolls, but
@@ -192,8 +193,8 @@ export const COMPONENTS_B_CSS = `
      *min-content* width — the whole command, on one line — and pushes the page sideways
      instead. Measured in Chromium at 320px: the page is 320px wide and the box scrolls
      internally (646px of content in 291px), which is the behaviour this keeps. */
-  pre.command { margin: .55rem 0; padding: .55rem .75rem; overflow-x: auto;
-    min-width: 0; max-width: 100%;
+  pre.command { margin: .55rem 0; padding: .55rem .75rem; overflow: auto;
+    max-height: 20rem; min-width: 0; max-width: 100%;
     background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-sm);
     font-family: var(--font-mono); font-size: .85rem;
     line-height: 1.45; white-space: pre; }
