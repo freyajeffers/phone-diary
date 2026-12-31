@@ -25,9 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 // accessibility shortcut for it zeroes all three scales at once. Reading that scale and
 // collapsing the duration to zero is the difference between honouring the choice and
 // animating anyway because the composable only ever asked for 200ms. [LocalReducedMotion]
-// exists for the decisions that are not a duration at all — a skeleton that should hold
-// still instead of breathing, a surface that should appear rather than cross-fade — so a
-// reader who asked for stillness does not get a pulse that is technically 0ms long.
+// exists for the decisions that are not a duration at all — a surface that should appear
+// rather than cross-fade — so a reader who asked for stillness does not get motion that is
+// technically 0ms long.
 
 /**
  * The three lengths the app's motion is made of, plus the instant answer.
@@ -51,17 +51,6 @@ object MotionTokens {
 
     /** The longest the app takes: a whole section replacing itself. */
     const val SLOW: Int = 280
-
-    /**
-     * One breath of a skeleton, in milliseconds.
-     *
-     * Deliberately far slower than any transition: a skeleton is not an arrival, it is the
-     * shape of something that is still being read, and a placeholder that pulses at the
-     * speed of a transition reads as a progress bar that is nearly done. At 1,600ms the
-     * pulse is slower than resting breathing, which is the pace this app is willing to
-     * show a child who is waiting.
-     */
-    const val SKELETON_BREATH: Int = 1_600
 }
 
 /**
@@ -102,8 +91,8 @@ val LocalMotionScale = compositionLocalOf { 1f }
  * True when motion should be replaced by its end state.
  *
  * The duration arithmetic already collapses at a scale of zero ([pdMotionDuration]); this
- * flag is for the composables whose animation is not a duration — a breathing skeleton, a
- * cross-fade — so the same setting reaches them without each one re-reading Settings.
+ * flag is for composables whose state change is not expressed as a duration, so the same
+ * setting reaches them without each one re-reading Settings.
  */
 val LocalReducedMotion = compositionLocalOf { false }
 

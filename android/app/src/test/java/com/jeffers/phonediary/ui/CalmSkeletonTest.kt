@@ -8,43 +8,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The skeleton: shimmerless, still when asked, and honest about what it is.
+ * The skeleton is a shared, theme-aware shape with one calm, static visual state.
  *
- * Two claims are worth holding in a JVM test. The first is that the placeholder never draws
- * a moving band — a shimmer is a moving light, which is exactly what a motion-sensitive
- * reader asked not to see, and a later "nicer" skeleton would be the way it came back. The
- * second is the reduced-motion answer: a still block at a shade between the breath's ends,
- * rather than the dim end (which reads as disabled) or no block at all (which leaves the
- * layout jumping when the content arrives).
+ * These source-level tests keep motion regressions out of the placeholder: no future refresh
+ * should quietly reintroduce a moving band, a looping transition, or a reduced-motion-only
+ * escape hatch that still animates on the normal path.
  */
 class CalmSkeletonTest {
     private val skeleton = codeOnly(mainSource("java/com/jeffers/phonediary/ui/CalmSkeleton.kt"))
 
     @Test
-    fun `a still block rests between the breath's ends`() {
-        val still = skeletonAlpha(reduced = true, breath = 0f)
+    fun `a still block uses the resting shade`() {
+        val still = skeletonAlpha(reduced = true)
         assertEquals(PD_SKELETON_RESTING, still, 0f)
-        assertTrue("a still block is not the dim end", still > PD_SKELETON_DIM)
-        assertTrue("a still block is not the bright end", still < PD_SKELETON_LIT)
     }
 
     @Test
-    fun `the breath runs between the two shades and never past them`() {
-        assertEquals(PD_SKELETON_DIM, skeletonAlpha(reduced = false, breath = 0f), 0.001f)
-        assertEquals(PD_SKELETON_LIT, skeletonAlpha(reduced = false, breath = 1f), 0.001f)
+    fun `normal motion keeps the placeholder at its static resting shade`() {
         assertEquals(
-            "an animation that overshoots once must not paint brighter than the content",
-            PD_SKELETON_LIT,
-            skeletonAlpha(reduced = false, breath = 2f),
-            0.001f,
+            "the calm placeholder does not pulse when motion is allowed",
+            PD_SKELETON_RESTING,
+            skeletonAlpha(reduced = false),
+            0f,
         )
-        assertEquals(PD_SKELETON_DIM, skeletonAlpha(reduced = false, breath = -1f), 0.001f)
     }
 
     @Test
-    fun `the breath is visible but never reads as the content itself`() {
-        assertTrue("a breath nobody can see is not a placeholder", PD_SKELETON_LIT - PD_SKELETON_DIM >= 0.2f)
-        assertTrue("a block at full opacity would read as the content", PD_SKELETON_LIT < 0.9f)
+    fun `reduced motion keeps the placeholder at its static resting shade`() {
+        assertEquals(PD_SKELETON_RESTING, skeletonAlpha(reduced = true), 0f)
     }
 
     @Test
@@ -62,28 +53,36 @@ class CalmSkeletonTest {
     }
 
     @Test
-    fun `the block is shimmerless`() {
-        listOf("shimmer", "Brush.", "linearGradient", "radialGradient", "sweepGradient", "translate").forEach { forbidden ->
+    fun `the block is shimmerless and has no looping transition`() {
+        listOf(
+            "shimmer",
+            "Brush.",
+            "linearGradient",
+            "radialGradient",
+            "sweepGradient",
+            "translate",
+            "rememberInfiniteTransition",
+            "infiniteRepeatable",
+            "animateFloat(",
+            "tween(",
+            "LinearEasing",
+            "MotionTokens.SKELETON_BREATH",
+        ).forEach { forbidden ->
             assertFalse(
-                "a skeleton must not draw a moving band: found $forbidden",
+                "a skeleton must remain a static neutral shape: found $forbidden",
                 skeleton.contains(forbidden, ignoreCase = true),
             )
         }
-        assertTrue(
-            "the only motion is an opacity breath",
-            skeleton.contains("animateFloat(") &&
-                skeleton.contains("RepeatMode.Reverse") &&
-                skeleton.contains("MotionTokens.SKELETON_BREATH"),
-        )
+        assertTrue("the reduced-motion local is part of the shared primitive", skeleton.contains("LocalReducedMotion.current"))
+        assertTrue("the placeholder uses the theme surface role", skeleton.contains("surfaceContainerHighest"))
     }
 
     @Test
-    fun `a still block does not start an infinite animation at all`() {
-        assertTrue(
-            "the reduced branch returns before the transition is remembered",
-            skeleton.contains("if (reduced)") &&
-                skeleton.contains("skeletonAlpha(reduced = true, breath = 0f)") &&
-                skeleton.indexOf("skeletonAlpha(reduced = true") < skeleton.indexOf("rememberInfiniteTransition("),
+    fun `normal and reduced motion resolve to the same static alpha`() {
+        assertEquals(
+            skeletonAlpha(reduced = true),
+            skeletonAlpha(reduced = false),
+            0f,
         )
     }
 
