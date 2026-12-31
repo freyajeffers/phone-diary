@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "description": "Only pre-existing low-impact axe findings belong here. Keep each entry page- and target-specific; serious and critical findings are never allowlisted.",
+  "violations": []
+}

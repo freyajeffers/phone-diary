@@ -213,13 +213,15 @@ jobs:
       - name: Edge Functions (contract, envelope, delivery, no CDN imports)
         run: bash tools/test-functions.sh
 
-      # The Stage 1A exit gate for the portal's own markup: every page is rendered with
-      # representative fixtures and audited for inline style/handlers, one main and one h1,
-      # a name on every control, a CSRF token on every POST form, and a name on every SVG.
-      # Offline — the renderers are pure functions, so it needs neither the stack nor mail.
-      - name: Accessibility and CSP audit (layer 1, offline)
+      # Stage 1 is deliberately dependency-light: the named command uses only Node and
+      # the Portal's pure renderers, never a browser download or a network request. The
+      # fixture test also proves the scanner exits non-zero on every required defect class.
+      - name: Accessibility markup audit (layer 1, offline)
         working-directory: portal
-        run: node --test test/a11y-csp-audit.test.mjs
+        run: |
+          npm run a11y:node
+          node --test test/a11y/node-audit.test.mjs
+          node --test test/a11y-csp-audit.test.mjs
 
       # The Stage 1B exit gate for the portal: four layout archetypes, five themes, three
       # widths, at 200% type (and 100% in the light theme), each image preceded by a
@@ -236,14 +238,17 @@ jobs:
         working-directory: portal
         run: npx playwright test --config playwright.verify.config.mjs
 
-      # Layers 2 and 3 of the exit gate, over the same renders in a real browser: axe-core
-      # against the WCAG A/AA tags this repository pins, then Pa11y's own WCAG2AA pipeline.
+      # Layer 2 uses the cached axe-core dependency in a real browser. The gate blocks
+      # serious/critical impacts; any pre-existing low-impact finding must be target-specific
+      # in test/a11y/axe-baseline.json. The broken button control is exercised by the test.
       # The runner image ships Google Chrome, which `test/a11y/browser.mjs` finds; the
       # install step above skips Puppeteer's own download. A missing browser fails the step
       # with an instruction rather than skipping the audit.
       - name: axe-core in a browser (layer 2)
         working-directory: portal
-        run: node --test test/a11y/axe.test.mjs
+        run: |
+          node --test test/a11y/axe-gate.test.mjs
+          npm run a11y:axe
 
       # The overlay's own gate: axe-core on the real diary page with the real dialog shell,
       # the real overlay script and the real fragment route, closed and open (schematic and

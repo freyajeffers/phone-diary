@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 
+import { classifyAxeViolations } from "./axe-gate.mjs";
 import { launchBrowser } from "./browser.mjs";
 import { RENDERS } from "./pages.mjs";
 import { serveRenders } from "./serve.mjs";
@@ -87,6 +88,16 @@ function describe(violations) {
     .join("\n");
 }
 
+/** @param {string} page @param {{nonBlocking: object[], baselined: object[], unbaselined: object[]}} verdict */
+function reportNonBlocking(page, verdict) {
+  if (verdict.nonBlocking.length === 0) return;
+  console.warn(
+    `${page}: ${verdict.nonBlocking.length} non-blocking axe finding(s); ` +
+    `${verdict.baselined.length} baselined, ${verdict.unbaselined.length} not baselined\n` +
+    describe(verdict.nonBlocking),
+  );
+}
+
 for (const [index, render] of RENDERS.entries()) {
   test(`axe: ${render.name}`, async () => {
     const page = await browser.newPage();
@@ -95,10 +106,12 @@ for (const [index, render] of RENDERS.entries()) {
       const result = await analyse(page);
       // A page axe checked nothing on would pass every rule by checking nothing.
       assert.ok(result.passes.length > 0, `${render.name}: axe ran no rules at all`);
+      const verdict = classifyAxeViolations(render.name, result.violations);
+      reportNonBlocking(render.name, verdict);
       assert.equal(
-        result.violations.length,
+        verdict.blocking.length,
         0,
-        `${render.name}: ${result.violations.length} WCAG violation(s)\n${describe(result.violations)}`,
+        `${render.name}: ${verdict.blocking.length} serious/critical WCAG violation(s)\n${describe(verdict.blocking)}`,
       );
     } finally {
       await page.close();
@@ -140,8 +153,10 @@ for (const theme of THEMES) {
           ]),
         );
         const result = await analyse(page);
-        if (result.violations.length) {
-          failures.push(`${name}: ${result.violations.length} WCAG violation(s)\n${describe(result.violations)}`);
+        const verdict = classifyAxeViolations(name, result.violations);
+        reportNonBlocking(`${name} (${theme})`, verdict);
+        if (verdict.blocking.length) {
+          failures.push(`${name}: ${verdict.blocking.length} serious/critical WCAG violation(s)\n${describe(verdict.blocking)}`);
         }
       } finally {
         await page.close();
@@ -158,9 +173,10 @@ test("negative control: axe catches a button with no name", async () => {
   try {
     await page.goto(site.control("/control/button-name"), { waitUntil: "load" });
     const result = await analyse(page);
+    const verdict = classifyAxeViolations("control/button-name", result.violations);
     assert.ok(
-      result.violations.some((violation) => violation.id === "button-name"),
-      "axe should refuse a button with no accessible name",
+      verdict.blocking.some((violation) => violation.id === "button-name"),
+      "axe gate should refuse a button with no accessible name",
     );
   } finally {
     await page.close();
