@@ -116,6 +116,7 @@ import {
 } from "./routes/custody.js";
 import {
   STATIC_ICONS,
+  getDangerConfirmJs,
   getDeviceRefreshJs,
   getRecoveryCountdownJs,
   getPortalCosignJs,
@@ -218,6 +219,7 @@ app.post("/account/passkeys/step-up", postPasskeyStepUp);
 app.get("/verify.html", getStandaloneVerifier);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/portal-cosign.js", getPortalCosignJs);
+app.get("/assets/danger-confirm.js", getDangerConfirmJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
 app.get("/assets/recovery-countdown.js", getRecoveryCountdownJs);
 app.get("/assets/snapshot-modal.js", getSnapshotModalJs);

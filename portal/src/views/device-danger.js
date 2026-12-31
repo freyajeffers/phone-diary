@@ -110,12 +110,12 @@ export function resetSection(device, csrf, familyId) {
   return `<details id="start-over" class="danger-action">
   <summary>${t("body.w11b.device-danger.1")}</summary>
   <p class="meta">${t("body.w11b.device-danger.2")}</p>
-  <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
+  <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack" data-danger-confirm-form>
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="reset_device">
     <label for="reset-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
-    <input id="reset-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-    <button type="submit">${t("body.w11b.device-danger.3")}</button>
+    <input id="reset-confirm" name="confirm" data-danger-confirm-input data-confirmation-value="${escapeHtml(word)}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+    <button type="submit" data-danger-confirm-submit disabled>${t("body.w11b.device-danger.3")}</button>
   </form>
 </details>`;
 }
@@ -151,11 +151,11 @@ export function removeSection({ csrf, familyId, device }) {
   return `<details id="remove-phone" class="danger-action">
   <summary>${t("body.w11b.device-danger.8")}</summary>
   <p class="meta">${t("body.w11b.device-danger.9")}</p>
-  <form method="post" action="/f/${familyId}/devices/${device.id}/remove" class="stack">
+  <form method="post" action="/f/${familyId}/devices/${device.id}/remove" class="stack" data-danger-confirm-form>
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <label for="remove-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
-    <input id="remove-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-    <button type="submit">Remove this phone</button>
+    <input id="remove-confirm" name="confirm" data-danger-confirm-input data-confirmation-value="${escapeHtml(word)}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+    <button type="submit" data-danger-confirm-submit disabled>Remove this phone</button>
   </form>
 </details>`;
 }

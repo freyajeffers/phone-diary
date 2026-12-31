@@ -33,6 +33,7 @@ const CONVERTED = Object.freeze([
   "badges.js",
   "breakglass.js",
   "copy.js",
+  "danger-confirm.js",
   "demo.js",
   "device-admin.js",
   "device-sections.js",
