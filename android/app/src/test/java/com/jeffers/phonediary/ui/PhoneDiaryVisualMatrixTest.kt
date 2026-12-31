@@ -66,11 +66,10 @@ import org.robolectric.annotation.GraphicsMode
  * chip row or a badge that refuses to wrap — and it fails here even when somebody has just
  * "accepted" the new picture.
  *
- * Motion is frozen on purpose. A breathing skeleton or a drawing tick caught mid-frame would
- * make every run a different image; the matrix provides `LocalReducedMotion` (and a zero
- * scale) so what is captured is the end state a reader who asked for stillness gets. The
- * moving states are covered by `CalmSkeletonTest` and `MotionTokensTest`, which read the
- * arithmetic rather than the frame.
+ * Motion is frozen on purpose. A drawing tick caught mid-frame would make every run a different
+ * image; the matrix provides `LocalReducedMotion` (and a zero scale) so what is captured is the
+ * still state a reader who asked for reduced motion gets. `CalmSkeletonTest` and
+ * `MotionTokensTest` keep the static placeholder and token contracts out of the golden images.
  *
  * Goldens live beside the sources (`src/test/screenshots/matrix`). Record with
  * `./gradlew :app:recordRoborazziDebug`, compare with `:app:verifyRoborazziDebug`, and treat

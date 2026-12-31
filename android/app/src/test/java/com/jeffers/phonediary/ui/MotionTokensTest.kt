@@ -43,10 +43,10 @@ class MotionTokensTest {
     }
 
     @Test
-    fun `a skeleton breathes far more slowly than any transition`() {
-        assertTrue(
-            "a placeholder that pulses at transition speed reads as a progress bar that is nearly done",
-            MotionTokens.SKELETON_BREATH >= 4 * MotionTokens.SLOW,
+    fun `the motion vocabulary has no placeholder-specific duration`() {
+        assertFalse(
+            "static placeholders must not keep a duration that can reintroduce a pulse",
+            motion.contains("SKELETON_BREATH"),
         )
     }
 
