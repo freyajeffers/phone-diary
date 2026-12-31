@@ -72,7 +72,7 @@ test("the device route opts the page in through that one value", () => {
   assert.match(route, /const refreshUrl = liveRefreshUrl\(family\.id, device\.id\);/);
   // The refresh script is paired with its URL, and the countdown script with the code
   // that carries an expiry: each tag is emitted from the same value its page uses.
-  assert.match(route, /scripts: liveRefreshScript\(refreshUrl\) \+ countdownScript\(recoveryCode\),/);
+  assert.match(route, /scripts: liveRefreshScript\(refreshUrl\) \+ countdownScript\(recoveryCode\) \+ dangerConfirmationScript\(\),/);
   assert.match(route, /liveRefreshUrl: refreshUrl,/);
   assert.doesNotMatch(route, /"\/assets\/device-refresh\.js"/, "the path may only live in live-refresh.js");
 });
