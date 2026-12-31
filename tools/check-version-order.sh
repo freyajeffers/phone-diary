@@ -73,4 +73,5 @@ else
   printf 'refusing: versionCode %s is not above the published maximum %s (%s)\n' \
     "$VERSION_CODE" "$max" "$max_name" >&2
 fi
+echo "  bump versionCode above $((10#$max)) and rebuild (tools/version-sync.sh, or -PpdVersionCode=$((10#$max + 1)))" >&2
 exit 1

@@ -48,6 +48,8 @@ expect_rc 0 "$published" 2026120701 ''                      # next day
 expect_rc 1 "$published" 2026120650 'not above the published maximum 2026120650'
 expect_rc 1 "$published" 2026120608 'not above the published maximum 2026120650'
 expect_rc 1 "$published" 2026120602 'not above the published maximum 2026120650'
+# The refusal has to tell the release engineer what to do next, not only what failed.
+expect_rc 1 "$published" 2026120650 'bump versionCode above 2026120650 and rebuild'
 
 # A package-scoped check must not refuse because another app was published.
 other="$WORK/other"
