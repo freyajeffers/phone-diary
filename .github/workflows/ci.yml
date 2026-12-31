@@ -413,18 +413,43 @@ jobs:
       # The Stage 1B exit gate for the Android surface: five themes x three widths x
       # 100%/200% font, rendered through Robolectric's native graphics and compared against
       # the committed PNGs in `app/src/test/screenshots`. The filter keeps the step to the
-      # matrix class; the report check stops a renamed class from passing without rendering.
+      # matrix class; the report checks the Roborazzi comparison count rather than the three
+      # JUnit methods, so a renamed or partially-rendered matrix cannot pass as full coverage.
       - name: Visual matrix (5 themes x 3 widths x 2 font scales)
         working-directory: android
         run: |
           ./gradlew --no-daemon --console=plain \
             :app:verifyRoborazziDebug --tests 'com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest'
           report=app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest.xml
-          if [ ! -s "$report" ] || grep -q '<failure' "$report"; then
+          summary=app/build/test-results/roborazzi/debug/results-summary.json
+          if [ ! -s "$report" ] || grep -q '<failure' "$report" || [ ! -s "$summary" ]; then
             echo "::error::PhoneDiaryVisualMatrixTest did not run or failed" >&2
             exit 1
           fi
-          echo "Visual matrix: $(grep -c '<testcase' "$report") renders compared, 0 failed"
+          actual=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["summary"]["total"])' "$summary")
+          if [ "$actual" -ne 270 ]; then
+            echo "::error::Visual matrix rendered $actual screenshots; expected 270 (9 screens x 5 themes x 3 widths x 2 scales)" >&2
+            exit 1
+          fi
+          echo "Visual matrix: $actual screenshot comparisons, 0 failed"
+
+      # Keep expected/actual/diff PNGs and the Roborazzi HTML/JSON report available when a
+      # comparison fails. `if: always()` is deliberate: the normal green run also preserves
+      # the report that proves the 270-image matrix actually ran.
+      - name: Upload Android visual matrix artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-visual-matrix-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            android/app/build/reports/roborazzi/**
+            android/app/build/test-results/roborazzi/**
+            android/app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest.xml
+            android/app/build/intermediates/roborazzi/**
+            android/app/build/outputs/roborazzi/**
+            android/app/src/test/screenshots/matrix/**
 
       # The Android half of the Stage 1A exit gate. This runs its own filtered test task on
       # purpose: the Visual matrix step above runs a *filtered* `:app:testGradle` task, and a

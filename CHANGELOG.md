@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Android Roborazzi now verifies a deterministic 270-image visual matrix across the five source-defined themes, compact/medium/expanded viewports, 100%/200% type, and diary list, entry detail, editor, settings-empty, component and status surfaces. CI validates the comparison count and uploads expected, actual, diff, and report artifacts on every run.
+
 ## [0.74.0] — 2026-12-31
 
 ### Added
