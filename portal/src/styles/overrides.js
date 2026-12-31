@@ -177,7 +177,9 @@ export const OVERRIDES_CSS = `
      may break between rows, never through one, and repeats its headings. */
   @media print {
     header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, form, button, .button,
-    .filter-chips, .type-chips { display: none; }
+    .filter-chips, .type-chips, .link-button, .tooltip, [role="tooltip"], [data-tooltip] {
+      display: none;
+    }
     /* Every themed surface is a screen cue, not content. Reset the document to one ink
        on white first; the rules below re-draw the few backgrounds that carry meaning
        (the meter, the bedtime run, a switch's track). Without this a
@@ -185,13 +187,23 @@ export const OVERRIDES_CSS = `
        white quote box, or a pastel notice ink on white. The reset deliberately has no
        !important: the component rules in this same block are later and win the cascade. */
     html, body, body * { background-color: transparent; color: #000; }
+    html, body, body * { background-image: none; box-shadow: none; }
     :root { color-scheme: light; }
     body { background: #fff; color: #000; font-size: 11pt; }
     main { max-width: none; margin: 0; padding: 0; }
     h1, h2, h3 { color: #000; break-after: avoid; }
     a, a:visited { color: #000; text-decoration: underline; }
+    /* Only external links get their destination appended. Local navigation is already
+       meaningful in the printed page, and .url/data-print-url="same" opt out when a
+       visible label is itself the URL, avoiding a duplicated address. */
+    a[href]:is([href^="http://"], [href^="https://"]):not(.url):not([data-print-url="same"]):not([data-print-url="omit"])::after {
+      content: " (" attr(href) ")"; overflow-wrap: anywhere; text-decoration: none;
+    }
     .card, .panel, .panel.danger, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok {
       background: #fff; border-color: #000;
+    }
+    .card, .panel, .panel.danger, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok {
+      border-width: 1px;
     }
     .facts dt, .meta, p.lede, th, .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad,
     .badge, .badge-ok, .badge-warn, .badge-bad, .badge-active, .badge-neutral { color: #000; }
@@ -223,6 +235,7 @@ export const OVERRIDES_CSS = `
     /* A capture prints whole and in ink: a tinted panel would be a grey block, and the
        screen-only scroll box is not a thing paper has. */
     .timeline blockquote { background: #fff; border-inline-start-color: #000; }
+    .timeline blockquote { border-inline-start-width: 1px; }
     /* The quotation's ink is the document ink, not the theme's light ink. */
     .timeline blockquote { color: #000; }
     .confirm { border-top-color: #000; }
@@ -232,16 +245,43 @@ export const OVERRIDES_CSS = `
     .chart-bar, .chart-value, .chart-label { fill: #000; }
     .chart-hatch-line, .chart-grid, .chart-gap, .chart-budget { stroke: #000; }
     .chart-svg { max-width: 100%; break-inside: avoid; }
+    .chart-svg { height: auto; overflow: visible; page-break-inside: avoid; }
+    /* The tiny legend swatches are decorative duplicates of the words beside them. The
+       chart's actual bars, labels and hatch remain, so paper keeps the data without a
+       second set of unlabeled SVG marks. */
+    .chart-key-svg { display: none; }
+    .chart-gap-cell { fill: #fff; stroke: #000; }
     /* The numbers behind a drawing print whether or not someone collapsed them on screen:
        paper has no disclosure triangle, and a printed chart with no table is a picture of
        a week with no record of one. */
     .chart-table::details-content { content-visibility: visible; }
+    .chart-table::details-content { display: block; }
     .chart-table > summary { display: none; }
+    /* The chart renderer keeps the accessible table in the screen-reader-only wrapper.
+       Restore that wrapper to normal flow for paper, including a chart whose disclosure was collapsed
+       just before printing. This is one table path, not a second print-only copy. */
+    .chart-table { display: block; break-inside: avoid; page-break-inside: avoid; }
+    .chart-table:not([open]) > table { display: table; }
+    .chart-table:not([open]) > .chart-table-data,
+    .chart-table[open] > .chart-table-data { display: block; }
+    .chart-table > .chart-table-data.sr-only {
+      position: static; width: auto; height: auto; max-width: 100%;
+      margin: 0; padding: 0; overflow: visible; clip: auto; clip-path: none;
+      white-space: normal;
+    }
+    .chart-table-data.sr-only > table { display: table; width: 100%; }
     /* A highlight on paper is not a background — browsers drop it by default — so a matched
        word is marked the way ink marks one: with a rule under it. */
     mark { background: #fff; color: #000; text-decoration: underline;
       text-decoration-thickness: 2px; text-underline-offset: .15em; }
     .card, .panel, .facts > div, .notice, .pill-note, tr { break-inside: avoid; }
+    .card, .panel, .facts > div, .notice, .pill-note, tr,
+    .diary-entry, .timeline > li, .screen-snapshot {
+      page-break-inside: avoid;
+    }
+    .diary-entry, .timeline > li { break-inside: avoid; }
+    h1, h2, h3, h4, h5, h6 { page-break-after: avoid; }
+    p, li, blockquote, td { orphans: 3; widows: 3; }
     thead { display: table-header-group; }
   }
 }
