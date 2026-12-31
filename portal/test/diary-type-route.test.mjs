@@ -22,9 +22,9 @@ const DIARY = `/f/${FAMILY}/devices/${DEVICE}/diary`;
 // route's p_types/p_has_snapshot arguments to this seed, the way the SQL does:
 // p_types is IN-list equality, p_has_snapshot narrows on the live snapshot flag.
 const SEED = [
-  { event_type: "CALL_LOG", label: "Mum", observed_at: "2026-12-06T18:00:00Z", has_snapshot: false, text: "Call recorded" },
-  { event_type: "SMS_TEXT", label: "Mum", observed_at: "2026-12-06T17:30:00Z", has_snapshot: false, text: "Dinner at seven" },
-  { event_type: "SMS_METADATA", label: "Mum", observed_at: "2026-12-06T17:00:00Z", has_snapshot: false, text: "SMS metadata (no text captured)" },
+  { event_type: "CALL_LOG", label: "Parent", observed_at: "2026-12-06T18:00:00Z", has_snapshot: false, text: "Call recorded" },
+  { event_type: "SMS_TEXT", label: "Parent", observed_at: "2026-12-06T17:30:00Z", has_snapshot: false, text: "Dinner at seven" },
+  { event_type: "SMS_METADATA", label: "Parent", observed_at: "2026-12-06T17:00:00Z", has_snapshot: false, text: "SMS metadata (no text captured)" },
   { event_type: "SCREEN_TEXT", label: "Chat", observed_at: "2026-12-06T16:30:00Z", has_snapshot: true, event_id: "e-snap-1", text: "Chat is open" },
   { event_type: "SCREEN_TEXT", label: "Study", observed_at: "2026-12-06T16:00:00Z", has_snapshot: false, event_id: "e-snap-0", text: "Homework page" },
   { event_type: "SCREEN_OFF", label: "Phone", observed_at: "2026-12-06T15:30:00Z", has_snapshot: false, text: "" },
@@ -174,7 +174,7 @@ test("?type=CALL_LOG and ?type=calls return only CALL_LOG rows in the timeline a
     // The timeline speaks in the diary's words ("call", not the collector's constant).
     const types = timelineTypes(body);
     assert.deepEqual(types, ["CALL_LOG"], `${token}: timeline shows only calls`);
-    assert.match(body, /<strong>Mum<\/strong> <span class="meta">call<\/span>/);
+    assert.match(body, /<strong>Parent<\/strong> <span class="meta">call<\/span>/);
     assert.doesNotMatch(body, /Dinner at seven/);
 
     // The Calls chip is the active one, whatever spelling the URL used.

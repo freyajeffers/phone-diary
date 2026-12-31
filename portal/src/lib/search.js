@@ -672,7 +672,7 @@ const FACET_PREFIXES = [
 ];
 const DAY_WORDS = new Set(["today", "yesterday"]);
 
-/** Is this word a filter (`in:chat`, `-mum`, `yesterday`) rather than a term? */
+/** Is this word a filter (`in:chat`, `-parent`, `yesterday`) rather than a term? */
 function isFacet(word) {
   const lower = word.toLowerCase();
   return FACET_PREFIXES.some((prefix) => lower.startsWith(prefix)) ||

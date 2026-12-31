@@ -50,8 +50,8 @@ function cspLocation() {
 //      double-submit token is a request the server must refuse;
 //   5. every inline `<svg>` is either decorative (`aria-hidden="true"`) or an image with a
 //      name (`role="img"` and a `<title>`);
-//   6. the copy talks about "your child", never about "she" — a portal sold to any
-//      household that addresses a daughter is a portal writing over half its readers.
+//   6. the copy talks about "your child" without assuming a gender — a portal sold to
+//      any household should not write one family role over half its readers.
 //
 // It is deliberately offline: the renderers are pure functions over plain data, so this
 // runs in the same `node --test test/*.test.mjs` sweep as the rest of the portal units and
@@ -357,16 +357,18 @@ function withoutComments(html) {
 }
 
 /**
- * Rule 6: the copy addresses the reader's child, not a daughter.
+ * Rule 6: rendered copy uses gender-neutral pronouns and family roles.
  *
  * The portal was written about one imaginary child and it leaked into the sentences: a
- * phone confirmed "her" limits, a mirror said what was collected "on her phone", a mirror
- * line said the child had consented "herself". A parent of a son reads every one of those
- * as a page written for someone else — and the audience this product is for is any
- * household, not the one the first draft pictured. The rule is the pronoun list, scanned
- * over the whole render (visible text *and* the names in `aria-label`/`title`, because a
- * screen reader hears those too), with `<style>`, `<script>` and HTML comments removed:
- * the stylesheet's comments talk about a hypothetical parent, and that is not copy.
+ * phone confirmed gendered limits, a mirror described what was collected on a gendered
+ * device, and a mirror line said the child consented alone. A household reads every one
+ * of those as a page written for someone else — and the audience this product is for is
+ * any household, not the one the first draft pictured. The rule is the pronoun and
+ * family-role list, scanned over the whole render (visible text *and* the names in
+ * `aria-label`/`title`, because a screen reader hears those too), with `<style>`,
+ * `<script>` and HTML comments
+ * removed: the stylesheet's comments talk about a hypothetical parent, and that is not
+ * copy.
  *
  * @param {string} html
  * @returns {string[]}
@@ -375,7 +377,9 @@ function genderedCopy(html) {
   const text = withoutComments(withoutElement(withoutElement(html, "style"), "script"));
   /** @type {string[]} */
   const found = [];
-  for (const match of text.matchAll(/\b(she|her|hers|herself)\b/gi)) {
+  for (const match of text.matchAll(
+    /\b(she|her|hers|herself|he|him|his|himself|mum|mom|dad|father|mother|daughter|son|boyfriend|girlfriend|wife|husband|sister|brother|aunt|uncle|grandma|grandmother|grandpa|grandfather)\b/gi,
+  )) {
     found.push(`${match[0]} in ${excerpt(text, match.index ?? 0)}`);
   }
   return found;
@@ -441,8 +445,8 @@ test("every inline SVG is hidden or a named image", () => {
   assert.deepEqual(failures, []);
 });
 
-test("the copy talks about your child, never about her", () => {
-  assert.deepEqual(auditPages(genderedCopy), [], "a portal for any household cannot address a daughter");
+test("rendered copy uses gender-neutral language", () => {
+  assert.deepEqual(auditPages(genderedCopy), [], "a portal for any household cannot assume a gendered role");
 });
 
 // ---------------------------------------------------------------------------
@@ -546,6 +550,7 @@ test("negative control: the gendered-copy rule bites", () => {
   // A name a screen reader reads out of an attribute is copy too.
   assert.equal(genderedCopy('<main><h1>t</h1><p aria-label="her limits">x</p></main>').length, 1);
   assert.equal(genderedCopy("<main><h1>t</h1><p>The child consented herself.</p></main>").length, 1);
+  assert.equal(genderedCopy("<main><h1>t</h1><p>Dad called about the child.</p></main>").length, 1);
   // A stylesheet's comments are not copy, and a word that merely contains the letters is
   // not a pronoun: rule 6 has to be quiet on the stylesheet and on "there"/"other".
   assert.deepEqual(

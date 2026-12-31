@@ -29,12 +29,19 @@ function section(start, end) {
 
 test("a command scrolls instead of wrapping, in a face a command is read in", () => {
   const command = rule("pre.command");
-  assert.match(command, /overflow-x:\s*auto/);
+  assert.match(command, /overflow:\s*auto\b/);
   assert.match(command, /white-space:\s*pre\b/, "wrapping a shell command changes what it runs");
   // The face comes from the mono token, and that token is a monospace stack: a command set
   // in a proportional face loses the column alignment that makes it readable.
   assert.match(command, /font-family:\s*var\(--font-mono\)/);
   assert.match(CSS, /--font-mono:[^;]*monospace/);
+});
+
+test("a long ADB log stays inside a bounded, two-axis scroll box", () => {
+  const command = rule("pre.command");
+  assert.match(command, /overflow:\s*auto\b/, "both long lines and long streams scroll inside the log");
+  assert.match(command, /max-height:\s*20rem\b/, "the log cannot stretch the page indefinitely");
+  assert.match(command, /white-space:\s*pre\b/, "log line formatting remains intact");
 });
 
 test("the command box scrolls itself instead of widening the page", () => {

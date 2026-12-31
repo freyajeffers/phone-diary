@@ -279,7 +279,7 @@ Consequences:
 - "At home" means within `radius_m` plus the fix's own accuracy; the accuracy is used
   because a 20 m fix cannot place a phone inside a 25 m circle honestly.
 - A phone that has never reported a location has **no distance**, rather than zero — the
-  difference between "we do not know" and "she is here" is the whole point.
+  difference between "we do not know" and "the phone is here" is the whole point.
 - Clearing home leaves nothing behind, and the page says so.
 
 ### 21.2 Verification record

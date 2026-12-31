@@ -182,4 +182,6 @@ test("the page renders every guardrail field the route reads", () => {
     assert.match(html, new RegExp(`name="${name}"`), `${name} is missing from the form`);
   }
   assert.match(html, /starts and ends on the half hour/, "the window's own rule is on the page");
+  assert.match(html, /placeholder="Parent, 555-0100"/);
+  assert.doesNotMatch(html, /\bMum\b/);
 });

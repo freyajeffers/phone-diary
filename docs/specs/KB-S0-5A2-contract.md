@@ -27,7 +27,7 @@
 | **checkpoint** | One immutable JSON object at `checkpoints/<family_id_sha256>/chk_<012d checkpoint_seq>.json` in the parent's WORM bucket. The unit of everything in this document. |
 | **WORM bucket** | A parent-owned S3-compatible bucket (AWS S3 or Cloudflare R2) with Object Lock in **Compliance** mode. The server can only append; the parent's monitor can only read. |
 | **server write token** | The S3/R2 credential the *server* holds. Its bucket policy, not the credential's name, is what this contract checks. |
-| **monitor** | `tools/witness/deadman_monitor.py`, run by the parent in her own account. |
+| **monitor** | `tools/witness/deadman_monitor.py`, run by the parent in their own account. |
 | **verifier** | Either offline implementation: `tools/verify/verify_bundle.py` (Python) or `tools/verify/verify.html` (browser). They apply one rule set. |
 | **RED P0** | Severity `RED`: `exit 1`, always delivered, never debounced, never quieted. |
 | **AMBER** | Severity `AMBER`: `exit 0`, respects quiet hours. |
@@ -333,7 +333,7 @@ implementation here):
 | :--- | :--- | :--- | :--- |
 | Server (`pd-witness.timer`) | `PD_WORM_ACCESS_KEY` / `PD_WORM_SECRET_KEY` (write) | `PutObject` (and multipart abort) under two prefixes | delete, overwrite an existing key, change retention, change the policy |
 | Parent's monitor | its own read-only key | `ListBucket`, `GetObject`, `GetBucketPolicy`, `GetBucketObjectLockConfiguration` | write anything |
-| Parent | bucket root | everything | delete before Compliance retention expires; silence her own monitor's alerts |
+| Parent | bucket root | everything | delete before Compliance retention expires; silence their own monitor's alerts |
 
 The server's database credential is separate and narrower still: `PD_WITNESS_WORKER_TOKEN`
 is a JWT whose `role` claim must be `pd_witness_worker` (NOBYPASSRLS, no table access, execute
@@ -342,8 +342,8 @@ refuses a service-role key by name.
 
 ### 3.2 How the token is minted
 
-The write credential is an S3/R2 access keypair created by the parent in her own account, and
-its authority is the bucket policy she attaches. Minimum policy the monitor accepts:
+The write credential is an S3/R2 access keypair created by the parent in their own account, and
+its authority is the bucket policy they attach. Minimum policy the monitor accepts:
 
 ```json
 {
