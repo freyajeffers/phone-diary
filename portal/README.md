@@ -102,8 +102,9 @@ lives at `../contracts/visual-matrix.json` and mirrors the Android Roborazzi dim
 - `compact` 320×640, `medium` 600×960, and `expanded` 1024×800 CSS-pixel representatives;
 - both 100% control type and explicit 200% type, with 200% present in every theme.
 
-The four fixture archetypes produce 120 page captures (`4 × 5 × 3 × 2`), plus the three
-viewport modal checks. Rendering is deterministic: the server and browser clocks are frozen at
+The four fixture archetypes produce 120 page captures (`4 × 5 × 3 × 2`), plus six modal
+screenshots (`3` viewports × `2` captures: backdrop page and dialog element), for 126 tracked
+PNGs. Rendering is deterministic: the server and browser clocks are frozen at
 `2026-12-06T18:00:00Z`, bundled Roboto files are injected and awaited, images are settled,
 animations/transitions/carets are disabled, reduced motion is requested, and exact screenshots
 use `maxDiffPixels: 0`. The overflow assertion runs before every capture. Explicitly marked
