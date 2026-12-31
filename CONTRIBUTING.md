@@ -105,6 +105,7 @@ halves locally and is what CI runs, section for section.
 | Command | What it proves | Typical use |
 | --- | --- | --- |
 | `./tools/check-ci.sh` | everything below, in the order CI runs it | before opening a PR, and before tagging |
+| `./tools/check-a11y.sh` | Portal accessibility layers 1–4: offline Node, axe-core, Pa11y WCAG2AA, and the isolated Compose profile | Portal markup, styling, or template change |
 | `./tools/check-android.sh` | `ktlintCheck detekt lintDebug :app:testDebugUnitTest :app:assembleDebug` across all six modules, then the compiled-manifest gate | Android change |
 | `./tools/check-ux.sh` | pgTAP, portal units, portal e2e, the first-run walk and the home check, against a local portal it will start itself | portal or SQL change |
 | `node --test portal/test/*.test.mjs` | the portal's own unit and contract suites (renderers, helpers, source-level contracts) | fast inner loop |
@@ -113,6 +114,21 @@ halves locally and is what CI runs, section for section.
 | `node tools/governance/check-docs.mjs` | the governance documents say the things that make them usable (private channel, SLAs, DCO), the storefront is inside F-Droid's limits, and the devcontainer pins the JDK and SDK the build needs | after touching `SECURITY.md`, `PRIVACY.md`, the issue templates, `fastlane/` or `.devcontainer/` |
 | `python3 tools/redteam/redteam.py` | nine attacks against the real artifacts, per-attack verdicts | security-relevant change |
 | `./tools/test-functions.sh` | Edge Functions under Node, plus the no-CDN-import rule | Edge Function change |
+
+### Portal accessibility layers
+
+For a Portal accessibility change, run the complete four-layer web gate from the repository
+root:
+
+```bash
+./tools/check-a11y.sh
+```
+
+Layer 3 reads `portal/test/a11y/pa11y.config.json` (`WCAG2AA`, axe runner, warnings visible,
+errors blocking, and no ignored selectors). Layer 4 uses only the opt-in `a11y` profile in
+`compose.a11y.yml`; its health-gated `portal`, deterministic `a11y-fixtures`, and `a11y`
+runner are isolated from the normal development stack. The exact Compose command and cleanup
+command are in [docs/portal-accessibility-gate.md](docs/portal-accessibility-gate.md).
 
 Test-driven is not a slogan here: a security or data fix lands **with the test that
 fails before it** — a pgTAP assertion, a portal unit test, a red-team attack, or a
