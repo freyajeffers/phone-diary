@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -19,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.jeffers.phonediary.admin.DeviceOwnerStatus
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReadState
@@ -44,6 +46,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 
 /**
  * The visual matrix: five themes x three widths x two font scales, rendered for real.
@@ -55,8 +60,9 @@ import org.robolectric.annotation.GraphicsMode
  * other change to the file that produced them.
  *
  * What the images are for: the exit gate's claim is that a screen survives the five modes
- * (light, dark, OLED, high-contrast light, high-contrast dark), the widths this app targets
- * (320dp, 360dp, 600dp) and a reader at 200% font scale. A golden is the only artefact that
+ * (light, dark, OLED, high-contrast light, high-contrast dark), the compact/medium/expanded
+ * widths this app targets (320dp, 600dp, 1024dp) and a reader at 200% font scale. A golden is
+ * the only artefact that
  * can hold that claim for colour, because a colour is not in the source once it is in a
  * theme — it is in the pixels.
  *
@@ -83,28 +89,19 @@ class PhoneDiaryVisualMatrixTest {
 
     private val theme = mutableStateOf(PhoneDiaryThemeMode.Light)
     private val fontScale = mutableStateOf(1f)
-    private val surface = mutableStateOf(MatrixSurface.Kit)
+    private val surface = mutableStateOf(MatrixSurface.DiaryList)
 
     @Test
     @Config(qualifiers = "w320dp-h640dp-mdpi")
-    fun `compact width, five themes, both font scales`() = renderMatrix("compact")
-
-    @Test
-    @Config(qualifiers = "w360dp-h780dp-mdpi")
-    fun `phone width, five themes, both font scales`() = renderMatrix("phone")
+    fun `compact viewport, five themes, both font scales`() = renderMatrix(MatrixViewport.COMPACT)
 
     @Test
     @Config(qualifiers = "w600dp-h960dp-mdpi")
-    fun `reading column width, five themes, both font scales`() = renderMatrix("column")
+    fun `medium viewport, five themes, both font scales`() = renderMatrix(MatrixViewport.MEDIUM)
 
-    /**
-     * A tablet, or a foldable unfolded: the width at which the page widens and a card wall
-     * starts holding two. Before W10-02 there was no such capture — every golden was a phone
-     * width, so a change that only broke large screens had nothing to fail.
-     */
     @Test
     @Config(qualifiers = "w1024dp-h800dp-mdpi")
-    fun `tablet width, five themes, both font scales`() = renderMatrix("tablet")
+    fun `expanded viewport, five themes, both font scales`() = renderMatrix(MatrixViewport.EXPANDED)
 
     /**
      * Draws each surface once and captures it at every size, mode and scale.
@@ -115,8 +112,12 @@ class PhoneDiaryVisualMatrixTest {
      * the platform because a Robolectric device's animator scale is whatever the test runner
      * left it at, and a golden that depends on it would differ between hosts.
      */
-    private fun renderMatrix(width: String) {
-        val surfaces = listOf(MatrixSurface.Kit, MatrixSurface.Guard, MatrixSurface.Status, MatrixSurface.Paired, MatrixSurface.Audit)
+    private fun renderMatrix(viewport: MatrixViewport) {
+        check(MatrixViewport.entries.size == 3) { "The visual matrix must have compact, medium and expanded viewports" }
+        check(PhoneDiaryThemeMode.entries.size == 5) { "The visual matrix must use every source-defined theme" }
+        check(FONT_SCALES == listOf(1f, 2f)) { "The visual matrix must include 100% and 200% type" }
+        check(MatrixSurface.entries.size >= 4) { "The visual matrix needs the four key screen states" }
+        check(pdWindowSizeClass(viewport.widthDp.dp) == viewport.windowSizeClass)
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(
@@ -132,6 +133,10 @@ class PhoneDiaryVisualMatrixTest {
                             LocalMotionScale provides 0f,
                         ) {
                             when (surface.value) {
+                                MatrixSurface.DiaryList -> DiaryListPlate()
+                                MatrixSurface.EntryDetail -> EntryDetailPlate()
+                                MatrixSurface.Editor -> EditorPlate()
+                                MatrixSurface.SettingsEmpty -> SettingsEmptyPlate()
                                 MatrixSurface.Kit -> KitPlate()
                                 MatrixSurface.Guard -> GuardPlate()
                                 MatrixSurface.Status -> StatusPlate()
@@ -144,18 +149,18 @@ class PhoneDiaryVisualMatrixTest {
             }
         }
 
-        for (which in surfaces) {
+        for (which in MatrixSurface.entries) {
             for (mode in PhoneDiaryThemeMode.entries) {
                 for (scale in FONT_SCALES) {
                     surface.value = which
                     theme.value = mode
                     fontScale.value = scale
                     compose.waitForIdle()
-                    assertNoHorizontalOverflow("$width/${mode.id}/font$scale/${which.slug}")
+                    assertNoHorizontalOverflow("${viewport.slug}/${mode.id}/font$scale/${which.slug}")
                     compose
                         .onRoot()
                         .captureRoboImage(
-                            "src/test/screenshots/matrix/$width-${mode.id}-font${scale.toInt()}-${which.slug}.png",
+                            "src/test/screenshots/matrix/${viewport.slug}-${mode.id}-font${scale.toInt()}-${which.slug}.png",
                         )
                 }
             }
@@ -194,9 +199,24 @@ class PhoneDiaryVisualMatrixTest {
         )
     }
 
+    /** The three representative widths derived from PdWindowSizeClass's breakpoints. */
+    private enum class MatrixViewport(
+        val slug: String,
+        val widthDp: Int,
+        val windowSizeClass: PdWindowSizeClass,
+    ) {
+        COMPACT("compact", 320, PdWindowSizeClass.COMPACT),
+        MEDIUM("medium", 600, PdWindowSizeClass.MEDIUM),
+        EXPANDED("expanded", 1024, PdWindowSizeClass.EXPANDED),
+    }
+
     private enum class MatrixSurface(
         val slug: String,
     ) {
+        DiaryList("diary-list"),
+        EntryDetail("entry-detail"),
+        Editor("editor"),
+        SettingsEmpty("settings-empty"),
         Kit("kit"),
         Guard("guard"),
         Status("status"),
@@ -225,6 +245,143 @@ class PhoneDiaryVisualMatrixTest {
     private companion object {
         /** 100% and the 200% the plan names. A layout that survives both is the gate. */
         val FONT_SCALES = listOf(1f, 2f)
+    }
+}
+
+/** Fixed inputs keep every matrix image independent of the host clock and network. */
+private object VisualMatrixFixtures {
+    val clock: Clock = Clock.fixed(Instant.parse("2026-12-20T10:00:00Z"), ZoneOffset.UTC)
+    val nowMillis: Long
+        get() = clock.millis()
+
+    const val DATE_LABEL = "Monday, December 20, 2026"
+    const val ENTRY_TITLE = "Browser activity"
+    const val ENTRY_BODY = "Chrome was open for 12 minutes while the family plan was active."
+}
+
+/** The diary list with fixed entries, dates and sync state. */
+@Composable
+private fun DiaryListPlate() {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(PhoneDiarySpacing.Lg),
+        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Lg),
+    ) {
+        Text("Diary", style = MaterialTheme.typography.headlineMedium)
+        PdCalloutBox(
+            sentence = "3 entries recorded · last synced at 10:00 UTC",
+            tone = PdBadgeTone.Ok,
+        )
+        PdCard(title = "Entries") {
+            Text(VisualMatrixFixtures.DATE_LABEL, style = MaterialTheme.typography.labelLarge)
+            PdStatusBadge(label = "Browser activity", tone = PdBadgeTone.Active)
+            Text(VisualMatrixFixtures.ENTRY_BODY, style = MaterialTheme.typography.bodyMedium)
+            Text("10:00 UTC · 12 minutes", style = MaterialTheme.typography.bodySmall)
+        }
+        PdCard {
+            Text("Notification received", style = MaterialTheme.typography.titleMedium)
+            Text("A family-approved notification was recorded.", style = MaterialTheme.typography.bodyMedium)
+            Text("09:42 UTC", style = MaterialTheme.typography.bodySmall)
+        }
+        PdCard {
+            Text("Screen snapshot", style = MaterialTheme.typography.titleMedium)
+            Text("A snapshot is available for review.", style = MaterialTheme.typography.bodyMedium)
+            Text("09:30 UTC", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** One diary entry expanded into its deterministic detail state. */
+@Composable
+private fun EntryDetailPlate() {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(PhoneDiarySpacing.Lg),
+        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Lg),
+    ) {
+        Text("Entry detail", style = MaterialTheme.typography.headlineMedium)
+        PdCard(title = VisualMatrixFixtures.ENTRY_TITLE) {
+            PdStatusBadge(label = "Recorded", tone = PdBadgeTone.Ok)
+            Text(VisualMatrixFixtures.DATE_LABEL, style = MaterialTheme.typography.labelLarge)
+            Text("10:00 UTC · 12 minutes", style = MaterialTheme.typography.bodySmall)
+            Text(VisualMatrixFixtures.ENTRY_BODY, style = MaterialTheme.typography.bodyLarge)
+            PdCalloutBox(
+                sentence = "This entry is visible to the family account that manages this phone.",
+                tone = PdBadgeTone.Neutral,
+            )
+        }
+        PdCard(title = "Entry metadata") {
+            Text("Package", style = MaterialTheme.typography.labelLarge)
+            Text("com.android.chrome", style = MaterialTheme.typography.bodyMedium)
+            Text("Source", style = MaterialTheme.typography.labelLarge)
+            Text("On-device activity receipt", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** The editor with stable values and no live network or clock dependencies. */
+@Composable
+private fun EditorPlate() {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(PhoneDiarySpacing.Lg),
+        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Lg),
+    ) {
+        Text("Edit diary entry", style = MaterialTheme.typography.headlineMedium)
+        PdCard(title = "Entry") {
+            OutlinedTextField(
+                value = VisualMatrixFixtures.ENTRY_TITLE,
+                onValueChange = {},
+                label = { Text("Title") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = VisualMatrixFixtures.ENTRY_BODY,
+                onValueChange = {},
+                label = { Text("Description") },
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PdPrimaryButton(label = "Save entry", onClick = {})
+            PdSecondaryButton(label = "Cancel", onClick = {})
+        }
+    }
+}
+
+/** Settings with an explicit empty state instead of time- or backend-dependent content. */
+@Composable
+private fun SettingsEmptyPlate() {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(PhoneDiarySpacing.Lg),
+        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Lg),
+    ) {
+        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        PdCard(title = "Saved preferences") {
+            Text("No custom settings saved yet.", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "The default family controls are active. Add a preference when you are ready.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            PdCalloutBox(
+                sentence = "Nothing is being synchronized while this empty state is shown.",
+                tone = PdBadgeTone.Neutral,
+            )
+            PdSecondaryButton(label = "Add a setting", onClick = {})
+        }
     }
 }
 
@@ -394,7 +551,7 @@ private fun AuditPlate() {
                     payload = """{"package_name":"com.example.browser","screen_text":"a page","future_field":42}""",
                 ).let { row -> row.copy(payloadSha256 = "00".repeat(32)) }
             val linked = good.copy(chainHash = ChainLink.next(null, good))
-            DiaryAudit.audit(DiaryAudit.Snapshot(events = listOf(linked, broken)), now = 1_797_000_000_000L)
+            DiaryAudit.audit(DiaryAudit.Snapshot(events = listOf(linked, broken)), now = VisualMatrixFixtures.nowMillis)
         }
     Column(
         modifier =

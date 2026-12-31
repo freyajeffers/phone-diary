@@ -268,17 +268,27 @@ signature buys nothing and the device is trusting the server to be honest.
 
 ### The visual matrix (Robolectric, no device)
 
-`PhoneDiaryVisualMatrixTest` renders five themes x three widths x 100%/200% font through
-Robolectric's native graphics and compares each frame against a golden PNG in
-`app/src/test/screenshots/matrix`. Robolectric 4.18 ships the native runtime for linux-aarch64
-as well as x86_64, so it records and verifies on this host and in CI; it renders at API 35
-because the SDK 36+ sandbox jars need Java 21, which the rest of this toolchain does not use.
+`PhoneDiaryVisualMatrixTest` renders the five source-defined `PhoneDiaryThemeMode` entries at
+three breakpoint-derived viewports (compact 320dp, medium 600dp and expanded 1024dp), at 100%
+and 200% font scale. It covers the diary list, entry detail, editor, settings empty state and
+four additional component/status surfaces: 270 screenshot comparisons in one run. Robolectric
+4.18 ships the native runtime for linux-aarch64 as well as x86_64, so it records and verifies on
+this host and in CI; it renders at API 35 because the SDK 36+ sandbox jars need Java 21, which
+the rest of this toolchain does not use.
 
 ```bash
-./gradlew :app:recordRoborazziDebug        # after a deliberate visual change
-./gradlew :app:verifyRoborazziDebug        # the gate: CI and tools/check-ci.sh run this
+# The one-command gate: render and verify all 270 matrix images.
+./gradlew :app:verifyRoborazziDebug \
+  --tests 'com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest'
+
+# After an approved visual change, update only this harness's baselines.
+./gradlew :app:recordRoborazziDebug \
+  --tests 'com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest'
 ```
 
+On a mismatch, Roborazzi writes the current image and comparison/diff image to
+`app/build/outputs/roborazzi`, while the expected image remains at its golden path under
+`app/src/test/screenshots/matrix`; the CI job uploads all three plus the HTML/JSON report.
 A changed PNG is a review item, not a test to update until it passes. Motion is frozen during
 the capture (`LocalReducedMotion`), so a frame never depends on when it was taken; the moving
 states are held by `MotionTokensTest` and `CalmSkeletonTest`, which read the arithmetic.
