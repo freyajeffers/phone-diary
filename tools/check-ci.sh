@@ -14,11 +14,10 @@ echo "########## accessibility: four layers ##########"
 # The Stage 1A/1B exit gate, as four layers rather than one, because each of them can fail
 # in a way the others cannot:
 #
-#   1. the offline audit   — every page rendered from views.js and read as text: inline
-#                            style/handlers under the CSP, one main and one h1, a name on
-#                            every control, a CSRF token on every POST form, a name on every
-#                            SVG, and no "she/her" in the copy. No database, no network,
-#                            no browser.
+#   1. the offline audit   — every page rendered from views.js and read as text: lang and
+#                            alt declarations, heading progression, unique ids, named
+#                            controls, plus the existing CSP, landmark, CSRF, SVG and copy
+#                            contracts. No database, no network, no browser.
 #   2. axe-core            — the same renders in a real Chromium against the real
 #                            stylesheet, held to WCAG 2.1 A/AA. Contrast, target size and
 #                            anything else that depends on the page being laid out.
@@ -32,17 +31,17 @@ echo "########## accessibility: four layers ##########"
 # it used and fails with an instruction when there is none. A gate that skips itself when
 # it cannot run is worse than no gate.
 
-# Layer 1: the audit that also runs inside the portal unit sweep below, named here so a
-# later edit to that sweep cannot drop it without failing this line.
-if ( cd portal && node --test test/a11y-csp-audit.test.mjs ); then
-  echo "A11Y LAYER 1 (offline markup audit): PASS"
+# Layer 1: the named offline command plus its negative fixture and the existing CSP audit.
+# No browser or network is needed by any of these checks.
+if ( cd portal && npm run a11y:node && node --test test/a11y/node-audit.test.mjs && node --test test/a11y-csp-audit.test.mjs ); then
+  echo "A11Y LAYER 1 (offline Node + markup audit): PASS"
 else
-  echo "A11Y LAYER 1 (offline markup audit): FAIL" >&2
+  echo "A11Y LAYER 1 (offline Node + markup audit): FAIL" >&2
   fail=1
 fi
 
-# Layer 2: axe-core in Chromium.
-if ( cd portal && node --test test/a11y/axe.test.mjs ); then
+# Layer 2: axe-core in Chromium, with the serious/critical threshold unit-tested first.
+if ( cd portal && node --test test/a11y/axe-gate.test.mjs && npm run a11y:axe ); then
   echo "A11Y LAYER 2 (axe-core, WCAG A/AA): PASS"
 else
   echo "A11Y LAYER 2 (axe-core, WCAG A/AA): FAIL" >&2

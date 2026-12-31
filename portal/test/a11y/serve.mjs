@@ -39,7 +39,7 @@ const CONTROLS = {
  *
  * @param {{source: string|null, name: string, html: string, fullPage?: boolean}} render
  */
-function documentFor(render) {
+export function documentFor(render) {
   if (render.fullPage !== false) return render.html;
   return views.layout({
     title: "Phone Diary",
