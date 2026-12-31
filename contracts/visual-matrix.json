@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "themes": [
+    { "id": "light", "androidMode": "Light" },
+    { "id": "dark", "androidMode": "Dark" },
+    { "id": "oled", "androidMode": "Oled" },
+    { "id": "hc-light", "androidMode": "HighContrastLight" },
+    { "id": "hc-dark", "androidMode": "HighContrastDark" }
+  ],
+  "viewports": [
+    { "id": "compact", "width": 320, "height": 640, "androidWindowSizeClass": "COMPACT" },
+    { "id": "medium", "width": 600, "height": 960, "androidWindowSizeClass": "MEDIUM" },
+    { "id": "expanded", "width": 1024, "height": 800, "androidWindowSizeClass": "EXPANDED" }
+  ],
+  "fontScales": [1, 2]
+}

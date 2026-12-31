@@ -91,6 +91,45 @@ page, issuing a pause command (checked as a queued row), publishing a policy
 JSON, a policy missing its emergency-calling exception, reports, and sign-out
 invalidating access.
 
+## Visual regression matrix
+
+The repository already has a web/companion surface: the Hono parent portal. Playwright therefore
+renders the same deterministic HTTP fixtures used by the accessibility layers; it does not
+invent a second web app or compare static HTML that the portal never serves. The matrix contract
+lives at `../contracts/visual-matrix.json` and mirrors the Android Roborazzi dimensions:
+
+- five source-defined themes: `light`, `dark`, `oled`, `hc-light`, and `hc-dark`;
+- `compact` 320×640, `medium` 600×960, and `expanded` 1024×800 CSS-pixel representatives;
+- both 100% control type and explicit 200% type, with 200% present in every theme.
+
+The four fixture archetypes produce 120 page captures (`4 × 5 × 3 × 2`), plus the three
+viewport modal checks. Rendering is deterministic: the server and browser clocks are frozen at
+`2026-12-06T18:00:00Z`, bundled Roboto files are injected and awaited, images are settled,
+animations/transitions/carets are disabled, reduced motion is requested, and exact screenshots
+use `maxDiffPixels: 0`. The overflow assertion runs before every capture. Explicitly marked
+nondeterministic fixture regions are masked without masking ordinary page content.
+
+Run the failing-on-diff gate from `portal/`:
+
+```bash
+npm run test:visual
+```
+
+A deliberate baseline change must be reviewed as a PNG change. Update snapshots only after
+confirming the rendered change is intentional, then run the ordinary gate twice:
+
+```bash
+npm run test:visual:update
+npm run test:visual
+npm run test:visual
+```
+
+The update command is never used by CI. Goldens are under
+`test/visual/__screenshots__/<viewport>/`; local failure evidence is written to
+`test-results/` and the browsable HTML report to `playwright-report/`. CI uploads both paths
+with `if: always()`, so expected, actual, diff, and report files remain available when a pixel
+comparison fails.
+
 ## Layout
 
 ```

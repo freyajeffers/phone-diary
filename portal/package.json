@@ -16,6 +16,7 @@
     "test:a11y-modal": "node --test test/a11y/snapshot-modal.test.mjs",
     "test:nojs": "node --test test/nojs/zero-js-parity.test.mjs",
     "test:visual": "playwright test",
+    "test:visual:update": "playwright test --update-snapshots",
     "test:verify": "playwright test --config playwright.verify.config.mjs"
   },
   "dependencies": {

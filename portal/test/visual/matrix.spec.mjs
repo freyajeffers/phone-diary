@@ -14,25 +14,15 @@
  * document element, so a child that overflows the page reports it even when the page clips.
  */
 
-import { fileURLToPath } from "node:url";
-
 import { expect, test } from "@playwright/test";
 
 import { FONT_SCALES, THEMES, VISUAL_PAGES, serveVisual } from "./fixture-server.mjs";
-
-const VISUAL_FONTS_CSS = fileURLToPath(new URL("./fonts.css", import.meta.url));
-const VISUAL_RENDERING_CSS = `
-  html,
-  html *,
-  html *::before,
-  html *::after {
-    animation: none !important;
-    transition: none !important;
-    caret-color: transparent !important;
-    font-family: "HermesVisualTest", sans-serif !important;
-    -webkit-font-smoothing: antialiased !important;
-  }
-`;
+import { VISUAL_MATRIX_CASES_PER_PAGE, VIEWPORTS } from "./matrix-config.mjs";
+import {
+  installVisualClock,
+  stabilizeVisualRendering,
+  visualScreenshotOptions,
+} from "./stabilize.mjs";
 
 /** @type {Awaited<ReturnType<typeof serveVisual>>} */
 let server;
@@ -46,50 +36,21 @@ test.afterAll(async () => {
 });
 
 /**
- * Which type sizes a theme is photographed at.
- *
- * Every theme is held to the 200% the plan names; the light theme — the one a parent who has
- * not chosen anything actually sees — is also photographed at 100%, so a regression in the
- * default rendering is not hidden behind the larger-type gate. The other four themes at 100%
- * would be 48 more images of the same layout in different colours, and the colour claims are
- * already measured by `theme-tokens.test.mjs` and the axe layer.
- * @param {string} theme
+ * Every source-defined theme is photographed at both scale values. This includes the explicit
+ * 200% target in every theme and preserves the 100% control parity used by Roborazzi.
  */
-function scalesFor(theme) {
-  return theme === "light" ? FONT_SCALES : FONT_SCALES.filter((scale) => scale === 2);
-}
-
-/**
- * Apply the deterministic visual-test font and freeze rendering before each capture.
- * @param {import("@playwright/test").Page} tab
- */
-async function stabilizeVisualRendering(tab) {
-  await tab.addStyleTag({ path: VISUAL_FONTS_CSS });
-  await tab.addStyleTag({ content: VISUAL_RENDERING_CSS });
-  await tab.evaluate(() => document.fonts.ready);
-
-  const unexpectedFonts = await tab.evaluate(() => {
-    const visibleElements = [...document.querySelectorAll("*")].filter((element) => {
-      const style = getComputedStyle(element);
-      return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
-    });
-    return visibleElements
-      .filter((element) => !/^['\"]?HermesVisualTest['\"]?(?:,|$)/.test(getComputedStyle(element).fontFamily))
-      .map((element) => ({
-        element: element.tagName.toLowerCase(),
-        fontFamily: getComputedStyle(element).fontFamily,
-      }))
-      .slice(0, 10);
-  });
-  expect(unexpectedFonts, "visible elements must use HermesVisualTest first").toEqual([]);
+const EXPECTED_CASES_PER_PAGE = THEMES.length * VIEWPORTS.length * FONT_SCALES.length;
+if (EXPECTED_CASES_PER_PAGE !== VISUAL_MATRIX_CASES_PER_PAGE) {
+  throw new Error(`visual matrix contract mismatch: expected ${VISUAL_MATRIX_CASES_PER_PAGE} cases/page, generated ${EXPECTED_CASES_PER_PAGE}`);
 }
 
 for (const page of VISUAL_PAGES) {
   for (const theme of THEMES) {
-    for (const scale of scalesFor(theme)) {
+    for (const scale of FONT_SCALES) {
       const percent = scale * 100;
       test(`${page.slug} — ${theme} — ${percent}% type`, async ({ page: tab }) => {
-        await tab.goto(server.url(page.slug));
+        await installVisualClock(tab);
+        await tab.goto(server.url(page.slug), { waitUntil: "load" });
         // The theme is a class on <html>, which is exactly how the header's switcher applies
         // it; setting the same class is a real render, not a stylesheet swap.
         await tab.evaluate(
@@ -119,7 +80,10 @@ for (const page of VISUAL_PAGES) {
         // Scrolling to <main> puts the page under review in the frame; the header is still
         // held by the overflow assertion above, which measures the whole document.
         await tab.locator("main").scrollIntoViewIfNeeded();
-        await expect(tab).toHaveScreenshot(`${page.slug}-${theme}-${percent}.png`);
+        await expect(tab).toHaveScreenshot(
+          `${page.slug}-${theme}-${percent}.png`,
+          visualScreenshotOptions(tab),
+        );
       });
     }
   }

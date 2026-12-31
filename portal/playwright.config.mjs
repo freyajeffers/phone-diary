@@ -15,6 +15,8 @@
 
 import { defineConfig } from "@playwright/test";
 
+import { VIEWPORTS } from "./test/visual/matrix-config.mjs";
+
 export default defineConfig({
   testDir: "./test/visual",
   // One worker: the suite starts its own fixture server and the images are compared against
@@ -22,14 +24,17 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
-  reporter: [["list"]],
+  // Keep the concise console output and always write a browsable report. On a failed pixel
+  // comparison Playwright links the expected, actual, and diff images from test-results/.
+  reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
+  outputDir: "test-results",
   use: {
     headless: true,
     // Use grayscale, non-hinted glyph rasterisation so the same bundled font produces
     // identical pixels in the CI image and a clean Linux container.
     args: ["--disable-lcd-text", "--font-render-hinting=none"],
-    // The three widths the plan's gate names, in CSS pixels.
-    viewport: { width: 360, height: 780 },
+    // Keep the base context aligned with the first contract viewport; projects below override it.
+    viewport: { width: VIEWPORTS[0].width, height: VIEWPORTS[0].height },
     deviceScaleFactor: 1,
     // Fixed inputs to rendering: a different locale would change number and date formatting,
     // and a different timezone would move every timestamp the fixtures print.
@@ -55,9 +60,10 @@ export default defineConfig({
   // Goldens live beside the fixtures, one directory per width, and carry no platform suffix:
   // they are recorded on Linux and verified on Linux (the same image CI uses).
   snapshotPathTemplate: "{testDir}/__screenshots__/{projectName}/{arg}{ext}",
-  projects: [
-    { name: "compact", use: { viewport: { width: 320, height: 640 } } },
-    { name: "phone", use: { viewport: { width: 360, height: 780 } } },
-    { name: "column", use: { viewport: { width: 1200, height: 900 } } },
-  ],
+  // These representatives are the same compact/medium/expanded widths used by
+  // PhoneDiaryVisualMatrixTest; do not replace them with guessed device presets.
+  projects: VIEWPORTS.map(({ id, width, height }) => ({
+    name: id,
+    use: { viewport: { width, height } },
+  })),
 });

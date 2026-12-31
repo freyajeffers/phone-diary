@@ -15,6 +15,9 @@ import "./freeze-time.mjs";
 
 import { RENDERS } from "../a11y/pages.mjs";
 import { serveRenders } from "../a11y/serve.mjs";
+import { FONT_SCALES, THEMES, VIEWPORTS } from "./matrix-config.mjs";
+
+export { FONT_SCALES, THEMES, VIEWPORTS };
 
 /**
  * The four pages, one per layout archetype. Four rather than forty because the a11y layers
@@ -29,12 +32,6 @@ export const VISUAL_PAGES = Object.freeze([
   { name: "policy", slug: "policy" },
   { name: "diary", slug: "diary" },
 ]);
-
-/** The five modes the product ships, named as the stylesheet names them. */
-export const THEMES = Object.freeze(["light", "dark", "oled", "hc-light", "hc-dark"]);
-
-/** 100% and the 200% the plan's gate names. */
-export const FONT_SCALES = Object.freeze([1, 2]);
 
 /**
  * Serve the chosen pages and return a URL for each.
