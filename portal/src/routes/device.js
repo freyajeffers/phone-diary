@@ -41,6 +41,7 @@ import {
   errorPage,
   formErrorSentence,
   countdownScript,
+  dangerConfirmationScript,
   liveRefreshScript,
   liveRefreshUrl,
   managedPhonePage,
@@ -307,7 +308,7 @@ async function getDevicePageUnsafe(c) {
       email: session.email,
       familyId: family.id,
       current: "overview",
-      scripts: liveRefreshScript(refreshUrl) + countdownScript(recoveryCode),
+      scripts: liveRefreshScript(refreshUrl) + countdownScript(recoveryCode) + dangerConfirmationScript(),
       body: devicePage({
         device,
         liveRefreshUrl: refreshUrl,
