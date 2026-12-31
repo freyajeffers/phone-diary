@@ -999,9 +999,9 @@ check "unblocking an app also publishes" "$UNBLOCK" "303"
 echo "== the diary groups a conversation =="
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null
 "${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values
- ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '30 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-k1\",\"group_key\":\"chat\",\"category\":\"msg\",\"title\":\"Mum\",\"text\":\"first\"}', now() + interval '72 hours'),
- ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '20 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-k1\",\"group_key\":\"chat\",\"category\":\"msg\",\"title\":\"Mum\",\"text\":\"second\"}', now() + interval '72 hours'),
- ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '10 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-k1\",\"group_key\":\"chat\",\"category\":\"msg\",\"title\":\"Mum\",\"text\":\"third\"}', now() + interval '72 hours'),
+ ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '30 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-k1\",\"group_key\":\"chat\",\"category\":\"msg\",\"title\":\"Parent\",\"text\":\"first\"}', now() + interval '72 hours'),
+ ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '20 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-k1\",\"group_key\":\"chat\",\"category\":\"msg\",\"title\":\"Parent\",\"text\":\"second\"}', now() + interval '72 hours'),
+ ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '10 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-k1\",\"group_key\":\"chat\",\"category\":\"msg\",\"title\":\"Parent\",\"text\":\"third\"}', now() + interval '72 hours'),
  ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '5 minutes', now(), 'notifications', '{\"package\":\"com.example.mail\",\"notification_key\":\"e2e-k2\",\"category\":\"email\"}', now() + interval '72 hours');" >/dev/null
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary")
 grep -q "third" <<<"$BODY" && pass "the diary shows the newest content" || bad "newest content missing"
@@ -1023,7 +1023,7 @@ grep -q "39.53, -119.81" <<<"$BODY" && pass "coarse coordinates are displayed as
 
 echo "== the diary exposes every captured field =="
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null
-"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '2 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-meta\",\"group_key\":\"chat\",\"category\":\"msg\",\"channel_id\":\"messages\",\"priority\":\"2\",\"visibility\":\"1\",\"actions\":\"1\",\"title\":\"Mum\",\"text\":\"dinner at 7\",\"content_hash\":\"abc123\"}', now() + interval '72 hours');" >/dev/null
+"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '2 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-meta\",\"group_key\":\"chat\",\"category\":\"msg\",\"channel_id\":\"messages\",\"priority\":\"2\",\"visibility\":\"1\",\"actions\":\"1\",\"title\":\"Parent\",\"text\":\"dinner at 7\",\"content_hash\":\"abc123\"}', now() + interval '72 hours');" >/dev/null
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary")
 grep -q "All captured fields" <<<"$BODY" && pass "the diary exposes the full metadata" || bad "metadata not exposed"
 grep -q "channel_id" <<<"$BODY" && pass "channel is listed" || bad "channel missing"
@@ -1032,7 +1032,7 @@ grep -q "content_hash" <<<"$BODY" && pass "the dedupe hash is visible" || bad "h
 
 echo "== search finds what the diary recorded =="
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type in ('NOTIFICATION_POSTED','APP_FOREGROUND_STARTED');" >/dev/null
-"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '2 hours', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"package_name\":\"com.example.chat\",\"label\":\"Chat\",\"title\":\"Mum\",\"text\":\"homework is due tomorrow\"}', now() + interval '72 hours');" >/dev/null
+"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '2 hours', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"package_name\":\"com.example.chat\",\"label\":\"Chat\",\"title\":\"Parent\",\"text\":\"homework is due tomorrow\"}', now() + interval '72 hours');" >/dev/null
 "${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'APP_FOREGROUND_STARTED', now() - interval '1 hour', now(), 'usage', '{\"package_name\":\"com.example.chat\",\"label\":\"Chat\"}', now() + interval '72 hours');" >/dev/null
 
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary")
@@ -1094,7 +1094,7 @@ grep -q "Show every diary entry" <<<"$BODY" && pass "a search with no matches of
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type in ('NOTIFICATION_POSTED','APP_FOREGROUND_STARTED');" >/dev/null
 
 echo "== statistics and export =="
-"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '1 hour', now(), 'notification_text', '{\"package_name\":\"com.example.chat\",\"label\":\"Chat\",\"title\":\"Mum\",\"text\":\"export me\"}', now() + interval '72 hours');" >/dev/null
+"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '1 hour', now(), 'notification_text', '{\"package_name\":\"com.example.chat\",\"label\":\"Chat\",\"title\":\"Parent\",\"text\":\"export me\"}', now() + interval '72 hours');" >/dev/null
 
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/stats")
 grep -q "Capture health" <<<"$BODY" && pass "the stats page renders health" || bad "stats health missing"

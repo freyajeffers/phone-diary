@@ -93,6 +93,10 @@ test("the demo still shows the screens a parent came to judge", () => {
   assert.match(html, /Take a copy/);
   assert.match(html, /Capture health/);
   assert.match(html, /Revision 3/);
+  assert.deepEqual(
+    DEMO.activity.filter((event) => event.event_type === "NOTIFICATION_POSTED").map((event) => event.title),
+    ["Parent", "Parent"],
+  );
   // The demo's own state has to be a believable one: the invented phone has an active
   // policy and checked in minutes ago, so neither "unknown" nor "never checked in" turns
   // the first impression into a fault report.

@@ -227,14 +227,14 @@ test("a page link carries the whole query, quotes and ampersands included", () =
   }));
   const html = diaryPage({
     ...common,
-    search: { q: 'in:Signal & "Mum"', results, total: 60, page: 2, pageSize: 25 },
+    search: { q: 'in:Signal & "Parent"', results, total: 60, page: 2, pageSize: 25 },
   });
 
   // The filter state is the query: a chip cannot survive a page change unless the
   // link carries it verbatim, and the pager builds it with the same pageHref() the
   // recovery links use. Page 1 is the bare query — pageHref() omits a default.
-  assert.match(html, /href="\/f\/family-1\/devices\/device-1\/diary\?q=in%3ASignal\+%26\+%22Mum%22"/);
-  assert.match(html, /href="\/f\/family-1\/devices\/device-1\/diary\?q=in%3ASignal\+%26\+%22Mum%22&amp;page=3"/);
+  assert.match(html, /href="\/f\/family-1\/devices\/device-1\/diary\?q=in%3ASignal\+%26\+%22Parent%22"/);
+  assert.match(html, /href="\/f\/family-1\/devices\/device-1\/diary\?q=in%3ASignal\+%26\+%22Parent%22&amp;page=3"/);
   assert.match(html, /60 matches, showing 26–50/);
 });
 

@@ -44,7 +44,7 @@ export function highlight(snippet) {
  * Only three things exist here: the query, the page and the event-type filter.
  * Rebuilding the URL from these rather than copying the request's query string
  * means a stale parameter cannot be carried into a link, and `URLSearchParams`
- * does the percent-encoding (a search for `in:Signal & "Mum"` has to survive
+ * does the percent-encoding (a search for `in:Signal & "Parent"` has to survive
  * the round trip).
  *
  * @param {string} action the diary path, unescaped

@@ -277,7 +277,7 @@ const diaryEntries = [
     updates: 3,
     latest_at: NOW,
     latest: {
-      title: "Mum",
+      title: "Parent",
       text: "Dinner at seven",
       channel_id: "messages",
       sub_text: "1 new message",
@@ -1002,7 +1002,7 @@ export const RENDERS = [
               id: "e1",
               package: "com.example.chat",
               label: "Chat",
-              title: "Mum",
+              title: "Parent",
               snippet: "Dinner at <mark>seven</mark>",
               observed_at: NOW,
               score: 0.9,
