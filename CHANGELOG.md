@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Portal session management now shows semantic session times with exact visible UTC labels and a keyboard-accessible confirmation dialog for signing out other sessions; the CSRF-protected POST keeps the current browser and reports the result in a live region.
+
 ## [0.73.0] — 2026-12-31
 
 ## [0.72.0] — 2026-12-31

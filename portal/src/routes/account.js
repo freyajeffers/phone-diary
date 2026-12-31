@@ -29,6 +29,7 @@ import {
   layout,
   passkeysPage,
   sessionsPage,
+  sessionConfirmationScript,
   signOutPage,
 } from "../views.js";
 import { html } from "./page-frame.js";
@@ -67,6 +68,7 @@ export async function getAccountSessions(c) {
         currentSessionId: session.sid,
         currentUserAgent: c.req.header("user-agent") ?? "",
       }),
+      scripts: sessionConfirmationScript(),
     }),
   );
 }
