@@ -367,6 +367,44 @@ function advanced(body, page = {}) {
   });
 }
 
+test("bedtime windows measure forward across midnight, including the exact boundary", () => {
+  const cases = [
+    { name: "ordinary overnight", start: "22:00", end: "07:00", minutes: 9 * 60, crossesMidnight: true },
+    { name: "late overnight", start: "23:30", end: "06:15", minutes: 6 * 60 + 45, crossesMidnight: true },
+    { name: "same day", start: "08:30", end: "17:45", minutes: 9 * 60 + 15, crossesMidnight: false },
+    { name: "midnight endpoint", start: "22:00", end: "00:00", minutes: 2 * 60, crossesMidnight: true },
+  ];
+
+  for (const expected of cases) {
+    const actual = readDailyWindow(
+      postedForm({
+        device_owner_bedtime_start: expected.start,
+        device_owner_bedtime_end: expected.end,
+      }),
+      BEDTIME_WINDOW,
+    );
+    assert.deepEqual(actual, {
+      window: { start: expected.start, end: expected.end },
+      problems: [],
+    }, expected.name);
+    assert.equal(dailyWindowMinutes(actual.window), expected.minutes, expected.name);
+    assert.equal(dailyWindowCrossesMidnight(actual.window), expected.crossesMidnight, expected.name);
+  }
+
+  // Equal times retain the editor's documented refusal: they cannot distinguish a zero-length
+  // interval from a whole-day interval, and the end field carries the actionable problem.
+  const equal = readDailyWindow(
+    postedForm({ device_owner_bedtime_start: "00:00", device_owner_bedtime_end: "00:00" }),
+    BEDTIME_WINDOW,
+  );
+  assert.deepEqual(equal, {
+    window: null,
+    problems: [{ field: "device_owner_bedtime_end", message: "Bedtime must end at a different time than it starts" }],
+  });
+  assert.equal(dailyWindowMinutes({ start: "00:00", end: "00:00" }), null);
+  assert.equal(dailyWindowCrossesMidnight({ start: "00:00", end: "00:00" }), false);
+});
+
 test("an overnight bedtime is one night, and only a window with no length is refused", () => {
   // 21:00 → 07:00 is the normal bedtime, not a reversal: it crosses midnight and lasts
   // ten hours. Refusing `start > end` would make the only case a bedtime exists for
