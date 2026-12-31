@@ -271,10 +271,13 @@ signature buys nothing and the device is trusting the server to be honest.
 `PhoneDiaryVisualMatrixTest` renders the five source-defined `PhoneDiaryThemeMode` entries at
 three breakpoint-derived viewports (compact 320dp, medium 600dp and expanded 1024dp), at 100%
 and 200% font scale. It covers the diary list, entry detail, editor, settings empty state and
-four additional component/status surfaces: 270 screenshot comparisons in one run. Robolectric
-4.18 ships the native runtime for linux-aarch64 as well as x86_64, so it records and verifies on
-this host and in CI; it renders at API 35 because the SDK 36+ sandbox jars need Java 21, which
-the rest of this toolchain does not use.
+four additional component/status surfaces: 270 screenshot comparisons in one run. The shared
+Portal/Android dimensions are sourced from `../contracts/visual-matrix.json`; the
+`SharedVisualMatrixContractTest` reads that same file from the test classpath and fails if theme
+ids, Android modes, viewport representatives or font scales drift. Robolectric 4.18 ships the
+native runtime for linux-aarch64 as well as x86_64, so it records and verifies on this host and
+in CI; it renders at API 35 because the SDK 36+ sandbox jars need Java 21, which the rest of
+this toolchain does not use.
 
 ```bash
 # The one-command gate: render and verify all 270 matrix images.

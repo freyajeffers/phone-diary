@@ -14,8 +14,6 @@
  * shell, the real overlay script and the real fragment route.
  */
 
-import { fileURLToPath } from "node:url";
-
 import { expect, test } from "@playwright/test";
 
 // Pin the clock before the fixture renders, so the page behind the overlay prints the same
@@ -23,20 +21,11 @@ import { expect, test } from "@playwright/test";
 // fixture, for the same reason the visual matrix's own server has it first.
 import "./freeze-time.mjs";
 import { serveModalFixture } from "../a11y/modal-fixture.mjs";
-
-const VISUAL_FONTS_CSS = fileURLToPath(new URL("./fonts.css", import.meta.url));
-const VISUAL_RENDERING_CSS = `
-  html,
-  html *,
-  html *::before,
-  html *::after {
-    animation: none !important;
-    transition: none !important;
-    caret-color: transparent !important;
-    font-family: "HermesVisualTest", sans-serif !important;
-    -webkit-font-smoothing: antialiased !important;
-  }
-`;
+import {
+  installVisualClock,
+  stabilizeVisualRendering,
+  visualScreenshotOptions,
+} from "./stabilize.mjs";
 
 /** @type {Awaited<ReturnType<typeof serveModalFixture>>} */
 let server;
@@ -57,15 +46,27 @@ test.afterAll(async () => {
  * @param {import("@playwright/test").Page} page
  */
 async function openOverlay(page) {
+  await installVisualClock(page);
   await page.goto(server.url("/diary"), { waitUntil: "load" });
   await page.click('a[data-snapshot-open]');
   await page.waitForFunction(
     () => Boolean(document.querySelector("dialog.snapshot-modal[open] [data-snapshot-body] h1#snapshot-modal-title")),
     { timeout: 10_000 },
   );
-  await page.addStyleTag({ path: VISUAL_FONTS_CSS });
-  await page.addStyleTag({ content: VISUAL_RENDERING_CSS });
-  await page.evaluate(() => document.fonts.ready);
+  await stabilizeVisualRendering(page);
+  // The real script focuses Close for keyboard users. Blur it only for the page-level visual
+  // capture so focus-ring/rasterization state cannot vary between Playwright projects; the
+  // dialog remains open and the element-only capture below still covers its content.
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  // The real dialog's intrinsic close control can land on a fractional CSS pixel after the
+  // font has loaded. Snap only that control to device-pixel geometry; the text and border
+  // remain visible, while Chromium cannot choose a different antialiasing column per project.
+  await page.locator("[data-snapshot-close]").evaluate((button) => {
+    const initial = button.getBoundingClientRect();
+    button.style.width = `${Math.round(initial.width)}px`;
+    const resized = button.getBoundingClientRect();
+    button.style.transform = `translateX(${Math.round(resized.x) - resized.x}px)`;
+  });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
 }
 
@@ -80,7 +81,13 @@ test("the snapshot modal is open and readable", async ({ page }) => {
   // The photograph includes the dimmed page behind it: the overlay's backdrop is part of
   // what a parent sees, and a transparent or clipped backdrop would not show up in an
   // element-only capture.
-  await expect(page).toHaveScreenshot("snapshot-modal-open-page.png");
+  await expect(page).toHaveScreenshot(
+    "snapshot-modal-open-page.png",
+    visualScreenshotOptions(page),
+  );
   // And the dialog itself, so a change inside the panel is not diluted by the page behind.
-  await expect(dialog).toHaveScreenshot("snapshot-modal-open-dialog.png");
+  await expect(dialog).toHaveScreenshot(
+    "snapshot-modal-open-dialog.png",
+    visualScreenshotOptions(page),
+  );
 });

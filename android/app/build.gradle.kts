@@ -66,6 +66,12 @@ if (pinnedSigningKeys.isBlank()) {
 }
 
 android {
+    // Keep the visual matrix contract as one repository-level JSON source. The unit test below
+    // reads it from the classpath; it is not copied into a second Android-only fixture.
+    sourceSets {
+        getByName("test").resources.directories.add(rootProject.file("../contracts").absolutePath)
+    }
+
     namespace = "com.jeffers.phonediary"
     compileSdk = 37
     compileSdkMinor = 2

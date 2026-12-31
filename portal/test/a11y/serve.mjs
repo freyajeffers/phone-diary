@@ -2,6 +2,7 @@
 import http from "node:http";
 
 import * as views from "../../src/views.js";
+import { visualFontResponse } from "../visual/font-assets.mjs";
 import { RENDERS } from "./pages.mjs";
 
 // The rendered pages, over HTTP, for a real browser to load.
@@ -50,7 +51,7 @@ export function documentFor(render) {
   });
 }
 
-/** @param {http.ServerResponse} res @param {number} status @param {string} type @param {string} body */
+/** @param {http.ServerResponse} res @param {number} status @param {string} type @param {string|Buffer} body */
 function send(res, status, type, body) {
   res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
   res.end(body);
@@ -77,6 +78,8 @@ export async function serveRenders(options = {}) {
     if (path === "/assets/portal.css") {
       return send(res, 200, "text/css; charset=utf-8", views.CSS);
     }
+    const visualFont = visualFontResponse(path);
+    if (visualFont) return send(res, 200, visualFont.type, visualFont.body);
     // The pages reference their client script; the audits read markup and paint, never
     // behaviour, and a 404 for it would be noise in the browser's console rather than a
     // finding. An empty script keeps the document's own shape honest.

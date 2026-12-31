@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Portal Playwright and Android Roborazzi visual regression now share a five-theme, compact/medium/expanded viewport contract at both 100% and 200% type; Portal freezes browser and fixture time, waits for local fonts/images, and uploads HTML plus expected/actual/diff artifacts on every CI run.
+
 ## [0.75.0] — 2026-12-31
 
 ### Changed
