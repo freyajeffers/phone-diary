@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Portal accessibility CI layers now expose `npm run a11y:node` for an offline structural audit and `npm run a11y:axe` for the serious/critical axe-core browser gate, with broken-fixture coverage and a target-specific low-impact baseline.
+
 ## [0.73.0] — 2026-12-31
 
 ## [0.72.0] — 2026-12-31
