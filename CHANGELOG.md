@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Changed
+
+- Android loading placeholders now use one theme-aware, static neutral shape; the management-state skeleton no longer sweeps or pulses, and reduced-motion users receive the same still treatment.
+### Added
+
+- Android Roborazzi now verifies a deterministic 270-image visual matrix across the five source-defined themes, compact/medium/expanded viewports, 100%/200% type, and diary list, entry detail, editor, settings-empty, component and status surfaces. CI validates the comparison count and uploads expected, actual, diff, and report artifacts on every run.
+
 ## [0.74.0] — 2026-12-31
 
 ### Added
