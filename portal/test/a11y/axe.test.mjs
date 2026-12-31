@@ -25,19 +25,31 @@ import { serveRenders } from "./serve.mjs";
 // product already has an audit for the ones it agrees with. The tags are explicit so an
 // axe upgrade cannot quietly add a rule the gate never agreed to.
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "wcag22a"];
+const externalBase = String(process.env.A11Y_BASE_URL ?? "").replace(/\/+$/, "");
+const appBase = String(process.env.A11Y_APP_BASE_URL ?? "").replace(/\/+$/, "");
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(join(dirname(require.resolve("axe-core")), "axe.min.js"), "utf8");
 
 /** @type {import("puppeteer-core").Browser} */
 let browser;
-/** @type {Awaited<ReturnType<typeof serveRenders>>} */
+/** @type {Awaited<ReturnType<typeof serveRenders>>|undefined} */
 let site;
 
 before(async () => {
-  site = await serveRenders();
+  site = externalBase ? undefined : await serveRenders();
   browser = await launchBrowser();
 });
+
+/** @param {number} index */
+function pageUrl(index) {
+  return externalBase ? `${externalBase}/page/${index}` : site?.url(index) ?? "";
+}
+
+/** @param {string} path */
+function controlUrl(path) {
+  return externalBase ? `${externalBase}${path}` : site?.control(path) ?? "";
+}
 
 after(async () => {
   await browser?.close();
@@ -102,7 +114,7 @@ for (const [index, render] of RENDERS.entries()) {
   test(`axe: ${render.name}`, async () => {
     const page = await browser.newPage();
     try {
-      await page.goto(site.url(index), { waitUntil: "load" });
+      await page.goto(pageUrl(index), { waitUntil: "load" });
       const result = await analyse(page);
       // A page axe checked nothing on would pass every rule by checking nothing.
       assert.ok(result.passes.length > 0, `${render.name}: axe ran no rules at all`);
@@ -138,7 +150,7 @@ for (const theme of THEMES) {
       try {
         const index = RENDERS.findIndex((render) => render.name === name);
         assert.ok(index >= 0, `the theme sweep names a page that is not in RENDERS: ${name}`);
-        await page.goto(site.url(index), { waitUntil: "load" });
+        await page.goto(pageUrl(index), { waitUntil: "load" });
         await page.evaluate((className) => {
           document.documentElement.className = className;
         }, theme);
@@ -171,7 +183,7 @@ for (const theme of THEMES) {
 test("negative control: axe catches a button with no name", async () => {
   const page = await browser.newPage();
   try {
-    await page.goto(site.control("/control/button-name"), { waitUntil: "load" });
+    await page.goto(controlUrl("/control/button-name"), { waitUntil: "load" });
     const result = await analyse(page);
     const verdict = classifyAxeViolations("control/button-name", result.violations);
     assert.ok(
@@ -182,3 +194,23 @@ test("negative control: axe catches a button with no name", async () => {
     await page.close();
   }
 });
+
+if (appBase) {
+  test("Compose app: the real Portal sign-in route passes axe", async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${appBase}/sign-in`, { waitUntil: "load" });
+      const result = await analyse(page);
+      assert.ok(result.passes.length > 0, "the real Portal route ran no axe rules");
+      const verdict = classifyAxeViolations("compose-app/sign-in", result.violations);
+      reportNonBlocking("compose-app/sign-in", verdict);
+      assert.equal(
+        verdict.blocking.length,
+        0,
+        `compose-app/sign-in: ${verdict.blocking.length} serious/critical WCAG violation(s)\n${describe(verdict.blocking)}`,
+      );
+    } finally {
+      await page.close();
+    }
+  });
+}

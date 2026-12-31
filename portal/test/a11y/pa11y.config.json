@@ -1,0 +1,9 @@
+{
+  "standard": "WCAG2AA",
+  "runners": ["axe"],
+  "includeNotices": false,
+  "includeWarnings": true,
+  "levelCapWhenNeedsReview": "warning",
+  "timeout": 60000,
+  "ignore": []
+}
