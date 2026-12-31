@@ -5,6 +5,10 @@
 - Portal accessibility CI layers now expose `npm run a11y:node` for an offline structural audit and `npm run a11y:axe` for the serious/critical axe-core browser gate, with broken-fixture coverage and a target-specific low-impact baseline.
 - Portal session management now shows semantic session times with exact visible UTC labels and a keyboard-accessible confirmation dialog for signing out other sessions; the CSRF-protected POST keeps the current browser and reports the result in a live region.
 
+### Fixed
+
+- The offline Portal accessibility scanner now decodes HTML entities in one pass, so encoded text cannot be double-unescaped into markup-like characters.
+
 ## [0.73.0] — 2026-12-31
 
 ## [0.72.0] — 2026-12-31

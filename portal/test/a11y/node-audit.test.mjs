@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { auditHtml, formatFindings } from "./node-audit.mjs";
+import { auditHtml, decodeText, formatFindings } from "./node-audit.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./run-node-audit.mjs", import.meta.url));
 const BROKEN_FIXTURE = fileURLToPath(new URL("./fixtures/a11y-node-broken.html", import.meta.url));
@@ -27,6 +27,12 @@ const CLEAN_PAGE = `<!doctype html>
   </main>
 </body>
 </html>`;
+
+test("entity decoding is single-pass and does not double-unescape text", () => {
+  assert.equal(decodeText("&amp;lt;script&amp;gt;"), "&lt;script&gt;");
+  assert.equal(decodeText("&#38;lt;"), "&lt;");
+  assert.equal(decodeText("&#x26;lt;"), "&lt;");
+});
 
 test("offline scanner accepts a complete document", () => {
   assert.deepEqual(auditHtml(CLEAN_PAGE, { source: "clean.html" }), []);

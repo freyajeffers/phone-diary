@@ -147,16 +147,22 @@ function parseTags(html) {
 }
 
 /** @param {string} value */
-function decodeText(value) {
-  return value
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#([0-9]+);/g, (_, number) => String.fromCodePoint(Number.parseInt(number, 10)));
+export function decodeText(value) {
+  // Decode each entity exactly once. Chaining replacements would turn `&amp;lt;` into
+  // `<`, so encoded text could be interpreted as markup by a later consumer.
+  return value.replace(/&(?:nbsp|amp|lt|gt|quot|#39|#x[0-9a-f]+|#[0-9]+);/gi, (entity) => {
+    const normalized = entity.toLowerCase();
+    if (normalized === "&nbsp;") return " ";
+    if (normalized === "&amp;") return "&";
+    if (normalized === "&lt;") return "<";
+    if (normalized === "&gt;") return ">";
+    if (normalized === "&quot;") return '"';
+    if (normalized === "&#39;") return "'";
+    if (normalized.startsWith("&#x")) {
+      return String.fromCodePoint(Number.parseInt(normalized.slice(3, -1), 16));
+    }
+    return String.fromCodePoint(Number.parseInt(normalized.slice(2, -1), 10));
+  });
 }
 
 /** @param {string} html @param {number} start @param {number} end */
