@@ -229,7 +229,29 @@ jobs:
       # like code; a changed page is a changed PNG in the same pull request.
       - name: Visual regression matrix
         working-directory: portal
-        run: npx playwright test
+        run: |
+          npx playwright test
+          actual=$(find test/visual/__screenshots__ -type f -name '*.png' | wc -l)
+          if [ "$actual" -ne 78 ]; then
+            echo "::error::Portal visual matrix has $actual expected screenshots; expected 78 (72 page + 6 modal)" >&2
+            exit 1
+          fi
+          echo "Portal visual matrix: $actual screenshot comparisons, 0 failed"
+
+      # Keep the committed expected PNGs beside Playwright's actual/diff output. `always()`
+      # matters here: the comparison step exits on the first mismatch, but the failure is only
+      # actionable when the expected, actual, diff, and runner report survive the failed job.
+      - name: Upload Portal visual matrix artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portal-visual-matrix-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            portal/test/visual/__screenshots__/**
+            portal/test-results/**
+            portal/playwright-report/**
 
       # The shipped standalone verifier opened over file:// in the pinned Chromium: the
       # valid bundle must verify all six links with zero network requests, and every
@@ -520,6 +542,27 @@ jobs:
       # the fleet is not ready, and never prints the connection string.
       - name: Envelope-v2 cutover gate (fixtures)
         run: tools/fleet/test-envelope-v2-cutover.sh
+
+  # Configure branch protection to require this exact check name. The job is deliberately
+  # separate from the broad Portal and Android jobs so one stable required check represents
+  # both visual surfaces; `always()` makes a skipped dependency fail closed rather than
+  # letting a cancelled or missing matrix look green.
+  visual-regression-gate:
+    name: Visual regression gate (required)
+    if: always()
+    needs: [portal, android]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require Portal and Android visual jobs
+        env:
+          PORTAL_RESULT: ${{ needs.portal.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+        run: |
+          if [[ "$PORTAL_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
+            echo "::error::Visual regression gate blocked: portal=$PORTAL_RESULT android=$ANDROID_RESULT" >&2
+            exit 1
+          fi
+          echo "Visual regression gate: Portal and Android jobs passed"
 
   # The claim "you can rebuild the APK we published" is only worth what a gate
   # proves, so the release build runs twice from two clean copies of the tracked tree

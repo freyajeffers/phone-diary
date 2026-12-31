@@ -277,6 +277,59 @@ for floating in ("playwright@latest", "playwright@next", "@playwright/test@"):
     if floating in portal_runs:
         raise SystemExit(f"the portal job must not install {floating}: the version comes from the lockfile")
 
+# Stage 1B visual checks are merge gates, not optional diagnostics. The Portal uploader must
+# survive a failed Playwright step, and the Android step must validate Roborazzi's comparison
+# total rather than the small number of JUnit methods that drive the matrix.
+visual_step = step_named("Visual regression matrix")
+visual_step_text = "\n".join(visual_step)
+if "npx playwright test" not in visual_step_text:
+    raise SystemExit("the Portal visual regression step must run the Playwright matrix")
+if "-ne 78" not in visual_step_text or "72 page + 6 modal" not in visual_step_text:
+    raise SystemExit("the Portal visual regression step must enforce 78 screenshots")
+portal_visual_artifacts = step_named("Upload Portal visual matrix artifacts")
+portal_visual_artifacts_text = "\n".join(portal_visual_artifacts)
+if "if: always()" not in portal_visual_artifacts_text:
+    raise SystemExit("Portal visual artifacts must upload with if: always()")
+for path in (
+    "portal/test/visual/__screenshots__/**",
+    "portal/test-results/**",
+    "portal/playwright-report/**",
+):
+    if path not in portal_visual_artifacts_text:
+        raise SystemExit(f"Portal visual artifacts must include {path}")
+
+android_steps = steps_for_job(block_for_job("android"))
+android_visual = next(
+    (step for step in android_steps if step[0] == "      - name: Visual matrix (5 themes x 3 widths x 2 font scales)"),
+    None,
+)
+if android_visual is None:
+    raise SystemExit("missing Android visual matrix step")
+android_visual_text = "\n".join(android_visual)
+for token in (
+    ":app:verifyRoborazziDebug --tests",
+    "results-summary.json",
+    "-ne 270",
+):
+    if token not in android_visual_text:
+        raise SystemExit(f"Android visual matrix must enforce {token}")
+android_visual_artifacts = next(
+    (step for step in android_steps if step[0] == "      - name: Upload Android visual matrix artifacts"),
+    None,
+)
+if android_visual_artifacts is None or "if: always()" not in "\n".join(android_visual_artifacts):
+    raise SystemExit("Android visual artifacts must upload with if: always()")
+
+visual_gate = block_for_job("visual-regression-gate")
+visual_gate_text = "\n".join(visual_gate)
+if "name: Visual regression gate (required)" not in visual_gate_text:
+    raise SystemExit("missing required visual regression gate check name")
+if "if: always()" not in visual_gate_text or "needs: [portal, android]" not in visual_gate_text:
+    raise SystemExit("visual regression gate must always evaluate both visual jobs")
+for result in ("needs.portal.result", "needs.android.result"):
+    if result not in visual_gate_text:
+        raise SystemExit(f"visual regression gate must fail closed on {result}")
+
 # diffoscope explains a reproducibility failure; the gate compares the hashes itself. It
 # is installed from the pinned packages rather than from the runner's apt index, because
 # the index is what changed the tool between runs (ubuntu-24.04 served 249, then 259):

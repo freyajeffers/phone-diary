@@ -135,7 +135,13 @@ echo "########## stage 1b exit gate: the visual matrices ##########"
 # photograph (with the backdrop) and as an element capture (the panel alone), so a layout
 # change inside the modal is caught without re-recording the whole page matrix.
 if ( cd portal && npx playwright test ); then
-  echo "VISUAL MATRIX (portal, page matrix + snapshot modal): PASS"
+  portal_actual=$(find portal/test/visual/__screenshots__ -type f -name '*.png' | wc -l)
+  if [ "$portal_actual" -eq 78 ]; then
+    echo "VISUAL MATRIX (portal, page matrix + snapshot modal): PASS — $portal_actual screenshot comparisons, 0 failed"
+  else
+    echo "VISUAL MATRIX (portal): rendered $portal_actual expected screenshots; expected 78 (72 page + 6 modal)" >&2
+    fail=1
+  fi
 else
   echo "VISUAL MATRIX (portal): FAIL" >&2
   fail=1
@@ -153,10 +159,17 @@ if (
       :app:verifyRoborazziDebug --tests 'com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest'
 ); then
   report="android/app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest.xml"
-  if [ -s "$report" ] && ! grep -q '<failure' "$report"; then
-    echo "VISUAL MATRIX (Android, 5 themes x 3 widths x 2 font scales): PASS — $(grep -c '<testcase' "$report") matrix methods, 60 renders compared"
+  summary="android/app/build/test-results/roborazzi/debug/results-summary.json"
+  if [ -s "$report" ] && ! grep -q '<failure' "$report" && [ -s "$summary" ]; then
+    actual=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["summary"]["total"])' "$summary")
+    if [ "$actual" -eq 270 ]; then
+      echo "VISUAL MATRIX (Android, 5 themes x 3 widths x 2 font scales): PASS — $actual screenshot comparisons, 0 failed"
+    else
+      echo "VISUAL MATRIX (Android): rendered $actual screenshots; expected 270" >&2
+      fail=1
+    fi
   else
-    echo "VISUAL MATRIX (Android): the matrix class did not run or failed" >&2
+    echo "VISUAL MATRIX (Android): the matrix class did not run, failed, or produced no summary" >&2
     fail=1
   fi
 else

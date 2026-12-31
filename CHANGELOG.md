@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- CI now exposes a required, fail-closed `Visual regression gate (required)` check that joins the Android Roborazzi and Portal Playwright matrices; failed visual runs retain expected/current/diff/report artifacts for review.
+
 ## [0.75.0] — 2026-12-31
 
 ### Changed
