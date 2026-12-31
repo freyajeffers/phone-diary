@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.75.0] — 2026-12-31
+
 ### Changed
 
 - Android loading placeholders now use one theme-aware, static neutral shape; the management-state skeleton no longer sweeps or pulses, and reduced-motion users receive the same still treatment.
