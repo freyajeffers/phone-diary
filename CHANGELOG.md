@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Portal print output now resets themed surfaces to monochrome ink on white, keeps chart data tables readable, preserves non-colour highlight cues, and avoids clipped diary entries and duplicated external URLs.
+
 ## [0.71.0] — 2026-12-31
 
 ## [0.70.0] — 2026-12-31
