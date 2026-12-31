@@ -24,8 +24,11 @@ echo "########## accessibility: four layers ##########"
 #   3. Pa11y               — the same pages through Pa11y's own WCAG2AA pipeline, so a
 #                            rule that changes meaning upstream surfaces here even when the
 #                            tags layer 2 pins have not moved.
-#   4. Compose semantics   — the Android half: headings, merged statuses, the announced
-#                            progress range, the 48dp floor, colour literals.
+#   4. Compose a11y service — an isolated Docker Compose profile that health-checks the
+#                            Portal fixture, then runs axe and Pa11y against it.
+#
+# The Android Compose semantics contract remains a separate Android source contract below;
+# it is not the Docker Compose web accessibility layer.
 #
 # Layers 2 and 3 need a Chrome or Chromium; `portal/test/a11y/browser.mjs` says which one
 # it used and fails with an instruction when there is none. A gate that skips itself when
@@ -60,8 +63,8 @@ else
   fail=1
 fi
 
-# Layer 3: Pa11y, WCAG2AA, errors only.
-if ( cd portal && node --test test/a11y/pa11y.test.mjs ); then
+# Layer 3: config-driven Pa11y, WCAG2AA, errors only.
+if ( cd portal && npm run a11y:pa11y ); then
   echo "A11Y LAYER 3 (Pa11y, WCAG2AA): PASS"
 else
   echo "A11Y LAYER 3 (Pa11y, WCAG2AA): FAIL" >&2
@@ -93,10 +96,18 @@ else
   fail=1
 fi
 
-# Layer 4: the Compose semantics contract. It reads the app's own source, so it needs the
-# JDK and SDK preflight the Android half uses and nothing else. `--tests` runs this class
-# alone, so a screen that lost its heading or its 48dp floor is named here instead of
-# inside a 600-test task.
+# Layer 4: the isolated Docker Compose a11y profile. Its portal fixture has a healthcheck;
+# the runner starts only after that check and propagates axe/Pa11y's status to this command.
+compose=(docker compose --project-name phone-diary-a11y --file "$here/../compose.a11y.yml" --profile a11y)
+if "${compose[@]}" up --build --abort-on-container-exit --exit-code-from a11y; then
+  echo "A11Y LAYER 4 (Compose a11y service, axe + Pa11y): PASS"
+else
+  echo "A11Y LAYER 4 (Compose a11y service, axe + Pa11y): FAIL" >&2
+  fail=1
+fi
+"${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+
+# Android's Compose semantics source contract is a separate gate from the four web layers.
 if (
   # shellcheck source=android-env.sh
   . "$here/android-env.sh" &&
@@ -104,9 +115,9 @@ if (
     ./gradlew --no-daemon --console=plain \
       :app:testDebugUnitTest --tests 'com.jeffers.phonediary.ui.ComposeSemanticsContractTest'
 ); then
-  echo "A11Y LAYER 4 (Compose semantics contract): PASS"
+  echo "ANDROID COMPOSE SEMANTICS CONTRACT: PASS"
 else
-  echo "A11Y LAYER 4 (Compose semantics contract): FAIL" >&2
+  echo "ANDROID COMPOSE SEMANTICS CONTRACT: FAIL" >&2
   fail=1
 fi
 

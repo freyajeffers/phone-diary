@@ -259,9 +259,9 @@ jobs:
         working-directory: portal
         run: node --test test/a11y/snapshot-modal.test.mjs
 
-      - name: Pa11y (layer 3)
+      - name: Pa11y (layer 3, config-driven WCAG2AA)
         working-directory: portal
-        run: node --test test/a11y/pa11y.test.mjs
+        run: npm run a11y:pa11y
 
       # The snapshot route and page through the real route, in both locales and both
       # preview modes. This is the one accessibility test that renders from the route
@@ -307,6 +307,32 @@ jobs:
       - name: Portal log on failure
         if: failure()
         run: tail -40 /tmp/portal.log 2>/dev/null || true
+
+  portal-a11y-compose:
+    name: Portal accessibility Compose profile
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # This is intentionally a separate job from the host-browser Portal job. The a11y
+      # profile installs its own pinned npm graph and Debian Chromium, waits for the Portal app
+      # and fixture healthchecks, then propagates axe/Pa11y's exit code from the runner service.
+      - name: Compose accessibility layer 4 (axe + Pa11y, isolated profile)
+        run: >-
+          docker compose
+          --project-name phone-diary-a11y
+          --file compose.a11y.yml
+          --profile a11y
+          up --build --abort-on-container-exit --exit-code-from a11y
+
+      - name: Tear down Compose accessibility profile
+        if: always()
+        run: >-
+          docker compose
+          --project-name phone-diary-a11y
+          --file compose.a11y.yml
+          --profile a11y
+          down --volumes --remove-orphans
 
   android:
     name: Android

@@ -6,6 +6,7 @@ import pa11y from "pa11y";
 
 import { launchBrowser } from "./browser.mjs";
 import { RENDERS } from "./pages.mjs";
+import { PA11Y_CONFIG } from "./pa11y-options.mjs";
 import { serveRenders } from "./serve.mjs";
 
 // Layer 3 of the accessibility gate: Pa11y.
@@ -34,13 +35,24 @@ import { serveRenders } from "./serve.mjs";
 
 /** @type {import("puppeteer-core").Browser} */
 let browser;
-/** @type {Awaited<ReturnType<typeof serveRenders>>} */
+/** @type {Awaited<ReturnType<typeof serveRenders>>|undefined} */
 let site;
+const externalBase = String(process.env.A11Y_BASE_URL ?? "").replace(/\/+$/, "");
 
 before(async () => {
-  site = await serveRenders();
+  site = externalBase ? undefined : await serveRenders();
   browser = await launchBrowser();
 });
+
+/** @param {number} index */
+function pageUrl(index) {
+  return externalBase ? `${externalBase}/page/${index}` : site?.url(index) ?? "";
+}
+
+/** @param {string} path */
+function controlUrl(path) {
+  return externalBase ? `${externalBase}${path}` : site?.control(path) ?? "";
+}
 
 after(async () => {
   await browser?.close();
@@ -55,19 +67,16 @@ function audit(url) {
   return pa11y(url, {
     // One browser for the whole file: a launch per page would dominate the runtime, and
     // Pa11y's own default would download a browser this gate does not need.
+    ...PA11Y_CONFIG,
     browser,
-    standard: "WCAG2AA",
-    runners: ["axe"],
-    includeNotices: false,
-    includeWarnings: true,
-    levelCapWhenNeedsReview: "warning",
-    timeout: 60_000,
   });
 }
 
 for (const [index, render] of RENDERS.entries()) {
   test(`pa11y: ${render.name}`, async () => {
-    const result = await audit(site.url(index));
+    const result = await audit(pageUrl(index));
+    const warnings = result.issues.filter((issue) => issue.type === "warning");
+    if (warnings.length) console.warn(`${render.name}: ${warnings.length} Pa11y warning(s)`);
     const errors = result.issues.filter((issue) => issue.type === "error");
     const described = errors.map((issue) => `${issue.code} ${issue.selector}: ${issue.message}`).join("\n");
     assert.equal(errors.length, 0, `${render.name}: ${errors.length} WCAG error(s)\n${described}`);
@@ -75,13 +84,9 @@ for (const [index, render] of RENDERS.entries()) {
 }
 
 test("negative control: pa11y catches an image with no alternative text", async () => {
-  const result = await pa11y(site.control("/control/image-alt"), {
+  const result = await pa11y(controlUrl("/control/image-alt"), {
+    ...PA11Y_CONFIG,
     browser,
-    standard: "WCAG2AA",
-    runners: ["axe"],
-    includeNotices: false,
-    levelCapWhenNeedsReview: "warning",
-    timeout: 60_000,
   });
   assert.ok(
     result.issues.some((issue) => issue.code === "image-alt" && issue.type === "error"),

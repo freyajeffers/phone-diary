@@ -366,8 +366,9 @@ app.post("/f/:familyId/alerts/:alertId/ack", postAlertAck);
 app.notFound(notFoundHandler);
 app.onError(errorHandler);
 
-serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
-  console.log(`phone-diary portal listening on http://127.0.0.1:${info.port}`);
+const portalHostname = process.env.PORTAL_HOSTNAME ?? "127.0.0.1";
+serve({ fetch: app.fetch, port: config.port, hostname: portalHostname }, (info) => {
+  console.log(`phone-diary portal listening on http://${portalHostname}:${info.port}`);
   console.log(`  supabase:  ${config.supabaseUrl}`);
   console.log(`  functions: ${config.functionsUrl}`);
 });

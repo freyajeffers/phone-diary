@@ -60,12 +60,20 @@ function send(res, status, type, body) {
  * Start the server and return the URLs it answers on.
  *
  * Port 0 lets the kernel pick a free port, so two gates can run at once without the
- * second one failing to bind; the returned `url()` closes over it.
+ * second one failing to bind. Compose passes a fixed port and 0.0.0.0; local tests keep
+ * the loopback defaults. The returned `url()` closes over the advertised origin.
+ *
+ * @param {{host?: string, port?: number, publicHost?: string}} [options]
  */
-export async function serveRenders() {
+export async function serveRenders(options = {}) {
+  const host = options.host ?? "127.0.0.1";
+  const port = options.port ?? 0;
   const documents = RENDERS.map((render) => documentFor(render));
   const server = http.createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+    if (path === "/health") {
+      return send(res, 200, "application/json; charset=utf-8", JSON.stringify({ status: "ok" }));
+    }
     if (path === "/assets/portal.css") {
       return send(res, 200, "text/css; charset=utf-8", views.CSS);
     }
@@ -88,10 +96,12 @@ export async function serveRenders() {
     }
     return send(res, 200, "text/html; charset=utf-8", documents[index]);
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => server.listen(port, host, resolve));
   const address = /** @type {import("node:net").AddressInfo} */ (server.address());
-  const origin = `http://127.0.0.1:${address.port}`;
+  const advertisedHost = options.publicHost ?? (host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host);
+  const origin = `http://${advertisedHost.includes(":") ? `[${advertisedHost}]` : advertisedHost}:${address.port}`;
   return {
+    origin,
     /** @param {number} index the position in RENDERS */
     url: (index) => `${origin}/page/${index}`,
     /** @param {keyof typeof CONTROLS} path one of the hand-made pages */

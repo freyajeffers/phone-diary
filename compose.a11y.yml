@@ -1,0 +1,64 @@
+name: phone-diary-a11y
+
+services:
+  portal:
+    profiles: [a11y]
+    build:
+      context: .
+      dockerfile: compose/a11y/Dockerfile
+    environment:
+      PORT: "8090"
+      PORTAL_HOSTNAME: 0.0.0.0
+      PORTAL_ALLOWED_HOSTS: portal:8090
+      SUPABASE_URL: http://supabase.invalid
+      SUPABASE_ANON_KEY: a11y-placeholder
+    command: ["node", "src/index.js"]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:8090/sign-in', {headers: {host: 'portal:8090'}}).then((response) =>
+          process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 2s
+
+  a11y-fixtures:
+    profiles: [a11y]
+    build:
+      context: .
+      dockerfile: compose/a11y/Dockerfile
+    environment:
+      A11Y_HOST: 0.0.0.0
+      A11Y_PORT: "8091"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:8091/health').then((response) =>
+          process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 2s
+
+  a11y:
+    profiles: [a11y]
+    build:
+      context: .
+      dockerfile: compose/a11y/Dockerfile
+    environment:
+      A11Y_BASE_URL: http://a11y-fixtures:8091
+      A11Y_APP_BASE_URL: http://portal:8090
+      PD_CHROME: /usr/bin/chromium
+    depends_on:
+      portal:
+        condition: service_healthy
+      a11y-fixtures:
+        condition: service_healthy
+    command: ["node", "test/a11y/compose-runner.mjs"]
