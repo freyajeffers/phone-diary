@@ -128,14 +128,19 @@ echo "########## stage 1b exit gate: the visual matrices ##########"
 # is a different kind of answer: the gates above say "this rule is broken", these say "this
 # page is not the page we agreed to ship".
 #
-# Portal: 72 page images — four layout archetypes, five themes, three widths, 200% type in every
-# theme and 100% in the light one — each preceded by a horizontal-overflow measurement, so a
-# golden that was "accepted" without being read still fails when a row stops fitting. The
-# snapshot modal adds six more: the open dialog at each of the three widths, as a viewport
-# photograph (with the backdrop) and as an element capture (the panel alone), so a layout
-# change inside the modal is caught without re-recording the whole page matrix.
-if ( cd portal && npx playwright test ); then
-  echo "VISUAL MATRIX (portal, page matrix + snapshot modal): PASS"
+# Portal: 120 page images — four layout archetypes, five themes, three widths, both 100% and
+# 200% type scales — each preceded by a horizontal-overflow measurement, so a golden that was
+# "accepted" without being read still fails when a row stops fitting. The snapshot modal adds
+# six more: the open dialog at each of the three widths, as a viewport photograph (with the
+# backdrop) and as an element capture (the panel alone), for 126 tracked screenshots total.
+if ( cd portal && npm run test:visual ); then
+  portal_actual=$(find portal/test/visual/__screenshots__ -type f -name '*.png' | wc -l)
+  if [ "$portal_actual" -eq 126 ]; then
+    echo "VISUAL MATRIX (portal, page matrix + snapshot modal): PASS — $portal_actual screenshot comparisons, 0 failed"
+  else
+    echo "VISUAL MATRIX (portal): rendered $portal_actual expected screenshots; expected 126 (120 page + 6 modal)" >&2
+    fail=1
+  fi
 else
   echo "VISUAL MATRIX (portal): FAIL" >&2
   fail=1
@@ -153,10 +158,17 @@ if (
       :app:verifyRoborazziDebug --tests 'com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest'
 ); then
   report="android/app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest.xml"
-  if [ -s "$report" ] && ! grep -q '<failure' "$report"; then
-    echo "VISUAL MATRIX (Android, 5 themes x 3 widths x 2 font scales): PASS — $(grep -c '<testcase' "$report") matrix methods, 60 renders compared"
+  summary="android/app/build/test-results/roborazzi/debug/results-summary.json"
+  if [ -s "$report" ] && ! grep -q '<failure' "$report" && [ -s "$summary" ]; then
+    actual=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["summary"]["total"])' "$summary")
+    if [ "$actual" -eq 270 ]; then
+      echo "VISUAL MATRIX (Android, 5 themes x 3 widths x 2 font scales): PASS — $actual screenshot comparisons, 0 failed"
+    else
+      echo "VISUAL MATRIX (Android): rendered $actual screenshots; expected 270" >&2
+      fail=1
+    fi
   else
-    echo "VISUAL MATRIX (Android): the matrix class did not run or failed" >&2
+    echo "VISUAL MATRIX (Android): the matrix class did not run, failed, or produced no summary" >&2
     fail=1
   fi
 else

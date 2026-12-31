@@ -16,6 +16,7 @@
 import http from "node:http";
 
 import { SNAPSHOT_MODAL_JS } from "../../src/assets/snapshot-modal.js";
+import { visualFontResponse } from "../visual/font-assets.mjs";
 import { runWithLocale } from "../../src/i18n/index.js";
 import { screenSnapshotFragment } from "../../src/lib/diary-view.js";
 import { diaryPage } from "../../src/views/pages-stats.js";
@@ -154,6 +155,12 @@ export async function serveModalFixture() {
     if (path === "/favicon.svg") {
       res.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "no-store" });
       res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4"/></svg>');
+      return;
+    }
+    const visualFont = visualFontResponse(path);
+    if (visualFont) {
+      res.writeHead(200, { "content-type": visualFont.type, "cache-control": "no-store" });
+      res.end(visualFont.body);
       return;
     }
     const document = documents[path];

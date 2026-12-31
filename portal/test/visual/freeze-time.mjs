@@ -11,8 +11,30 @@
 // their imports in source order, so a bare `import "./freeze-time.mjs"` at the top of the
 // fixture server pins `Date` before `views.js` builds its first page.
 
-const FIXED = Date.parse("2026-12-06T18:00:00Z");
+export const FIXED_TIME_ISO = "2026-12-06T18:00:00Z";
+export const FIXED_NOW_MS = Date.parse(FIXED_TIME_ISO);
 
+/** The browser-side equivalent of the server fixture clock, installed before navigation. */
+export const BROWSER_CLOCK_SCRIPT = `
+(() => {
+  const fixedNow = ${FIXED_NOW_MS};
+  const RealDate = Date;
+  function FrozenDate(...args) {
+    if (new.target) {
+      return Reflect.construct(RealDate, args.length === 0 ? [fixedNow] : args, new.target);
+    }
+    return new RealDate(fixedNow).toString();
+  }
+  FrozenDate.now = () => fixedNow;
+  FrozenDate.parse = RealDate.parse;
+  FrozenDate.UTC = RealDate.UTC;
+  FrozenDate.prototype = RealDate.prototype;
+  Object.setPrototypeOf(FrozenDate, RealDate);
+  globalThis.Date = FrozenDate;
+})();
+`;
+
+const FIXED = FIXED_NOW_MS;
 const RealDate = Date;
 
 /**
