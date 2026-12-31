@@ -3,7 +3,7 @@
 
 import { t } from "../i18n/index.js";
 import { passkeyConfig } from "../auth.js";
-import { escapeHtml, relativeTime } from "../lib/format.js";
+import { absoluteTime, escapeHtml, relativeTime } from "../lib/format.js";
 import { statusBadge } from "./badges.js";
 import { badNotice, noticeSentence } from "./copy.js";
 import { accountSubNav } from "./frame.js";
@@ -159,6 +159,22 @@ ${enrolment}
 }
 
 /**
+ * A session time is relative for scanning and exact in visible UTC words for comparison.
+ * The title remains on the `<time>` as a redundant tooltip, but it cannot be the only place
+ * the timezone appears: keyboard and touch readers do not reliably expose titles.
+ *
+ * @param {unknown} value
+ */
+function sessionTimeWords(value) {
+  const relative = relativeTime(value);
+  // `absoluteTime(null)` intentionally accepts JavaScript's Date coercion for older callers;
+  // a nullable database column is absent here and must remain the plain word "never".
+  if (value === null || value === undefined || value === "") return relative;
+  const exact = absoluteTime(value, "UTC");
+  return exact ? `${relative} · ${exact} UTC` : relative;
+}
+
+/**
  * "Where you are signed in" — the list §13.11 asks for, and the only place a parent can
  * end a session they no longer control (a laptop left at work, a shared tablet).
  *
@@ -199,7 +215,7 @@ export function sessionsPage({
       // "when was it last used" are different questions, and a session list that answers
       // only the second cannot explain a machine left signed in since Tuesday.
       const signedIn = s.started_at
-        ? `<br><span class="meta">Signed in ${timeElement(s.started_at)}</span>`
+        ? `<br><span class="meta">Signed in ${timeElement(s.started_at, sessionTimeWords(s.started_at))}</span>`
         : "";
       const action = current
         ? // This row is the browser making the request, so its sign-out is the portal's own
@@ -213,8 +229,8 @@ export function sessionsPage({
   </form>`;
       return `<tr>
   <td data-label="Browser">${escapeHtml(label)}${badge}${signedIn}</td>
-  <td data-label="Last used">${timeElement(s.last_seen_at)}</td>
-  <td data-label="Ends if unused">${timeElement(s.idle_expires_at)}</td>
+  <td data-label="Last used">${timeElement(s.last_seen_at, sessionTimeWords(s.last_seen_at))}</td>
+  <td data-label="Ends if unused">${timeElement(s.idle_expires_at, sessionTimeWords(s.idle_expires_at))}</td>
   <td data-label="Sign out">${action}</td>
 </tr>`;
     })
@@ -226,11 +242,11 @@ export function sessionsPage({
   return `<h1>${t("body.w11b.pages-account.13")}</h1>
 ${accountSubNav("sessions")}
 <p class="lede">${t("body.w11b.pages-account.14")}</p>
-${noticeSentence(notice)}
-${error ? badNotice(error) : ""}
+<div id="sessions-feedback" aria-live="polite" aria-atomic="true">${noticeSentence(notice)}</div>
+${error ? `<div id="sessions-error" aria-live="assertive" aria-atomic="true">${badNotice(error)}</div>` : ""}
 ${
   unavailable
-    ? `<div class="notice bad" role="alert">Could not load signed-in sessions. Reload this page to try again.</div>`
+    ? `<div class="notice bad" role="alert" aria-live="assertive">Could not load signed-in sessions. Reload this page to try again.</div>`
     : sessions.length
       ? `<table class="table-cards"><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th><th>Sign out</th></tr></thead>
 <tbody>${rows}</tbody></table>`
@@ -238,11 +254,21 @@ ${
 }
 ${
   others > 0
-    ? `<form class="stack" method="post" action="/account/sessions/end-others">
+    ? `<form id="session-end-others-form" class="stack session-end-others" method="post" action="/account/sessions/end-others" data-session-confirm-form data-session-confirm-dialog-id="session-confirm-dialog">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <button type="submit">Sign out other sessions</button>
+  <button type="submit" data-session-confirm-trigger>Sign out other sessions</button>
   <p class="meta">Ends ${others === 1 ? "the other browser" : `the other ${others} browsers`} and leaves this one signed in.</p>
-</form>`
+</form>
+<dialog id="session-confirm-dialog" class="session-confirm" role="dialog" aria-modal="true" aria-labelledby="session-confirm-title" aria-describedby="session-confirm-description">
+  <div class="session-confirm-panel">
+    <h2 id="session-confirm-title">${t("body.w11b.pages-account.16")}</h2>
+    <p id="session-confirm-description">${t("body.w11b.pages-account.17")}</p>
+    <div class="session-confirm-actions">
+      <button id="session-confirm-cancel" type="button" class="secondary" data-session-confirm-cancel>${t("body.w11b.pages-account.18")}</button>
+      <button id="session-confirm-accept" type="submit" form="session-end-others-form" data-session-confirm-accept>${t("body.w11b.pages-account.19")}</button>
+    </div>
+  </div>
+</dialog>`
     : ""
 }
 <form method="post" action="/account/sessions/end-all">

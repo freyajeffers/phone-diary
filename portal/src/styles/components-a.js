@@ -448,6 +448,14 @@ export const COMPONENTS_A_CSS = `
   .snapshot-fallback { display: inline-block; margin-inline-start: .5rem; }
   .snapshot-fallback > summary { display: inline; cursor: pointer; color: var(--muted); }
   .snapshot-modal-enhanced .snapshot-fallback { display: none; }
+  .session-confirm { width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
+    padding: 0; border: 2px solid var(--rule); border-radius: var(--radius-lg);
+    background: var(--bg); color: var(--fg); }
+  .session-confirm::backdrop { background: rgb(0 0 0 / .62); }
+  .session-confirm-panel { max-height: calc(100dvh - 2rem); overflow: auto; padding: 1rem; }
+  .session-confirm-panel h2 { margin-block-start: 0; }
+  .session-confirm-actions { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: flex-end; margin-block-start: 1rem; }
+  .session-confirm-actions button { margin: 0; }
   .snapshot-modal { max-width: min(52rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
     padding: 0; border: 2px solid var(--rule); border-radius: var(--radius-lg);
     background: var(--bg); color: var(--fg); }

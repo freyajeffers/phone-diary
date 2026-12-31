@@ -35,7 +35,12 @@ const laptop = {
 test("signing out the other browsers is one press, and the sentence counts them", () => {
   const one = sessionsPage({ csrf, sessions: [current, laptop], currentSessionId: current.id });
   assert.match(one, /<form[^>]+action="\/account\/sessions\/end-others"/);
-  assert.match(one, /<button type="submit">Sign out other sessions<\/button>/);
+  assert.match(one, /data-session-confirm-form/);
+  assert.match(one, /<button type="submit"[^>]*data-session-confirm-trigger[^>]*>Sign out other sessions<\/button>/);
+  assert.match(one, /<dialog[^>]+class="session-confirm"[^>]+role="dialog"/);
+  assert.match(one, /data-session-confirm-cancel/);
+  assert.match(one, /data-session-confirm-accept/);
+  assert.match(one, /id="sessions-feedback"[^>]+aria-live="polite"/);
   assert.match(one, /Ends the other browser and leaves this one signed in\./);
 
   const two = sessionsPage({
