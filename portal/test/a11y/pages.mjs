@@ -747,6 +747,47 @@ export const RENDERS = [
   },
   {
     source: "policyPage",
+    name: "policy with starter template preview",
+    html: frame(
+      views.policyPage({
+        ...common,
+        policy: { id: "pol-new", current_revision: 0, status: "active" },
+        revision: { revision: 0, body: { rules: { apps: [] } } },
+        installedApps,
+        draftBody: {
+          rules: {
+            trust_level: "guided",
+            apps: [
+              { package: "com.android.chrome", daily_budget_seconds: 1800 },
+              { package: "com.example.chat", daily_budget_seconds: 1800 },
+            ],
+            exceptions: [{ kind: "emergency_calling" }],
+          },
+          device_owner: {
+            lock_debugging: true,
+            enforcement_mode: "overlay",
+            hardening_profile: "standard",
+            auto_update: true,
+            quarantine: { enabled: true },
+            bedtime: { start: "20:00", end: "07:00" },
+          },
+        },
+        starterPreview: {
+          template: { id: "guided", name: "Guided", audience: "Younger child" },
+          level: { id: "guided", name: "Guided" },
+          bedtime: { start: "20:00", end: "07:00" },
+          noAppsYet: false,
+          changes: [
+            { path: "rules.trust_level", before: "", after: "guided", sentence: "Trust level is set to “guided”." },
+            { path: "rules.apps", before: 0, after: 2, sentence: "Daily limit set to 30 minutes for 2 apps." },
+            { path: "device_owner.bedtime", before: "", after: "20:00–07:00", sentence: "Bedtime is set to 20:00–07:00." },
+          ],
+        },
+      }),
+    ),
+  },
+  {
+    source: "policyPage",
     name: "policy with a refused publish",
     html: frame(
       views.policyPage({

@@ -9,13 +9,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  STARTER_TEMPLATES,
   TRUST_LEVELS,
+  applyStarterTemplate,
   applyTrustPreset,
+  starterTemplate,
   trustLevel,
   trustLevelChanges,
   trustPresetLede,
 } from "../src/lib/trust-presets.js";
-import { trustLevelSection } from "../src/views/trust-presets.js";
+import { CARRIED_OWNER_BLOCKS } from "../src/lib/policy-editor.js";
+import { blockingFindings, lintPolicyChange } from "../src/lib/policy-linter.js";
+import { postPolicy, postPolicyPreset } from "../src/routes/policy.js";
+import { policyPage } from "../src/views/pages-policy.js";
+import { starterTemplatesSection, trustLevelSection } from "../src/views/trust-presets.js";
 
 function policy(overrides = {}) {
   return {
@@ -160,4 +167,153 @@ test("a preview lists what would change and says plainly that nothing was publis
   assert.match(html, /Nothing has been published yet/);
   assert.match(html, /device_owner\.lock_debugging/);
   assert.match(html, /Debugging is locked/);
+});
+
+test("balanced and autonomous return distinct settings and list changes when switching between them", () => {
+  const balancedChanges = trustLevelChanges("balanced");
+  const autonomousChanges = trustLevelChanges("autonomous");
+  assert.ok(balancedChanges && autonomousChanges);
+  assert.notDeepEqual(balancedChanges, autonomousChanges);
+  assert.equal(balancedChanges.quarantine_enabled, true);
+  assert.equal(autonomousChanges.quarantine_enabled, false);
+
+  const uniqueShapes = new Set(TRUST_LEVELS.map((level) => JSON.stringify(trustLevelChanges(level.id))));
+  assert.equal(uniqueShapes.size, TRUST_LEVELS.length);
+
+  const fromBalanced = policy({
+    rules: { trust_level: "balanced" },
+    device_owner: { quarantine: { enabled: true, approved: ["com.example.reader"] } },
+  });
+  const toAutonomous = applyTrustPreset(fromBalanced, "autonomous");
+  assert.ok(toAutonomous);
+  assert.equal(toAutonomous.body.rules.trust_level, "autonomous");
+  assert.equal(toAutonomous.body.device_owner.quarantine.enabled, false);
+  assert.deepEqual(toAutonomous.body.device_owner.quarantine.approved, ["com.example.reader"]);
+  assert.deepEqual(toAutonomous.changes.map((c) => c.path), [
+    "rules.trust_level",
+    "device_owner.quarantine.enabled",
+  ]);
+  assert.match(toAutonomous.changes[1].sentence, /no longer held for approval/i);
+
+  const backToBalanced = applyTrustPreset(toAutonomous.body, "balanced");
+  assert.ok(backToBalanced);
+  assert.equal(backToBalanced.body.device_owner.quarantine.enabled, true);
+  assert.deepEqual(backToBalanced.changes.map((c) => c.path), [
+    "rules.trust_level",
+    "device_owner.quarantine.enabled",
+  ]);
+  assert.match(backToBalanced.changes[1].sentence, /held for parent approval/i);
+});
+
+test("starter templates populate non-system app limits, optional managed bedtime, and trust level while preserving carried blocks", () => {
+  assert.deepEqual(STARTER_TEMPLATES.map((t) => t.id), ["guided", "balanced", "autonomous"]);
+  assert.equal(starterTemplate("unknown"), null);
+
+  const carried = Object.fromEntries(CARRIED_OWNER_BLOCKS.map((key) => [key, { v: 1, marker: key }]));
+  const existing = {
+    rules: {
+      apps: [{ package: "com.offphone.app", daily_budget_seconds: 900 }],
+      exceptions: [{ kind: "emergency_calling" }, { kind: "custom_exception" }],
+      collection: { required: ["usage", "location"] },
+      capture: { screen_text_seconds: 30, sync_minutes: 15 },
+    },
+    device_owner: {
+      ...carried,
+      quarantine: { enabled: true, approved: ["com.example.reader"] },
+      auto_update: { enabled: true, repo_url: "https://fdroid.freyajeffers.rocks/repo/" },
+    },
+  };
+
+  const installedApps = [
+    { package: "com.example.chat", label: "Chat", is_system: false, removed: false },
+    { package: "com.example.game", label: "Game", is_system: false, removed: false },
+    { package: "com.android.settings", label: "Settings", is_system: true, removed: false },
+    { package: "com.example.removed", label: "Old", is_system: false, removed: true },
+  ];
+
+  for (const tmpl of STARTER_TEMPLATES) {
+    const preview = applyStarterTemplate(existing, tmpl.id, { installedApps, managed: true });
+    assert.ok(preview, tmpl.id);
+    assert.equal(preview.noAppsYet, false);
+    assert.equal(preview.body.rules.trust_level, tmpl.id);
+    assert.deepEqual(preview.body.rules.exceptions, existing.rules.exceptions);
+    assert.deepEqual(preview.body.rules.collection, existing.rules.collection);
+    assert.deepEqual(preview.body.rules.capture, existing.rules.capture);
+    for (const key of CARRIED_OWNER_BLOCKS) {
+      assert.deepEqual(preview.body.device_owner[key], carried[key], `${tmpl.id}: ${key}`);
+    }
+    assert.deepEqual(preview.body.device_owner.quarantine.approved, ["com.example.reader"]);
+    assert.equal(preview.body.device_owner.auto_update.repo_url, "https://fdroid.freyajeffers.rocks/repo/");
+    assert.deepEqual(preview.body.device_owner.bedtime, tmpl.bedtime);
+
+    const byPkg = new Map(preview.body.rules.apps.map((a) => [a.package, a.daily_budget_seconds]));
+    assert.equal(byPkg.get("com.example.chat"), tmpl.dailyBudgetMinutes * 60);
+    assert.equal(byPkg.get("com.example.game"), tmpl.dailyBudgetMinutes * 60);
+    assert.equal(byPkg.get("com.offphone.app"), 900);
+    assert.equal(byPkg.has("com.android.settings"), false);
+    assert.equal(byPkg.has("com.example.removed"), false);
+
+    // Starter templates must pass the safety linter with zero blocking findings.
+    const findings = blockingFindings(lintPolicyChange(preview.body, existing));
+    assert.deepEqual(findings, [], `${tmpl.id} must not introduce blocking lint findings`);
+  }
+});
+
+test("starter templates handle newly paired phones with no reported apps yet", () => {
+  const preview = applyStarterTemplate({}, "guided", { installedApps: [], managed: true });
+  assert.ok(preview);
+  assert.equal(preview.noAppsYet, true);
+  assert.equal(preview.body.rules.trust_level, "guided");
+  assert.deepEqual(preview.body.rules.apps, []);
+  assert.deepEqual(preview.body.rules.exceptions, [{ kind: "emergency_calling" }]);
+  assert.deepEqual(preview.body.device_owner.bedtime, { start: "20:00", end: "07:00" });
+  assert.deepEqual(blockingFindings(lintPolicyChange(preview.body, null)), []);
+
+  const unmanaged = applyStarterTemplate({}, "balanced", { installedApps: [], managed: false });
+  assert.ok(unmanaged);
+  assert.equal(unmanaged.noAppsYet, true);
+  assert.equal(unmanaged.bedtime, null);
+  assert.equal(unmanaged.body.device_owner, undefined);
+});
+
+test("policyPage expands Starter templates when rules.apps is empty and collapses them when limits exist", () => {
+  const baseOpts = {
+    device: { id: "d1", nickname: "Scout", info: { device_owner: "true" } },
+    family: { id: "f1", name: "Household" },
+    policy: { current_revision: 0 },
+    email: "parent@example.test",
+    csrf: "tok",
+    installedApps: [{ package: "com.example.chat", label: "Chat", is_system: false, removed: false }],
+  };
+
+  const emptyHtml = policyPage({
+    ...baseOpts,
+    revision: { revision: 0, body: { rules: { apps: [] } } },
+  });
+  assert.match(emptyHtml, /<section class="card stack" aria-labelledby="starter-templates-heading">/);
+  assert.doesNotMatch(emptyHtml, /<details class="card"/);
+
+  const existingHtml = policyPage({
+    ...baseOpts,
+    policy: { current_revision: 2 },
+    revision: { revision: 2, body: { rules: { apps: [{ package: "com.example.chat", daily_budget_seconds: 1800 }] } } },
+  });
+  assert.match(existingHtml, /<details class="card">\s*<summary>Starter templates<\/summary>/);
+  assert.doesNotMatch(existingHtml, /<details class="card" open>/);
+});
+
+test("starterTemplatesSection renders zero-JS form, preview summary, and no-apps message", () => {
+  const preview = applyStarterTemplate({}, "guided", { installedApps: [], managed: true });
+  const html = starterTemplatesSection({
+    familyId: "f1",
+    deviceId: "d1",
+    csrf: "tok",
+    collapsed: false,
+    preview,
+  });
+  assert.match(html, /action="\/f\/f1\/devices\/d1\/policy\/preset"/);
+  assert.match(html, /name="section" value="limits"/);
+  assert.match(html, /Nothing has been published yet/);
+  assert.match(html, /first check-in/i);
+  assert.equal((html.match(/<form /g) ?? []).length, 1);
 });
