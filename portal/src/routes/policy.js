@@ -9,9 +9,12 @@ import {
   UPDATE_WINDOW,
   clockMinutes,
   editorRequiredCategories,
+  hasScheduleEditorFields,
   managedDevicePolicyFromEditorFields,
   readAppBudget,
   readDailyWindow,
+  readScheduleWindows,
+  schedulePolicyFromEditorFields,
   withApprovedPackage,
 } from "../lib/policy-editor.js";
 import {
@@ -674,6 +677,12 @@ export async function postPolicy(c) {
       },
     };
     parsed = managedDevicePolicyFromEditorFields(parsed, form);
+    parsed = schedulePolicyFromEditorFields(parsed, form);
+
+    if (hasScheduleEditorFields(form)) {
+      const schedule = readScheduleWindows(/** @type {any} */ (form));
+      problems.push(...schedule.problems);
+    }
 
     // A bedtime is two clock times the phone compares against its own clock, and the one
     // pair that cannot mean anything is both the same: zero minutes, or a whole day, and

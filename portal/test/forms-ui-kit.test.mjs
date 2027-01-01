@@ -277,7 +277,7 @@ function nightCells(html) {
 test("the bedtime bar is a day, and the night is the hours inside the window", () => {
   // 21:00 to 07:00 is ten hours and crosses midnight: the case the old two-number form
   // made a reader work out for herself.
-  const overnight = advanced({ device_owner: { bedtime: { start: "21:00", end: "07:00" } } });
+  const overnight = limits({ device_owner: { bedtime: { start: "21:00", end: "07:00" } } });
   assert.match(overnight, /<div class="bedtime-bar">/);
   assert.equal(count(overnight.match(/<div class="bedtime-bar">([\s\S]*?)<\/div>/)?.[1] ?? "", /<span/g), 24);
   assert.equal(nightCells(overnight), 10, "21:00 to 07:00 shades ten hours");
@@ -285,11 +285,11 @@ test("the bedtime bar is a day, and the night is the hours inside the window", (
   // Half past nine to half past six is nine hours, and the bar shades the hours whose own
   // start is inside the window — 22:00 through 06:00 — because an hour is the resolution
   // a bar this wide can carry honestly. The sentence below it has the exact minutes.
-  const offset = advanced({ device_owner: { bedtime: { start: "21:30", end: "06:30" } } });
+  const offset = limits({ device_owner: { bedtime: { start: "21:30", end: "06:30" } } });
   assert.equal(nightCells(offset), 9, "21:30 to 06:30 starts nine hours inside the window");
 
   // No window, no bar: a figure of an empty day would be a control the parent cannot set.
-  const none = advanced({ device_owner: {} });
+  const none = limits({ device_owner: {} });
   assert.doesNotMatch(none, /bedtime-bar/);
 
   // The picture repeats the sentence beside it, so it is hidden from a screen reader

@@ -208,6 +208,81 @@ class DeviceOwnerPolicyTest {
     }
 
     @Test
+    fun `parses rules bedtime and focus weekday-weekend schedules without device_owner`() {
+        val policy =
+            ManagedDevicePolicy.fromBody(
+                """
+                {
+                  "rules": {
+                    "apps": [],
+                    "bedtime": {
+                      "weekdays": {"start": "21:00", "end": "07:00"},
+                      "weekends": {"start": "22:30", "end": "08:30"}
+                    },
+                    "focus": {
+                      "enabled": true,
+                      "packages": ["org.kiwix.kiwixmobile"],
+                      "schedule": {
+                        "weekdays": {"start": "08:00", "end": "15:00"}
+                      }
+                    }
+                  }
+                }
+                """.trimIndent(),
+            )
+
+        assertTrue(policy.hasBedtimeSchedule())
+        assertTrue(policy.hasFocusSchedule())
+        assertTrue(policy.focusLockTask)
+        assertEquals(setOf("org.kiwix.kiwixmobile"), policy.focusPackages)
+        assertEquals(
+            ManagedDevicePolicy.DailyWindow(java.time.LocalTime.of(21, 0), java.time.LocalTime.of(7, 0)),
+            policy.bedtimeFor(java.time.DayOfWeek.WEDNESDAY),
+        )
+        assertEquals(
+            ManagedDevicePolicy.DailyWindow(java.time.LocalTime.of(22, 30), java.time.LocalTime.of(8, 30)),
+            policy.bedtimeFor(java.time.DayOfWeek.SATURDAY),
+        )
+        assertEquals(
+            ManagedDevicePolicy.DailyWindow(java.time.LocalTime.of(8, 0), java.time.LocalTime.of(15, 0)),
+            policy.focusScheduleFor(java.time.DayOfWeek.MONDAY),
+        )
+        assertEquals(null, policy.focusScheduleFor(java.time.DayOfWeek.SUNDAY))
+    }
+
+    @Test
+    fun `rules bedtime and focus take precedence over device_owner schedules`() {
+        val policy =
+            ManagedDevicePolicy.fromBody(
+                """
+                {
+                  "rules": {
+                    "bedtime": {"start": "20:30", "end": "06:30"},
+                    "focus": {
+                      "enabled": true,
+                      "packages": ["com.example.reader"],
+                      "schedule": {"start": "09:00", "end": "14:00"}
+                    }
+                  },
+                  "device_owner": {
+                    "bedtime": {"start": "22:00", "end": "07:00"},
+                    "focus_lock_task": {
+                      "enabled": false,
+                      "packages": ["com.example.old"],
+                      "schedule": {"start": "08:00", "end": "15:00"}
+                    }
+                  }
+                }
+                """.trimIndent(),
+            )
+
+        assertEquals(java.time.LocalTime.of(20, 30), policy.bedtimeFor(java.time.DayOfWeek.TUESDAY)?.start)
+        assertTrue(policy.focusLockTask)
+        assertEquals(setOf("com.example.reader"), policy.focusPackages)
+        assertEquals(java.time.LocalTime.of(9, 0), policy.focusScheduleFor(java.time.DayOfWeek.TUESDAY)?.start)
+    }
+
+    @Test
     fun `hardening tiers are symmetric and sideload locks apply to every managed profile`() {
         val dev = DeviceOwnerDecision.restrictions(HardeningProfile.DEV, false, false)
         val standard = DeviceOwnerDecision.restrictions(HardeningProfile.STANDARD, false, false)

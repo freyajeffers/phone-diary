@@ -18,6 +18,19 @@
         },
         "capture": {
           "$ref": "#/$defs/capture"
+        },
+        "bedtime": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/dailyWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "focus": {
+          "$ref": "#/$defs/focusSchedule"
         }
       }
     },
@@ -30,7 +43,7 @@
       "type": "string",
       "pattern": "^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+$"
     },
-    "dailyWindow": {
+    "timeWindow": {
       "type": "object",
       "additionalProperties": false,
       "required": ["start", "end"],
@@ -42,6 +55,57 @@
         "end": {
           "type": "string",
           "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      }
+    },
+    "dailyWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [
+        { "required": ["start", "end"] },
+        { "required": ["weekdays"] },
+        { "required": ["weekends"] }
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "weekdays": {
+          "$ref": "#/$defs/timeWindow"
+        },
+        "weekends": {
+          "$ref": "#/$defs/timeWindow"
+        }
+      }
+    },
+    "focusSchedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "allow_packages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/packageName"
+          }
+        },
+        "packages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/packageName"
+          }
+        },
+        "schedule": {
+          "$ref": "#/$defs/dailyWindow"
         }
       }
     },

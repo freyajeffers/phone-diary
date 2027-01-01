@@ -4,7 +4,7 @@
 import { t } from "../i18n/index.js";
 import { COLLECTION_CATEGORIES } from "../lib/collection-categories.js";
 import { escapeHtml } from "../lib/format.js";
-import { managedDevicePolicyDefaults, policyEditorDefaults } from "../lib/policy-editor.js";
+import { managedDevicePolicyDefaults, policyEditorDefaults, schedulePolicyDefaults } from "../lib/policy-editor.js";
 import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "../lib/policy-errors.js";
 import {
   CAPTURE_FIELD_LABELS,
@@ -127,9 +127,132 @@ export function locationFieldsHtml(body, { draft = null, problems = [] } = {}) {
 }
 
 /**
+ * Shared Bedtime and Focus schedule controls rendered on `/policy` for both unmanaged and
+ * Device Owner phones.
+ *
+ * @param {any} body
+ * @param {{draft?: any, problems?: ReadonlyArray<any>}} [opts]
+ */
+export function scheduleFieldsHtml(body, { draft = null, problems = [] } = {}) {
+  const schedule = schedulePolicyDefaults(body);
+  const checked = (value) => (value ? "checked" : "");
+  const text = (values) => escapeHtml(values.join("\n"));
+
+  const bedtimeWeekdaysStart = draftValue(draft, "bedtime_weekdays_start") ?? schedule.bedtime_weekdays_start;
+  const bedtimeWeekdaysEnd = draftValue(draft, "bedtime_weekdays_end") ?? schedule.bedtime_weekdays_end;
+  const bedtimeWeekendsStart = draftValue(draft, "bedtime_weekends_start") ?? schedule.bedtime_weekends_start;
+  const bedtimeWeekendsEnd = draftValue(draft, "bedtime_weekends_end") ?? schedule.bedtime_weekends_end;
+  const bedtimeWeekdaysStartProblem = fieldProblem(problems, "bedtime_weekdays_start");
+  const bedtimeWeekdaysEndProblem = fieldProblem(problems, "bedtime_weekdays_end");
+  const bedtimeWeekendsStartProblem = fieldProblem(problems, "bedtime_weekends_start");
+  const bedtimeWeekendsEndProblem = fieldProblem(problems, "bedtime_weekends_end");
+
+  const focusEnabled = draft ? Boolean(draft.get("focus_enabled")) : schedule.focus_enabled;
+  const focusPackages = draftValue(draft, "focus_packages") ?? schedule.focus_packages.join("\n");
+  const focusPackagesProblem = fieldProblem(problems, "focus_packages");
+  const focusWeekdaysStart = draftValue(draft, "focus_weekdays_start") ?? schedule.focus_weekdays_start;
+  const focusWeekdaysEnd = draftValue(draft, "focus_weekdays_end") ?? schedule.focus_weekdays_end;
+  const focusWeekendsStart = draftValue(draft, "focus_weekends_start") ?? schedule.focus_weekends_start;
+  const focusWeekendsEnd = draftValue(draft, "focus_weekends_end") ?? schedule.focus_weekends_end;
+  const focusWeekdaysStartProblem = fieldProblem(problems, "focus_weekdays_start");
+  const focusWeekdaysEndProblem = fieldProblem(problems, "focus_weekdays_end");
+  const focusWeekendsStartProblem = fieldProblem(problems, "focus_weekends_start");
+  const focusWeekendsEndProblem = fieldProblem(problems, "focus_weekends_end");
+
+  const sameBedtime =
+    bedtimeWeekdaysStart !== "" &&
+    bedtimeWeekdaysEnd !== "" &&
+    bedtimeWeekdaysStart === bedtimeWeekendsStart &&
+    bedtimeWeekdaysEnd === bedtimeWeekendsEnd;
+  const bedtimeSummary = sameBedtime
+    ? `${bedtimeBar({ start: bedtimeWeekdaysStart, end: bedtimeWeekdaysEnd })}
+      ${dayWindowSentence({ start: bedtimeWeekdaysStart, end: bedtimeWeekdaysEnd }, "Bedtime", "bedtime-window")}`
+    : `${bedtimeBar({ start: bedtimeWeekdaysStart, end: bedtimeWeekdaysEnd })}
+      ${dayWindowSentence({ start: bedtimeWeekdaysStart, end: bedtimeWeekdaysEnd }, "Weekday bedtime", "bedtime-weekdays-window")}
+      ${dayWindowSentence({ start: bedtimeWeekendsStart, end: bedtimeWeekendsEnd }, "Weekend bedtime", "bedtime-weekends-window")}`;
+
+  const sameFocus =
+    focusWeekdaysStart !== "" &&
+    focusWeekdaysEnd !== "" &&
+    focusWeekdaysStart === focusWeekendsStart &&
+    focusWeekdaysEnd === focusWeekendsEnd;
+  const focusSummary = sameFocus
+    ? dayWindowSentence({ start: focusWeekdaysStart, end: focusWeekdaysEnd }, "Focus", "focus-window")
+    : `${dayWindowSentence({ start: focusWeekdaysStart, end: focusWeekdaysEnd }, "Weekday focus", "focus-weekdays-window")}
+      ${dayWindowSentence({ start: focusWeekendsStart, end: focusWeekendsEnd }, "Weekend focus", "focus-weekends-window")}`;
+
+  return `<fieldset class="stack">
+    <legend>${t("body.w11b.policy-forms.schedule-legend")}</legend>
+    <input type="hidden" name="edits_schedule" value="1">
+    <p class="meta">${t("body.w11b.policy-forms.schedule-intro")}</p>
+
+    <fieldset class="stack">
+      <legend>Bedtime</legend>
+      <p class="meta field-hint" id="bedtime-hint">${t("body.w11b.policy-forms.28")}</p>
+      <div class="row">
+        <label class="block" for="bedtime_weekdays_start"><span class="meta">${t("body.w11b.policy-forms.bedtime-weekdays-start")}</span>
+          <input id="bedtime_weekdays_start" name="bedtime_weekdays_start" type="time" value="${escapeHtml(bedtimeWeekdaysStart)}"${fieldAria(bedtimeWeekdaysStartProblem, "bedtime_weekdays_start", ["bedtime-hint"])}>
+          ${fieldErrorHtml(bedtimeWeekdaysStartProblem, "bedtime_weekdays_start")}
+        </label>
+        <label class="block" for="bedtime_weekdays_end"><span class="meta">${t("body.w11b.policy-forms.bedtime-weekdays-end")}</span>
+          <input id="bedtime_weekdays_end" name="bedtime_weekdays_end" type="time" value="${escapeHtml(bedtimeWeekdaysEnd)}"${fieldAria(bedtimeWeekdaysEndProblem, "bedtime_weekdays_end", ["bedtime-hint"])}>
+          ${fieldErrorHtml(bedtimeWeekdaysEndProblem, "bedtime_weekdays_end")}
+        </label>
+      </div>
+      <div class="row">
+        <label class="block" for="bedtime_weekends_start"><span class="meta">${t("body.w11b.policy-forms.bedtime-weekends-start")}</span>
+          <input id="bedtime_weekends_start" name="bedtime_weekends_start" type="time" value="${escapeHtml(bedtimeWeekendsStart)}"${fieldAria(bedtimeWeekendsStartProblem, "bedtime_weekends_start", ["bedtime-hint"])}>
+          ${fieldErrorHtml(bedtimeWeekendsStartProblem, "bedtime_weekends_start")}
+        </label>
+        <label class="block" for="bedtime_weekends_end"><span class="meta">${t("body.w11b.policy-forms.bedtime-weekends-end")}</span>
+          <input id="bedtime_weekends_end" name="bedtime_weekends_end" type="time" value="${escapeHtml(bedtimeWeekendsEnd)}"${fieldAria(bedtimeWeekendsEndProblem, "bedtime_weekends_end", ["bedtime-hint"])}>
+          ${fieldErrorHtml(bedtimeWeekendsEndProblem, "bedtime_weekends_end")}
+        </label>
+      </div>
+      ${bedtimeSummary}
+    </fieldset>
+
+    <fieldset class="stack">
+      <legend>${t("body.w11b.policy-forms.focus-legend")}</legend>
+      <p class="meta">${t("body.w11b.policy-forms.focus-overlay-note")}</p>
+      <label class="check">
+        <input type="checkbox" name="focus_enabled" value="on" ${checked(focusEnabled)}>
+        <span>${t("body.w11b.policy-forms.focus-enable")}</span>
+      </label>
+      <label class="block" for="focus_packages"><span class="meta">${t("body.w11b.policy-forms.24")}</span>
+        <textarea id="focus_packages" name="focus_packages" rows="3" placeholder="com.example.study"${fieldAria(focusPackagesProblem, "focus_packages", ["focus-window-hint"])}>${typeof focusPackages === "string" ? escapeHtml(focusPackages) : text(schedule.focus_packages)}</textarea>
+        ${fieldErrorHtml(focusPackagesProblem, "focus_packages")}
+      </label>
+      <p class="meta field-hint" id="focus-window-hint">${t("body.w11b.policy-forms.focus-window-split-hint")}</p>
+      <div class="row">
+        <label class="block" for="focus_weekdays_start"><span class="meta">${t("body.w11b.policy-forms.focus-weekdays-start")}</span>
+          <input id="focus_weekdays_start" name="focus_weekdays_start" type="time" value="${escapeHtml(focusWeekdaysStart)}"${fieldAria(focusWeekdaysStartProblem, "focus_weekdays_start", ["focus-window-hint"])}>
+          ${fieldErrorHtml(focusWeekdaysStartProblem, "focus_weekdays_start")}
+        </label>
+        <label class="block" for="focus_weekdays_end"><span class="meta">${t("body.w11b.policy-forms.focus-weekdays-end")}</span>
+          <input id="focus_weekdays_end" name="focus_weekdays_end" type="time" value="${escapeHtml(focusWeekdaysEnd)}"${fieldAria(focusWeekdaysEndProblem, "focus_weekdays_end", ["focus-window-hint"])}>
+          ${fieldErrorHtml(focusWeekdaysEndProblem, "focus_weekdays_end")}
+        </label>
+      </div>
+      <div class="row">
+        <label class="block" for="focus_weekends_start"><span class="meta">${t("body.w11b.policy-forms.focus-weekends-start")}</span>
+          <input id="focus_weekends_start" name="focus_weekends_start" type="time" value="${escapeHtml(focusWeekendsStart)}"${fieldAria(focusWeekendsStartProblem, "focus_weekends_start", ["focus-window-hint"])}>
+          ${fieldErrorHtml(focusWeekendsStartProblem, "focus_weekends_start")}
+        </label>
+        <label class="block" for="focus_weekends_end"><span class="meta">${t("body.w11b.policy-forms.focus-weekends-end")}</span>
+          <input id="focus_weekends_end" name="focus_weekends_end" type="time" value="${escapeHtml(focusWeekendsEnd)}"${fieldAria(focusWeekendsEndProblem, "focus_weekends_end", ["focus-window-hint"])}>
+          ${fieldErrorHtml(focusWeekendsEndProblem, "focus_weekends_end")}
+        </label>
+      </div>
+      ${focusSummary}
+    </fieldset>
+  </fieldset>`;
+}
+
+/**
  * The managed-device block.
  *
- * `draft` and `problems` are a refused publish: the posted body, so a half-typed bedtime
+ * `draft` and `problems` are a refused publish: the posted body, so a half-typed window
  * keeps the time she chose even though the managed block drops an incomplete window, and
  * the sentences to put beside the field they came from. Both are optional — a GET renders
  * from the document alone.
@@ -142,14 +265,6 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
   const checked = (value) => value ? "checked" : "";
   const text = (values) => escapeHtml(values.join("\\n"));
   const owner = String(device?.info?.device_owner ?? "") === "true";
-  // A refused publish can carry a window the managed block would not keep, so the inputs
-  // read the posted body first and the document second.
-  const focusStart = draftValue(draft, "device_owner_focus_start") ?? managed.focus_start;
-  const focusEnd = draftValue(draft, "device_owner_focus_end") ?? managed.focus_end;
-  const bedtimeStart = draftValue(draft, "device_owner_bedtime_start") ?? managed.bedtime_start;
-  const bedtimeEnd = draftValue(draft, "device_owner_bedtime_end") ?? managed.bedtime_end;
-  const bedtimeStartProblem = fieldProblem(problems, "device_owner_bedtime_start");
-  const bedtimeEndProblem = fieldProblem(problems, "device_owner_bedtime_end");
   const updateStart = draftValue(draft, "device_owner_os_update_start") ?? managed.os_update_start;
   const updateEnd = draftValue(draft, "device_owner_os_update_end") ?? managed.os_update_end;
   const updateStartProblem = fieldProblem(problems, "device_owner_os_update_start");
@@ -213,37 +328,10 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
     <label class="block" for="device_owner_hidden_system_apps"><span class="meta">${t("body.w11b.policy-forms.22")}</span>
       <textarea id="device_owner_hidden_system_apps" name="device_owner_hidden_system_apps" rows="3" placeholder="com.example.package">${text(managed.hidden_system_apps)}</textarea>
     </label>
+    <p class="meta">${t("body.w11b.policy-forms.advanced-schedule-note")}</p>
     <label class="check"><input type="checkbox" name="device_owner_focus_enabled" value="on" ${checked(managed.focus_enabled)}><span>${t("body.w11b.policy-forms.23")}</span></label>
-    <label class="block" for="device_owner_focus_packages"><span class="meta">${t("body.w11b.policy-forms.24")}</span>
-      <textarea id="device_owner_focus_packages" name="device_owner_focus_packages" rows="3" placeholder="com.example.study">${text(managed.focus_packages)}</textarea>
-    </label>
-    <p class="meta field-hint" id="focus-window-hint">${t("body.w11b.policy-forms.25")}</p>
-    <div class="row">
-      <label class="block" for="device_owner_focus_start"><span class="meta">${t("body.w11b.policy-forms.26")}</span>
-        <input id="device_owner_focus_start" name="device_owner_focus_start" type="time" value="${escapeHtml(focusStart)}"${fieldAria(null, "device_owner_focus_start", ["focus-window-hint"])}>
-      </label>
-      <label class="block" for="device_owner_focus_end"><span class="meta">${t("body.w11b.policy-forms.27")}</span>
-        <input id="device_owner_focus_end" name="device_owner_focus_end" type="time" value="${escapeHtml(focusEnd)}"${fieldAria(null, "device_owner_focus_end", ["focus-window-hint"])}>
-      </label>
-    </div>
-    <fieldset class="stack">
-      <legend>Bedtime</legend>
-      <p class="meta field-hint" id="bedtime-hint">${t("body.w11b.policy-forms.28")}</p>
-      <div class="row">
-        <label class="block" for="device_owner_bedtime_start"><span class="meta">${t("body.w11b.policy-forms.29")}</span>
-          <input id="device_owner_bedtime_start" name="device_owner_bedtime_start" type="time" value="${escapeHtml(bedtimeStart)}"${fieldAria(bedtimeStartProblem, "device_owner_bedtime_start", ["bedtime-hint"])}>
-          ${fieldErrorHtml(bedtimeStartProblem, "device_owner_bedtime_start")}
-        </label>
-        <label class="block" for="device_owner_bedtime_end"><span class="meta">${t("body.w11b.policy-forms.30")}</span>
-          <input id="device_owner_bedtime_end" name="device_owner_bedtime_end" type="time" value="${escapeHtml(bedtimeEnd)}"${fieldAria(bedtimeEndProblem, "device_owner_bedtime_end", ["bedtime-hint"])}>
-          ${fieldErrorHtml(bedtimeEndProblem, "device_owner_bedtime_end")}
-        </label>
-      </div>
-      ${bedtimeBar({ start: bedtimeStart, end: bedtimeEnd })}
-      ${dayWindowSentence({ start: bedtimeStart, end: bedtimeEnd }, "Bedtime", "bedtime-window")}
-      <label class="check"><input type="checkbox" name="device_owner_camera_bedtime" value="on" ${checked(managed.camera_bedtime)}><span>${t("body.w11b.policy-forms.31")}</span></label>
-      <p class="meta">${t("body.w11b.policy-forms.32")}</p>
-    </fieldset>
+    <label class="check"><input type="checkbox" name="device_owner_camera_bedtime" value="on" ${checked(managed.camera_bedtime)}><span>${t("body.w11b.policy-forms.31")}</span></label>
+    <p class="meta">${t("body.w11b.policy-forms.32")}</p>
 
     <h3>Network and recovery</h3>
     <label class="block" for="device_owner_private_dns_host"><span class="meta">${t("body.w11b.policy-forms.33")}</span>

@@ -34,7 +34,7 @@ object CameraPause {
         now: ZonedDateTime,
     ): Boolean {
         if (!policy.cameraDuringBedtime) return false
-        val bedtime = policy.bedtime ?: return false
+        val bedtime = policy.bedtimeFor(now.dayOfWeek) ?: return false
         return DeviceOwnerRuntimePolicy.isWindowActive(now, bedtime)
     }
 
