@@ -3,6 +3,7 @@ package com.jeffers.phonediary.guard
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,9 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import com.jeffers.phonediary.data.DeviceStore
@@ -29,6 +27,7 @@ import com.jeffers.phonediary.security.BreakGlass
 import com.jeffers.phonediary.security.BreakGlassState
 import com.jeffers.phonediary.security.BreakGlassStore
 import com.jeffers.phonediary.security.BreakGlassVerdict
+import com.jeffers.phonediary.ui.PdLiveStatusText
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
@@ -71,10 +70,30 @@ class BreakGlassEntry(
     var busy by mutableStateOf(false)
         private set
 
+    /** True after a code is redeemed while a screen reader is active, awaiting explicit Continue. */
+    var awaitingManualDismiss by mutableStateOf(false)
+        private set
+
+    /** Optional test hook replacing offline verification and redemption I/O. */
+    @VisibleForTesting
+    var attemptOverride: ((String, String) -> Pair<Boolean, String>)? = null
+
     /** Digits only, capped at eight: a parent reads "1234 5678" and the space is not a typo. */
     fun onCodeChange(value: String) {
         code = BreakGlass.digitsOnly(value)
         message = null
+    }
+
+    /** Completes dismissal after a screen-reader user activates Continue. */
+    fun confirmDismiss() {
+        if (!awaitingManualDismiss) return
+        awaitingManualDismiss = false
+        onRedeemed()
+    }
+
+    /** Clears pending manual dismissal when the host activity is reused for a new block. */
+    internal fun clearManualDismiss() {
+        awaitingManualDismiss = false
     }
 
     /** Verifies [code] offline and applies the action it names. */
@@ -88,13 +107,22 @@ class BreakGlassEntry(
         busy = true
         message = null
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) { attempt(typed, packageName) }
+            val outcome =
+                withContext(Dispatchers.IO) {
+                    attemptOverride?.invoke(typed, packageName)?.let { (redeemed, sentence) ->
+                        Outcome(redeemed, sentence)
+                    } ?: attempt(typed, packageName)
+                }
             busy = false
             code = ""
             message = outcome.sentence
             if (outcome.redeemed) {
-                delay(REDEEM_DISMISS_DELAY_MS)
-                onRedeemed()
+                if (isScreenReaderActive(context)) {
+                    awaitingManualDismiss = true
+                } else {
+                    delay(REDEEM_DISMISS_DELAY_MS)
+                    onRedeemed()
+                }
             }
         }
     }
@@ -226,11 +254,32 @@ fun BreakGlassFooter(
                 .padding(horizontal = PhoneDiarySpacing.Xl, vertical = PhoneDiarySpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (!open) {
+        if (!open && !entry.awaitingManualDismiss) {
             PdSecondaryButton(
                 label = stringResource(R.string.break_glass_open),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { open = true },
+            )
+            return@Column
+        }
+
+        if (entry.awaitingManualDismiss) {
+            entry.message?.let { sentence ->
+                PdLiveStatusText(
+                    text = sentence,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = PhoneDiarySpacing.Sm),
+                )
+            }
+            PdPrimaryButton(
+                label = stringResource(R.string.block_continue),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = entry::confirmDismiss,
             )
             return@Column
         }
@@ -256,7 +305,7 @@ fun BreakGlassFooter(
         )
 
         entry.message?.let { sentence ->
-            Text(
+            PdLiveStatusText(
                 text = sentence,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -264,8 +313,7 @@ fun BreakGlassFooter(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = PhoneDiarySpacing.Sm)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
+                        .padding(top = PhoneDiarySpacing.Sm),
             )
         }
     }

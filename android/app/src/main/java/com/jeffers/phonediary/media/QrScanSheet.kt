@@ -29,12 +29,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jeffers.phonediary.screens.SecureDialogWindow
 import com.jeffers.phonediary.screens.secureDialogProperties
+import com.jeffers.phonediary.ui.PdLiveStatusText
 import java.util.concurrent.Executors
 
 /**
@@ -170,8 +172,9 @@ fun QrScanSheet(
                     // The square was read but refused, so the sheet stays open: the camera
                     // is still pointed at the parent's screen, and the sentence says which
                     // part of it was wrong.
-                    Text(
-                        error,
+                    PdLiveStatusText(
+                        text = error,
+                        liveRegionMode = LiveRegionMode.Assertive,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

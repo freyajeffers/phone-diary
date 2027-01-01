@@ -6,6 +6,23 @@
   light, dark and at 200% type — and a summary block can announce itself when its sentence
   changes. The announcement is opt-in, so standing copy is never read aloud again when it
   is composed.
+- Dynamic status updates across QR scanning, manual sync, diary audit export, self-update
+  verification, onboarding pairing outcomes, notification distributor changes, and
+  provisioning policy compliance now announce themselves to TalkBack without stealing
+  focus (`PdLiveStatusText`, opt-in `PdStatusBadge(announce = ...)`, and
+  `android:accessibilityLiveRegion="polite"` in `activity_policy_compliance.xml`, WCAG 2.2
+  SC 4.1.3).
+
+### Fixed
+
+- Approval and break-glass confirmation screens no longer auto-close after 1.2 seconds when
+  a screen reader is active; TalkBack users now get a persistent **Continue** button
+  (`isScreenReaderActive`, `BlockActivity`, `BreakGlassEntry`/`BreakGlassFooter`), while
+  non-screen-reader users keep the 1.2-second beat (WCAG 2.2 SC 2.2.1).
+- Remote-wipe cancellation (`WipeCancelActivity`) no longer disappears with a brief toast
+  or silent exit on missing lockscreen PIN, credential failure/cancellation, or wipe
+  cancellation success; every outcome now displays a persistent platform `AlertDialog` that
+  keeps `SecureWindow` active and finishes only when the user taps **OK**.
 
 ## [0.81.0] — 2027-01-01
 

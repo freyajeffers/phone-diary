@@ -31,6 +31,7 @@ import com.jeffers.phonediary.ui.PdStatusBadge
 fun PairedNoticeCards(canChooseDistributor: Boolean) {
     val context = LocalContext.current
     var chosen by remember { mutableStateOf(UnifiedPushRegistrar.hasSavedDistributor(context)) }
+    var announceStatus by remember { mutableStateOf(false) }
     var message by
         remember(chosen) {
             mutableStateOf(
@@ -54,6 +55,7 @@ fun PairedNoticeCards(canChooseDistributor: Boolean) {
     PdStatusBadge(
         label = message,
         tone = if (chosen) PdBadgeTone.Ok else PdBadgeTone.Neutral,
+        announce = announceStatus,
     )
     // Outlined, not filled: a wake-up is optional and *Check in now* is the screen's own
     // verb, so this control must not compete with it for the first press.
@@ -62,6 +64,7 @@ fun PairedNoticeCards(canChooseDistributor: Boolean) {
         enabled = canChooseDistributor && context is Activity,
         onClick = {
             val activity = context as? Activity ?: return@PdSecondaryButton
+            announceStatus = true
             message = "Selecting a push service…"
             UnifiedPushRegistrar.chooseDistributor(activity) { available ->
                 chosen = available
