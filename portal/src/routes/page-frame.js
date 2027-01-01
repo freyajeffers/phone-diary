@@ -2,7 +2,8 @@
 // The page frame every renderer goes through.
 
 import { pendingAsksCount } from "../lib/queries.js";
-import { SIGN_OUT_SLOT, layout, signOutForm } from "../views.js";
+import { t } from "../i18n/index.js";
+import { SIGN_OUT_SLOT, errorPage, layout, signOutForm } from "../views.js";
 import { ensureCsrf } from "./session-cookie.js";
 
 /** @param {any} c */
@@ -18,12 +19,12 @@ export function html(c, body, status = 200) {
           /<html\b([^>]*)>/,
           (/** @type {string} */ _whole, /** @type {string} */ attrs) => `<html${attrs} class="theme-${theme}">`,
         );
-  // Expose the active theme link in .theme-group programmatically and visually, including
+  // Expose the active theme link in .theme-picker programmatically and visually, including
   // the default `system` theme, while clearing any pre-existing marker on other links.
   const painted = themed.replace(
-    /<a href="\/theme\?set=([a-z-]+)" class="theme"(?:\s+aria-current="true")?>/g,
+    /<a href="\/theme\?set=([a-z-]+)"(?:\s+(?:data-active="true"|aria-current="true"))*>/g,
     (/** @type {string} */ _whole, /** @type {string} */ name) =>
-      `<a href="/theme?set=${name}" class="theme"${name === theme ? ' aria-current="true"' : ""}>`,
+      `<a href="/theme?set=${name}"${name === theme ? ' data-active="true" aria-current="true"' : ""}>`,
   );
   // Same reason, for the sign-out form: layout() cannot mint a token, and every one of
   // those layout() calls would have to pass one. A replacement function, not a string,
@@ -58,3 +59,24 @@ export function familyLayout(c, opts) {
 // falls back to `system`, so a stale or hand-edited cookie can never paint a class the
 // stylesheet does not define.
 export const THEMES = new Set(["system", "light", "dark", "oled", "hc-light", "hc-dark"]);
+
+/**
+ * Localized 404 response for a device identifier that does not belong to the
+ * signed-in family, preserving the family navigation bar and locale.
+ *
+ * @param {any} c
+ * @param {{ family?: { id?: string }, session?: { email?: string }, current?: string }} opts
+ */
+export function deviceNotFound(c, { family, session, current } = {}) {
+  return html(
+    c,
+    familyLayout(c, {
+      title: t("pageError.notFoundHeading"),
+      email: session?.email,
+      familyId: family?.id,
+      ...(current ? { current } : {}),
+      body: errorPage({ message: t("pageError.deviceNotInFamily") }),
+    }),
+    404,
+  );
+}
