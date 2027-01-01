@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -281,7 +282,14 @@ fun BackupChoiceRow(
                     enabled = enabled,
                     role = Role.Checkbox,
                     onValueChange = onCheckedChange,
-                ).semantics(mergeDescendants = true) {},
+                ).semantics(mergeDescendants = true) {
+                    stateDescription =
+                        if (checked) {
+                            "On; existing data will be kept"
+                        } else {
+                            "Off; existing data will be replaced"
+                        }
+                },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
