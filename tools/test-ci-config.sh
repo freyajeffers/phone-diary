@@ -661,5 +661,96 @@ if 'grep -Fxq "${CANDIDATE}" "$RUNNER_TEMP/github-asset-codes.txt"' not in alloc
 if "github-asset-codes.txt" not in allocator_text.split("grep -Fxq", 1)[0]:
     raise SystemExit("the versionCode allocator must write the asset listing it tests against")
 
+# --- CI test-discovery parity gate ------------------------------------------------------
+#
+# Every tracked test file under tools/, portal/test/a11y/, and supabase/functions/ must
+# be wired into .github/workflows/ci.yml (directly, via an invoked runner such as
+# tools/check-offline-tools.sh or tools/test-functions.sh, or via an invoked
+# portal/package.json npm script) unless it is explicitly listed in the allowlist below
+# with a documented reason. This prevents newly added suites from sitting silently
+# unexecuted in CI.
+import fnmatch
+import json
+import subprocess
+
+TEST_DISCOVERY_ALLOWLIST = {
+    "tools/test-device-owner-hil.sh": (
+        "Device-only USB/ADB hardware-in-the-loop bench requiring a physical Android handset; "
+        "its offline parser and stub-adb suite runs in CI via tools/test_hil_bench.py."
+    ),
+    "tools/test_device_owner_qr.py": (
+        "Requires optional qrcode dependency from tools/requirements-qr.lock not installed in CI; "
+        "the hash-pinned lockfile guard runs in CI via tools/test-qr-lock-pin.sh."
+    ),
+    "portal/test/a11y/pa11y.test.mjs": (
+        "node:test mirror of portal/test/a11y/run-pa11y.mjs sharing pa11y-options.mjs and "
+        "pa11y.config.json; CI runs the CLI runner via `npm run a11y:pa11y`."
+    ),
+}
+
+
+def is_discovered_test_file(rel_path: str) -> bool:
+    name = Path(rel_path).name
+    if rel_path.startswith("supabase/functions/"):
+        return fnmatch.fnmatch(name, "*test*.mjs")
+    if rel_path.startswith("portal/test/a11y/"):
+        return name.endswith((".test.mjs", "_test.mjs"))
+    if rel_path.startswith("tools/"):
+        return (
+            name.startswith(("test_", "test-"))
+            and name.endswith((".py", ".sh", ".mjs", ".js"))
+        ) or name.endswith((".test.mjs", "_test.mjs", ".test.js", "_test.js", "_test.py", ".test.py"))
+    return False
+
+
+tracked_candidates = subprocess.check_output(
+    ["git", "-C", str(ROOT), "ls-files", "tools/", "portal/test/a11y/", "supabase/functions/"],
+    text=True,
+).splitlines()
+discovered_test_files = sorted(p for p in tracked_candidates if is_discovered_test_file(p))
+if not discovered_test_files:
+    raise SystemExit("CI test-discovery parity gate found zero tracked test files")
+
+workflow_full_text = "\n".join(workflow)
+ci_reference_chunks = [workflow_full_text]
+
+for runner_rel in ("tools/check-offline-tools.sh", "tools/test-functions.sh"):
+    if runner_rel in workflow_full_text:
+        runner_path = ROOT / runner_rel
+        if not runner_path.exists():
+            raise SystemExit(f"ci.yml references missing runner: {runner_rel}")
+        ci_reference_chunks.append(runner_path.read_text(encoding="utf-8"))
+
+portal_pkg = json.loads((ROOT / "portal" / "package.json").read_text(encoding="utf-8"))
+for script_name, script_cmd in portal_pkg.get("scripts", {}).items():
+    if f"npm run {script_name}" in workflow_full_text:
+        ci_reference_chunks.append(str(script_cmd))
+
+ci_reference_corpus = "\n".join(ci_reference_chunks)
+
+stale_allowlist = sorted(set(TEST_DISCOVERY_ALLOWLIST) - set(discovered_test_files))
+if stale_allowlist:
+    raise SystemExit(
+        "TEST_DISCOVERY_ALLOWLIST contains path(s) that are no longer tracked test files: "
+        + ", ".join(stale_allowlist)
+    )
+
+unwired_tests = []
+for rel_path in discovered_test_files:
+    if rel_path in TEST_DISCOVERY_ALLOWLIST:
+        continue
+    candidates = [rel_path]
+    if rel_path.startswith("portal/"):
+        candidates.append(rel_path.removeprefix("portal/"))
+    if not any(token in ci_reference_corpus for token in candidates):
+        unwired_tests.append(rel_path)
+
+if unwired_tests:
+    raise SystemExit(
+        "unwired tracked test file(s) not referenced by .github/workflows/ci.yml or an invoked runner "
+        "(wire them in CI / tools/check-offline-tools.sh / tools/test-functions.sh, or document them in "
+        "TEST_DISCOVERY_ALLOWLIST): " + ", ".join(unwired_tests)
+    )
+
 print("CI config: PASS")
 PY
