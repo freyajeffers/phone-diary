@@ -4,6 +4,16 @@
 
 - All nine Android surfaces that clipped controls, squeezed text, or trapped scrolling at 200% font scale (WCAG 2.2 SC 1.4.4) now scroll cleanly and keep every action button reachable on 360dp viewports with or without the soft keyboard open. Introduced shared `PdScrollableDialog`, `PdAdaptiveScreen`, and `PdScrollableSurface` primitives in `:core-ui`, migrated all Compose dialogs in `:app` (preserving `SecureDialogWindow` and `secureDialogProperties()` hardening), migrated `MainScreen`, `BlockActivity` (with `android:windowSoftInputMode="adjustResize"`), `QrScanSheet`, and the `DiaryCopyCard` preview viewer, wrapped `GuardOverlayManager` in a hardened `ScrollView`, replaced nested `AuditRows` scrolling with incremental row paging inside `PairedTabPage`, and stacked `PdEmptyState` vertically at `>= 1.5x` font scale.
 
+### Added
+
+- `BlockActivity` handles Back as the same dismissal as Close — the launcher, not a silent
+  finish onto the blocked app — and re-reads pairing for each block, so a reused
+  singleInstance instance cannot inherit a stale paired/unpaired answer. A cancelled ask is
+  no longer mapped to `OfflineError`, and an answer from a replaced block is dropped by one
+  pure function (`applyAskResult`) instead of an inline two-condition check. Covered by
+  `BlockActivityStateTest` (four causes, ask transitions, reset, stale answer, back) and the
+  existing rendered `BlockScreenComposeTest` matrix.
+
 ## [0.79.0] — 2027-01-01
 
 ### Fixed
@@ -17,6 +27,15 @@
   envelope is refused, so the returned text is provably the verified one. Covered by
   `supabase/functions/sign-policy/index_test.mjs`, which drives the real handler under
   Node with a stubbed Deno and mocked PostgREST.
+### Fixed
+
+- The device-management screen now distinguishes a Device Owner from a device administrator. The unenrolment card is drawn when the app holds either role, but the local "Finish managing this phone" action is enabled only for a confirmed owner; an admin-only install says the parent portal must remove the phone instead of offering a control that cannot clear the owner role.
+- The local graduation path asks a confirmation dialog before it runs, and a teardown the system refuses (or one that fails before the owner release) now reports that the phone is still managed. The unenroller tags a failed final `clearDeviceOwnerApp` with `clear_device_owner_rejected`, and the report no longer claims a release from `authorized` alone: `ownerCleared` is what decides the sentence.
+- The update card is an F-Droid card: it is drawn only when the installed app came from the F-Droid client (`org.fdroid.fdroid`). A Play install, an `adb install` or any other installer draws nothing rather than a card for a repository the phone is not using.
+
+### Added
+
+- Tests for the owner-only local release gate, the confirmation-before-action contract, the "still managed" failure sentences, the F-Droid installer decision, and the update prompt's installer gate.
 
 ## [0.78.0] — 2027-01-01
 
