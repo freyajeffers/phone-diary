@@ -43,8 +43,12 @@ const FORBIDDEN_RENDER_PATTERNS = [
   { name: "server env var PORTAL_DPC_", re: /PORTAL_DPC_/ },
   { name: "a11y tool name axe", re: /\baxe\b/ },
   { name: "a11y tool name Pa11y", re: /\bPa11y\b/ },
-  { name: "HTML comment start", re: /<!--/ },
-  { name: "HTML comment end", re: /-->/ },
+];
+
+const FORBIDDEN_RENDER_LITERALS = [
+  { name: "HTML comment start", token: "<!--" },
+  { name: "HTML comment end", token: "-->" },
+  { name: "HTML comment end (--!>)", token: "--!>" },
 ];
 
 /** @param {string} html */
@@ -62,7 +66,28 @@ function assertHtmlHygiene(label, html) {
       `${label} must not contain ${name}`,
     );
   }
+  for (const { name, token } of FORBIDDEN_RENDER_LITERALS) {
+    assert.ok(
+      !rendered.includes(token),
+      `${label} must not contain ${name}`,
+    );
+  }
 }
+
+test("assertHtmlHygiene rejects HTML comment delimiters including --!>", () => {
+  assert.throws(
+    () => assertHtmlHygiene("comment start", "<div><!-- note</div>"),
+    (err) => err instanceof Error && err.message.includes("HTML comment start"),
+  );
+  assert.throws(
+    () => assertHtmlHygiene("comment end", "<div>note --></div>"),
+    (err) => err instanceof Error && err.message.includes("HTML comment end"),
+  );
+  assert.throws(
+    () => assertHtmlHygiene("comment end bang", "<div>note --!></div>"),
+    (err) => err instanceof Error && err.message.includes("HTML comment end (--!>)"),
+  );
+});
 
 test("cosignPrepareFailure and cosignPrepareErrorSentence map RPC errors via allowlist only", () => {
   assert.equal(cosignPrepareFailure({ code: "PT409", message: "CONFLICT_STATE" }), "not_requested");
