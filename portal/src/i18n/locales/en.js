@@ -91,6 +91,9 @@ export default {
   "notice.time-request-approved": "Time granted. The phone adds the minutes on its next check-in.",
   "notice.time-request-denied": "No time added. The phone keeps today's limit for that app.",
   "notice.capture-saved": "Capture settings saved. The phone applies them on its next check-in.",
+  "notice.capture-reconciled": "The device's capture list is reconciled with the signed policy.",
+  "notice.capture-reconcile-failed":
+    "The signed policy was published, but the device's capture list could not be updated yet. The phone still follows the signed policy. Reconcile now to refresh the list.",
   "notice.bundle-imported": "The bundle was imported. Its entries follow the same rules as a normal upload.",
   "notice.deletion-requested":
     "Deletion is scheduled. The family keeps working until the notice expires, and you can cancel it before then. Your receipt address is below.",
@@ -285,6 +288,17 @@ export default {
   "body.device-sections.2": "How long things are kept",
   "body.device-sections.3": "Once an entry passes this window it moves out of the live set and stays readable —\nsearch and the diary still find it. The maximum is 90 days; shorter is safer.",
   "body.device-sections.4": "A blocked app is skipped before anything is read, and nothing new is recorded for it.\nWhat was already recorded is kept — a block is about what happens next, not about rewriting\nthe past. The phone shows this same list to whoever uses it.",
+  "body.device-sections.reconciled":
+    "Reconciled from signed policy revision {revision}: applied {applied}, added {added}, removed {removed}.",
+  "body.device-sections.reconcile-failed-inline":
+    "The signed policy is live, but this list has not caught up with it yet.",
+  "body.device-sections.reconcile-retry": "Reconcile now",
+  "body.device-sections.reconcile-retry-help":
+    "This pushes the signed policy into the device's block list again. It does not publish a new policy.",
+  "body.device-sections.policy-blocks":
+    "These blocks come from signed policy revision {revision}; the phone applies them on its next check-in.",
+  "body.device-sections.projection-blocks":
+    "This list is the server projection until this phone has a signed policy.",
   "body.device-sections.5": "Location is switched on for this phone, but no position has arrived yet. A phone reports when it gets a fix — indoors, that can take a while.",
   "body.device-sections.6": "Location is switched off for this phone. Turn it on in the phone's limits if you want to know where it is.",
   "body.device-sections.7": "This position is marked as a mock location by the device, so it may not be real.",

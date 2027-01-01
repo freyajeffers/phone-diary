@@ -29,6 +29,11 @@ import { coSignRequired, cosignConsequence, operationSas, readCarriedBody, readC
 import { formErrorPath } from "../lib/portal-controls.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import {
+  applyCaptureBlocks,
+  reconcileFailureRedirect,
+  reconcileSuccessRedirect,
+} from "../lib/capture-reconcile.js";
+import {
   deviceApps,
   getDevice,
   getPolicy,
@@ -822,13 +827,15 @@ export async function postPolicy(c) {
     if (captureAction) {
       // Nothing to publish: the click describes the policy the phone already has. Reconcile
       // the projection anyway so a row lost out-of-band cannot leave the page and the phone
-      // disagreeing, and report the revision in force.
-      const applied = await client.rpc("rpc_apply_capture_blocks_v1", { p_device: deviceId });
-      if (applied?.error) {
-        console.error("portal: capture block projection failed:", applied.error.message);
-        return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
-      }
-      return captureResponse(latest.revision ?? latest.id ?? null, null, applied?.data ?? null, true);
+      // disagreeing. A failed reconcile is its own warning with a retry: nothing was
+      // republished, so it must not read as a failed capture.
+      const applied = await applyCaptureBlocks(client, deviceId);
+      return c.redirect(
+        applied.ok
+          ? reconcileSuccessRedirect(captureBack, applied.data)
+          : reconcileFailureRedirect(captureBack),
+        303,
+      );
     }
     return c.redirect(`${pagePath}?ok=unchanged`, 303);
   }
@@ -1001,18 +1008,15 @@ export async function postPolicy(c) {
     if (result.stale) {
       return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
     }
-    const applied = await client.rpc("rpc_apply_capture_blocks_v1", { p_device: deviceId });
-    if (applied?.error) {
-      console.error("portal: capture block projection failed:", applied.error.message);
-      return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
-    }
-    // The publish result (revision number and body digest) is what the follow-up reconcile
-    // is named after; a JSON caller gets both, a form gets the usual redirect.
-    return captureResponse(
-      result.revision ?? applied?.data?.policy_revision ?? null,
-      result.sha256 ?? null,
-      applied?.data ?? null,
-      false,
+    // The publish above is authoritative and already landed. Only the projection is
+    // allowed to fail here, and it gets its own outcome: a warning that names the live
+    // policy and a retry, never a sentence that says nothing changed.
+    const applied = await applyCaptureBlocks(client, deviceId);
+    return c.redirect(
+      applied.ok
+        ? reconcileSuccessRedirect(captureBack, applied.data)
+        : reconcileFailureRedirect(captureBack),
+      303,
     );
   }
   return c.redirect(`${pagePath}?ok=published`, 303);

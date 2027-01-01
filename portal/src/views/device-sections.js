@@ -46,12 +46,41 @@ export function deviceIdentitySection(device) {
   return `<h2>This phone</h2><table class="table-cards"><tbody>${labelledRows}</tbody></table>`;
 }
 
+/** Where one blocked row came from, so a parent can tell a policy from a click. */
+function captureSourceLabel(capture) {
+  const policyRevision = capture?.policy_revision;
+  if (capture?.policy_source !== "signed policy" || policyRevision === null || policyRevision === undefined) {
+    return "direct write (not from policy)";
+  }
+  const sha = typeof capture?.policy_sha256 === "string" && capture.policy_sha256
+    ? ` · ${capture.policy_sha256.slice(0, 12)}`
+    : "";
+  return `from policy rev ${policyRevision}${sha}`;
+}
+
+/**
+ * The retry a failed reconcile gets. It pushes the signed policy into the projection
+ * again; it does not publish a new revision, so it cannot move the phone's policy.
+ */
+function reconcileRetryForm(device, family, csrf) {
+  return `<div class="notice bad">
+    <p>${escapeHtml(t("body.device-sections.reconcile-failed-inline"))}</p>
+    <form method="post" action="/f/${family.id}/devices/${device.id}/capture/apply" class="row">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <button type="submit">${escapeHtml(t("body.device-sections.reconcile-retry"))}</button>
+    </form>
+    <p class="meta">${escapeHtml(t("body.device-sections.reconcile-retry-help"))}</p>
+  </div>`;
+}
+
 /** Which data is retained, and which apps are never read. */
-export function captureSection(device, family, csrf, capture, installedApps, readOnly = false) {
+export function captureSection(device, family, csrf, capture, installedApps, readOnly = false, reconcile = null) {
   const days = capture?.retention_days ?? 7;
   const blocked = capture?.blocked ?? [];
   const policyRevision = capture?.policy_revision;
   const policySource = capture?.policy_source ?? "projection";
+  const fromPolicy = policySource === "signed policy" && policyRevision !== null && policyRevision !== undefined;
+  const sourceLabel = captureSourceLabel(capture);
   const choices = [1, 7, 14, 30, 90]
     .map(
       (d) =>
@@ -62,7 +91,7 @@ export function captureSection(device, family, csrf, capture, installedApps, rea
   const blockedRows = blocked.length
     ? blocked
         .map(
-          (/** @type {string} */ pkg) => `<tr><td data-label="App" class="meta">${escapeHtml(pkg)}</td>
+          (/** @type {string} */ pkg) => `<tr><td data-label="App">${escapeHtml(pkg)}<div class="meta">${escapeHtml(sourceLabel)}</div></td>
       <td data-label="Action">${readOnly
         ? `<span class="meta">blocked</span>`
         : `<form method="post" action="/f/${family.id}/devices/${device.id}/capture">
@@ -97,9 +126,18 @@ ${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.
 
 <h2>Not recorded</h2>
 <p class="meta">${t("body.device-sections.4")}</p>
-<p class="meta">${policySource === "signed policy"
-    ? `These blocks come from signed policy revision ${escapeHtml(String(policyRevision))}; the phone applies them on its next check-in.`
-    : "This list is the server projection until this phone has a signed policy."}</p>
+${reconcile?.failed ? reconcileRetryForm(device, family, csrf) : ""}
+${reconcile?.ok
+  ? `<p class="meta">${escapeHtml(t("body.device-sections.reconciled", {
+      revision: String(reconcile.revision),
+      applied: String(reconcile.applied),
+      added: String(reconcile.added),
+      removed: String(reconcile.removed),
+    }))}</p>`
+  : ""}
+<p class="meta">${fromPolicy
+  ? t("body.device-sections.policy-blocks", { revision: String(policyRevision) })
+  : t("body.device-sections.projection-blocks")}</p>
 <table class="table-cards"><tbody>${blockedRows}</tbody></table>
 ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">

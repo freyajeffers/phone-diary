@@ -59,6 +59,7 @@ export function devicePage({
   recoveryState = null,
   familyDevices = [],
   capture = null,
+  reconcile = null,
   installedApps = [],
   capabilities = [],
   required = [],
@@ -293,7 +294,7 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
 <details class="panel">
   <summary>Phone details</summary>
   ${deviceIdentitySection(device)}
-  ${captureSection(device, family, csrf, capture, installedApps, viewReadOnly)}
+  ${captureSection(device, family, csrf, capture, installedApps, viewReadOnly, reconcile)}
 </details>
 
 <details class="panel" id="device-restore"${restoreCode ? " open" : ""}>
