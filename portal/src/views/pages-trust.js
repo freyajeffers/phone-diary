@@ -50,9 +50,9 @@ export function privacyPage({ signedIn = false } = {}) {
   <table class="table-cards">
     <thead>
       <tr>
-        <th>${t("privacy.recorded.colWhat")}</th>
-        <th>${t("privacy.recorded.colDetail")}</th>
-        <th>${t("privacy.recorded.colDefault")}</th>
+        <th scope="col">${t("privacy.recorded.colWhat")}</th>
+        <th scope="col">${t("privacy.recorded.colDetail")}</th>
+        <th scope="col">${t("privacy.recorded.colDefault")}</th>
       </tr>
     </thead>
     <tbody>
