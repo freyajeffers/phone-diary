@@ -5,6 +5,7 @@ import { t } from "../i18n/index.js";
 import { pager, timeZoneBadge } from "../lib/diary-view.js";
 import { emptyState } from "../lib/empty-state.js";
 import { accessibleDuration, absoluteTime, deviceTimezone, escapeHtml, isoDateTime, relativeTime } from "../lib/format.js";
+import { redactVerificationCodes } from "../lib/verification-code.js";
 import { deviceNavigation } from "./frame.js";
 import { trustDisclosure } from "./primitives.js";
 
@@ -132,6 +133,11 @@ function formatAttachment(att) {
   return label;
 }
 
+/** @param {unknown} value */
+function safeSmsText(value) {
+  return escapeHtml(redactVerificationCodes(value));
+}
+
 /** @param {boolean} isMms */
 function mmsBadgeHtml(isMms) {
   if (!isMms) return "";
@@ -161,12 +167,14 @@ export function smsThreadsPage({ device, family, rows = [], page = 1, hasNext = 
             const isMms = String(row?.last_message_kind ?? "").toLowerCase() === "mms";
             const mmsBadge = mmsBadgeHtml(isMms);
             const subjectHtml = row?.last_subject
-              ? metaEl("span", t("body.w11b.pages-sms.subject", { subject: String(row.last_subject) }))
+              ? metaEl("span", redactVerificationCodes(t("body.w11b.pages-sms.subject", { subject: String(row.last_subject) })))
               : "";
             const attachmentHtml = row?.has_attachments
               ? metaEl("span", t("body.w11b.pages-sms.hasAttachments"))
               : "";
-            const snippet = row?.last_snippet ? escapeHtml(row.last_snippet) : escapeHtml(t("body.w11b.pages-sms.noText"));
+            const snippet = row?.last_snippet
+              ? safeSmsText(row.last_snippet)
+              : escapeHtml(t("body.w11b.pages-sms.noText"));
             const countLabel = count === 1
               ? t("body.w11b.pages-sms.messageOne", { count: "1" })
               : t("body.w11b.pages-sms.messageCount", { count: String(count) });
@@ -226,7 +234,7 @@ export function smsMessagesPage({ device, family, peer, rows = [], page = 1, has
             const attachmentsHtml = attachments.length
               ? metaEl("div", t("body.w11b.pages-sms.attachments", { list: attachments.map(formatAttachment).join(", ") }))
               : "";
-            const textBody = row?.body ? escapeHtml(String(row.body)) : metaEl("span", t("body.w11b.pages-sms.noTextMessage"));
+            const textBody = row?.body ? safeSmsText(row.body) : metaEl("span", t("body.w11b.pages-sms.noTextMessage"));
             return `<li class="sms-message sms-${escapeHtml(String(row?.direction ?? "unknown").toLowerCase())}">
               <span class="pill"><span aria-hidden="true">${direction.icon}</span> ${escapeHtml(t(direction.key))}</span>${mmsBadge}
               <time datetime="${escapeHtml(when)}">${escapeHtml(absoluteTime(when, deviceTimezone(device)) || relativeTime(when))}</time>

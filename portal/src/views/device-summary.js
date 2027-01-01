@@ -242,7 +242,7 @@ export function deviceLiveFragment({
   const total = rows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
   const usageTable = rows.length
     ? `<table class="table-cards">
-  <thead><tr><th>App</th>${hasCategory ? "<th>Category</th>" : ""}<th>Foreground</th><th>Reported</th></tr></thead>
+  <thead><tr><th scope="col">App</th>${hasCategory ? "<th scope=\"col\">Category</th>" : ""}<th scope="col">Foreground</th><th scope="col">Reported</th></tr></thead>
   <tbody>${rows
     .map(
       (r) => `<tr><td data-label="App">${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td data-label="Category" class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
@@ -272,7 +272,7 @@ export function deviceLiveFragment({
 
   const commandRows = (commands ?? []).length
     ? `<table class="table-cards">
-  <thead><tr><th>Command</th><th>Status</th><th>Issued</th><th>Result</th></tr></thead>
+  <thead><tr><th scope="col">Command</th><th scope="col">Status</th><th scope="col">Issued</th><th scope="col">Result</th></tr></thead>
   <tbody>${commands
     .map((command) => {
       const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
