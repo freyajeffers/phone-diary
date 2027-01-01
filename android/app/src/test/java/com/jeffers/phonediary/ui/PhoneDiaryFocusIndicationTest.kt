@@ -26,8 +26,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
@@ -278,9 +278,13 @@ class PhoneDiaryFocusIndicationTest {
             val focusArgb = phoneDiaryExtendedColors(mode).focus.toArgb()
             val haloArgb = phoneDiaryColorScheme(mode).surface.toArgb()
 
-            compose.onNodeWithText(PairedTab.Home.label).requestFocus().assertIsFocused()
+            compose.onNodeWithContentDescription(PairedTab.Home.label).requestFocus().assertIsFocused()
             compose.waitForIdle()
-            val tabBitmap = compose.onNodeWithText(PairedTab.Home.label).captureToImage().asAndroidBitmap()
+            val tabBitmap =
+                compose
+                    .onNodeWithContentDescription(PairedTab.Home.label)
+                    .captureToImage()
+                    .asAndroidBitmap()
             assertTrue(
                 "${mode.id}: focused PairedTabStrip tab must draw focus ring",
                 countMatchingPixels(tabBitmap, focusArgb) > 0,
