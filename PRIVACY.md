@@ -122,13 +122,43 @@ portal's audit page shows the result. The audit log is append-only: a trigger re
 - Read the policy that is being enforced, and the block list.
 - See why a limit fired; the block screen names the rule.
 - Ask for more time from the block screen; a parent answers in the portal.
-- Export their own diary.
+- Export their own diary, and export verifiable device proof as JSON via **Save my proof** on
+  the **Recorded** tab.
+- Expand **How this phone protects your diary** on onboarding or in **Settings** to review how
+  local storage, backups, network transport, and screenshot blocking work.
 - Read this notice. The app's own **Licences and attribution** card shows the third-party
   notices that ship in the APK.
 
 A child who reflashes the phone, or hands it to someone who does, leaves the threat model:
 after a factory reset the phone is a different phone, and the portal shows it silent. That
 is a limitation of the design, not a claim that it cannot happen.
+
+### How the Android app protects local data
+
+- **Encrypted local database:** the on-device diary (`diary.db`) is encrypted with SQLCipher
+  using `PRAGMA cipher_memory_security = ON`, `PRAGMA secure_delete = ON` (overwriting deleted
+  rows instead of leaving them on disk), and `PRAGMA temp_store = MEMORY`. The raw database key
+  is zeroed in memory after opening, and if the wrapped key is missing or unreadable the app
+  fails closed instead of silently creating a fresh database.
+- **Hardware-wrapped secrets:** local secrets — including the database key, device signing key,
+  session tokens, break-glass seed, provisioning token, push endpoint, boot identity, clock
+  anchor, and cached screenshots — are wrapped with Android Keystore AES-256-GCM keys bound to
+  distinct `VaultDomains` (`pdkv1:<domain>:`) labels to prevent cross-slot ciphertext
+  transplants. Release builds require a **StrongBox** hardware security chip (no TEE fallback
+  in release builds), and software-backed keys are rejected in every build type.
+- **No Android cloud backup or cable transfer:** `AndroidManifest.xml` sets
+  `allowBackup="false"` and `fullBackupContent="false"`, and `data_extraction_rules.xml`
+  excludes all five storage domains (`root`, `sharedpref`, `database`, `file`, `external`) from
+  both cloud backup and device-to-device cable transfer. To move to a new phone, use the manual
+  `.pdb` export in **Settings**.
+- **HTTPS-only system-CA transport:** `network_security_config.xml` sets
+  `cleartextTrafficPermitted="false"` and trusts only built-in system certificate authorities in
+  release builds, rejecting plaintext HTTP and user-installed CA certificates.
+- **App-wide screenshot and recents blocking:** `MainActivity`, `BlockActivity`, and in-app
+  dialogs enforce blanket `FLAG_SECURE` (`SecureWindow.apply(this, secure = true)`) and disable
+  recent-apps thumbnails across every screen to protect diary content and pairing codes. When
+  you need to save or share device status or audit proof, open the **Recorded** tab and use
+  **Save my proof** to export a verifiable JSON file instead of taking a screenshot.
 
 ## 7. Android permissions and why
 

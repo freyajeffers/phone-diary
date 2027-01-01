@@ -2,6 +2,16 @@
 
 ### Added
 
+- A collapsible **"How this phone protects your diary"** card (`LocalProtectionCard`) on
+  `OnboardingScreen` and `PairedSettingsTab` (collapsed by default to stay compact at 200%
+  font scale) that explains SQLCipher local database encryption with `secure_delete`,
+  StrongBox hardware Keystore wrapping, disabled Android cloud backup and cable transfer (with
+  manual `.pdb` export), HTTPS-only system-CA transport, app-wide `FLAG_SECURE` screenshot and
+  recents blocking, and the **"Save my proof"** JSON export on the `Recorded` tab.
+- Updated `StorageHealthCopy` for `StorageState.CORRUPTED_OR_WIPED` to explain fail-closed
+  local encryption and missing hardware Keystore keys in plain language, and documented all
+  enforced Android local defenses and blanket `FLAG_SECURE` in `PRIVACY.md` and
+  `docs/SECURITY_MODEL.md`.
 - The onboarding accessibility primitives ship previews — the card and the summary in
   light, dark and at 200% type — and a summary block can announce itself when its sentence
   changes. The announcement is opt-in, so standing copy is never read aloud again when it

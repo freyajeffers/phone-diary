@@ -43,6 +43,10 @@ internal fun PairedSettingsTab(
         // narrower tool — a sync substitute, not a way to move to a new phone.
         SneakernetSection()
 
+        // How this phone protects local diary data, why Android backups and screenshots are
+        // blocked, and where to export proof as JSON instead.
+        LocalProtectionCard()
+
         // Device management is a status list, consent is a section of consent cards, and the
         // deterrence offer answers the same problem for the other tier: on an ordinary
         // install Android can be made to ask before this app is removed or switched off.

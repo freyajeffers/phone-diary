@@ -35,6 +35,38 @@ family's own copies of the record disappear.
   holds only `age1…`; `tools/backup/run-backup.sh` refuses to run if `AGE-SECRET-KEY-…`
   appears in its config or environment. The matching identity lives offline, with the parent.
 
+## Android local storage, transport and window hardening
+
+- **Local SQLCipher database**: `DiaryDatabase.openEncrypted` encrypts `diary.db` with
+  SQLCipher, sets `PRAGMA cipher_memory_security = ON`, `PRAGMA secure_delete = ON`, and
+  `PRAGMA temp_store = MEMORY`, and zeroes the raw 32-byte key in memory after opening. If the
+  wrapped database key cannot be unwrapped (for example after a Keystore wipe), startup fails
+  closed with `StorageUnavailableException` rather than creating a replacement database, and
+  `StorageHealthCard` directs the user to pair again while server copies remain intact.
+- **StrongBox key wrapping and `VaultDomains`**: `DeviceKeyVault` wraps local secrets with an
+  Android Keystore AES-256-GCM key. `PhoneDiaryApplication` sets
+  `DeviceKeyVault.allowNonStrongBoxFallback = BuildConfig.DEBUG`, so release builds require
+  StrongBox hardware and throw `InsecureKeyStore` if StrongBox is unavailable; software-backed
+  keys are refused in every build type. Each secret slot is bound to a distinct domain label in
+  `VaultDomains` (`pdkv1:<domain>:` AAD prefix across `DEVICE_PRIVATE_KEY`, `ACCESS_TOKEN`,
+  `REFRESH_TOKEN`, `DATABASE_KEY`, `BREAKGLASS_SEED`, `ZEROTOUCH_TOKEN`, `PUSH_ENDPOINT`,
+  `PUSH_CLEANUP`, `BOOT_IDENTITY`, `CLOCK_ANCHOR`, and `SCREEN_SCREENSHOT`) so ciphertext
+  cannot be transplanted between slots.
+- **Blocked Android backups and cable transfers**: `AndroidManifest.xml` sets
+  `android:allowBackup="false"` and `android:fullBackupContent="false"`, and
+  `res/xml/data_extraction_rules.xml` excludes `root`, `sharedpref`, `database`, `file`, and
+  `external` from both `cloud-backup` and `device-transfer`. Moving a diary to a new phone uses
+  the explicit manual `.pdb` export in **Settings**.
+- **HTTPS-only system-CA transport**: `res/xml/network_security_config.xml` sets
+  `cleartextTrafficPermitted="false"` and trusts only `<certificates src="system" />` in
+  release builds, rejecting plaintext HTTP and user-installed CA certificates.
+- **Blanket `FLAG_SECURE` and proof export**: `MainActivity` and `BlockActivity` apply
+  `SecureWindow.apply(this, secure = true)` and every `AlertDialog` uses
+  `secureDialogProperties()` plus `SecureDialogWindow()`, blocking screenshots, screen capture
+  of app windows, and recents thumbnails across the entire app. To share or archive verifiable
+  device state without screenshots, users open the **Recorded** tab and use **Save my proof**
+  (`ProofAndPrivacyCard`) to export a JSON file.
+
 ## Two-key actions (2-of-2)
 
 When a household is **in split custody** — two parents hold active custody keys — the

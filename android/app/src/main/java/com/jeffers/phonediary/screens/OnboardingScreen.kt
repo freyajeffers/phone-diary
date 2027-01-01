@@ -345,6 +345,8 @@ fun OnboardingScreen(
             )
         }
 
+        LocalProtectionCard()
+
         PdCard(title = "Your agreement") {
             // The label is a sibling Text, so an unmerged row is announced as an unnamed
             // "unchecked" box: the one control that must be understood before anything is
