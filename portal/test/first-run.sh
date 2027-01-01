@@ -156,24 +156,24 @@ LIVE2=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
 [ "$LIVE2" = "1" ] && pass "the code from before the reload is still the only live one ($LIVE2)" || bad "live codes after reload: $LIVE2"
 
 echo "== the other parent can be invited, and can join =="
-# The invite POST redirects (Post-Redirect-Get): the link is rendered by the overview the
-# redirect lands on, carried in a one-time cookie. Rendering it in the POST response meant
+# The invite POST redirects (Post-Redirect-Get): the link is rendered by the household page
+# the redirect lands on, carried in a one-time cookie. Rendering it in the POST response meant
 # a reload re-posted and issued a second invite — cancelling the one being copied.
 INVHEAD=$(mktemp)
 INVSTATUS=$(curl -s -o /dev/null -D "$INVHEAD" -w '%{http_code}' -b "$JAR" -c "$JAR" \
   -d "csrf=$CSRF" "$BASE/f/${F1}/invite")
 [ "$INVSTATUS" = "303" ] && pass "creating an invite redirects (303)" || bad "invite POST returned $INVSTATUS"
 INVLOC=$(sed -n 's/^[Ll]ocation: *//p' "$INVHEAD" | tr -d '\r' | head -1)
-[ "$INVLOC" = "/f/${F1}" ] && pass "…to the family overview, with no token in the URL" || bad "invite redirect went to $INVLOC"
+[ "$INVLOC" = "/f/${F1}/household" ] && pass "…to the household page, with no token in the URL" || bad "invite redirect went to $INVLOC"
 INVCOOKIE=$(sed -n 's/^[Ss]et-[Cc]ookie: *//p' "$INVHEAD" | tr -d '\r' | grep 'pd_invite_created' || true)
 [ -n "$INVCOOKIE" ] && pass "the token is handed over in a cookie" || bad "no pd_invite_created cookie"
 [[ "$INVCOOKIE" == *"HttpOnly"* ]] && pass "the invite cookie is HttpOnly" || bad "invite cookie readable by script"
 rm -f "$INVHEAD"
-INVPAGE=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/${F1}")
+INVPAGE=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/${F1}/household")
 LINKFOUND=$(sed -n 's/.*class="invite">\([^<]*\)<.*/\1/p' <<<"$INVPAGE" | head -1)
 [ -n "$LINKFOUND" ] && pass "an invite link is produced" || bad "no invite link in the page"
 g "$INVPAGE" "send this to the other parent" && pass "the link says what to do with it" || bad "no instruction"
-INVAGAIN=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/${F1}")
+INVAGAIN=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/${F1}/household")
 grep -q 'class="invite"' <<<"$INVAGAIN" && bad "a reload showed the invite link again" || pass "a reload shows no invite link (it was read once)"
 
 # A second adult: new account, clicks the link, lands on the chooser with it filled in.

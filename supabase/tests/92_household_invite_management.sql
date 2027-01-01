@@ -99,7 +99,8 @@ select is(
   (select count(*)::integer from public.audit_log
    where family_id = current_setting('pd.test_fam_id')::uuid
      and action = 'REVOKE_INVITE'
-     and entity_id = current_setting('pd.test_parent_inv_id')::uuid),
+     and target_type = 'invite'
+     and target_id = current_setting('pd.test_parent_inv_id')::uuid),
   1,
   'REVOKE_INVITE audit entry written'
 );
