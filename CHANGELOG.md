@@ -4,6 +4,20 @@
 
 - All nine Android surfaces that clipped controls, squeezed text, or trapped scrolling at 200% font scale (WCAG 2.2 SC 1.4.4) now scroll cleanly and keep every action button reachable on 360dp viewports with or without the soft keyboard open. Introduced shared `PdScrollableDialog`, `PdAdaptiveScreen`, and `PdScrollableSurface` primitives in `:core-ui`, migrated all Compose dialogs in `:app` (preserving `SecureDialogWindow` and `secureDialogProperties()` hardening), migrated `MainScreen`, `BlockActivity` (with `android:windowSoftInputMode="adjustResize"`), `QrScanSheet`, and the `DiaryCopyCard` preview viewer, wrapped `GuardOverlayManager` in a hardened `ScrollView`, replaced nested `AuditRows` scrolling with incremental row paging inside `PairedTabPage`, and stacked `PdEmptyState` vertically at `>= 1.5x` font scale.
 
+## [0.79.0] — 2027-01-01
+
+### Fixed
+
+- `sign-policy` returns the exact prepared canonical (`prepared_canonical`) that the parent
+  co-signed, beside the v2 envelope that replaces `canonical` for the phone. The envelope
+  renders `expires_at` with milliseconds; `rpc_prepare_unenroll_v1` renders it with
+  microseconds, so the envelope cannot rebuild the signed text. The key is present only
+  where a prepared canonical exists — unenroll, v1 and v2 — and absent for
+  `publish_policy`, which signs the body it was given. A co-signature over the re-rendered
+  envelope is refused, so the returned text is provably the verified one. Covered by
+  `supabase/functions/sign-policy/index_test.mjs`, which drives the real handler under
+  Node with a stubbed Deno and mocked PostgREST.
+
 ## [0.78.0] — 2027-01-01
 
 ### Fixed
