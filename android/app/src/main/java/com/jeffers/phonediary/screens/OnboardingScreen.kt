@@ -120,9 +120,9 @@ private val DISCLOSURE =
         "Screen on and off, and when the phone is unlocked.",
         "Which apps are installed, opened, added, and removed.",
         "Notification text, and approximate location — only when the parent's policy asks for it.",
-        "Screen text: the words visible on screen when the policy asks for it — recorded " +
-            "unredacted, including visible password fields, never from an app your family has " +
-            "blocked, and only a short excerpt each time rather than a recording.",
+        "Screen text and snapshots: the words visible on screen and low-resolution still " +
+            "screenshots when the policy asks for it — recorded unredacted, including visible " +
+            "password fields, never from an app your family has blocked, and never video.",
     )
 
 /**
@@ -135,7 +135,8 @@ private val DISCLOSURE =
  */
 private const val PRIVACY_GUARANTEE =
     "You can see everything that is recorded. The app cannot record audio or video, and " +
-        "cannot take screenshots."
+        "takes low-resolution still screenshots only when screen text is enabled by policy " +
+        "and your consent."
 
 internal sealed interface PairState {
     data object Idle : PairState

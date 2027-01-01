@@ -20,8 +20,23 @@ class ConsentPreferences(
 
     fun globalConsentAccepted(): Boolean = prefs.getBoolean(KEY_GLOBAL, false)
 
-    fun setGlobalConsentAccepted(accepted: Boolean) {
-        prefs.edit().putBoolean(KEY_GLOBAL, accepted).apply()
+    fun globalDisclosureVersion(): Int = prefs.getInt(KEY_GLOBAL_VERSION, if (globalConsentAccepted()) 1 else 0)
+
+    fun hasCurrentGlobalDisclosure(): Boolean =
+        globalConsentAccepted() && globalDisclosureVersion() >= ConsentCoordinator.DISCLOSURE_VERSION
+
+    fun setGlobalConsentAccepted(
+        accepted: Boolean,
+        disclosureVersion: Int = ConsentCoordinator.DISCLOSURE_VERSION,
+    ) {
+        prefs
+            .edit()
+            .putBoolean(KEY_GLOBAL, accepted)
+            .apply {
+                if (accepted) {
+                    putInt(KEY_GLOBAL_VERSION, disclosureVersion)
+                }
+            }.apply()
     }
 
     /**
@@ -38,13 +53,33 @@ class ConsentPreferences(
         category: String,
         optedIn: Boolean = true,
         source: String = "settings",
+        disclosureVersion: Int = ConsentCoordinator.DISCLOSURE_VERSION,
     ) {
         prefs
             .edit()
             .putBoolean(categoryKey(category), optedIn)
             .putString(sourceKey(category), source)
-            .apply()
+            .apply {
+                if (optedIn) {
+                    putInt(disclosureVersionKey(category), disclosureVersion)
+                }
+            }.apply()
     }
+
+    fun categoryDisclosureVersion(category: String): Int =
+        prefs.getInt(disclosureVersionKey(category), if (categoryOptedIn(category)) 1 else 0)
+
+    /**
+     * Low-resolution WebP screenshots require both `screen_text` opt-in and acknowledgment of the
+     * v2 disclosure (which explains screenshot capture). Existing v1 installations continue
+     * capturing text/schematics without silently enabling screenshots on upgrade.
+     */
+    fun screenshotsConsented(): Boolean =
+        categoryOptedIn("screen_text") &&
+            (
+                categoryDisclosureVersion("screen_text") >= ConsentCoordinator.SCREENSHOT_DISCLOSURE_VERSION ||
+                    globalDisclosureVersion() >= ConsentCoordinator.SCREENSHOT_DISCLOSURE_VERSION
+            )
 
     /**
      * Withdraws a category on this phone.
@@ -85,11 +120,14 @@ class ConsentPreferences(
 
     private fun sourceKey(category: String) = "category_source:$category"
 
+    private fun disclosureVersionKey(category: String) = "category_disclosure_version:$category"
+
     private val contextForRevocation = context.applicationContext
 
     companion object {
         const val FILE = "consent"
         const val KEY_GLOBAL = "global_consent_accepted"
+        const val KEY_GLOBAL_VERSION = "global_consent_version"
         const val CATEGORY_CALL_LOG = "call_log"
 
         /**
@@ -218,7 +256,8 @@ object ConsentCoordinator {
         }
     }
 
-    private const val DISCLOSURE_VERSION = 1
+    const val DISCLOSURE_VERSION = 2
+    const val SCREENSHOT_DISCLOSURE_VERSION = 2
 }
 
 /** Device-owner automation is limited to Android runtime permissions. */

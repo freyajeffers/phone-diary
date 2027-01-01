@@ -11,6 +11,7 @@ export const OVERRIDES_CSS = `
        geometry. */
     header.bar nav { width: 100%; gap: .7rem; overflow-x: auto; padding-bottom: .15rem; }
     header.bar .who { margin-inline-start: 0; width: 100%; }
+    header.bar .picker-menu .picker-list { inset-inline-start: 0; inset-inline-end: auto; }
     main { padding: 1rem .85rem 3rem; }
     h1 { font-size: var(--text-xl); }
     table { display: block; overflow-x: auto; white-space: nowrap; }
@@ -127,7 +128,7 @@ export const OVERRIDES_CSS = `
     }
     .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
     .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td,
-    .nav-drawer > summary, .nav-drawer nav, .chip, .switch-track, .mirror, .bedtime-bar,
+    .nav-drawer > summary, .nav-drawer nav, .picker-menu > summary, .picker-menu .picker-list, .chip, .switch-track, .mirror, .bedtime-bar,
     .filter-chip, .type-chip, .policy-actions { border-color: CanvasText; }
     /* A quotation is marked by its rule, which colour cannot carry here: the rule is
        kept and drawn in the system ink like every other border on the page. */
@@ -176,10 +177,11 @@ export const OVERRIDES_CSS = `
      near-black rectangles. Cards and rows refuse to split across a page break; a table
      may break between rows, never through one, and repeats its headings. */
   @media print {
-    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, form, button, .button,
-    .filter-chips, .type-chips, .link-button, .tooltip, [role="tooltip"], [data-tooltip] {
+    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, .back-link, dialog.snapshot-modal,
+    form, button, .button, .filter-chips, .type-chips, .link-button, .tooltip, [role="tooltip"], [data-tooltip] {
       display: none;
     }
+    .screen-preview, .screen-preview-svg { break-inside: avoid; }
     /* Every themed surface is a screen cue, not content. Reset the document to one ink
        on white first; the rules below re-draw the few backgrounds that carry meaning
        (the meter, the bedtime run, a switch's track). Without this a
