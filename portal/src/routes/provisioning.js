@@ -3,7 +3,6 @@
 // withdraw it.
 
 import { config } from "../env.js";
-import { validatePublicUrl } from "../lib/public-url.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import { listDevices } from "../lib/queries.js";
 import {
@@ -16,6 +15,7 @@ import {
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
+import { portalOrigin } from "./portal-origin.js";
 import { ensureCsrf } from "./session-cookie.js";
 import { formErrorSentence, provisionPage } from "../views.js";
 
@@ -27,32 +27,6 @@ function zeroTouchConfigured() {
     downloadUrl: config.dpcDownloadUrl,
     signerChecksum: config.dpcSignerChecksum,
   });
-}
-
-/**
- * The origin a QR should name: the public name when set, the request's own otherwise.
- *
- * @param {any} c
- */
-function portalOrigin(c) {
-  if (
-    config.publicUrl &&
-    validatePublicUrl(config.publicUrl, {
-      allowedHosts: config.publicAllowedHosts,
-      allowedSchemes: config.publiclyServed ? ["https"] : ["http", "https"],
-    })
-  ) return config.publicUrl;
-  try {
-    const origin = new URL(c.req.url).origin;
-    return validatePublicUrl(origin, {
-      allowedHosts: config.allowedHosts,
-      allowedSchemes: ["http", "https"],
-    })
-      ? origin
-      : "";
-  } catch {
-    return "";
-  }
 }
 
 /**
