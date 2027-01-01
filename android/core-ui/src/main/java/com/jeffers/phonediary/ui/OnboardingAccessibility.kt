@@ -14,11 +14,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -36,6 +39,16 @@ import androidx.compose.ui.unit.dp
 //   WCAG 2.2's target size settle on. Material reserves it for its own components while
 //   the theme's minimum-interactive size is in play; asserting it on the control means the
 //   floor belongs to this screen rather than to whichever Material version resolves.
+// * **A focus order that is not the drawing order.** Every card here is a Column, so
+//   Compose walks it top to bottom — title, body, action — which is the order a listener
+//   should hear. An explicit traversalIndex would let someone reorder the reader away from
+//   what is on screen, and none of these cards is laid out out of reading order, so none
+//   carries one.
+//
+// Previews for the primitives live in a separate file, so this one stays at its API
+// surface; one in-place preview of the summary block sits here, because it is the block
+// a card draws and the default it demonstrates. The matrix — every primitive in light,
+// dark and at 200% type — is where the three failures above become visible.
 //
 // Nothing here decides copy — the words stay with the screen that shows them — and nothing
 // here names a colour literal: a card is a Material role, so W02-19's OLED and
@@ -107,21 +120,64 @@ fun BulletLine(
  * so one swipe moves past the whole fact. The sentence is built by [summarySpeech] from
  * the same strings the block draws, which is the only way the spoken sentence and the
  * visible one cannot drift apart: there is one set of words, laid out once.
+ *
+ * [announce] is for the case where the sentence itself changes while the reader is
+ * elsewhere — a permission that flips, a state that resolves from "checking" to a value.
+ * A live region says it once, politely, and only because the caller asked: a card that is
+ * merely standing still must not be read aloud again when it is composed. Assertive is
+ * deliberately not offered here, because a state change is context and an interruption is
+ * for a failure that needs the reader's attention now, which [PdCalloutBox] and
+ * [PdStatusBanner] already announce by tone.
  */
 @Composable
 fun SummaryBlock(
     speech: String,
     modifier: Modifier = Modifier,
+    announce: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier =
             modifier.semantics(mergeDescendants = true) {
                 contentDescription = speech
+                // Only the caller asks to be told when the words change. A live region that
+                // fires on first composition reads the page aloud, which is why the default
+                // is false and why a standing card is not announced.
+                if (announce) liveRegion = LiveRegionMode.Polite
             },
         verticalArrangement = Arrangement.spacedBy(4.dp),
         content = content,
     )
+}
+
+/**
+ * The summary block as a card draws it, with the default semantics.
+ *
+ * Standing copy must not announce itself: a live region that fires on first composition
+ * reads the page aloud, and this is the block a card shows while nothing has changed. The
+ * matrix for every primitive — light, dark and at 200% type — is in the previews file
+ * beside this one.
+ */
+@Preview(name = "Summary block in place, light", showBackground = true)
+@Composable
+private fun SummaryBlockInPlacePreview() {
+    PhoneDiaryTheme(PhoneDiaryThemeMode.Light) {
+        SummaryBlock(
+            speech = summarySpeech("App usage", "Which apps are in the foreground and for how long.", "Not enabled."),
+        ) {
+            Text("App usage", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Which apps are in the foreground and for how long.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Not enabled.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 /**
