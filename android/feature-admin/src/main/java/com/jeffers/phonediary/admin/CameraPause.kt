@@ -4,7 +4,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
-import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
+import com.jeffers.phonediary.guard.DayPlan
 import java.time.ZonedDateTime
 
 /**
@@ -34,8 +34,8 @@ object CameraPause {
         now: ZonedDateTime,
     ): Boolean {
         if (!policy.cameraDuringBedtime) return false
-        val bedtime = policy.bedtime ?: return false
-        return DeviceOwnerRuntimePolicy.isWindowActive(now, bedtime)
+        val plan = DayPlan.resolve(now, policy)
+        return DayPlan.bedtimeEndMillis(now, policy, plan) != null
     }
 
     /**

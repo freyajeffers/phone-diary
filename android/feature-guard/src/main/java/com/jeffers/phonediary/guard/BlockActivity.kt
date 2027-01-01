@@ -14,8 +14,11 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.jeffers.phonediary.data.AppCategoryResolver
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.DiaryEnvironment
+import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.OverrideStore
 import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
@@ -261,8 +264,51 @@ class BlockActivity : ComponentActivity() {
                             exemptions.dialers,
                         )
                 }
-                BlockCause.BEDTIME_DOWNTIME ->
-                    BlockCause.bedtimeEndMillis(ZonedDateTime.now(), store.bedtimeWindow()) != null
+                BlockCause.BEDTIME_DOWNTIME -> {
+                    val now = ZonedDateTime.now()
+                    val model = store.load()?.let { ManagedDevicePolicy.fromBody(it.body) } ?: return@runCatching false
+                    val state = ProfileState(applicationContext)
+                    val plan = DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate()))
+                    DayPlan.bedtimeEndMillis(now, model, plan) != null
+                }
+                BlockCause.FOCUS_ROUTINE -> {
+                    val now = ZonedDateTime.now()
+                    val model = store.load()?.let { ManagedDevicePolicy.fromBody(it.body) } ?: return@runCatching false
+                    val state = ProfileState(applicationContext)
+                    val plan = DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate()))
+                    DayPlan.focusEndMillis(now, model, plan) != null && pkg !in plan.focusPackages
+                }
+                BlockCause.DAILY_CAP -> {
+                    val cap = store.dailyCapSeconds() ?: return@runCatching false
+                    val exemptions = GuardExemptions.resolve(applicationContext)
+                    if (pkg in exemptions.packages || pkg in exemptions.dialers) return@runCatching false
+                    if (OverrideStore(applicationContext).active(pkg)) return@runCatching false
+                    val totalUsed =
+                        UsageLedger(applicationContext)
+                            .allSecondsToday()
+                            .filterKeys { it !in exemptions.packages && it !in exemptions.dialers }
+                            .values
+                            .sum()
+                    totalUsed >= cap
+                }
+                BlockCause.CATEGORY_LIMIT -> {
+                    val budgets = store.categoryBudgets()
+                    val category = AppCategoryResolver.resolve(applicationContext, pkg)
+                    val budget = budgets[category] ?: return@runCatching false
+                    val exemptions = GuardExemptions.resolve(applicationContext)
+                    if (pkg in exemptions.packages || pkg in exemptions.dialers) return@runCatching false
+                    if (OverrideStore(applicationContext).active(pkg)) return@runCatching false
+                    val categoryUsed =
+                        UsageLedger(applicationContext)
+                            .allSecondsToday()
+                            .filterKeys {
+                                it !in exemptions.packages &&
+                                    it !in exemptions.dialers &&
+                                    AppCategoryResolver.resolve(applicationContext, it) == category
+                            }.values
+                            .sum()
+                    categoryUsed >= budget
+                }
                 BlockCause.ALWAYS_BLOCKED -> true
                 BlockCause.DAILY_LIMIT -> {
                     // A policy that cannot be read is not a policy that lifted the limit:

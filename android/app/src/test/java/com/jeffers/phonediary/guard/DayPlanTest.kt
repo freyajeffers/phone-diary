@@ -192,4 +192,51 @@ class DayPlanTest {
         assertEquals(PlanSource.BASE_SCHEDULE, plan.source)
         assertNull(plan.badge)
     }
+
+    @Test
+    fun `weekday and weekend schedules resolve differently and respect overnight Friday bedtime on Saturday morning`() {
+        val weekdayBed = ManagedDevicePolicy.DailyWindow(LocalTime.of(21, 0), LocalTime.of(7, 0))
+        val weekendBed = ManagedDevicePolicy.DailyWindow(LocalTime.of(22, 30), LocalTime.of(8, 30))
+        val homework = ManagedDevicePolicy.DailyWindow(LocalTime.of(16, 0), LocalTime.of(18, 0))
+        val policy =
+            ManagedDevicePolicy(
+                schedules =
+                    ManagedDevicePolicy.PolicySchedules(
+                        bedtime =
+                            ManagedDevicePolicy.WeeklySchedule(
+                                weekdays = listOf(weekdayBed),
+                                weekends = listOf(weekendBed),
+                            ),
+                        focus =
+                            listOf(
+                                ManagedDevicePolicy.FocusRoutine(
+                                    name = "Homework",
+                                    enabled = true,
+                                    allowPackages = setOf("org.kiwix.kiwixmobile"),
+                                    schedule = ManagedDevicePolicy.WeeklySchedule(weekdays = listOf(homework)),
+                                ),
+                            ),
+                    ),
+            )
+
+        // 2026-11-27 is Friday; 2026-11-28 is Saturday.
+        val fridayHomework = at(16, 30, "2026-11-27")
+        val fridayPlan = DayPlan.resolve(fridayHomework, policy)
+        assertTrue(DayPlan.focusActive(fridayHomework, fridayPlan))
+        assertEquals(
+            at(18, 0, "2026-11-27").toInstant().toEpochMilli(),
+            DayPlan.focusEndMillis(fridayHomework, policy, fridayPlan),
+        )
+
+        val saturdayMorning = at(6, 0, "2026-11-28")
+        val saturdayPlan = DayPlan.resolve(saturdayMorning, policy)
+        assertEquals(weekendBed, saturdayPlan.bedtime)
+        assertFalse(DayPlan.focusActive(at(16, 30, "2026-11-28"), saturdayPlan))
+        // Friday's overnight 21:00-07:00 bedtime still holds at Saturday 06:00 and ends at 07:00.
+        assertEquals(
+            at(7, 0, "2026-11-28").toInstant().toEpochMilli(),
+            DayPlan.bedtimeEndMillis(saturdayMorning, policy, saturdayPlan),
+        )
+        assertNull(DayPlan.bedtimeEndMillis(at(7, 30, "2026-11-28"), policy, saturdayPlan))
+    }
 }

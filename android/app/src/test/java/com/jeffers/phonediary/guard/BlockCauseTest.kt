@@ -39,7 +39,10 @@ class BlockCauseTest {
     @Test
     fun `only a daily limit may ask for more time`() {
         assertTrue(BlockCause.DAILY_LIMIT.allowsTimeRequest)
+        assertFalse(BlockCause.DAILY_CAP.allowsTimeRequest)
+        assertFalse(BlockCause.CATEGORY_LIMIT.allowsTimeRequest)
         assertFalse(BlockCause.BEDTIME_DOWNTIME.allowsTimeRequest)
+        assertFalse(BlockCause.FOCUS_ROUTINE.allowsTimeRequest)
         assertFalse(BlockCause.PARENT_PAUSE.allowsTimeRequest)
         assertFalse(BlockCause.ALWAYS_BLOCKED.allowsTimeRequest)
     }
@@ -47,7 +50,10 @@ class BlockCauseTest {
     @Test
     fun `each cause carries the word its badge shows`() {
         assertEquals("Daily limit", BlockCause.DAILY_LIMIT.badgeLabel)
+        assertEquals("Daily cap", BlockCause.DAILY_CAP.badgeLabel)
+        assertEquals("Category limit", BlockCause.CATEGORY_LIMIT.badgeLabel)
         assertEquals("Bedtime", BlockCause.BEDTIME_DOWNTIME.badgeLabel)
+        assertEquals("Focus routine", BlockCause.FOCUS_ROUTINE.badgeLabel)
         assertEquals("Paused by parent", BlockCause.PARENT_PAUSE.badgeLabel)
         assertEquals("Not available", BlockCause.ALWAYS_BLOCKED.badgeLabel)
     }

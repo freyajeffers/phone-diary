@@ -15,7 +15,6 @@ import com.jeffers.phonediary.guard.DayPlan
 import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.ProfileState
-import com.jeffers.phonediary.guard.ScheduleEvaluator
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -129,15 +128,75 @@ object DeviceOwnerScheduleCoordinator {
         policy: ManagedDevicePolicy,
     ): ZonedDateTime? {
         val now = now(context)
-        val windows =
-            listOfNotNull(policy.bedtime, policy.focusSchedule, planFor(context, policy, now).focusWindow)
-                .distinct()
-                .map { window -> ScheduleEvaluator.nextBoundary(now, window.start, window.end) }
+        return nextBoundaryFrom(
+            now = now,
+            policy = policy,
+            plan = planFor(context, policy, now),
+            studyEnd = StudySessionController.endBoundary(context, policy),
+        )
+    }
+
+    internal fun nextBoundaryFrom(
+        now: ZonedDateTime,
+        policy: ManagedDevicePolicy,
+        plan: DayPlan,
+        studyEnd: ZonedDateTime? = null,
+    ): ZonedDateTime? {
+        val zone = now.zone
+        val today = now.toLocalDate()
+        val candidates = mutableListOf<ZonedDateTime>()
+
+        fun addWindowBoundaries(
+            date: java.time.LocalDate,
+            window: ManagedDevicePolicy.DailyWindow,
+        ) {
+            if (window.start == window.end) return
+            val startAt = date.atTime(window.start).atZone(zone)
+            if (startAt.isAfter(now)) candidates += startAt
+            val endDate = if (window.start < window.end) date else date.plusDays(1)
+            val endAt = endDate.atTime(window.end).atZone(zone)
+            if (endAt.isAfter(now)) candidates += endAt
+        }
+
+        // Check yesterday's overnight windows (in case one ends later this morning)
+        // plus the next 7 days of weekday/weekend/per-day schedules.
+        for (offset in -1L..7L) {
+            val date = today.plusDays(offset)
+            val dayOfWeek = date.dayOfWeek
+            val bedtimeWindows =
+                if (offset == 0L) {
+                    (policy.effectiveBedtimeWindows(dayOfWeek) + plan.bedtimeWindows).distinct()
+                } else {
+                    policy.effectiveBedtimeWindows(dayOfWeek)
+                }
+            val focusWindows =
+                if (offset == 0L) {
+                    (
+                        policy
+                            .effectiveFocusRoutines(dayOfWeek)
+                            .flatMap { it.schedule.windowsFor(dayOfWeek) } +
+                            plan.focusWindows +
+                            listOfNotNull(policy.focusSchedule)
+                    ).distinct()
+                } else {
+                    (
+                        policy
+                            .effectiveFocusRoutines(dayOfWeek)
+                            .flatMap { it.schedule.windowsFor(dayOfWeek) } +
+                            listOfNotNull(policy.focusSchedule)
+                    ).distinct()
+                }
+            bedtimeWindows.forEach { addWindowBoundaries(date, it) }
+            focusWindows.forEach { addWindowBoundaries(date, it) }
+        }
+
         // A study session ends at its own published time, which is not a repeating window
         // the base schedule knows about.
-        return (windows + listOfNotNull(StudySessionController.endBoundary(context, policy)))
-            .filter { boundary -> boundary.isAfter(now) }
-            .minOrNull()
+        if (studyEnd != null && studyEnd.isAfter(now)) {
+            candidates += studyEnd
+        }
+
+        return candidates.minOrNull()
     }
 
     private fun requestFocusActivityIfNeeded(

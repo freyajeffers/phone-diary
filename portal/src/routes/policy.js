@@ -9,6 +9,7 @@ import {
   UPDATE_WINDOW,
   clockMinutes,
   editorRequiredCategories,
+  limitsPolicyFromEditorFields,
   managedDevicePolicyFromEditorFields,
   readAppBudget,
   readDailyWindow,
@@ -673,6 +674,11 @@ export async function postPolicy(c) {
         collection: { required },
       },
     };
+    if (editsApps) {
+      const limitsUpdate = limitsPolicyFromEditorFields(parsed, form);
+      parsed = limitsUpdate.body;
+      problems.push(...limitsUpdate.problems);
+    }
     parsed = managedDevicePolicyFromEditorFields(parsed, form);
 
     // A bedtime is two clock times the phone compares against its own clock, and the one

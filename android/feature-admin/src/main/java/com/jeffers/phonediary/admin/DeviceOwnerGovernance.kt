@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.inputmethod.InputMethodManager
+import com.jeffers.phonediary.data.AppCategoryResolver
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.EmergencySafetyFloor
 import com.jeffers.phonediary.data.ManagedDevicePolicy
@@ -13,10 +14,12 @@ import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.Allowance
 import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.guard.DayPlan
 import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
 import com.jeffers.phonediary.guard.DialerPackages
 import com.jeffers.phonediary.guard.LauncherPackages
 import com.jeffers.phonediary.guard.PauseStore
+import com.jeffers.phonediary.guard.ProfileState
 import com.jeffers.phonediary.guard.UsageLedger
 
 /** Best-effort restoration of system packages stripped by QR provisioning. */
@@ -253,22 +256,40 @@ object DeviceOwnerPackageController {
         }
 
         val exemptions = resolveExemptions(context)
-        val bedtimeActive =
-            managed.bedtime?.let { window ->
-                DeviceOwnerRuntimePolicy.isWindowActive(
-                    java.time.ZonedDateTime.now(),
-                    window,
-                )
-            } == true
+        val now = java.time.ZonedDateTime.now()
+        val profileState = ProfileState(context)
+        val plan = DayPlan.resolve(now, managed, profileState.placeIn(managed), profileState.override(now.toLocalDate()))
+        val bedtimeActive = DayPlan.bedtimeEndMillis(now, managed, plan) != null
+        val focusActive = DayPlan.focusEndMillis(now, managed, plan) != null
+        val usage = UsageLedger(context)
+        val allUsage = usage.allSecondsToday().filterKeys { it !in exemptions.all }
+        val dailyCap = store.dailyCapSeconds()
+        val overDailyCap = dailyCap != null && allUsage.values.sum() >= dailyCap
+        val categoryBudgets = store.categoryBudgets()
+        val overCategories =
+            categoryBudgets
+                .filter { (category, budget) ->
+                    allUsage
+                        .filterKeys { AppCategoryResolver.resolve(context, it) == category }
+                        .values
+                        .sum() >= budget
+                }.keys
+        val includeAllPausable =
+            store.pauseScope() == PauseScope.ALL ||
+                bedtimeActive ||
+                focusActive ||
+                overDailyCap ||
+                overCategories.isNotEmpty()
         val candidates =
             (
                 store.managedPackages() +
-                    if (store.pauseScope() == PauseScope.ALL) pausablePackages(context, exemptions) else emptySet()
+                    if (includeAllPausable) pausablePackages(context, exemptions) else emptySet()
             ) -
                 exemptions.all
         val pauseStore = PauseStore(context)
-        val usage = UsageLedger(context)
         val bonuses = BonusStore(context)
+        val overrides = OverrideStore(context)
+        val rules = store.rules()
         val targets =
             candidates.filterTo(linkedSetOf()) { packageName ->
                 val paused =
@@ -280,9 +301,16 @@ object DeviceOwnerPackageController {
                             exemptions.all,
                             exemptions.dialers,
                         )
-                val limit = store.rules()[packageName]
-                // A time-boxed override releases the *limit*, not bedtime or a pause: a
-                // window that undercut either would be a way around a phone the family has
+                val blockedByFocus = focusActive && packageName !in plan.focusPackages
+                val overrideActive = overrides.active(packageName)
+                val blockedByDailyCap = overDailyCap && !overrideActive
+                val blockedByCategory =
+                    overCategories.isNotEmpty() &&
+                        AppCategoryResolver.resolve(context, packageName) in overCategories &&
+                        !overrideActive
+                val limit = rules[packageName]
+                // A time-boxed override releases budget limits, not bedtime, focus, or a pause:
+                // a window that undercut those would be a way around a phone the family has
                 // put down.
                 val overBudget =
                     limit != null &&
@@ -291,14 +319,22 @@ object DeviceOwnerPackageController {
                             bonusMinutes = bonuses.bonusToday(packageName),
                             floorSeconds = bonuses.floorToday(packageName),
                         ) <= usage.secondsToday(packageName) &&
-                        !OverrideStore(context).active(packageName)
-                paused || bedtimeActive || overBudget
+                        !overrideActive
+                paused || bedtimeActive || blockedByFocus || blockedByDailyCap || blockedByCategory || overBudget
+            }
+        val reason =
+            when {
+                bedtimeActive -> "Bedtime is active"
+                focusActive -> "Focus routine is active"
+                overDailyCap -> "Daily screen-time cap reached"
+                overCategories.isNotEmpty() -> "Category limit reached"
+                else -> "local policy reconciliation"
             }
         return applyDesired(
             context = context,
             desired = targets,
             exemptions = exemptions,
-            reason = if (bedtimeActive) "Bedtime is active" else "local policy reconciliation",
+            reason = reason,
         )
     }
 
@@ -403,12 +439,37 @@ object DeviceOwnerPackageController {
                     exemptions.all,
                     exemptions.dialers,
                 )
-        val bedtimeActive =
-            managed.bedtime?.let { window ->
-                DeviceOwnerRuntimePolicy.isWindowActive(java.time.ZonedDateTime.now(), window)
-            } == true
+        val now = java.time.ZonedDateTime.now()
+        val profileState = ProfileState(context)
+        val plan = DayPlan.resolve(now, managed, profileState.placeIn(managed), profileState.override(now.toLocalDate()))
+        val bedtimeActive = DayPlan.bedtimeEndMillis(now, managed, plan) != null
+        val blockedByFocus =
+            DayPlan.focusEndMillis(now, managed, plan) != null && packageName !in plan.focusPackages
+        val usage = UsageLedger(context)
+        val allUsage = usage.allSecondsToday().filterKeys { it !in exemptions.all }
+        val overrideActive = OverrideStore(context).active(packageName)
+        val dailyCap = store.dailyCapSeconds()
+        val blockedByDailyCap = dailyCap != null && allUsage.values.sum() >= dailyCap && !overrideActive
+        val categoryBudgets = store.categoryBudgets()
+        val pkgCategory = AppCategoryResolver.resolve(context, packageName)
+        val categoryBudget = categoryBudgets[pkgCategory]
+        val blockedByCategory =
+            categoryBudget != null &&
+                allUsage
+                    .filterKeys { AppCategoryResolver.resolve(context, it) == pkgCategory }
+                    .values
+                    .sum() >= categoryBudget &&
+                !overrideActive
         val limit = store.rules()[packageName]
-        if (limit == null && !paused && !bedtimeActive) return emptySet()
+        if (limit == null &&
+            !paused &&
+            !bedtimeActive &&
+            !blockedByFocus &&
+            !blockedByDailyCap &&
+            !blockedByCategory
+        ) {
+            return emptySet()
+        }
         val bonuses = BonusStore(context)
         val budget =
             limit?.let {
@@ -420,9 +481,14 @@ object DeviceOwnerPackageController {
             }
         val overBudget =
             budget != null &&
-                UsageLedger(context).secondsToday(packageName) >= budget &&
-                !OverrideStore(context).active(packageName)
-        if (DeviceOwnerRuntimePolicy.shouldClearNativeSuspension(paused, bedtimeActive, overBudget)) {
+                usage.secondsToday(packageName) >= budget &&
+                !overrideActive
+        if (DeviceOwnerRuntimePolicy.shouldClearNativeSuspension(
+                paused = paused,
+                bedtimeActive = bedtimeActive || blockedByFocus,
+                overBudget = overBudget || blockedByDailyCap || blockedByCategory,
+            )
+        ) {
             unsuspend(context, setOf(packageName))
             return emptySet()
         }
@@ -436,7 +502,10 @@ object DeviceOwnerPackageController {
             reason =
                 when {
                     bedtimeActive -> "Bedtime is active"
+                    blockedByFocus -> "Focus routine is active"
                     paused -> "A parent has paused this app"
+                    blockedByDailyCap -> "Daily screen-time cap reached"
+                    blockedByCategory -> "Category limit reached"
                     else -> "Daily app limit reached"
                 },
         )

@@ -10,6 +10,27 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
+        "daily_cap_seconds": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 86400
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/categoryBudget"
+          }
+        },
+        "schedules": {
+          "$ref": "#/$defs/policySchedules"
+        },
         "device_owner": {
           "$ref": "#/$defs/deviceOwner"
         },
@@ -42,6 +63,104 @@
         "end": {
           "type": "string",
           "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      }
+    },
+    "appCategory": {
+      "type": "string",
+      "enum": [
+        "games",
+        "social",
+        "video",
+        "audio",
+        "image",
+        "news",
+        "maps",
+        "productivity",
+        "other"
+      ]
+    },
+    "categoryBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "daily_budget_seconds"],
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/appCategory"
+        },
+        "daily_budget_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400
+        }
+      }
+    },
+    "windowList": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "$ref": "#/$defs/dailyWindow"
+      }
+    },
+    "weeklySchedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "weekdays": { "$ref": "#/$defs/windowList" },
+        "weekends": { "$ref": "#/$defs/windowList" },
+        "mon": { "$ref": "#/$defs/windowList" },
+        "tue": { "$ref": "#/$defs/windowList" },
+        "wed": { "$ref": "#/$defs/windowList" },
+        "thu": { "$ref": "#/$defs/windowList" },
+        "fri": { "$ref": "#/$defs/windowList" },
+        "sat": { "$ref": "#/$defs/windowList" },
+        "sun": { "$ref": "#/$defs/windowList" }
+      }
+    },
+    "focusRoutine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "allow_packages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/packageName"
+          }
+        },
+        "weekdays": { "$ref": "#/$defs/windowList" },
+        "weekends": { "$ref": "#/$defs/windowList" },
+        "mon": { "$ref": "#/$defs/windowList" },
+        "tue": { "$ref": "#/$defs/windowList" },
+        "wed": { "$ref": "#/$defs/windowList" },
+        "thu": { "$ref": "#/$defs/windowList" },
+        "fri": { "$ref": "#/$defs/windowList" },
+        "sat": { "$ref": "#/$defs/windowList" },
+        "sun": { "$ref": "#/$defs/windowList" }
+      }
+    },
+    "policySchedules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bedtime": {
+          "$ref": "#/$defs/weeklySchedule"
+        },
+        "focus": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/focusRoutine"
+          }
         }
       }
     },
