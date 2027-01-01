@@ -140,6 +140,8 @@ class AppGuardService : AccessibilityService() {
     private val lastForegroundAt = mutableMapOf<String, Long>()
 
     private val lastCaptureAt = mutableMapOf<String, Long>()
+    private val powerManager: PowerManager? by lazy { getSystemService(PowerManager::class.java) }
+    private val keyguardManager: KeyguardManager? by lazy { getSystemService(KeyguardManager::class.java) }
     private val lastCaptureHash = mutableMapOf<String, String>()
     private var lastPersistedScreenHash: String? = null
     private val captureExecutor: ExecutorService =
@@ -417,6 +419,8 @@ class AppGuardService : AccessibilityService() {
         val requiredCategories = policy.requiredCategories()
         if ("screen_text" !in requiredCategories) return
         if (!CollectionGate.allows("screen_text")) return
+        val now = System.currentTimeMillis()
+        if (now - (lastCaptureAt[packageName] ?: 0L) < policy.capture().screenTextSeconds * 1000L) return
         if (!ScreenCaptureTick.shouldCaptureOnTick(
                 packageName,
                 applicationContext.packageName,
@@ -424,14 +428,12 @@ class AppGuardService : AccessibilityService() {
                 requiredCategories = requiredCategories,
                 consentAllowed = true,
                 blocked = captureBlocks(),
-                interactive = getSystemService(PowerManager::class.java)?.isInteractive == true,
-                keyguardLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
+                interactive = powerManager?.isInteractive == true,
+                keyguardLocked = keyguardManager?.isKeyguardLocked == true,
             )
         ) {
             return
         }
-        val now = System.currentTimeMillis()
-        if (now - (lastCaptureAt[packageName] ?: 0L) < policy.capture().screenTextSeconds * 1000L) return
 
         // All AccessibilityService access stays on the main thread. Use event.source only
         // when the active root exists but has no package; a known different package is a

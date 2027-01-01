@@ -48,7 +48,7 @@ import { diaryPage, errorPage, statsPage, smsThreadsPage, smsMessagesPage } from
 import { t } from "../i18n/index.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
-import { familyLayout, html } from "./page-frame.js";
+import { deviceNotFound, familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
 import { setCookie } from "hono/cookie";
 
@@ -299,13 +299,7 @@ export async function getDeviceDiary(c) {
   const csrf = ensureCsrf(c);
 
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
-  if (!device) {
-    return html(
-      c,
-      familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
-      404,
-    );
-  }
+  if (!device) return deviceNotFound(c, { family, session, current: "diary" });
 
   // The query is parsed here, not in SQL: "in:signal" needs the app list to become
   // a package name, and "yesterday" needs the device's timezone.
@@ -363,11 +357,14 @@ export async function getDeviceDiary(c) {
   ]);
   // reportDates() walks back from today, and a chart is read left to right: the oldest day
   // is the leftmost bar, exactly as the screen-time chart reverses its own list.
+  const dailyByDate = new Map(
+    (weekStats?.daily ?? []).map((day) => [String(day.local_date), Number(day?.events ?? 0)]),
+  );
   const week = weekStats
-    ? [...reportDates(7, deviceTimezone(device))].reverse().map((date) => {
-        const row = (weekStats.daily ?? []).find((day) => String(day.local_date) === date);
-        return { date, events: Number(row?.events ?? 0) };
-      })
+    ? [...reportDates(7, deviceTimezone(device))].reverse().map((date) => ({
+        date,
+        events: dailyByDate.get(date) ?? 0,
+      }))
     : [];
   const entries = digest.slice(0, DIARY_PAGE_SIZE);
 
@@ -662,17 +659,7 @@ export async function getDeviceStats(c) {
   const family = c.get("family");
 
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
-  if (!device) {
-    return html(
-      c,
-      familyLayout(c, {
-        title: "Not found",
-        email: session.email,
-        body: errorPage({ message: "That device is not part of this family." }),
-      }),
-      404,
-    );
-  }
+  if (!device) return deviceNotFound(c, { family, session });
 
   const days = Math.min(Math.max(Number(c.req.query("days") ?? 7) || 7, 1), 90);
   // The charts compare against what the parent allowed, so the page reads the policy it
@@ -691,11 +678,7 @@ export async function getDeviceStats(c) {
     // rather than a 500 whose body is FORBIDDEN. A real failure stays a 503 page.
     if (isForbidden(error)) return denialPage(c, { reason: "stats", family, device, current: "stats" });
     if (isNotFound(error)) {
-      return html(
-        c,
-        familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
-        404,
-      );
+      return deviceNotFound(c, { family, session });
     }
     console.error("portal: device stats unavailable:", String(error));
     return html(
@@ -973,13 +956,7 @@ export async function getDeviceSms(c) {
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
   const device = await deviceInFamily(client, family, deviceId);
-  if (!device) {
-    return html(
-      c,
-      familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
-      404,
-    );
-  }
+  if (!device) return deviceNotFound(c, { family, session, current: "diary" });
 
   const smsPath = `/f/${family.id}/devices/${device.id}/sms`;
   const peer = String(c.req.query("peer") ?? "").trim();
@@ -1035,11 +1012,7 @@ export async function getDeviceSms(c) {
   } catch (error) {
     if (isForbidden(error)) return denialPage(c, { reason: "sms", family, device, current: "sms" });
     if (isNotFound(error)) {
-      return html(
-        c,
-        familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
-        404,
-      );
+      return deviceNotFound(c, { family, session });
     }
     console.error("portal: SMS read failed:", String(error));
     return html(

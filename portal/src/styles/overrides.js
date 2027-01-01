@@ -11,6 +11,7 @@ export const OVERRIDES_CSS = `
        geometry. */
     header.bar nav { width: 100%; gap: .7rem; overflow-x: auto; padding-bottom: .15rem; }
     header.bar .who { margin-inline-start: 0; width: 100%; }
+    header.bar .picker-menu .picker-list { inset-inline-start: 0; inset-inline-end: auto; }
     main { padding: 1rem .85rem 3rem; }
     h1 { font-size: var(--text-xl); }
     table { display: block; overflow-x: auto; white-space: nowrap; }
@@ -39,13 +40,18 @@ export const OVERRIDES_CSS = `
        Chromium that shrinks it to a column one word wide. It is the table's name, so it is
        drawn as the block it reads as. */
     .table-cards caption { display: block; text-align: start; margin: 0 0 .4rem; }
-    /* The headings move into the cells, so the header row would be a row of names with
-       no values above a card that already says each name. */
-    .table-cards thead { display: none; }
-    .table-cards tbody, .table-cards tr, .table-cards td { display: block; }
+    /* Keep the column headers in the accessibility tree. They are visually clipped rather
+       than display:none, so the native table/header relationships remain available while
+       the data-label pseudo-labels provide the visual card labels. */
+    .table-cards thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+    .table-cards tbody, .table-cards tr, .table-cards th, .table-cards td { display: block; }
     .table-cards tr { margin: 0 0 .6rem; padding: .5rem .7rem;
       background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--radius-md); }
     .table-cards tr:last-child { margin-bottom: 0; }
+    /* Row headers (used by the chart tables and key/value tables) stay visible as the first
+       line of a card. Column headers above them are clipped but still semantic. */
+    .table-cards tbody > tr > th { padding: .2rem 0; border-bottom: 0; overflow-wrap: anywhere; }
     /* The label column is capped the same way: at 200% a 6rem label column is 192px, which
        left the answer column zero pixels wide on a 320px phone and pushed every control in
        it out of the table. */
@@ -54,6 +60,10 @@ export const OVERRIDES_CSS = `
     .table-cards td { overflow-wrap: anywhere; display: grid; grid-template-columns: minmax(min(6rem, 40%), 40%) minmax(0, 1fr);
       gap: .5rem; align-items: baseline;
       padding: .2rem 0; border-bottom: 0; overflow-wrap: anywhere; }
+    /* A nested form or fieldset is a grid item too; cap it before its controls' min-content
+       widths can make the card wider than the viewport. */
+    .table-cards td > form, .table-cards td > fieldset, .table-cards td > .chips {
+      min-width: 0; max-width: 100%; }
     /* A labelled cell is two columns when the card is wide enough for both: the label on
        the left, the value on the right. At 200% type on a 320px phone the label column is
        65px, where "FOREGROUND" and "com.example.chat" both break into three characters a
@@ -127,7 +137,7 @@ export const OVERRIDES_CSS = `
     }
     .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
     .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td,
-    .nav-drawer > summary, .nav-drawer nav, .chip, .switch-track, .mirror, .bedtime-bar,
+    .nav-drawer > summary, .nav-drawer nav, .picker-menu > summary, .picker-menu .picker-list, .chip, .switch-track, .mirror, .bedtime-bar,
     .filter-chip, .type-chip, .policy-actions { border-color: CanvasText; }
     /* A quotation is marked by its rule, which colour cannot carry here: the rule is
        kept and drawn in the system ink like every other border on the page. */
@@ -176,10 +186,11 @@ export const OVERRIDES_CSS = `
      near-black rectangles. Cards and rows refuse to split across a page break; a table
      may break between rows, never through one, and repeats its headings. */
   @media print {
-    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, form, button, .button,
-    .filter-chips, .type-chips, .link-button, .tooltip, [role="tooltip"], [data-tooltip] {
+    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, .back-link, dialog.snapshot-modal,
+    form, button, .button, .filter-chips, .type-chips, .link-button, .tooltip, [role="tooltip"], [data-tooltip] {
       display: none;
     }
+    .screen-preview, .screen-preview-svg { break-inside: avoid; }
     /* Every themed surface is a screen cue, not content. Reset the document to one ink
        on white first; the rules below re-draw the few backgrounds that carry meaning
        (the meter, the bedtime run, a switch's track). Without this a

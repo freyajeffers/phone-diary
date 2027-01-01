@@ -744,10 +744,11 @@ export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "
    * @returns {string}
    */
   const modeLink = (mode, target, label) => {
-    const plain = `<a class="button secondary" href="${escapeHtml(target)}">${escapeHtml(label)}</a>`;
+    const currentAttr = mode === safeMode ? ' aria-current="page"' : "";
+    const plain = `<a class="button secondary" href="${escapeHtml(target)}"${currentAttr}>${escapeHtml(label)}</a>`;
     if (!enhanced) return plain;
     const fragment = `${href}?fragment=1&mode=${mode}`;
-    return `<a class="button secondary" href="${escapeHtml(target)}" data-snapshot-open data-snapshot-url="${escapeHtml(fragment)}" aria-haspopup="dialog">${escapeHtml(label)}</a>`;
+    return `<a class="button secondary" href="${escapeHtml(target)}"${currentAttr} data-snapshot-open data-snapshot-url="${escapeHtml(fragment)}" aria-haspopup="dialog">${escapeHtml(label)}</a>`;
   };
   return `<header class="page-heading">
     <h1${titleAttribute}>${escapeHtml(copy.title)} · ${escapeHtml(device.nickname ?? copy.defaultDeviceName)}</h1>
