@@ -81,6 +81,14 @@ export function layout({
          <a href="/account">${t("shell.nav.accountPage")}</a>
        `
     : "";
+  const accountLinks = email
+    ? `
+         <a href="/" ${current === "home" ? 'aria-current="page"' : ""}>${t("shell.nav.home")}</a>
+         <a href="/account" ${current === "account" ? 'aria-current="page"' : ""}>${t("shell.nav.accountPage")}</a>
+         <a href="/account/passkeys" ${current === "passkeys" ? 'aria-current="page"' : ""}>${t("shell.nav.passkeys")}</a>
+         <a href="/account/sessions" ${current === "sessions" ? 'aria-current="page"' : ""}>${t("shell.nav.sessions")}</a>
+       `
+    : "";
   const nav = familyId
     ? `<details class="nav-drawer">
   <summary>${t("shell.menu")}${requestsBadge(pendingAsksCount)}</summary>
@@ -88,23 +96,26 @@ export function layout({
 </details>
      <nav class="bar-nav" aria-label="${t("shell.nav.family")}">${familyLinks}</nav>`
     : email
-      ? `<nav aria-label="${t("shell.nav.account")}"><a href="/account" ${onAccount ? 'aria-current="page"' : ""}>${t("shell.nav.accountPage")}</a></nav>`
+      ? `<details class="nav-drawer">
+  <summary>${t("shell.menu")}</summary>
+  <nav aria-label="${t("shell.nav.account")}">${accountLinks}</nav>
+</details>
+     <nav class="bar-nav" aria-label="${t("shell.nav.account")}">${accountLinks}</nav>`
       : "";
 
   // The language switch is a GET form on purpose: it stores a preference, not a fact.
   // The theme links beside it are GETs for the same reason, and a prefetcher that flips
   // the reader's language and back is harmless where one that ended a session was not.
   // Only real locales are offered; en-XA and ar-XB are verification probes, not choices.
-  const languagePicker = `<form class="language" method="get" action="/language">
-      <label class="sr-only" for="pd-language">${t("shell.languageLabel")}</label>
-      <select id="pd-language" name="set">
+  const languagePicker = `<details class="picker-menu language-picker">
+      <summary aria-label="${t("shell.languageLabel")}: ${t(`shell.language.${locale}`)}">${t(`shell.language.${locale}`)}</summary>
+      <div class="picker-list">
         ${USER_LOCALES.map(
           (code) =>
-            `<option value="${escapeHtml(code)}" ${code === locale ? "selected" : ""}>${t(`shell.language.${code}`)}</option>`,
+            `<a href="/language?set=${escapeHtml(code)}"${code === locale ? ' data-active="true"' : ""}>${t(`shell.language.${code}`)}</a>`,
         ).join("")}
-      </select>
-      <button type="submit" class="plain">${t("shell.languageChange")}</button>
-    </form>`;
+      </div>
+    </details>`;
 
   return `<!doctype html>
 <html lang="${escapeHtml(locale)}" dir="${dir}">
@@ -135,7 +146,7 @@ ${noindex
 <body>
 <a class="skip-link" href="#main-content">${t("shell.skip")}</a>
 <header class="bar">
-  <strong>${t("shell.brand")}</strong>
+  <a class="brand-link" href="${email ? "/" : "/sign-in"}"><strong>${t("shell.brand")}</strong></a>
   ${nav}
   <span class="who">
     ${languagePicker}
@@ -145,17 +156,17 @@ ${noindex
          of a symbol character — it reports these two as needing review rather than as
          violations — which is why Pa11y's "needs review" results are warnings in this
          repository's gate and not errors. -->
-    <span class="theme-group" role="group" aria-label="${t("shell.themeGroup")}">
-      <a href="/theme?set=light" class="theme"><span aria-hidden="true">☀</span> ${t("shell.theme.light")}</a>
-      <a href="/theme?set=dark" class="theme"><span aria-hidden="true">☾</span> ${t("shell.theme.dark")}</a>
-      <a href="/theme?set=oled" class="theme"><span aria-hidden="true">●</span> ${t("shell.theme.oled")}</a>
-      <a href="/theme?set=system" class="theme"><span aria-hidden="true">A</span> ${t("shell.theme.auto")}</a>
-      <!-- The two high-contrast modes are written out rather than hidden behind a menu:
-           the parent who needs them is the one least able to go looking, and a theme
-           nobody can find is a theme that does not exist. -->
-      <a href="/theme?set=hc-light" class="theme">${t("shell.theme.hcLight")}</a>
-      <a href="/theme?set=hc-dark" class="theme">${t("shell.theme.hcDark")}</a>
-    </span>
+    <details class="picker-menu theme-picker">
+      <summary aria-label="${t("shell.themeGroup")}">${t("shell.themeGroup")}</summary>
+      <div class="picker-list">
+        <a href="/theme?set=system">${t("shell.theme.auto")}</a>
+        <a href="/theme?set=light">${t("shell.theme.light")}</a>
+        <a href="/theme?set=dark">${t("shell.theme.dark")}</a>
+        <a href="/theme?set=oled">${t("shell.theme.oled")}</a>
+        <a href="/theme?set=hc-light">${t("shell.theme.hcLight")}</a>
+        <a href="/theme?set=hc-dark">${t("shell.theme.hcDark")}</a>
+      </div>
+    </details>
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> ${SIGN_OUT_SLOT}` : ""}
   </span>
 </header>

@@ -205,6 +205,7 @@ export default {
 
   "pageError.generic": "Algo salió mal.",
   "pageError.notFoundHeading": "No encontrado",
+  "pageError.deviceNotInFamily": "Ese dispositivo no pertenece a esta familia.",
   "pageError.returnHome": "Volver al inicio",
   "pageError.tryAgain": "Intentar de nuevo",
   "pageError.notFoundTitle": "Página no encontrada",
