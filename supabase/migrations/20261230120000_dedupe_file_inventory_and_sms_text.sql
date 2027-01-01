@@ -57,7 +57,7 @@ begin
     from public.file_inventory f
     where f.device_id = p_device
       and f.relative_path is not null
-      and (v_path is null or f.relative_path like v_path || '%')
+      and (v_path is null or pg_catalog.starts_with(f.relative_path, v_path))
     order by f.relative_path,
              coalesce(f.sha256, ''),
              coalesce(f.size_bytes, -1),
