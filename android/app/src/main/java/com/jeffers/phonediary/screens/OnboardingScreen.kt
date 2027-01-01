@@ -54,7 +54,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -591,10 +590,7 @@ private fun CodeKindChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
-        modifier =
-            Modifier
-                .minimumTouchTarget()
-                .semantics { stateDescription = if (selected) "Selected" else "Not selected" },
+        modifier = Modifier.minimumTouchTarget(),
     )
 }
 

@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
@@ -34,11 +35,13 @@ import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.ui.LocaleTime
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import kotlinx.coroutines.delay
+import com.jeffers.phonediary.ui.R as CoreUiR
 
 @Composable
 internal fun ChildReceipt(active: Boolean) {
@@ -57,40 +60,53 @@ internal fun ChildReceipt(active: Boolean) {
     }
     val records = remember(tick, expanded) { log.all() }
     val today = remember(records) { log.today() }
+    val title = stringResource(R.string.child_receipt_title)
 
-    PdCard(title = "What this phone has recorded") {
+    PdCard(title = title) {
         if (today.isEmpty()) {
             // "Recording starts when this phone next connects" used to sit here under a
             // header that had just said "Synced just now" — two true sentences that read
             // as a contradiction, and the empty list is the ordinary case, not an error.
             Text(
-                if (active) {
-                    "Nothing recorded today yet — this fills in as the phone is used."
-                } else {
-                    "Recording has not started yet."
-                },
+                stringResource(
+                    if (active) {
+                        R.string.child_receipt_empty_active
+                    } else {
+                        R.string.child_receipt_empty_inactive
+                    },
+                ),
                 style = MaterialTheme.typography.bodyMedium,
             )
         } else {
-            Text(
+            val todayCounts =
                 today.entries.joinToString(" · ") { (word, count) ->
                     "$count ${CaptureLog.phrase(word, count)}"
-                } + " today",
+                }
+            val transparencyNote = stringResource(R.string.child_receipt_transparency_note)
+            val toggleStateDescription =
+                stringResource(
+                    if (expanded) CoreUiR.string.pd_state_expanded else CoreUiR.string.pd_state_collapsed,
+                )
+            Text(
+                stringResource(R.string.child_receipt_summary_today, todayCounts),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                "Your parent sees the same things. None of it is hidden from you.",
+                transparencyNote,
                 modifier =
                     Modifier.clearAndSetSemantics {
-                        contentDescription = "Your parent sees the same things. None of it is hidden from you."
+                        contentDescription = transparencyNote
                     },
                 style = MaterialTheme.typography.bodySmall,
             )
             PdSecondaryButton(
-                label = if (expanded) "Hide the list" else "See the list",
+                label =
+                    stringResource(
+                        if (expanded) R.string.child_receipt_hide_list else R.string.child_receipt_see_list,
+                    ),
                 modifier =
                     Modifier.semantics {
-                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                        stateDescription = toggleStateDescription
                         // The actions menu is the difference between a list a switch-access
                         // user can open and one they can only stare at.
                         if (expanded) {
@@ -111,8 +127,9 @@ internal fun ChildReceipt(active: Boolean) {
                 // The reader's own clock format, not "HH:mm": a 24-hour mask is a decision
                 // about who reads this app, and the app now ships a language that writes
                 // "3:15" where another writes "15:15".
+                val visibleRecords = records.take(30)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    records.take(30).forEachIndexed { index, record ->
+                    visibleRecords.forEachIndexed { index, record ->
                         // The label already says what happened ("Browser", "Approximate
                         // location"), so repeating the category on every row adds noise
                         // without information — the counts above are where categories live.
@@ -120,6 +137,13 @@ internal fun ChildReceipt(active: Boolean) {
                         val verb = CaptureLog.verb(record.type)
                         val spoken =
                             "${LocaleTime.short(record.at)}  ${if (verb.isBlank()) what else "$verb $what"}"
+                        val rowDescription =
+                            stringResource(
+                                R.string.child_receipt_item_position,
+                                spoken,
+                                index + 1,
+                                visibleRecords.size,
+                            )
                         Text(
                             spoken,
                             modifier =
@@ -127,14 +151,14 @@ internal fun ChildReceipt(active: Boolean) {
                                     // Identical events are valid, but duplicate speakable text
                                     // makes TalkBack's focus order ambiguous. Keep the visible
                                     // receipt unchanged and give each row its stable position.
-                                    contentDescription = "$spoken, item ${index + 1} of ${records.take(30).size}"
+                                    contentDescription = rowDescription
                                 },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
                 Text(
-                    "Words from notifications and screens are kept only if you agreed to them.",
+                    stringResource(R.string.child_receipt_privacy_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

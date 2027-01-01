@@ -25,6 +25,9 @@
     <string name="guard_file_system_settings_action">Abrir ajustes de la app</string>
     <string name="restricted_settings_title">Si el interruptor está en gris</string>
     <string name="restricted_settings_intro">Android 13 y versiones posteriores ocultan el acceso a Accesibilidad y a Notificaciones a las apps que no vienen de Play Store. Este teléfono instaló Phone Diary de otra forma, así que permítelo una vez:</string>
+    <string name="restricted_settings_step_1">Abre la información de la app Phone Diary.</string>
+    <string name="restricted_settings_step_2">Toca el menú de tres puntos en la esquina superior derecha.</string>
+    <string name="restricted_settings_step_3">Elige «Permitir ajustes restringidos», después vuelve aquí y activa el interruptor.</string>
     <string name="restricted_settings_action">Abrir información de la app</string>
     <string name="restricted_settings_note">Después vuelve aquí. El interruptor funcionará y esta tarjeta desaparece.</string>
     <string name="battery_guidance_title">Mantén el diario activo</string>
@@ -72,6 +75,26 @@
     <string name="screen_preview_unknown_app">App desconocida</string>
     <string name="screen_preview_canvas_description">Previsualización esquemática de la pantalla capturada</string>
     <string name="screen_preview_raw_description">Datos sin procesar de la previsualización de pantalla</string>
+    <string name="screen_preview_boundary_description">Límite %1$d: %2$s, %3$s, ventana %4$s</string>
+    <string name="screen_preview_boundary_description_with_text">Límite %1$d: %2$s, %3$s, %4$s, ventana %5$s</string>
+    <string name="screen_preview_unmapped_area_description">Área sin asignar %1$d, %2$s</string>
+    <string name="screen_preview_bounds_description">límites izquierda %1$s, arriba %2$s, ancho %3$s, alto %4$s</string>
+    <string name="screen_preview_role_system_window">ventana del sistema</string>
+    <string name="screen_preview_role_keyboard_window">ventana del teclado</string>
+    <string name="screen_preview_role_text">límite de texto</string>
+    <string name="screen_preview_role_button">límite de botón</string>
+    <string name="screen_preview_role_text_entry">límite de entrada de texto</string>
+    <string name="screen_preview_role_media">límite multimedia</string>
+    <string name="screen_preview_role_window">límite de ventana</string>
     <string name="consent_call_log_label">Historial de llamadas</string>
     <string name="consent_call_log_description">Historial completo de llamadas, incluidos números de teléfono, nombres de contacto, tipos de llamada y duración. Nunca se recopilan números de crisis.</string>
+    <string name="child_receipt_title">Lo que ha registrado este teléfono</string>
+    <string name="child_receipt_empty_active">Todavía no se ha registrado nada hoy; esto se irá llenando a medida que se use el teléfono.</string>
+    <string name="child_receipt_empty_inactive">El registro todavía no ha empezado.</string>
+    <string name="child_receipt_summary_today">%1$s hoy</string>
+    <string name="child_receipt_transparency_note">Tu familia ve lo mismo. No se te oculta nada.</string>
+    <string name="child_receipt_hide_list">Ocultar la lista</string>
+    <string name="child_receipt_see_list">Ver la lista</string>
+    <string name="child_receipt_item_position">%1$s, elemento %2$d de %3$d</string>
+    <string name="child_receipt_privacy_note">Las palabras de las notificaciones y de las pantallas solo se guardan si tú lo aceptaste.</string>
 </resources>

@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
@@ -33,6 +34,7 @@ import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.minimumTouchTarget
+import com.jeffers.phonediary.ui.R as CoreUiR
 
 /**
  * What this is, and the one action that re-runs it.
@@ -112,7 +114,7 @@ internal fun AuditSummary(report: DiaryAudit.Report) {
  *
  * A `FlowRow` like the tab strip and for the same reason -- eight labels at 200% type on a
  * 320dp phone are a row that clips or a row that wraps, and wrapping keeps every choice.
- * Selected is spoken as well as drawn ([stateDescription]), because a fill alone is a state
+ * Selected is spoken natively by Material 3 `FilterChip`, because a fill alone is a state
  * a colour-blind reader cannot see.
  */
 @Composable
@@ -146,10 +148,7 @@ private fun FilterToggle(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
-        modifier =
-            Modifier
-                .minimumTouchTarget()
-                .semantics { stateDescription = if (selected) "Selected" else "Not selected" },
+        modifier = Modifier.minimumTouchTarget(),
     )
 }
 
@@ -221,13 +220,17 @@ internal fun AuditRow(
             PdStatusBadge(label = "signature ${row.signature.word}", tone = row.signature.tone())
             Text("${row.table} ${row.rowId}", style = MaterialTheme.typography.labelMedium)
         }
+        val expandedStateDescription =
+            stringResource(
+                if (expanded) CoreUiR.string.pd_state_expanded else CoreUiR.string.pd_state_collapsed,
+            )
         androidx.compose.material3.TextButton(
             onClick = onToggle,
             modifier =
                 Modifier
                     .minimumTouchTarget()
                     .semantics {
-                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                        stateDescription = expandedStateDescription
                     },
         ) {
             Text(if (expanded) "Hide details" else "Show details")

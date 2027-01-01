@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
+import com.jeffers.phonediary.R
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
 import kotlin.math.min
@@ -188,7 +190,7 @@ private fun ScreenPreviewCanvasContent(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawPreview(layout, colors, background, textMeasurer, labelStyle)
             }
-            val descriptions = screenPreviewBoundaryDescriptions(document)
+            val descriptions = localizedScreenPreviewDescriptions(document)
             layout.elements.forEachIndexed { index, placement ->
                 if (placement.role !in bandRoles) {
                     ScreenPreviewSemanticsNode(
@@ -210,6 +212,57 @@ private fun ScreenPreviewCanvasContent(
         }
     }
 }
+
+@Composable
+private fun localizedScreenPreviewDescriptions(document: ScreenPreviewDocument): List<String> =
+    screenPreviewNodeDescriptions(document).map { node ->
+        when (node) {
+            is ScreenPreviewNodeDescription.Boundary -> {
+                val roleLabel = stringResource(node.role.labelRes)
+                val boundsLabel =
+                    stringResource(
+                        R.string.screen_preview_bounds_description,
+                        node.bounds.left,
+                        node.bounds.top,
+                        node.bounds.width,
+                        node.bounds.height,
+                    )
+                if (node.text.isNullOrBlank()) {
+                    stringResource(
+                        R.string.screen_preview_boundary_description,
+                        node.index,
+                        roleLabel,
+                        boundsLabel,
+                        node.windowTag,
+                    )
+                } else {
+                    stringResource(
+                        R.string.screen_preview_boundary_description_with_text,
+                        node.index,
+                        roleLabel,
+                        node.text,
+                        boundsLabel,
+                        node.windowTag,
+                    )
+                }
+            }
+            is ScreenPreviewNodeDescription.UnmappedArea -> {
+                val boundsLabel =
+                    stringResource(
+                        R.string.screen_preview_bounds_description,
+                        node.bounds.left,
+                        node.bounds.top,
+                        node.bounds.width,
+                        node.bounds.height,
+                    )
+                stringResource(
+                    R.string.screen_preview_unmapped_area_description,
+                    node.index,
+                    boundsLabel,
+                )
+            }
+        }
+    }
 
 @Composable
 private fun ScreenPreviewSemanticsNode(

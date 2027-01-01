@@ -23,6 +23,9 @@
     <string name="limits_urgency_low">Queda poco</string>
     <string name="limits_urgency_spent">Ya se usó hoy</string>
     <string name="limits_urgency_removed">App eliminada</string>
+    <string name="limits_sentence_removed">Este límite ya no se aplica: la app fue eliminada</string>
+    <string name="limits_sentence_spent">No queda tiempo hoy</string>
+    <string name="limits_sentence_remaining">Quedan %1$d de %2$d min hoy</string>
     <string name="notification_limits_channel">Límites de tiempo</string>
     <string name="notification_limits_channel_description">Avisa cuando los límites de tiempo están apagados, así nada se bloquea.</string>
     <string name="notification_limits_paused_title">Los límites de tiempo están en pausa</string>
@@ -62,6 +65,11 @@
     <string name="break_glass_unenroll">Ese código es del portal, no de esta pantalla.</string>
     <string name="break_glass_unavailable">Este teléfono no puede hacer eso ahora. Prueba el portal o pide a tu familia que revise el teléfono.</string>
     <string name="break_glass_not_recorded">Este teléfono no pudo registrar ese código, así que no se ha usado. Vuelve a intentar en un momento.</string>
+    <string name="pd_state_expanded">Expandido</string>
+    <string name="pd_state_collapsed">Contraído</string>
+    <string name="unavailable_checks_label">Comprobaciones no disponibles: %1$s</string>
+    <string name="unavailable_checks_unknown">desconocido</string>
+    <string name="unavailable_checks_truncated">%1$s … y %2$d más (%3$d comprobaciones: %4$s)</string>
 
     <plurals name="notification_minutes">
         <item quantity="one">%d minuto</item>

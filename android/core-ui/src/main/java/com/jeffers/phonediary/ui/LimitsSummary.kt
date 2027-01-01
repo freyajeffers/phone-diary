@@ -1,5 +1,7 @@
 package com.jeffers.phonediary.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 
 /** One app with a daily budget, and how much of it is gone. */
@@ -79,6 +81,21 @@ enum class LimitUrgency(
 }
 
 /**
+ * Structured representation of a limit row's status sentence so pure JVM logic stays decoupled
+ * from Android string resource lookup.
+ */
+sealed interface LimitSentence {
+    data object Removed : LimitSentence
+
+    data object Spent : LimitSentence
+
+    data class Remaining(
+        val remainingMinutes: Int,
+        val budgetMinutes: Int,
+    ) : LimitSentence
+}
+
+/**
  * The child's side of a rule.
  *
  * §22.12 left one question open: does the child see the rules applied to them? The
@@ -141,6 +158,21 @@ object LimitsSummary {
             .sortedWith(compareBy({ !it.isInstalled }, { it.remainingSeconds }, { it.label }))
 
     /**
+     * Structured status for a limit row so callers can localize the sentence with Android string
+     * resources while JVM unit tests assert the arithmetic directly.
+     */
+    fun describe(row: LimitRow): LimitSentence =
+        when {
+            !row.isInstalled -> LimitSentence.Removed
+            row.isSpent -> LimitSentence.Spent
+            else ->
+                LimitSentence.Remaining(
+                    remainingMinutes = minutes(row.remainingSeconds),
+                    budgetMinutes = minutes(row.budgetSeconds),
+                )
+        }
+
+    /**
      * "20 of 30 min left" — the subtraction already done, so it cannot be misread.
      *
      * A removed app gets no quota: "20 of 30 min left" beside an app that is not there
@@ -148,10 +180,10 @@ object LimitsSummary {
      * it is still listed — and says so plainly.
      */
     fun sentence(row: LimitRow): String =
-        when {
-            !row.isInstalled -> "This limit no longer applies — the app was removed"
-            row.isSpent -> "No time left today"
-            else -> "${minutes(row.remainingSeconds)} of ${minutes(row.budgetSeconds)} min left today"
+        when (val state = describe(row)) {
+            LimitSentence.Removed -> "This limit no longer applies — the app was removed"
+            LimitSentence.Spent -> "No time left today"
+            is LimitSentence.Remaining -> "${state.remainingMinutes} of ${state.budgetMinutes} min left today"
         }
 
     /**
@@ -210,3 +242,17 @@ object LimitsSummary {
      */
     fun minutes(seconds: Int): Int = (seconds + 59) / 60
 }
+
+/** Localized limit status sentence for Compose UI callers. */
+@Composable
+fun limitSentenceText(row: LimitRow): String =
+    when (val state = LimitsSummary.describe(row)) {
+        LimitSentence.Removed -> stringResource(R.string.limits_sentence_removed)
+        LimitSentence.Spent -> stringResource(R.string.limits_sentence_spent)
+        is LimitSentence.Remaining ->
+            stringResource(
+                R.string.limits_sentence_remaining,
+                state.remainingMinutes,
+                state.budgetMinutes,
+            )
+    }
