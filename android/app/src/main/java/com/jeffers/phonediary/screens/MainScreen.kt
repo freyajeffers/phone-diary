@@ -21,6 +21,7 @@ import android.util.Log
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,12 +48,19 @@ import kotlinx.coroutines.withContext
 fun MainScreen(
     pairLink: PairLinkRequest? = null,
     tabRequest: PairedTabRequest? = null,
+    onScreenshotProtectionChange: (Boolean) -> Unit = {},
 ) {
     val appContext = LocalContext.current.applicationContext
     var loaded by remember { mutableStateOf(DeviceStore(appContext).loadWithOutcome()) }
     var enrollment by remember { mutableStateOf(loaded.enrollment) }
     var rePairing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    val protectScreenshots = requiresScreenshotProtection(paired = enrollment != null)
+    DisposableEffect(protectScreenshots) {
+        onScreenshotProtectionChange(protectScreenshots)
+        onDispose { }
+    }
 
     LaunchedEffect(Unit) {
         val updaterScheduling =
@@ -158,3 +166,9 @@ fun MainScreen(
  * the user intentionally opened onboarding via "pair again" with `device.json` still on disk.
  */
 internal fun shouldPollEnrollment(rePairing: Boolean): Boolean = !rePairing
+
+/**
+ * Screenshot and recents blocking applies while unpaired (onboarding, pairing, recovery, and
+ * transfer) and clears on standard paired tabs so families can capture support screenshots.
+ */
+internal fun requiresScreenshotProtection(paired: Boolean): Boolean = !paired

@@ -102,6 +102,15 @@
             android:textAppearance="?android:attr/textAppearanceMedium"
             android:textColor="?android:attr/textColorPrimary" />
 
+        <TextView
+            android:id="@+id/policy_screenshot_notice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/policy_compliance_screenshot_notice"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:textColor="?android:attr/textColorSecondary" />
+
         <Button
             android:id="@+id/policy_continue"
             android:layout_width="match_parent"

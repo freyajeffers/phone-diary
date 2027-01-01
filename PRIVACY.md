@@ -159,7 +159,43 @@ Two more are not permissions but are disclosed because they are unusual: the app
 be a **Device Owner** (to suspend new apps and apply device restrictions). Both are
 visible in Android's settings, and neither can be granted silently.
 
-## 8. F-Droid AntiFeatures
+## 8. Android on-device protections
+
+Phone Diary hardens local storage, secrets, transport, and sensitive screens on the child's
+Android phone:
+
+- **Encrypted local diary (`SQLCipher`):** The local Room database (`diary.db`) is encrypted
+  with SQLCipher using a 32-byte key wrapped by Android Keystore. Every connection enables
+  `PRAGMA cipher_memory_security = ON`, `PRAGMA secure_delete = ON` (overwriting deleted rows
+  and freed pages), and `PRAGMA temp_store = MEMORY`, and zeroes the raw passphrase in memory
+  after opening. If the wrapping key is wiped or cannot be unwrapped, the app **fails closed**
+  rather than creating a fresh empty database over encrypted records; synced records on the
+  family's server remain safe.
+- **Hardware-backed key wrapping and domain separation:** Release builds require a
+  **StrongBox** hardware-backed AES-256-GCM wrapping key (`DeviceKeyVault`) and refuse
+  software keys or silent TEE downgrades; debug builds allow TEE fallback for emulators while
+  still rejecting software keys. Every local secret slot in `VaultDomains` (such as the
+  database key, device private key, session tokens, break-glass seed, zero-touch token, boot
+  identity, clock anchor, push endpoint/cleanup, and cached screenshots) is sealed with its
+  own `pdkv1:<domain>:` prefix and AEAD associated data so ciphertext cannot be transplanted
+  between slots.
+- **Android cloud backup and cable transfer disabled:** `AndroidManifest.xml` sets
+  `allowBackup="false"` and `fullBackupContent="false"`, and `data_extraction_rules.xml`
+  excludes all five storage domains (`root`, `sharedpref`, `database`, `file`, `external`)
+  from both cloud backup and cable device-to-device transfer. To move settings to a new phone
+  or across builds, use the app's manual encrypted `.pdb` export in Settings.
+- **HTTPS-only transport with system CAs:** Release builds set `cleartextTrafficPermitted="false"`
+  in `network_security_config.xml` and trust only the system certificate store (`system`),
+  blocking plaintext HTTP and user-installed CA certificates.
+- **Scoped screenshot protection:** Overlay hiding (`setHideOverlayWindows(true)`) and
+  obscured-touch filtering (`filterTouchesWhenObscured = true`) stay active on every screen.
+  Screenshot and recents-thumbnail blocking (`FLAG_SECURE` and
+  `setRecentsScreenshotEnabled(false)`) is enabled on sensitive screens and dialogs —
+  onboarding, pairing/recovery, transfer, confirmation dialogs, the block screen, wipe
+  cancellation, provisioning, and graduation export — and cleared on standard paired tabs
+  (`Home`, `Diary`, `Recorded`, `Settings`, `About`) so families can take support screenshots.
+
+## 9. F-Droid AntiFeatures
 
 No AntiFeature applies, and the reasoning is worth stating because a reviewer will look for
 each one:
@@ -177,7 +213,7 @@ each one:
 The unusual permissions above (`QUERY_ALL_PACKAGES`, the Accessibility service, Device
 Owner) are disclosed here and in the store description; none of them is an AntiFeature.
 
-## 9. What this notice does not promise
+## 10. What this notice does not promise
 
 - Backups of the operator's own server. If the family's host loses a disk, that is their
   backup policy, not this app's.
@@ -186,7 +222,7 @@ Owner) are disclosed here and in the store description; none of them is an AntiF
 - The retention of a *self-hosted* deployment, if its operator changes the defaults. The
   numbers above are what the migrations implement.
 
-## 10. Changes and contact
+## 11. Changes and contact
 
 This file changes with the product; the changelog entry for a release says when it did.
 Report a privacy or security problem privately through [SECURITY.md](SECURITY.md) — never

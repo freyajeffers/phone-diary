@@ -21,5 +21,6 @@
     <string name="policy_compliance_pairing_now">Tu teléfono se está vinculando ahora. Puede tardar un minuto.</string>
     <string name="policy_compliance_already_paired">Este teléfono ya está vinculado con tu familia.</string>
     <string name="policy_compliance_pairing_failed">No se pudo usar el código QR de vinculación. Aún puedes vincular desde la app con un código de tu familia.</string>
+    <string name="policy_compliance_screenshot_notice">Las capturas de pantalla están bloqueadas en esta pantalla para proteger los datos de configuración.</string>
     <string name="policy_compliance_continue">Continuar</string>
 </resources>

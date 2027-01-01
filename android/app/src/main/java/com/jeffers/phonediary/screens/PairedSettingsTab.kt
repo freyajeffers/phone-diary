@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import com.jeffers.phonediary.ConsentAccessSection
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.security.LocalSecurityStatus
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.TextAction
 
@@ -33,6 +34,11 @@ internal fun PairedSettingsTab(
     PairedTabPage {
         // What this phone is called.
         DeviceNameCard(enrollment)
+
+        // Live-verified local encryption, hardware key backing, backup exclusion, and HTTPS
+        // transport rules — placed beside BackupSection so families know why Android cloud
+        // backup and cable transfer will not copy the diary.
+        LocalProtectionCard(mode = LocalSecurityStatus.DisplayMode.Settings)
 
         // What is recorded, and how to move it: the export/clear flow is what to do before an
         // uninstall, and the pair's own card says so.

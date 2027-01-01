@@ -2,10 +2,31 @@
 
 ### Added
 
+- Plain-language local protection summaries on onboarding and paired Settings explain how
+  the phone keeps diary data encrypted, excludes it from Android cloud backups and
+  device-to-device transfers, and requires HTTPS with system certificate authorities.
+  Settings verifies the live database state, hardware key backing (distinguishing
+  StrongBox from TEE without over-claiming), manifest backup flags, and transport policy
+  via `LocalSecurityStatus`, and points families to manual `.pdb` export beside the backup
+  card. `PRIVACY.md` and `docs/SECURITY_MODEL.md` document the Android local protection
+  stack in dedicated sections.
 - The onboarding accessibility primitives ship previews — the card and the summary in
   light, dark and at 200% type — and a summary block can announce itself when its sentence
   changes. The announcement is opt-in, so standing copy is never read aloud again when it
   is composed.
+
+### Changed
+
+- Screenshot blocking is now scoped to sensitive surfaces instead of blanketing the entire
+  paired app. `SecureWindow.setScreenshotProtection` toggles `FLAG_SECURE` and
+  `setRecentsScreenshotEnabled` while always preserving overlay hiding
+  (`setHideOverlayWindows(true)`) and tapjacking protection
+  (`filterTouchesWhenObscured`). Onboarding/pairing, transfer backup, secure dialogs, and
+  dedicated sensitive activities remain blocked with a brief plain-language notice, while
+  normal paired tabs allow screenshots.
+- The `StorageState.CORRUPTED_OR_WIPED` storage health card now explains in plain language
+  that the encrypted local diary failed closed because the hardware key is missing or
+  reset, while `StorageState.READY` remains silent.
 
 ## [0.81.0] — 2027-01-01
 

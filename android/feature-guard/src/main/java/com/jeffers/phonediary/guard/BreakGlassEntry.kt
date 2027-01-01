@@ -232,6 +232,16 @@ fun BreakGlassFooter(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { open = true },
             )
+            Text(
+                text = "Screenshots are blocked on this screen to protect parent override codes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = PhoneDiarySpacing.Sm),
+            )
             return@Column
         }
 

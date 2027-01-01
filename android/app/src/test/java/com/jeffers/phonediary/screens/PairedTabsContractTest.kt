@@ -103,4 +103,17 @@ class PairedTabsContractTest {
         assertTrue("an intent with no tab leaves the last request alone", read.contains("?: return"))
         assertTrue("a request is a new serial", read.contains("tabRequestSerial + 1"))
     }
+
+    @Test
+    fun `settings tab surfaces live local protections beside backup and paired tabs allow screenshots`() {
+        val settings = sourceOf("screens/PairedSettingsTab.kt")
+        val localProtectionIndex = settings.indexOf("LocalProtectionCard(")
+        val backupIndex = settings.indexOf("BackupSection()")
+        assertTrue("settings tab must render LocalProtectionCard", localProtectionIndex > 0)
+        assertTrue("settings tab must render BackupSection", backupIndex > 0)
+        assertTrue("LocalProtectionCard should sit beside BackupSection", localProtectionIndex < backupIndex)
+
+        assertTrue("onboarding and recovery must block screenshots", requiresScreenshotProtection(paired = false))
+        assertFalse("standard paired tabs must allow screenshots", requiresScreenshotProtection(paired = true))
+    }
 }

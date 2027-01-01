@@ -40,10 +40,29 @@ object SecureWindow {
         activity: Activity,
         secure: Boolean = false,
     ) {
-        if (secure) {
+        setScreenshotProtection(activity, blocked = secure)
+    }
+
+    /**
+     * Route-safe toggle for screenshot and recents-thumbnail blocking.
+     *
+     * Sets or clears `FLAG_SECURE` and `setRecentsScreenshotEnabled` as the active route
+     * changes, while always preserving overlay hiding and obscured-touch filtering on every
+     * screen of the activity.
+     */
+    fun setScreenshotProtection(
+        activity: Activity,
+        blocked: Boolean,
+    ) {
+        if (blocked) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 activity.setRecentsScreenshotEnabled(false)
+            }
+        } else {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                activity.setRecentsScreenshotEnabled(true)
             }
         }
         activity.window.setHideOverlayWindows(true)

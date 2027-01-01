@@ -79,6 +79,9 @@ fun TransferScreen(onBack: () -> Unit) {
             "Restore this phone's settings from another phone, or export this one before you uninstall.",
             style = MaterialTheme.typography.bodySmall,
         )
+        ScreenshotProtectionNotice(
+            "Screenshots are blocked on this screen to protect backup and restore codes.",
+        )
         BackupSection()
         TextAction(label = "Back to setup", onClick = onBack)
     }

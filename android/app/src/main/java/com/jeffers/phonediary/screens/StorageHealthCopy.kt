@@ -16,9 +16,13 @@ data class StorageHealthCopy(
                 StorageState.CORRUPTED_OR_WIPED ->
                     StorageHealthCopy(
                         title = "Your diary needs attention",
-                        sentence = "This phone can no longer read what it recorded.",
+                        sentence =
+                            "This phone locked its encrypted local diary because the hardware key " +
+                                "that unlocks it is missing or was reset.",
                         detail =
-                            "Sync still works, and your family can still see the copy already on the server.",
+                            "Phone Diary fails closed instead of starting an empty diary over " +
+                                "encrypted records. Synced records already on your family's server " +
+                                "remain safe. Pair this phone again to resume.",
                         actionLabel = "Pair this phone again",
                     )
             }
