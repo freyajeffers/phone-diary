@@ -144,7 +144,7 @@ would be left in a perfect world.
 
 | Bypass vector | Device Owner | Ordinary install | Residual (DO / ordinary) | Ships today? |
 |---|---|---|---|---|
-| Clock rollback | `no_config_date_time` + `TrustedClock` (server time, tamper flag) | `TrustedClock` freezes budget resets; `CLOCK_TAMPER_DETECTED` | negligible / low | yes |
+| Clock rollback | `no_config_date_time` + `BootCount` + `TrustedClock` (server time, rollback/jump verdict, tamper flag) | `TrustedClock` freezes budget resets and refuses a moved clock; `TrustedClock.trustedNowMillis()` is null when untrusted | negligible / low | yes |
 | Safe mode boot | `no_safe_boot` | silence detected by the `DEVICE_SILENT` alert after missed windows | negligible / high | yes |
 | Private Space / App Clone | **not implemented** | **not implemented** | high / high — recorded, not defended | no |
 | Browser DoH / incognito | Chromium managed config (`DnsOverHttpsMode=off`, incognito disabled) | nothing | low / medium; Firefox is explicitly out of scope | yes (Chromium only) |
