@@ -875,47 +875,7 @@ class AppGuardService : AccessibilityService() {
             return
         }
 
-        // Bedtime and Focus apply to all non-exempt apps on unmanaged phones too — not only
-        // apps with an explicit daily budget — so they are checked before the per-app limit
-        // lookup and guarded by PauseScope.shouldBlock so emergency dialers, the home launcher,
-        // and exemptPackages are never blocked. With no home app resolved, scope degrades to
-        // managed so the phone can never be stranded.
-        val wallNow = ZonedDateTime.now()
-        val plan = dayPlan(wallNow)
-        val scheduleScope = if (homeResolved) PauseScope.ALL else PauseScope.MANAGED
-        val bedtimeWindow = plan?.bedtime ?: policy.bedtimeWindow(wallNow.dayOfWeek)
-        val bedtimeEnd = BlockCause.bedtimeEndMillis(wallNow, bedtimeWindow)
-        if (bedtimeEnd != null &&
-            PauseScope.shouldBlock(pkg, scheduleScope, rules.keys, exemptPackages, dialerPackages)
-        ) {
-            block(
-                pkg,
-                budgetSeconds = 0,
-                usedSeconds = used,
-                cause = BlockCause.BEDTIME_DOWNTIME,
-                windowEndMillis = bedtimeEnd,
-            )
-            return
-        }
-
-        if (plan != null &&
-            DayPlan.focusActive(wallNow, plan) &&
-            pkg !in plan.focusPackages &&
-            PauseScope.shouldBlock(pkg, scheduleScope, rules.keys, exemptPackages, dialerPackages)
-        ) {
-            val focusEnd =
-                plan.focusWindow?.let { window ->
-                    ScheduleEvaluator.nextBoundary(wallNow, window.start, window.end).toInstant().toEpochMilli()
-                } ?: 0L
-            block(
-                pkg,
-                budgetSeconds = 0,
-                usedSeconds = used,
-                cause = BlockCause.PARENT_PAUSE,
-                windowEndMillis = focusEnd,
-            )
-            return
-        }
+        if (enforceSchedule(pkg, rules, used)) return
 
         val limit = rules[pkg] ?: return
 
@@ -952,6 +912,51 @@ class AppGuardService : AccessibilityService() {
         // a floor behind even after its minutes stop counting today, and a parent who set
         // one minute then reads "59 minutes" on the block screen with no explanation.
         block(pkg, budget, used, cause = cause, grantedSeconds = (budget - limit).coerceAtLeast(0))
+    }
+
+    private fun enforceSchedule(
+        pkg: String,
+        rules: Map<String, Int>,
+        used: Int,
+    ): Boolean {
+        // Bedtime and Focus apply to all non-exempt apps on unmanaged phones too — not only
+        // apps with an explicit daily budget — so they are checked before the per-app limit
+        // lookup and guarded by PauseScope.shouldBlock so emergency dialers, the home launcher,
+        // and exemptPackages are never blocked. With no home app resolved, scope degrades to
+        // managed so the phone can never be stranded.
+        val wallNow = ZonedDateTime.now()
+        val plan = dayPlan(wallNow)
+        val scheduleScope = if (homeResolved) PauseScope.ALL else PauseScope.MANAGED
+        if (!PauseScope.shouldBlock(pkg, scheduleScope, rules.keys, exemptPackages, dialerPackages)) {
+            return false
+        }
+        val bedtimeWindow = plan?.bedtime ?: policy.bedtimeWindow(wallNow.dayOfWeek)
+        val bedtimeEnd = BlockCause.bedtimeEndMillis(wallNow, bedtimeWindow)
+        if (bedtimeEnd != null) {
+            block(
+                pkg,
+                budgetSeconds = 0,
+                usedSeconds = used,
+                cause = BlockCause.BEDTIME_DOWNTIME,
+                windowEndMillis = bedtimeEnd,
+            )
+            return true
+        }
+        if (plan != null && DayPlan.focusActive(wallNow, plan) && pkg !in plan.focusPackages) {
+            val focusEnd =
+                plan.focusWindow?.let { window ->
+                    ScheduleEvaluator.nextBoundary(wallNow, window.start, window.end).toInstant().toEpochMilli()
+                } ?: 0L
+            block(
+                pkg,
+                budgetSeconds = 0,
+                usedSeconds = used,
+                cause = BlockCause.PARENT_PAUSE,
+                windowEndMillis = focusEnd,
+            )
+            return true
+        }
+        return false
     }
 
     private fun block(

@@ -238,15 +238,6 @@ object DeviceOwnerScheduleCoordinator {
             .apply()
     }
 
-    private fun loadPolicy(context: Context): ManagedDevicePolicy? =
-        PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body) }
-
-    private fun now(context: Context): ZonedDateTime =
-        ZonedDateTime.ofInstant(
-            Instant.ofEpochMilli(PauseStore(context).clock().nowMillis()),
-            ZoneId.systemDefault(),
-        )
-
     private fun pendingIntent(context: Context): PendingIntent =
         PendingIntent.getBroadcast(
             context,
@@ -255,6 +246,17 @@ object DeviceOwnerScheduleCoordinator {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 }
+
+private fun loadPolicy(context: Context): ManagedDevicePolicy? =
+    PolicyStore(context)
+        .load()
+        ?.let { ManagedDevicePolicy.fromBody(it.body) }
+
+private fun now(context: Context): ZonedDateTime =
+    ZonedDateTime.ofInstant(
+        Instant.ofEpochMilli(PauseStore(context).clock().nowMillis()),
+        ZoneId.systemDefault(),
+    )
 
 /** Whether Focus Mode applies now, calendar exceptions and place profiles included. */
 private fun focusNow(
