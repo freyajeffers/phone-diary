@@ -125,7 +125,7 @@ object LimitsSummary {
         bonusSeconds: (String) -> Int = { 0 },
     ): List<LimitRow> =
         rules
-            .filterValues { it > 0 && it != UNLIMITED }
+            .filterValues { it >= 0 && it != UNLIMITED }
             .map { (pkg, _) ->
                 LimitRow(
                     packageName = pkg,
@@ -145,11 +145,14 @@ object LimitsSummary {
      *
      * A removed app gets no quota: "20 of 30 min left" beside an app that is not there
      * invites the question of what the remaining time applies to. The rule is real, so
-     * it is still listed — and says so plainly.
+     * it is still listed — and says so plainly. An always-blocked app (0-second budget
+     * with no granted bonus) never had daily time to spend, so it says it is blocked by
+     * family rules instead of claiming its daily time ran out.
      */
     fun sentence(row: LimitRow): String =
         when {
             !row.isInstalled -> "This limit no longer applies — the app was removed"
+            row.budgetSeconds <= 0 -> "Blocked by family rules"
             row.isSpent -> "No time left today"
             else -> "${minutes(row.remainingSeconds)} of ${minutes(row.budgetSeconds)} min left today"
         }

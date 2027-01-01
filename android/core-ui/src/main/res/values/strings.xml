@@ -14,6 +14,13 @@
     <string name="limits_title">Your limits</string>
     <string name="limits_none_today">No app has a daily limit today.</string>
     <string name="limits_set_by_parent">Set by your parent.</string>
+    <!-- Active device-wide restrictions shown at the top of LimitsSection so the child sees
+         pauses, bedtime quiet hours, and focus schedules right on Home. %1$s is a clock time
+         already rendered in the phone's own locale and timezone. -->
+    <string name="limits_active_pause">Screen time is paused until %1$s. Emergency calls still work.</string>
+    <string name="limits_active_bedtime">Bedtime quiet hours are active until %1$s.</string>
+    <string name="limits_active_focus">Focus mode is active right now.</string>
+    <string name="limits_active_focus_until">Focus mode is active until %1$s.</string>
     <!-- A rule outlives the app it was set for; "com.example.chat" is not a name a
          child can use, so the row says what happened instead of printing the id. -->
     <string name="limits_app_removed">An app that is no longer on this phone</string>

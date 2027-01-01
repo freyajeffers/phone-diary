@@ -11,18 +11,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.UsageCollector
-import com.jeffers.phonediary.guard.Allowance
-import com.jeffers.phonediary.guard.BonusStore
-import com.jeffers.phonediary.guard.UsageLedger
 import com.jeffers.phonediary.ui.LimitRow
 import com.jeffers.phonediary.ui.LimitsSummary
+import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdEmptyState
 import com.jeffers.phonediary.ui.PdLimitProgressRow
 import com.jeffers.phonediary.ui.R
 import kotlinx.coroutines.delay
+import java.time.ZonedDateTime
 
 /** How often the numbers on screen are recomputed while it is open. */
 private const val REFRESH_MILLIS = 30_000L
@@ -70,10 +71,24 @@ fun LimitsSection(modifier: Modifier = Modifier) {
     val removedAppLabel = stringResource(R.string.limits_app_removed)
 
     val store = remember(refresh) { PolicyStore(context) }
-    val hasPolicy = remember(refresh) { store.load() != null }
+    val storedPolicy = remember(refresh) { store.load() }
     // No policy is not "no limits": it is "not set up yet", and the status sentence
     // above the section already says so. An empty list here would read as permission.
-    if (!hasPolicy) return
+    if (storedPolicy == null) return
+
+    val restrictions =
+        remember(refresh) {
+            val policy = runCatching { ManagedDevicePolicy.fromBody(storedPolicy.body) }.getOrNull()
+            val now = ZonedDateTime.now()
+            val profile = ProfileState(context)
+            ActiveRestrictions.resolve(
+                now = now,
+                policy = policy,
+                pauseDeadline = PauseStore(context).activeDeadline(),
+                place = policy?.let(profile::placeIn),
+                override = profile.override(now.toLocalDate()),
+            )
+        }
 
     val rows =
         remember(refresh, removedAppLabel) {
@@ -113,7 +128,9 @@ fun LimitsSection(modifier: Modifier = Modifier) {
     // The title is the card's heading — a landmark a screen reader can jump between — rather
     // than a paragraph that happens to be set larger.
     PdCard(modifier = modifier, title = title) {
-        if (rows.isEmpty()) {
+        ActiveRestrictionNotices(restrictions = restrictions)
+
+        if (rows.isEmpty() && !restrictions.hasAny) {
             PdEmptyState(
                 illustration = R.drawable.ill_pd_quiet_day,
                 title = noneToday,
@@ -148,6 +165,34 @@ fun LimitsSection(modifier: Modifier = Modifier) {
             // The quiet tone is the theme's, and the theme test holds it above 4.5:1 on
             // every surface this section can be drawn on.
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ActiveRestrictionNotices(restrictions: ActiveRestrictions) {
+    restrictions.pauseUntilText?.let { until ->
+        PdCalloutBox(
+            sentence = stringResource(R.string.limits_active_pause, until),
+            tone = PdBadgeTone.Warn,
+        )
+    }
+    restrictions.bedtimeUntilText?.let { until ->
+        PdCalloutBox(
+            sentence = stringResource(R.string.limits_active_bedtime, until),
+            tone = PdBadgeTone.Active,
+        )
+    }
+    if (restrictions.focusActive) {
+        val sentence =
+            if (restrictions.focusUntilText != null) {
+                stringResource(R.string.limits_active_focus_until, restrictions.focusUntilText)
+            } else {
+                stringResource(R.string.limits_active_focus)
+            }
+        PdCalloutBox(
+            sentence = sentence,
+            tone = PdBadgeTone.Active,
         )
     }
 }

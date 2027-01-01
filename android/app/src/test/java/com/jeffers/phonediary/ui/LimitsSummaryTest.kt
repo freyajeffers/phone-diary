@@ -118,4 +118,69 @@ class LimitsSummaryTest {
             )
         assertEquals("No time left today", LimitsSummary.sentence(listed.single()))
     }
+
+    @Test
+    fun `an always blocked app with zero budget is included and says blocked by family rules`() {
+        val row = rows(mapOf("com.example.blocked" to 0)).single()
+        assertEquals(0, row.budgetSeconds)
+        assertEquals(0, row.remainingSeconds)
+        assertTrue(row.isSpent)
+        assertEquals("Blocked by family rules", LimitsSummary.sentence(row))
+        assertEquals(LimitUrgency.SPENT, LimitsSummary.urgency(row))
+    }
+
+    @Test
+    fun `a malformed negative rule is still excluded`() {
+        val listed = rows(mapOf("com.example.bad" to -60))
+        assertTrue("negative rules must not appear as limits", listed.isEmpty())
+    }
+
+    @Test
+    fun `an always blocked app with a parent bonus today shows remaining bonus time`() {
+        val row =
+            LimitsSummary
+                .rows(
+                    rules = mapOf("com.example.blocked" to 0),
+                    usedSeconds = { 300 },
+                    label = { "blocked" },
+                    budgetSeconds = { 900 },
+                    bonusSeconds = { 900 },
+                ).single()
+        assertEquals("10 of 15 min left today", LimitsSummary.sentence(row))
+        assertEquals(LimitUrgency.OK, LimitsSummary.urgency(row))
+    }
+
+    @Test
+    fun `always blocked apps sort before apps with remaining time and before removed apps`() {
+        val listed =
+            LimitsSummary.rows(
+                rules =
+                    mapOf(
+                        "com.example.removed" to 0,
+                        "com.example.game" to 1800,
+                        "com.example.blocked" to 0,
+                    ),
+                usedSeconds = { 0 },
+                label = { it.substringAfterLast('.') },
+                installed = { it != "com.example.removed" },
+            )
+        assertEquals(listOf("blocked", "game", "removed"), listed.map { it.label })
+    }
+
+    @Test
+    fun `an uninstalled always blocked app says the app was removed`() {
+        val row =
+            LimitsSummary
+                .rows(
+                    rules = mapOf("com.example.gone" to 0),
+                    usedSeconds = { 0 },
+                    label = { "An app that is no longer on this phone" },
+                    installed = { false },
+                ).single()
+        assertEquals(
+            "This limit no longer applies — the app was removed",
+            LimitsSummary.sentence(row),
+        )
+        assertEquals(LimitUrgency.REMOVED, LimitsSummary.urgency(row))
+    }
 }
