@@ -266,12 +266,16 @@ object DeviceOwnerUnenroller {
         if (trustedClock == null || !trustedClock.isAnchored()) {
             return UnenrollReport(false, false, 0, listOf(TRUSTED_CLOCK_UNAVAILABLE))
         }
-        when (GraduationGate.decision(graduation, trustedClock.nowMillis())) {
+        when (GraduationGate.decision(graduation, trustedClock)) {
             GraduationGate.Decision.NotSet ->
                 return UnenrollReport(false, false, 0, listOf("graduation_date_not_set"))
             is GraduationGate.Decision.NotYet ->
                 return UnenrollReport(false, false, 0, listOf("graduation_date_not_reached:$graduation"))
             is GraduationGate.Decision.MayGraduate -> Unit
+            // Unreachable while the clock above is anchored, and refused rather than assumed:
+            // a decision that cannot be read is not a permission.
+            GraduationGate.Decision.ClockUntrusted ->
+                return UnenrollReport(false, false, 0, listOf(TRUSTED_CLOCK_UNAVAILABLE))
         }
         return DeviceOwnerLifecycleCoordinator.withLock {
             CaptureLog.forContext(context).record(
@@ -357,6 +361,12 @@ object DeviceOwnerUnenroller {
                 "DO_UNENROLLED",
                 "Device Owner cleared after captured state was restored",
             )
+        } else {
+            // The final removal did not happen. The marker is stable so the UI can say the
+            // system refused rather than leaving a restore error to imply the phone was
+            // released; ownership stays, and the phone remains managed with every rule in
+            // place. `unenrollSelf` never erases the identity in this state.
+            errors += "clear_device_owner_rejected"
         }
         return UnenrollReport(true, ownerCleared, restored, errors)
     }

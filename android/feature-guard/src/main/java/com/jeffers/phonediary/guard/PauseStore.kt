@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import com.jeffers.phonediary.security.BootCount
+import com.jeffers.phonediary.security.BootIdentity
 import com.jeffers.phonediary.security.TrustedClock
+import com.jeffers.phonediary.security.TrustedClockStore
+import com.jeffers.phonediary.security.TrustedTimeAnchor
 
 /**
  * Whether a parent has paused the device, and until when.
@@ -25,51 +28,57 @@ import com.jeffers.phonediary.security.TrustedClock
 class PauseStore(
     private val prefs: SharedPreferences,
     /**
-     * Which boot this is, as the platform counts them; [BootCount.UNKNOWN] when unreadable.
+     * Which boot this is, from this phone's own durable record ([BootCount]).
      *
-     * Injected for the same reason the clock is: a store's rule about boots has to be
-     * testable without a device, and a JVM test has no `Settings.Global`.
+     * Injected for the same reason the clock is: a store's rule about boots has to be testable
+     * without a device, and a JVM test has no `Settings.Global` and no Keystore.
      */
-    private val bootCount: () -> Long = { BootCount.UNKNOWN },
+    private val bootIdentity: () -> BootIdentity = { BootIdentity(BootCount.UNKNOWN, 0L, BootCount.UNKNOWN) },
+    /**
+     * The server-anchored trusted time, when this phone has one ([TrustedClockStore]).
+     *
+     * Injected as a value rather than a `Context` so the JVM tests can hand it
+     * [TrustedTimeAnchor.EMPTY] and keep every Keystore call out of the unit suite.
+     */
+    private val trustedAnchor: () -> TrustedTimeAnchor = { TrustedTimeAnchor.EMPTY },
 ) {
     constructor(context: Context) : this(
         context.applicationContext.getSharedPreferences("pause_state", Context.MODE_PRIVATE),
-        { BootCount.read(context.applicationContext) },
+        { BootCount.current(context.applicationContext) },
+        { TrustedClockStore(context.applicationContext).anchor() },
     )
 
     /**
      * Which boot this is, as a pause deadline understands it.
      *
-     * Two signals, because either alone is wrong. `elapsedRealtime` going backwards is a
-     * reboot the phone cannot miss — except when the new reading is taken inside the first
-     * seconds after the restart, when it can still be larger than the stored one. And the
-     * platform's `BOOT_COUNT` names the boot exactly, but its settings provider can refuse
-     * to answer. Either signal alone would leave a pause from an earlier boot deciding on
-     * this one's monotonic clock; together they close both (R12-CR-09).
+     * [BootCount] already answers this durably: its count moves once per boot from the platform
+     * count or a restarted monotonic reading, survives the process, and reports tampering instead
+     * of believing an edited record. This store used to infer the same thing from two preference
+     * keys of its own, which meant two answers to one question — and its answer was the one a
+     * cleared preferences file could reset.
+     *
+     * A tampered identity is deliberately still a number: it is the *boot's* name, and a pause
+     * filed under a forged one is refused by the trusted clock, not by silently matching.
      */
-    private fun bootEpoch(): Long {
-        val elapsed = SystemClock.elapsedRealtime()
-        val previous = prefs.getLong(KEY_LAST_ELAPSED, -1L)
-        val counted = bootCount()
-        val storedCount = prefs.getLong(KEY_BOOT_COUNT, BootCount.UNKNOWN)
-        var boot = prefs.getLong(KEY_BOOT, 1L)
-        val restarted = previous >= 0L && elapsed < previous
-        val countedChanged = counted >= 0L && storedCount >= 0L && counted != storedCount
-        if (restarted || countedChanged) boot += 1
-        prefs
-            .edit()
-            .putLong(KEY_LAST_ELAPSED, elapsed)
-            .putLong(KEY_BOOT, boot)
-            .putLong(KEY_BOOT_COUNT, counted)
-            .apply()
-        return boot
-    }
+    private fun bootEpoch(): Long = bootIdentity().count
 
     /**
-     * A clock anchored at the moment the phone was enrolled, not at each read:
-     * re-anchoring on every check would make every clock jump look legitimate.
+     * The clock the pause and the day plan are measured against.
+     *
+     * When the server has anchored this phone ([trustedAnchor]), that anchor is used and is the
+     * only one that can make the clock [TrustedClock.Trust.ANCHORED]. Otherwise the store falls
+     * back to the anchor it made at enrolment, which is this phone's own reading: it still detects
+     * a clock that moves during this boot, and it never claims to be trusted.
      */
     fun clock(): TrustedClock {
+        val trusted = trustedAnchor()
+        if (trusted.isPresent) {
+            return trusted.clock(
+                elapsed = { SystemClock.elapsedRealtime() },
+                wall = { System.currentTimeMillis() },
+                boot = ::bootEpoch,
+            )
+        }
         val boot = bootEpoch()
         val anchorE = prefs.getLong(KEY_ANCHOR_ELAPSED, -1L)
         val anchorW = prefs.getLong(KEY_ANCHOR_WALL, -1L)
@@ -82,24 +91,35 @@ class PauseStore(
                 .putLong(KEY_ANCHOR_WALL, wall)
                 .putLong(KEY_ANCHOR_BOOT, boot)
                 .apply()
-            return TrustedClock(
-                elapsed = { SystemClock.elapsedRealtime() },
-                wall = { System.currentTimeMillis() },
-                boot = { prefs.getLong(KEY_BOOT, boot) },
-                anchorElapsed = elapsed,
-                anchorWall = wall,
-                anchorBoot = boot,
+            return clockOver(
+                TrustedClock.Anchor(trustedWall = wall, localWall = wall, elapsed = elapsed, boot = boot),
+                wall,
             )
         }
-        return TrustedClock(
-            elapsed = { SystemClock.elapsedRealtime() },
-            wall = { System.currentTimeMillis() },
-            boot = { prefs.getLong(KEY_BOOT, boot) },
-            anchorElapsed = anchorE,
-            anchorWall = anchorW,
-            anchorBoot = prefs.getLong(KEY_ANCHOR_BOOT, -1L),
+        return clockOver(
+            TrustedClock.Anchor(
+                trustedWall = anchorW,
+                localWall = anchorW,
+                elapsed = anchorE,
+                boot = prefs.getLong(KEY_ANCHOR_BOOT, -1L),
+            ),
+            anchorW,
         )
     }
+
+    private fun clockOver(
+        anchor: TrustedClock.Anchor,
+        anchorWall: Long,
+    ): TrustedClock =
+        TrustedClock(
+            elapsed = { SystemClock.elapsedRealtime() },
+            wall = { System.currentTimeMillis() },
+            boot = ::bootEpoch,
+            anchor = anchor,
+            // The wall instant this store saw when it made the anchor is the most it can vouch
+            // for: a later wall reading below it is a rollback even on a phone that never synced.
+            trustedWallFloor = anchorWall.takeIf { it > 0L },
+        )
 
     private fun deadline(): PauseDeadline? {
         val untilWall = prefs.getLong(KEY_UNTIL, 0L)
@@ -125,14 +145,24 @@ class PauseStore(
 
     fun pausedUntil(): Long = prefs.getLong(KEY_UNTIL, 0L)
 
-    fun pauseUntil(epochMillis: Long) {
-        val clock = clock()
-        val remaining = (epochMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+    /**
+     * Starts a pause until [epochMillis].
+     *
+     * The elapsed deadline is measured from [nowWallMillis] rather than from the wall clock, so the
+     * caller decides what "now" is: a pause set by a parent's command is timed against the same
+     * trusted clock the command was clamped with, and a phone whose clock is wrong cannot make the
+     * pause longer or shorter by being wrong.
+     */
+    fun pauseUntil(
+        epochMillis: Long,
+        nowWallMillis: Long = System.currentTimeMillis(),
+    ) {
+        val remaining = (epochMillis - nowWallMillis).coerceAtLeast(0L)
         prefs
             .edit()
             .putLong(KEY_UNTIL, epochMillis)
             .putLong(KEY_UNTIL_ELAPSED, SystemClock.elapsedRealtime() + remaining)
-            .putLong(KEY_BOOT_WHEN_PAUSED, prefs.getLong(KEY_BOOT, 1L))
+            .putLong(KEY_BOOT_WHEN_PAUSED, bootEpoch())
             .apply()
     }
 
@@ -150,10 +180,9 @@ class PauseStore(
      * Called when this phone is paired again: a pause is a fact about one family, and
      * carrying it into a new one would keep a stranger's app blocked on the child's phone.
      *
-     * Only the pause keys go. The boot counter and the trusted-clock anchor are device
-     * state, not family state — clearing them here would hand a re-pair the power to
-     * reset the anti-tamper anchor, and a child cannot re-pair without a parent's code
-     * anyway.
+     * Only the pause keys go. The boot identity ([BootCount]) and the trusted-clock anchor are
+     * device state, not family state — clearing them here would hand a re-pair the power to reset
+     * the anti-tamper anchor, and a child cannot re-pair without a parent's code anyway.
      */
     fun clear() {
         prefs
@@ -168,9 +197,6 @@ class PauseStore(
         const val KEY_UNTIL = "paused_until"
         const val KEY_UNTIL_ELAPSED = "paused_until_elapsed"
         const val KEY_BOOT_WHEN_PAUSED = "paused_boot"
-        const val KEY_LAST_ELAPSED = "last_elapsed"
-        const val KEY_BOOT = "boot"
-        const val KEY_BOOT_COUNT = "boot_count"
         const val KEY_ANCHOR_ELAPSED = "anchor_elapsed"
         const val KEY_ANCHOR_WALL = "anchor_wall"
         const val KEY_ANCHOR_BOOT = "anchor_boot"

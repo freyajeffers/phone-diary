@@ -123,9 +123,9 @@ private val DISCLOSURE =
         "Call logs and SMS messages: when the policy and your consent enable them, call " +
             "details include phone numbers and saved contact names, and SMS records include " +
             "phone numbers plus message bodies when SMS text is consented.",
-        "Screen text: the words visible on screen when the policy asks for it — recorded " +
-            "unredacted, including visible password fields, never from an app your family has " +
-            "blocked, and only a short excerpt each time rather than a recording.",
+        "Screen text and snapshots: the words visible on screen and low-resolution still " +
+            "screenshots when the policy asks for it — recorded unredacted, including visible " +
+            "password fields, never from an app your family has blocked, and never continuous video.",
     )
 
 /**
@@ -134,9 +134,10 @@ private val DISCLOSURE =
  * draws it and the test that requires it cannot drift apart.
  */
 private const val PRIVACY_GUARANTEE =
-    "You can see everything that is recorded. Photos, screenshots, audio, and video are " +
-        "captured only when a parent requests it and you accept, limited to 30 seconds with " +
-        "visible system indicators."
+    "You can see everything that is recorded. Low-resolution still screenshots are taken only " +
+        "when screen text is enabled by policy and your consent; on-demand photos, screenshots, " +
+        "audio, and video are captured only when a parent requests it and you accept, limited " +
+        "to 30 seconds with visible system indicators."
 
 internal sealed interface PairState {
     data object Idle : PairState

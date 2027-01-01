@@ -674,12 +674,14 @@ export function snapshotModalScript() {
  *   page as their href for readers without scripts.
  * @returns {string}
  */
-export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "schematic", titleId = "", enhanced = false }) {
+export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "", titleId = "", enhanced = false }) {
   const copy = {
     title: t("diary.snapshot.title"),
     defaultDeviceName: t("diary.snapshot.defaultDeviceName"),
     captured: t("diary.snapshot.captured"),
     expires: t("diary.snapshot.expires"),
+    screenshot: t("diary.snapshot.screenshot"),
+    screenshotAlt: t("diary.snapshot.screenshotAlt"),
     schematic: t("diary.snapshot.schematic"),
     bounds: t("diary.snapshot.bounds"),
     preview: t("diary.snapshot.preview"),
@@ -703,14 +705,32 @@ export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "
   const sourceHeight = snapshot.height ?? snapshot.screen_height_px ?? snapshot.payload?.screen_height_px
     ?? dimensionObject.height ?? dimensionObject.height_px ?? jsonObject.height ?? jsonObject.screen_height_px;
   const screenText = snapshot.screen_text ?? snapshot.payload?.screen_text ?? jsonObject.screen_text;
-  const safeMode = mode === "bounds" ? "bounds" : "schematic";
+  const hasScreenshot = typeof snapshot.screenshot_path === "string"
+    && snapshot.screenshot_path.endsWith(".webp");
+  const safeMode = mode === "bounds"
+    ? "bounds"
+    : mode === "schematic"
+      ? "schematic"
+      : (mode === "screenshot" || (!mode && hasScreenshot)) && hasScreenshot
+        ? "screenshot"
+        : "schematic";
   const href = String(snapshotHref);
-  const svg = renderScreenPreviewSvg(json, {
-    mode: safeMode,
-    width: sourceWidth,
-    height: sourceHeight,
-    labels: { title: copy.preview, description: copy.preview },
-  });
+  const previewMarkup = safeMode === "screenshot"
+    ? (() => {
+        const w = Number.isInteger(snapshot.screenshot_width) && snapshot.screenshot_width > 0
+          ? ` width="${snapshot.screenshot_width}"`
+          : "";
+        const h = Number.isInteger(snapshot.screenshot_height) && snapshot.screenshot_height > 0
+          ? ` height="${snapshot.screenshot_height}"`
+          : "";
+        return `<figure class="screen-preview-figure"><img class="screen-preview-screenshot" src="${escapeHtml(`${href}/image`)}" alt="${escapeHtml(copy.screenshotAlt)}"${w}${h} loading="lazy" decoding="async" /></figure>`;
+      })()
+    : renderScreenPreviewSvg(json, {
+        mode: safeMode === "bounds" ? "bounds" : "schematic",
+        width: sourceWidth,
+        height: sourceHeight,
+        labels: { title: copy.preview, description: copy.preview },
+      });
   /** @param {string|number|Date|null|undefined} value */
   const time = (value) => value
     ? timeElement(value, absoluteTime(value, zone) || relativeTime(value))
@@ -738,12 +758,13 @@ export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "
     </dl>
   </header>
   <nav class="row" aria-label="${escapeHtml(copy.preview)}">
+    ${hasScreenshot ? modeLink("screenshot", `${href}?mode=screenshot`, copy.screenshot) : ""}
     ${modeLink("schematic", `${href}?mode=schematic`, copy.schematic)}
     ${modeLink("bounds", `${href}?mode=bounds`, copy.bounds)}
   </nav>
   <section class="card screen-preview" aria-labelledby="screen-preview-heading">
     <h2 id="screen-preview-heading">${escapeHtml(copy.preview)}</h2>
-    ${svg}
+    ${previewMarkup}
   </section>
   <section class="card" aria-labelledby="screen-details-heading">
     <h2 id="screen-details-heading">${escapeHtml(copy.details)}</h2>
@@ -763,7 +784,7 @@ export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "
  *
  * @param {{device: any, snapshot: any, backHref: string, snapshotHref: string, mode?: string}} opts
  */
-export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, mode = "schematic" }) {
+export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, mode = "" }) {
   return `<article class="screen-snapshot">
   <p class="back-link"><a href="${escapeHtml(backHref)}">← ${escapeHtml(t("diary.snapshot.back"))}</a></p>
 ${screenSnapshotContent({ device, snapshot, snapshotHref, mode })}
@@ -775,7 +796,7 @@ ${screenSnapshotContent({ device, snapshot, snapshotHref, mode })}
  * control, and the shared content with a title id for aria-labelledby.
  * @param {{device: any, snapshot: any, snapshotHref: string, mode?: string}} opts
  */
-export function screenSnapshotModal({ device, snapshot, snapshotHref, mode = "schematic" }) {
+export function screenSnapshotModal({ device, snapshot, snapshotHref, mode = "" }) {
   const closeLabel = t("diary.snapshot.close");
   return `<dialog class="snapshot-modal" aria-modal="true" role="dialog" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
   <div class="snapshot-modal-panel">
@@ -795,6 +816,6 @@ export function screenSnapshotModal({ device, snapshot, snapshotHref, mode = "sc
  *
  * @param {{device: any, snapshot: any, snapshotHref: string, mode?: string}} opts
  */
-export function screenSnapshotFragment({ device, snapshot, snapshotHref, mode = "schematic" }) {
+export function screenSnapshotFragment({ device, snapshot, snapshotHref, mode = "" }) {
   return `<article class="screen-snapshot">${screenSnapshotContent({ device, snapshot, snapshotHref, mode, enhanced: true })}</article>`;
 }

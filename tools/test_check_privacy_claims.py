@@ -37,14 +37,13 @@ class PrivacyClaimsDriftTest(unittest.TestCase):
         self.assertTrue(caps.unredacted_screen_text)
 
     def test_rejects_onboarding_no_media_claim(self) -> None:
-        mutated = self._mutate(
-            **{
-                MOD.ONBOARDING_PATH: self.base[MOD.ONBOARDING_PATH].replace(
-                    "Photos, screenshots, audio, and video are ",
-                    "The app cannot record audio or video, and cannot take screenshots. ",
-                )
-            }
+        original = self.base[MOD.ONBOARDING_PATH]
+        updated = original.replace(
+            "You can see everything that is recorded. ",
+            "You can see everything that is recorded. The app cannot record audio or video, and cannot take screenshots. ",
         )
+        self.assertNotEqual(updated, original)
+        mutated = self._mutate(**{MOD.ONBOARDING_PATH: updated})
         findings = MOD.check_tree(mutated)
         self.assertTrue(any(f.rule == "P1" for f in findings), f"Expected P1 finding, got: {findings}")
 
