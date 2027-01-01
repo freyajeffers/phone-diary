@@ -81,7 +81,14 @@ class PhoneDiaryApplication : Application() {
         // their next one. The store fails closed itself, so a record that cannot be read is a
         // closed gate here as well.
         CollectionGate.install(
-            resolver = { category -> ConsentPreferences(this).categoryOptedIn(category) },
+            resolver = { category ->
+                val prefs = ConsentPreferences(this)
+                if (category == CollectionGate.CATEGORY_SCREEN_SCREENSHOT) {
+                    prefs.screenshotsConsented()
+                } else {
+                    prefs.categoryOptedIn(category)
+                }
+            },
             revoker = { category, reason ->
                 CaptureLog.forContext(this).record("CONSENT_REVOKED", "$category: $reason")
             },

@@ -706,6 +706,8 @@ export default {
   "diary.snapshot.defaultDeviceName": "Teléfono",
   "diary.snapshot.captured": "Capturada",
   "diary.snapshot.expires": "Caduca",
+  "diary.snapshot.screenshot": "Captura de pantalla",
+  "diary.snapshot.screenshotAlt": "Captura de pantalla fija de baja resolución de la pantalla registrada",
   "diary.snapshot.schematic": "Esquema sencillo",
   "diary.snapshot.bounds": "Límites",
   "diary.snapshot.preview": "Vista estructural de la pantalla",
