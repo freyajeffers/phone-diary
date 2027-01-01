@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.78.0] — 2027-01-01
+
 ### Fixed
 
 - Capture block/unblock now republishes the signed policy instead of calling the capture-block RPCs once a policy exists. A stale `expected_revision` gets the normal 409 merge page (resolving it still reconciles the projection), a non-conflicting concurrent edit is merged rather than dropped, publish failures flash instead of being swallowed, and a JSON caller receives the new revision number and body digest for its reconcile step.
