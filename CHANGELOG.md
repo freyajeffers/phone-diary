@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Portal radio preset chips and collection switches now visibly mark disabled native controls while preserving their checked and focus-visible states.
+
 ## [0.78.0] — 2027-01-01
 
 ### Fixed
