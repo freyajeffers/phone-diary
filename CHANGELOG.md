@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- Opening the mobile navigation menu on narrow or zoomed screens no longer covers page links when moving focus with a keyboard. `header.bar .nav-drawer nav` now renders in normal document flow inside `header.bar` (`flex-basis: 100%` on `.nav-drawer[open]`, `width: 100%` on `nav`) instead of `position: absolute` at `z-index: 3`, satisfying WCAG 2.2 SC 2.4.11 (Focus Not Obscured — Minimum) without adding JavaScript.
 - Capture block/unblock now republishes the signed policy instead of calling the capture-block RPCs once a policy exists. A stale `expected_revision` gets the normal 409 merge page (resolving it still reconciles the projection), a non-conflicting concurrent edit is merged rather than dropped, publish failures flash instead of being swallowed, and a JSON caller receives the new revision number and body digest for its reconcile step.
 - Release builds no longer allocate `versionCode` from ambient counter state.
   `tools/build-release.sh` pins the counter to `~/.config/phone-diary/build-counter.properties`

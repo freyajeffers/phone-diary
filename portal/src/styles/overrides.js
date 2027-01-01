@@ -92,13 +92,16 @@ export const OVERRIDES_CSS = `
     }
     header.bar .nav-drawer > summary::-webkit-details-marker { display: none; }
     header.bar .nav-drawer > summary::after { content: "▾"; font-size: .8em; line-height: 1; }
+    header.bar .nav-drawer[open] { flex-basis: 100%; }
     header.bar .nav-drawer[open] > summary { background: var(--sunken); }
     header.bar .nav-drawer[open] > summary::after { content: "▴"; }
-    /* The panel drops out of the bar rather than pushing the page down: opening a menu
-       must not move the content a parent is reading. */
+    /* The panel renders in normal document flow inside the header rather than floating over
+       <main>: because the zero-JS <details> drawer stays open when keyboard focus tabs into
+       page content, an out-of-flow overlay would obscure focused controls under WCAG 2.2 SC
+       2.4.11 (Focus Not Obscured — Minimum). */
     header.bar .nav-drawer nav {
-      position: absolute; inset-inline: 1rem; top: calc(100% - .3rem); z-index: 3;
-      width: auto;
+      margin-top: .5rem;
+      width: 100%;
       display: grid; gap: .1rem; padding: .4rem;
       background: var(--card); border: 1px solid var(--card-edge);
       border-radius: var(--radius-md); font-size: var(--text-base);
