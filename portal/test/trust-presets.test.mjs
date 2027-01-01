@@ -161,3 +161,32 @@ test("a preview lists what would change and says plainly that nothing was publis
   assert.match(html, /device_owner\.lock_debugging/);
   assert.match(html, /Debugging is locked/);
 });
+
+test("balanced and autonomous differ on quarantine_enabled with distinct descriptions", () => {
+  const balancedChanges = trustLevelChanges("balanced");
+  const autonomousChanges = trustLevelChanges("autonomous");
+  assert.ok(balancedChanges && autonomousChanges);
+  assert.equal(balancedChanges.quarantine_enabled, true);
+  assert.equal(autonomousChanges.quarantine_enabled, false);
+  assert.notDeepEqual(balancedChanges, autonomousChanges);
+
+  const toAutonomous = applyTrustPreset(
+    policy({ device_owner: { quarantine: { enabled: true, approved: ["com.example.ok"] } } }),
+    "autonomous",
+  );
+  assert.ok(toAutonomous);
+  assert.equal(toAutonomous.body.device_owner.quarantine.enabled, false);
+  assert.deepEqual(toAutonomous.body.device_owner.quarantine.approved, ["com.example.ok"]);
+  const autoChange = toAutonomous.changes.find((c) => c.path === "device_owner.quarantine_enabled");
+  assert.ok(autoChange);
+  assert.match(autoChange.sentence, /open right away/i);
+
+  const backToBalanced = applyTrustPreset(toAutonomous.body, "balanced");
+  assert.ok(backToBalanced);
+  assert.equal(backToBalanced.body.device_owner.quarantine.enabled, true);
+  assert.deepEqual(backToBalanced.body.device_owner.quarantine.approved, ["com.example.ok"]);
+  const balChange = backToBalanced.changes.find((c) => c.path === "device_owner.quarantine_enabled");
+  assert.ok(balChange);
+  assert.match(balChange.sentence, /wait for a parent's approval/i);
+  assert.notEqual(autoChange.sentence, balChange.sentence);
+});

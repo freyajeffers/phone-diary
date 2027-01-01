@@ -4,6 +4,7 @@
 import { t } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 import { packageDisplayLabel } from "../lib/usage.js";
+import { needsPolicySetup } from "../lib/setup-wizard.js";
 import { PAUSE_PRESETS } from "../lib/portal-controls.js";
 import { namedByPill, pillBadge } from "./badges.js";
 import { capabilityWarnings, collectionSection } from "./capabilities.js";
@@ -35,6 +36,15 @@ function liveRefreshNotice() {
   <p class="meta">${t("body.w11b.pages-device.1")}</p>
 </noscript>
 <p id="device-refresh-status" data-refresh-status data-enhance-only class="meta" role="status" aria-live="polite" hidden></p>`;
+}
+
+/** @param {any} family @param {any} device */
+function setupPromptBanner(family, device) {
+  const href = `/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}/setup`;
+  const heading = escapeHtml(t("setup.prompt.heading"));
+  const body = escapeHtml(t("setup.prompt.body"));
+  const cta = escapeHtml(t("setup.prompt.cta"));
+  return `<div class="notice" role="status"><p><strong>${heading}</strong> ${body} <a href="${href}">${cta}</a></p></div>`;
 }
 
 /** @param {any} opts */
@@ -187,6 +197,7 @@ ${liveRefreshUrl ? liveRefreshNotice() : ""}
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+${!viewReadOnly && !demo && needsPolicySetup(revision) ? setupPromptBanner(family, device) : ""}
 ${ackNotice(ack)}
 ${enforcementWarning}
 ${capabilityWarnings(required, capabilities, collectionGaps, collectionGapsUnavailable)}

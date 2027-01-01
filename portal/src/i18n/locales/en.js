@@ -115,6 +115,8 @@ export default {
     "The ask is queued. The phone shows it to the child, and it lapses in five minutes if nobody answers.",
   "notice.trust-recorded":
     "That level is recorded. The child can see it, and so can every later reader of the history.",
+  "notice.setup-published":
+    "Starter policy published. The phone picks up these rules on its next check-in, and you can adjust them any time on Limits.",
   "notice.cosigned": "Your co-signature is recorded. Press the action again to finish.",
 
   // ---------------------------------------------------------------------------
@@ -1000,4 +1002,40 @@ export default {
   "docs.clFdroidEmpty": "No F-Droid release entries were found for this repository.",
   "docs.clNoNotes": "No release notes provided for this build.",
   "docs.clVersionCode": "Version code {code}",
+
+  // ---------------------------------------------------------------------------
+  // Guided post-pairing policy setup wizard
+  // ---------------------------------------------------------------------------
+  "setup.prompt.heading": "Finish setup:",
+  "setup.prompt.body": "This phone has no starter policy yet.",
+  "setup.prompt.cta": "Finish setup",
+  "setup.title": "Set up starter policy · {device}",
+  "setup.progress": "Step {current} of {total}",
+  "setup.skip": "Skip for now",
+  "setup.back": "Back",
+  "setup.step1.heading": "Choose a starting posture",
+  "setup.step1.legend": "How much guidance does your child need right now?",
+  "setup.step1.lede": "Pick a starting posture. You can adjust every limit and bedtime hour in the next step, or change them later on Limits.",
+  "setup.step1.continue": "Continue to bedtime and limits",
+  "setup.step2.heading": "Confirm bedtime and daily limits",
+  "setup.step2.bedtimeLegend": "Starter bedtime hours",
+  "setup.step2.bedtimeHint": "Overnight windows cross midnight (for example 21:30 to 07:00). Leave both blank for no bedtime.",
+  "setup.step2.bedtimeStart": "Starts",
+  "setup.step2.bedtimeEnd": "Ends",
+  "setup.step2.bedtimeUnmanaged": "Bedtime hours apply when this phone is fully managed. You can still set a trust level and daily app limits now.",
+  "setup.step2.appsLegend": "Starter daily app limits",
+  "setup.step2.appsHint": "Choose a daily budget for each reported app, or leave an app Unlimited.",
+  "setup.step2.colApp": "App",
+  "setup.step2.colLimit": "Daily limit",
+  "setup.step2.appAria": "Daily limit for {app}",
+  "setup.step2.exact": "Exact",
+  "setup.step2.exactAria": "Exact minutes per day for {app}",
+  "setup.step2.noAppsHeading": "No installed apps reported yet",
+  "setup.step2.noAppsBody": "You can finish setup now with your chosen trust level and bedtime hours. Per-app daily limits become available after the phone's first check-in on",
+  "setup.step2.limitsLink": "Limits",
+  "setup.step2.continue": "Review starter policy",
+  "setup.step3.heading": "Review and publish",
+  "setup.step3.summaryHeading": "What will be published",
+  "setup.step3.summaryLede": "Nothing is live yet. Review these settings before signing and publishing the first policy revision.",
+  "setup.step3.publish": "Publish starter policy",
 };

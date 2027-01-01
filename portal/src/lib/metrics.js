@@ -72,6 +72,7 @@ const ROUTE_TEMPLATES = new Map([
   ["/f/:familyId/devices/:deviceId/export", "device-export"],
   ["/f/:familyId/devices/:deviceId/policy", "policy"],
   ["/f/:familyId/devices/:deviceId/policy/advanced", "policy"],
+  ["/f/:familyId/devices/:deviceId/setup", "policy"],
   ["/f/:familyId/devices/:deviceId/capture", "device-command"],
   ["/f/:familyId/devices/:deviceId/remove", "device-command"],
   ["/f/:familyId/devices/:deviceId/commands", "device-command"],

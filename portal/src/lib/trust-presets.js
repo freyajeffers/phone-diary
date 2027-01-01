@@ -71,11 +71,27 @@ export function trustLevel(id) {
 export function trustLevelChanges(id) {
   switch (id) {
     case "guided":
-      return { lock_debugging: true, enforcement_mode: "overlay", hardening_profile: "standard", auto_update: true };
+      return {
+        lock_debugging: true,
+        enforcement_mode: "overlay",
+        hardening_profile: "standard",
+        auto_update: true,
+        quarantine_enabled: true,
+      };
     case "balanced":
-      return { lock_debugging: false, enforcement_mode: "overlay", auto_update: true };
+      return {
+        lock_debugging: false,
+        enforcement_mode: "overlay",
+        auto_update: true,
+        quarantine_enabled: true,
+      };
     case "autonomous":
-      return { lock_debugging: false, enforcement_mode: "overlay", auto_update: true };
+      return {
+        lock_debugging: false,
+        enforcement_mode: "overlay",
+        auto_update: true,
+        quarantine_enabled: false,
+      };
     case "graduated":
       // The rung records itself; the archive and the hand-back are explicit actions on the
       // page, not something a preset does to a signed document.
@@ -128,6 +144,24 @@ export function applyTrustPreset(body, id) {
     : null;
   if (owner) {
     for (const [key, value] of Object.entries(changes)) {
+      if (key === "quarantine_enabled") {
+        // Quarantine lives under `device_owner.quarantine.enabled` and defaults to on when
+        // absent, matching `managedDevicePolicyDefaults` so an approved allowlist survives.
+        const existingQuarantine =
+          owner.quarantine && typeof owner.quarantine === "object" && !Array.isArray(owner.quarantine)
+            ? owner.quarantine
+            : null;
+        const current = existingQuarantine ? existingQuarantine.enabled !== false : true;
+        if (current === value) continue;
+        owner.quarantine = { ...(existingQuarantine ?? {}), enabled: value };
+        list.push({
+          path: "device_owner.quarantine_enabled",
+          before: current,
+          after: value,
+          sentence: describeOwnerChange(key, value),
+        });
+        continue;
+      }
       const existing = owner[key];
       // `auto_update` is a boolean or an object in the document; both mean the same switch
       // here, and rewriting an object to a bare boolean would drop a repository URL.
@@ -148,7 +182,7 @@ export function applyTrustPreset(body, id) {
 }
 
 /** @param {string} key @param {any} value */
-function describeOwnerChange(key, value) {
+export function describeOwnerChange(key, value) {
   switch (key) {
     case "lock_debugging":
       return value ? "Debugging is locked, so the phone cannot be attached to a computer to install an app." : "Debugging is unlocked, so a broken app can be repaired from a computer.";
@@ -158,6 +192,10 @@ function describeOwnerChange(key, value) {
       return "Hardening returns to the standard profile.";
     case "auto_update":
       return value ? "Phone Diary keeps itself up to date." : "Phone Diary no longer updates itself.";
+    case "quarantine_enabled":
+      return value
+        ? "Newly installed apps wait for a parent's approval before they can open."
+        : "Newly installed apps open right away without waiting for a parent's approval.";
     default:
       return `${key} is set to ${String(value)}.`;
   }

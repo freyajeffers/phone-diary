@@ -16,6 +16,7 @@ import {
   familyDeletionStatus,
   familyRole,
   latestGuardEvent,
+  latestRevision,
   listDevices,
   listFamilies,
   pendingTimeRequests,
@@ -23,6 +24,7 @@ import {
   usageForDate,
 } from "../lib/queries.js";
 import { topApps } from "../lib/usage.js";
+import { needsPolicySetup } from "../lib/setup-wizard.js";
 import { clientFor } from "../session.js";
 import { formErrorSentence, layout, noFamilyPage, overviewPage, errorPage } from "../views.js";
 import { denialPage, isForbidden, isNotFound } from "../lib/access.js";
@@ -97,6 +99,16 @@ export async function getFamilyPage(c) {
   );
   const guardByDevice = Object.fromEntries(guardEntries);
 
+  // Devices with no published app limits and no trust level get a non-blocking setup prompt.
+  const setupEntries = await Promise.all(
+    devices.map(async (d) => {
+      if (!isParent) return [d.id, false];
+      const rev = await latestRevision(client, d.id).catch(() => null);
+      return [d.id, needsPolicySetup(rev)];
+    }),
+  );
+  const setupNeededByDevice = Object.fromEntries(setupEntries);
+
   /** @type {Map<string, string>} */
   const appLabels = new Map();
 
@@ -165,6 +177,7 @@ export async function getFamilyPage(c) {
       body: overviewPage({
         devices, usage, topByDevice, family, email: session.email, csrf,
         asks, appLabels,
+        setupNeededByDevice,
         familyState: family.deletion_state ?? "active",
         isOwner,
         isParent,

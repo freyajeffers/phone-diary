@@ -55,6 +55,7 @@ export const FLASH_KEYS = Object.freeze({
   pauseEnded: "pause-ended",
   mediaRequested: "media-requested",
   trustRecorded: "trust-recorded",
+  setupPublished: "setup-published",
   pauseExisting: "pause-existing",
   mediaPending: "media-pending",
   mediaUnavailable: "media-unavailable",

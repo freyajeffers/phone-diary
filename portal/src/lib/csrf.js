@@ -254,6 +254,7 @@ function deviceTarget([, familyId, deviceId, rest = ""], field, referer, baseUrl
 
   if (rest === "sync") return { path: devicePath, code: "sync-request-expired" };
   if (rest === "policy") return { path: policyPageTarget(devicePath, field), code: SESSION_EXPIRED };
+  if (rest === "setup") return { path: `${devicePath}/setup`, code: SESSION_EXPIRED };
   if (rest === "calendar") return { path: `${devicePath}/calendar`, code: SESSION_EXPIRED };
   // A capture ask and a rung are drawn on the family's Release 0.3 page, not on the phone's
   // own page: sending a stale form to the device page would land the parent somewhere the

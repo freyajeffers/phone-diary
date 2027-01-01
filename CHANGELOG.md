@@ -2,6 +2,15 @@
 
 ### Added
 
+- A guided three-step post-pairing policy setup wizard (`/f/:familyId/devices/:deviceId/setup`)
+  for newly paired phones with no app limits or trust level yet. A non-blocking "Finish setup"
+  prompt appears on the Family Overview and Device page until a policy is published, every
+  step works with zero-JS HTML forms and offers a "Skip for now" link back to the overview,
+  and Step 3 previews all changes, runs `lintPolicyChange`, and publishes through the shared
+  signing and split-custody co-sign pipeline.
+- Distinct managed-device quarantine defaults for `balanced` (`quarantine_enabled: true`) and
+  `autonomous` (`quarantine_enabled: false`) in `trustLevelChanges` (`portal/src/lib/trust-presets.js`)
+  with matching plain-language descriptions in `describeOwnerChange`.
 - The onboarding accessibility primitives ship previews — the card and the summary in
   light, dark and at 200% type — and a summary block can announce itself when its sentence
   changes. The announcement is opt-in, so standing copy is never read aloud again when it
