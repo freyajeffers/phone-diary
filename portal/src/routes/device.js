@@ -255,10 +255,9 @@ async function getDevicePageUnsafe(c) {
 
   // Whether this phone has an offline code, so the section knows whether to offer the
   // form or say "not yet". Null (the RPC failed) means the section is not drawn at all.
-  const breakglass = await breakglassStatus(client, device.id).catch(() => null);
-
-  const [policy, revision, commands, ack, timeRequests, collectionGapResult, location, capture, installedApps, capabilities] =
+  const [breakglass, policy, revision, commands, ack, timeRequests, collectionGapResult, location, capture, installedApps, capabilities] =
     await Promise.all([
+    breakglassStatus(client, device.id).catch(() => null),
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     recentCommands(client, device.id),

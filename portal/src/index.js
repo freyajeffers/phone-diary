@@ -30,6 +30,7 @@ import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
   getDeviceDiary,
   getDeviceScreenSnapshot,
+  getDeviceScreenSnapshotImage,
   getDeviceExport,
   getDeviceSms,
   getDeviceStats,
@@ -104,6 +105,14 @@ import {
   getSecurity,
   getTheme,
 } from "./routes/public.js";
+import {
+  getDocsChangelogs,
+  getDocsGettingStarted,
+  getDocsIndex,
+  getDocsPrivacy,
+  getDocsProvisioning,
+  postDocsProvisioning,
+} from "./routes/docs.js";
 import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
@@ -130,6 +139,7 @@ import {
   getDeviceRefreshJs,
   getRecoveryCountdownJs,
   getSessionConfirmJs,
+  getPortalControlsJs,
   getPortalCosignJs,
   getStandaloneVerifier,
   getFavicon,
@@ -196,6 +206,13 @@ app.get("/language", getLanguage);
 app.get("/privacy", getPrivacy);
 app.get("/security", getSecurity);
 app.get("/demo", getDemo);
+app.get("/docs", getDocsIndex);
+app.get("/docs/getting-started", getDocsGettingStarted);
+app.get("/docs/provisioning", getDocsProvisioning);
+app.post("/docs/provisioning", postDocsProvisioning);
+app.get("/docs/privacy", getDocsPrivacy);
+app.get("/docs/changelogs", getDocsChangelogs);
+app.get("/changelogs", getDocsChangelogs);
 // A finished deletion's receipt. No session: the family it describes is gone, and the
 // code in the path is the credential.
 app.get("/deletion-receipt/:code", getDeletionReceipt);
@@ -237,6 +254,7 @@ app.get("/assets/device-refresh.js", getDeviceRefreshJs);
 app.get("/assets/recovery-countdown.js", getRecoveryCountdownJs);
 app.get("/assets/session-confirm.js", getSessionConfirmJs);
 app.get("/assets/snapshot-modal.js", getSnapshotModalJs);
+app.get("/assets/portal-controls.js", getPortalControlsJs);
 app.get("/assets/supabase.js", getSupabaseJs);
 app.get("/sign-out", getSignOut);
 app.post("/sign-out", postSignOut);
@@ -319,6 +337,7 @@ app.get("/f/:familyId/devices/:deviceId/calls", getCalls);
 app.get("/f/:familyId/devices/:deviceId/files", getDeviceFiles);
 app.get("/f/:familyId/devices/:deviceId/sms", getDeviceSms);
 app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot", getDeviceScreenSnapshot);
+app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot/image", getDeviceScreenSnapshotImage);
 // ---------------------------------------------------------------------------
 // Retention and capture blocks
 // ---------------------------------------------------------------------------

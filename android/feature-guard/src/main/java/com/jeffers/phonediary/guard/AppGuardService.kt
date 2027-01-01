@@ -138,6 +138,8 @@ class AppGuardService : AccessibilityService() {
     private val lastForegroundAt = mutableMapOf<String, Long>()
 
     private val lastCaptureAt = mutableMapOf<String, Long>()
+    private val powerManager: PowerManager? by lazy { getSystemService(PowerManager::class.java) }
+    private val keyguardManager: KeyguardManager? by lazy { getSystemService(KeyguardManager::class.java) }
     private val lastCaptureHash = mutableMapOf<String, String>()
     private var lastPersistedScreenHash: String? = null
     private val captureExecutor: ExecutorService =
@@ -414,6 +416,8 @@ class AppGuardService : AccessibilityService() {
         val requiredCategories = policy.requiredCategories()
         if ("screen_text" !in requiredCategories) return
         if (!CollectionGate.allows("screen_text")) return
+        val now = System.currentTimeMillis()
+        if (now - (lastCaptureAt[packageName] ?: 0L) < policy.capture().screenTextSeconds * 1000L) return
         if (!ScreenCaptureTick.shouldCaptureOnTick(
                 packageName,
                 applicationContext.packageName,
@@ -421,14 +425,12 @@ class AppGuardService : AccessibilityService() {
                 requiredCategories = requiredCategories,
                 consentAllowed = true,
                 blocked = captureBlocks(),
-                interactive = getSystemService(PowerManager::class.java)?.isInteractive == true,
-                keyguardLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
+                interactive = powerManager?.isInteractive == true,
+                keyguardLocked = keyguardManager?.isKeyguardLocked == true,
             )
         ) {
             return
         }
-        val now = System.currentTimeMillis()
-        if (now - (lastCaptureAt[packageName] ?: 0L) < policy.capture().screenTextSeconds * 1000L) return
 
         // All AccessibilityService access stays on the main thread. Use event.source only
         // when the active root exists but has no package; a known different package is a
@@ -474,30 +476,85 @@ class AppGuardService : AccessibilityService() {
             persistScreenSchematicIfStale(packageName, hash, snapshotJson)
             if (lastCaptureHash[packageName] == hash) return@execute
             lastCaptureHash[packageName] = hash
-            val stamp = Instant.now().toString()
-            runCatching {
-                events.append(
-                    DeviceEvent(
-                        eventId = UUID.randomUUID().toString(),
-                        eventType = "SCREEN_TEXT",
-                        observedAt = stamp,
-                        recordedAt = stamp,
-                        consentCategory = "screen_text",
-                        payload =
-                            buildJsonObject {
-                                put("package_name", packageName)
-                                put("label", resolvePackageLabel(applicationContext, packageName))
-                                put("screen_text", result.text)
-                                put("truncated", result.truncated)
-                                put("content_hash", hash)
-                                snapshotJson?.let {
-                                    val snapshot = Json.parseToJsonElement(it)
-                                    put("screen_snapshot", snapshot)
-                                }
-                            },
-                    ),
+            recordScreenTextEvent(packageName, result.text, result.truncated, hash, snapshotJson)
+        }
+    }
+
+    private fun recordScreenTextEvent(
+        packageName: String,
+        screenText: String,
+        truncated: Boolean,
+        hash: String,
+        snapshotJson: String?,
+    ) {
+        val eventId = UUID.randomUUID().toString()
+        val stamp = Instant.now().toString()
+        if (CollectionGate.allows(CollectionGate.CATEGORY_SCREEN_SCREENSHOT)) {
+            ScreenScreenshotCapturer.captureAsync(this, captureExecutor, eventId, packageName) { screenshot ->
+                appendScreenTextEvent(
+                    eventId = eventId,
+                    stamp = stamp,
+                    packageName = packageName,
+                    screenText = screenText,
+                    truncated = truncated,
+                    hash = hash,
+                    snapshotJson = snapshotJson,
+                    screenshot = screenshot,
                 )
             }
+        } else {
+            appendScreenTextEvent(
+                eventId = eventId,
+                stamp = stamp,
+                packageName = packageName,
+                screenText = screenText,
+                truncated = truncated,
+                hash = hash,
+                snapshotJson = snapshotJson,
+                screenshot = null,
+            )
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun appendScreenTextEvent(
+        eventId: String,
+        stamp: String,
+        packageName: String,
+        screenText: String,
+        truncated: Boolean,
+        hash: String,
+        snapshotJson: String?,
+        screenshot: CapturedScreenshotMeta?,
+    ) {
+        runCatching {
+            events.append(
+                DeviceEvent(
+                    eventId = eventId,
+                    eventType = "SCREEN_TEXT",
+                    observedAt = stamp,
+                    recordedAt = stamp,
+                    consentCategory = "screen_text",
+                    payload =
+                        buildJsonObject {
+                            put("package_name", packageName)
+                            put("label", resolvePackageLabel(applicationContext, packageName))
+                            put("screen_text", screenText)
+                            put("truncated", truncated)
+                            put("content_hash", hash)
+                            snapshotJson?.let {
+                                val snapshot = Json.parseToJsonElement(it)
+                                put("screen_snapshot", snapshot)
+                            }
+                            screenshot?.let { shot ->
+                                put("screenshot_path", shot.objectPath)
+                                put("screenshot_width", shot.width)
+                                put("screenshot_height", shot.height)
+                                put("screenshot_sha256", shot.sha256)
+                            }
+                        },
+                ),
+            )
         }
     }
 

@@ -15,6 +15,7 @@ import com.jeffers.phonediary.data.UpdateStatusStore
 /** Distinguishes confirmed ownership from unavailable or partially readable platform state. */
 enum class DeviceOwnerStatusReadState {
     CONFIRMED_OWNER,
+    CONFIRMED_DEVICE_ADMIN,
     CONFIRMED_UNMANAGED,
     OWNER_STATUS_UNAVAILABLE,
     OWNER_STATUS_PARTIAL,
@@ -23,6 +24,8 @@ enum class DeviceOwnerStatusReadState {
 /** Snapshot used by the child's transparency screen; it contains state, not captured content. */
 data class DeviceOwnerStatus(
     val isOwner: Boolean,
+    /** True when the app holds device-admin even if it is not the Device Owner. */
+    val isDeviceAdmin: Boolean = false,
     val restrictions: List<String>,
     val uninstallBlocked: Boolean,
     val userControlDisabled: Boolean,
@@ -82,13 +85,22 @@ object DeviceOwnerStatusReader {
         val isOwner =
             runCatching { manager.isDeviceOwnerApp(context.packageName) }
                 .getOrElse { return unavailableStatus() }
-        if (!isOwner) return unmanagedStatus()
+        val isAdmin =
+            runCatching { manager.isAdminActive(PhoneDiaryAdmin.component(context)) }
+                .getOrElse { false }
+        if (!isOwner && !isAdmin) return unmanagedStatus()
+        // A device admin that is not the Device Owner cannot release the phone locally:
+        // `clearDeviceOwnerApp` is the only operation that ends management and it needs the
+        // owner role. The card is still shown, because the phone is managed and the parent
+        // portal path is the answer; it is the local action that must stay off.
+        if (!isOwner) return deviceAdminOnlyStatus()
         return managedStatus(context, manager)
     }
 
     private fun unmanagedStatus() =
         DeviceOwnerStatus(
             isOwner = false,
+            isDeviceAdmin = false,
             restrictions = emptyList(),
             uninstallBlocked = false,
             userControlDisabled = false,
@@ -98,6 +110,29 @@ object DeviceOwnerStatusReader {
             privateDns = "",
             vpn = "",
             frpAccounts = 0,
+        )
+
+    /**
+     * The app is a device administrator but not the Device Owner.
+     *
+     * Management is real — the admin component is active — but the local release path
+     * (`clearDeviceOwnerApp`) needs the owner role, so this is not a state the phone can
+     * resolve itself. The card says so instead of offering a button that would fail.
+     */
+    private fun deviceAdminOnlyStatus() =
+        DeviceOwnerStatus(
+            isOwner = false,
+            isDeviceAdmin = true,
+            restrictions = emptyList(),
+            uninstallBlocked = false,
+            userControlDisabled = false,
+            suspendedPackages = emptyList(),
+            hiddenPackages = emptyList(),
+            lockTaskPackages = emptyList(),
+            privateDns = "",
+            vpn = "",
+            frpAccounts = 0,
+            readState = DeviceOwnerStatusReadState.CONFIRMED_DEVICE_ADMIN,
         )
 
     private fun unavailableStatus() =
@@ -297,6 +332,7 @@ object DeviceOwnerStatusReader {
         val distinctErrors = readErrors.distinct()
         return DeviceOwnerStatus(
             isOwner = true,
+            isDeviceAdmin = true,
             restrictions = policyState.restrictions,
             uninstallBlocked = policyState.uninstallBlocked,
             userControlDisabled = packageState.userControlDisabled,

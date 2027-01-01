@@ -52,3 +52,4 @@ export { diaryPage, statsPage } from "./views/pages-stats.js";
 export { homeAnswer, homePanel, invitePanel, pairingPanel } from "./views/pairing.js";
 export { provisionPage } from "./views/provisioning.js";
 export { privacyPage, securityPage, trustPageTitle } from "./views/pages-trust.js";
+export { docsChangelogsPage, docsGettingStartedPage, docsIndexPage, docsPrivacyPage, docsProvisioningPage } from "./views/pages-docs.js";
