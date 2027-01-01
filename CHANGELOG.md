@@ -10,6 +10,8 @@
 
 - Removed the unused default top-level `bedtime` key from `portal/src/views/policy-fields.js`.
 
+## [0.84.0] — 2027-01-01
+
 ## [0.83.0] — 2027-01-01
 
 ## [0.82.0] — 2027-01-01
