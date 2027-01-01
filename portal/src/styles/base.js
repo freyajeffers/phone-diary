@@ -19,8 +19,10 @@ export const BASE_CSS = `
      without turning the page into a scroll container, which is what an overflow rule of
      hidden would do. The two scroll paddings are WCAG 2.2 AA 2.4.11: an element focused
      from a link or a fragment lands clear of the top of the window, and clear of the
-     bottom edge a phone draws its own bars over. */
-  html { overflow-x: clip; scroll-padding-top: 5rem; scroll-padding-bottom: 5.5rem; }
+     bottom edge a phone draws its own bars over. The safe-area fallback is zero on screens
+     without a home indicator. */
+  html { overflow-x: clip; scroll-padding-top: 5rem;
+    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
 }
 
 @layer tokens {
