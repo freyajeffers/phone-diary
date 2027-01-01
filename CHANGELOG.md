@@ -6,6 +6,12 @@
   collection row in light, dark and at 200% type — and a summary block can announce
   itself when its sentence changes. The announcement is opt-in, so standing copy is never
   read aloud again when it is composed.
+- Compose semantics coverage for the limit row's progress contract: zero, one third,
+  spent and over-limit usage all expose the same `0f..1f` range the bar draws, a zero or
+  negative budget is zero progress instead of a crash, and a removed app keeps its
+  sentence but loses its range and content description. The tests render
+  `PdLimitProgressRow` under Robolectric and also pin `LimitsSection`'s call sites, so a
+  switch to remaining-time or a second computed range fails.
 
 ## [0.81.0] — 2027-01-01
 
