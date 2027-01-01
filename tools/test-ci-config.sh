@@ -812,10 +812,23 @@ if f"group: ci-${{{{ {MASTER_SHA_EXPR} }}}}" not in ci_text:
     raise SystemExit("ci.yml top-level concurrency must isolate master commits by github.sha")
 for job in ("android", "reproducible"):
     job_text = "\n".join(block_for_job(job))
-    if f"group: ci-${{{{ github.job }}}}-${{{{ {MASTER_SHA_EXPR} }}}}" not in job_text:
-        raise SystemExit(f"ci.yml:{job} must isolate master commits by github.sha in job-level concurrency")
+    if f"group: ci-{job}-${{{{ {MASTER_SHA_EXPR} }}}}" not in job_text:
+        raise SystemExit(
+            f"ci.yml:{job} must use literal ci-{job}- prefix and isolate master commits by github.sha in job-level concurrency"
+        )
     if "      cancel-in-progress: true" not in job_text:
         raise SystemExit(f"ci.yml:{job} must keep cancel-in-progress: true")
+for workflow_name, text in (
+    ("ci.yml", ci_text),
+    ("codeql.yml", codeql_text),
+    ("witness-integration.yml", witness_text),
+):
+    for line in text.splitlines():
+        if line.strip().startswith("group:") and "github.job" in line:
+            raise SystemExit(
+                f"{workflow_name} concurrency group must not use github.job "
+                "(not populated when evaluating jobs.<job_id>.concurrency.group)"
+            )
 
 if f"group: codeql-${{{{ {MASTER_SHA_EXPR} }}}}" not in codeql_text:
     raise SystemExit("codeql.yml concurrency must isolate master commits by github.sha")
