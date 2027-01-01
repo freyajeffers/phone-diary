@@ -133,11 +133,17 @@ class AskStatusTest {
     @Test
     fun `the button's word follows the status`() {
         assertEquals("Ask for 15 more minutes", BlockRequestUiState().primaryButtonLabel)
+        assertEquals("Ask for 30 more minutes", BlockRequestUiState(selectedMinutes = 30).primaryButtonLabel)
+        assertEquals("Ask for 60 more minutes", BlockRequestUiState(selectedMinutes = 60).primaryButtonLabel)
         assertEquals("Try again", BlockRequestUiState(status = AskStatus.OfflineError("x", true)).primaryButtonLabel)
         assertEquals("Sending…", BlockRequestUiState(status = AskStatus.Sending()).primaryButtonLabel)
         assertEquals("Request sent", BlockRequestUiState(status = AskStatus.Sent("x")).primaryButtonLabel)
         assertEquals("Time added", BlockRequestUiState(status = AskStatus.Approved("x")).primaryButtonLabel)
         assertEquals("Request answered", BlockRequestUiState(status = AskStatus.Denied()).primaryButtonLabel)
+        val thirtySending = AskStatus.Sending.forMinutes(30)
+        val sixtySending = AskStatus.Sending.forMinutes(60)
+        assertTrue(thirtySending.statusMessage.contains("30 more minutes"))
+        assertTrue(sixtySending.statusMessage.contains("60 more minutes"))
     }
 
     @Test

@@ -104,7 +104,11 @@ data class BlockScreenState(
 
     fun withReason(reason: Int?): BlockScreenState = copy(request = request.withReason(reason))
 
+    fun withMinutes(minutes: Int): BlockScreenState = copy(request = request.withMinutes(minutes))
+
     fun withStatus(status: AskStatus): BlockScreenState = copy(request = request.withStatus(status))
+
+    fun withCheckingApproval(active: Boolean): BlockScreenState = copy(request = request.withCheckingApproval(active))
 }
 
 /** The screen's headline: cause-specific, and honest about which block this is. */

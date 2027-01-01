@@ -31,6 +31,7 @@ import com.jeffers.phonediary.db.ChainLink
 import com.jeffers.phonediary.db.EventRow
 import com.jeffers.phonediary.guard.BlockCause
 import com.jeffers.phonediary.guard.BlockScreen
+import com.jeffers.phonediary.guard.BlockScreenActions
 import com.jeffers.phonediary.guard.BlockScreenState
 import com.jeffers.phonediary.screens.AuditFilters
 import com.jeffers.phonediary.screens.AuditRow
@@ -462,9 +463,7 @@ private fun GuardPlate() {
                 usedSeconds = 1800,
                 enrolled = true,
             ),
-        onSelectReason = {},
-        onAsk = {},
-        onClose = {},
+        actions = BlockScreenActions(),
     )
 }
 

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdDurationChipGroup
 import com.jeffers.phonediary.ui.PdLimitProgressRow
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdReasonChipGroup
@@ -51,23 +52,20 @@ import com.jeffers.phonediary.ui.pdLiveRegion
 // them in one readable file is what makes the source-read contract test meaningful.
 
 /**
- * The screen itself: one value in, three answers out.
+ * The screen itself: one state bundle in, one actions bundle out.
  *
- * Four parameters, the v7 plan's ceiling: the guard's facts and the ask's progress are two
- * named bundles ([BlockScreenState] and, inside it, [BlockRequestUiState]), so a call site
- * cannot pass the app's name where the reason goes. The three callbacks are the only things
- * this screen can do — choose a reason, ask, leave.
+ * Kept within the v7 plan's four-parameter ceiling: the guard's facts and the ask's progress
+ * travel as named bundles ([BlockScreenState] and, inside it, [BlockRequestUiState]), and the
+ * screen's interactions travel in [BlockScreenActions], so a call site cannot silently swap
+ * positional arguments.
  *
- * The column scrolls. Five chips wrap to three rows at 200% font scale, and a Close button
- * pushed off the bottom of a blocking screen is a child trapped in an app that will not
- * close.
+ * The column scrolls. Chips wrap at 200% font scale, and a Close button pushed off the bottom
+ * of a blocking screen is a child trapped in an app that will not close.
  */
 @Composable
 fun BlockScreen(
     state: BlockScreenState,
-    onSelectReason: (Int?) -> Unit,
-    onAsk: () -> Unit,
-    onClose: () -> Unit,
+    actions: BlockScreenActions,
 ) {
     Column(
         modifier =
@@ -83,7 +81,7 @@ fun BlockScreen(
         if (state.canAsk) {
             if (state.request.showsReasonSelector) {
                 Text(
-                    text = stringResource(R.string.block_reason_label),
+                    text = stringResource(R.string.block_duration_label),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -91,6 +89,24 @@ fun BlockScreen(
                         Modifier
                             .fillMaxWidth()
                             .padding(top = PhoneDiarySpacing.Xl, bottom = PhoneDiarySpacing.Sm),
+                )
+
+                PdDurationChipGroup(
+                    options = BLOCK_REQUEST_DURATION_PRESETS,
+                    selected = state.request.selectedMinutes,
+                    enabled = state.request.canSubmit,
+                    onSelect = actions.onSelectMinutes,
+                )
+
+                Text(
+                    text = stringResource(R.string.block_reason_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = PhoneDiarySpacing.Lg, bottom = PhoneDiarySpacing.Sm),
                 )
 
                 // The chips wrap and carry the floor in the component kit, so this screen
@@ -101,7 +117,7 @@ fun BlockScreen(
                     reasons = BlockRequestReasons.presets,
                     selected = state.request.selectedReason,
                     enabled = state.request.canSubmit,
-                    onSelect = onSelectReason,
+                    onSelect = actions.onSelectReason,
                 )
             }
 
@@ -112,11 +128,20 @@ fun BlockScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = PhoneDiarySpacing.Xl),
                 enabled = state.request.canSubmit,
                 loading = state.request.status is AskStatus.Sending,
-                onClick = onAsk,
+                onClick = actions.onAsk,
             )
 
             if (state.request.status !is AskStatus.Idle) {
                 AskStatusBanner(status = state.request.status)
+            }
+
+            if (state.request.status is AskStatus.Sent) {
+                PdSecondaryButton(
+                    label = if (state.request.isCheckingApproval) "Checking…" else "Check now",
+                    modifier = Modifier.fillMaxWidth().padding(top = PhoneDiarySpacing.Md),
+                    enabled = !state.request.isCheckingApproval,
+                    onClick = actions.onCheckApproval,
+                )
             }
         }
 
@@ -126,7 +151,7 @@ fun BlockScreen(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = if (state.canAsk) PhoneDiarySpacing.Md else PhoneDiarySpacing.Xl),
-            onClick = onClose,
+            onClick = actions.onClose,
         )
     }
 }

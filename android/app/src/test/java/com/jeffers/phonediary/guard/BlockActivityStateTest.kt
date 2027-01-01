@@ -4,8 +4,10 @@ import android.app.Application
 import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.jeffers.phonediary.data.OverrideStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,6 +19,8 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Grants the one signature permission [com.jeffers.phonediary.security.SecureWindow] needs.
@@ -115,6 +119,7 @@ class BlockActivityStateTest {
 
     @After
     fun tearDown() {
+        OverrideStore(ApplicationProvider.getApplicationContext()).clear(packageName)
         runCatching { controller.close() }
     }
 
@@ -153,13 +158,105 @@ class BlockActivityStateTest {
     }
 
     @Test
-    fun `always blocked has no budget and no ask`() {
+    fun `always blocked has no budget and offers an exception ask`() {
         launch(BlockCause.ALWAYS_BLOCKED)
 
         val state = activity.currentState
         assertEquals(BlockCause.ALWAYS_BLOCKED, state.cause)
         assertEquals(0, state.budgetSeconds)
-        assertTrue(!state.canAsk)
+        assertTrue(state.canAsk)
+    }
+
+    @Test
+    fun `selected duration preset is passed to the ask request and Sending message`() {
+        val sentMinutes = AtomicInteger(0)
+        val release = CountDownLatch(1)
+        launch(BlockCause.ALWAYS_BLOCKED, ask = { pkg, minutes, note ->
+            assertEquals(packageName, pkg)
+            assertNull(note)
+            sentMinutes.set(minutes)
+            release.await()
+            Result.success(Unit)
+        })
+
+        activity.selectMinutesForTest(60)
+        assertEquals(60, activity.currentState.request.selectedMinutes)
+
+        activity.submitAskForTest()
+        val sending = activity.currentState.request.status as AskStatus.Sending
+        assertTrue("sending message interpolates selected minutes", sending.statusMessage.contains("60 more minutes"))
+
+        release.countDown()
+        awaitStatus { it is AskStatus.Sent }
+        assertEquals(60, sentMinutes.get())
+    }
+
+    @Test
+    fun `manual refresh bypasses 60s throttle, enforces 5s cooldown, and stays Sent when offline`() {
+        val now = AtomicLong(100_000L)
+        val syncCalls = AtomicInteger(0)
+        launch(BlockCause.DAILY_LIMIT, budgetSeconds = 1800, usedSeconds = 1800, ask = { _, _, _ ->
+            Result.success(Unit)
+        })
+        activity.clock = { now.get() }
+        activity.syncRunner = {
+            syncCalls.incrementAndGet()
+            throw IOException("offline")
+        }
+        activity.verdictFetcher = { throw IOException("offline") }
+
+        activity.submitAskForTest()
+        awaitStatus { it is AskStatus.Sent }
+
+        // First manual check runs immediately despite recent resume.
+        now.set(110_000L)
+        activity.checkApprovalForTest()
+        awaitCheckingDone()
+        assertEquals(1, syncCalls.get())
+        assertTrue("offline refresh keeps Sent visible", activity.currentState.request.status is AskStatus.Sent)
+        assertFalse(activity.currentState.request.isCheckingApproval)
+
+        // Second tap within 5-second cooldown is ignored.
+        now.set(113_000L)
+        activity.checkApprovalForTest()
+        idleLoop()
+        assertEquals("cooldown blocks taps within 5 seconds", 1, syncCalls.get())
+
+        // Tap after 5-second cooldown runs again.
+        now.set(115_000L)
+        activity.checkApprovalForTest()
+        awaitCheckingDone()
+        assertEquals(2, syncCalls.get())
+        assertTrue(activity.currentState.request.status is AskStatus.Sent)
+    }
+
+    @Test
+    fun `manual refresh releases an always-blocked app when an override becomes active`() {
+        val now = AtomicLong(200_000L)
+        launch(BlockCause.ALWAYS_BLOCKED, ask = { _, _, _ -> Result.success(Unit) })
+        activity.clock = { now.get() }
+        activity.syncRunner = {
+            OverrideStore(ApplicationProvider.getApplicationContext()).allow(packageName, System.currentTimeMillis() + 60_000L)
+        }
+        activity.verdictFetcher = { "approved" }
+
+        activity.submitAskForTest()
+        awaitStatus { it is AskStatus.Sent }
+
+        now.set(210_000L)
+        activity.checkApprovalForTest()
+        awaitStatus { it is AskStatus.Approved }
+        assertTrue(activity.currentState.request.status is AskStatus.Approved)
+    }
+
+    private fun awaitCheckingDone(timeoutSeconds: Long = 5) {
+        val deadline = System.currentTimeMillis() + timeoutSeconds * 1000
+        while (System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (!activity.currentState.request.isCheckingApproval) return
+            Thread.sleep(10)
+        }
+        error("isCheckingApproval did not reset within ${timeoutSeconds}s")
     }
 
     // ---------------------------------------------------------------- the ask, driven

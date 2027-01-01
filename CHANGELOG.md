@@ -2,6 +2,12 @@
 
 ### Added
 
+- Children can pick 15, 30, or 60 minutes when requesting more time from the block screen,
+  request exception access on always-blocked apps, and tap **Check now** after sending a
+  request to check for a parent's answer immediately (with a 5-second cooldown and
+  overlapping-tap guard). `BlockActivity.stillBlocked` now releases `ALWAYS_BLOCKED` blocks
+  when a temporary override, rule removal, or granted allowance lifts them, and
+  `BlockScreen` bundles its callbacks in `BlockScreenActions`.
 - The onboarding accessibility primitives ship previews — the card and the summary in
   light, dark and at 200% type — and a summary block can announce itself when its sentence
   changes. The announcement is opt-in, so standing copy is never read aloud again when it
