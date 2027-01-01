@@ -4,6 +4,44 @@
 
 - All nine Android surfaces that clipped controls, squeezed text, or trapped scrolling at 200% font scale (WCAG 2.2 SC 1.4.4) now scroll cleanly and keep every action button reachable on 360dp viewports with or without the soft keyboard open. Introduced shared `PdScrollableDialog`, `PdAdaptiveScreen`, and `PdScrollableSurface` primitives in `:core-ui`, migrated all Compose dialogs in `:app` (preserving `SecureDialogWindow` and `secureDialogProperties()` hardening), migrated `MainScreen`, `BlockActivity` (with `android:windowSoftInputMode="adjustResize"`), `QrScanSheet`, and the `DiaryCopyCard` preview viewer, wrapped `GuardOverlayManager` in a hardened `ScrollView`, replaced nested `AuditRows` scrolling with incremental row paging inside `PairedTabPage`, and stacked `PdEmptyState` vertically at `>= 1.5x` font scale.
 
+## [0.81.0] — 2027-01-01
+
+### Added
+
+- A durable boot identity in device-protected storage (`BootCount`, sealed under a new
+  vault domain) with tamper reporting: an edited, restored, deleted or backwards-counted
+  record is flagged tampered and counts forward from the last value the phone can still
+  vouch for instead of resetting to a fresh install. Pauses are filed under that boot, so
+  a deadline from a previous boot can no longer look current.
+- A sealed trusted-time anchor (`TrustedTimeAnchor`/`TrustedClockStore`) pairing the
+  trusted instant with the phone's wall and monotonic readings and boot at that moment,
+  plus a high-water floor of the largest instant ever vouched for. It is learned only
+  from a server time together with the phone's readings — never a wall reading alone —
+  and a server time behind the floor is refused so a rolled-back clock cannot lower the
+  bound it is measured against. Every sync now re-anchors from the server time it
+  already receives.
+- Trusted time is projected from the anchor (wall instant, monotonic reading and boot)
+  and compared with what the phone reads; more than two minutes of disagreement is
+  reported as `WALL_ROLLBACK` or `WALL_FORWARD_JUMP` instead of returning a number, and
+  `trustedNowMillis()` returns null rather than a guess. Same-boot pauses still compare
+  two `elapsedRealtime` readings, so a clock a child can move cannot extend or shorten
+  them.
+- The admin path refuses graduation and unenrolment when the clock cannot be trusted:
+  `GraduationGate` records a `GRADUATION_REFUSED_CLOCK` receipt instead of falling back
+  to `System.currentTimeMillis()`, answers `ClockUntrusted` distinctly from "not yet",
+  and the unenroller reports `TRUSTED_CLOCK_UNAVAILABLE` with a "waiting to sync"
+  status card.
+
+### Fixed
+
+- A pause command's absolute expiry is converted to a window using the clock's trusted
+  instant when the phone has one, and the wall clock only when it does not; against a
+  movable wall clock an hour-ahead expiry no longer reads as already expired and an
+  hour-behind one no longer lasts an hour longer.
+- Graduation and unenrolment no longer fall back to the wall clock when the trusted
+  clock is unavailable, so a forward jump cannot reach the graduation date early and a
+  rollback cannot hide it past the promised day.
+
 ## [0.80.0] — 2027-01-01
 
 ### Added
@@ -313,6 +351,13 @@
 - **Applied on four screens through one path.** Pairing, recovery and re-pair all share `PairState` and the setup screen, so all three show the same dialog; the device-settings screen shows one for a failed rename and a refused check-in. The red failure line under the pairing button is gone. Dismissing clears the failure back to `Idle` with the code still in the field.
 - Tests: `PdErrorDialogTest` -- the rule as pure Kotlin (`pairFailure` for a failure, a retryable failure, a retryable failure with no code, and the non-dialog states; `isRetryable` per error class and for every `RecoveryRefusal`), the dialog rendered for real on Robolectric (the sentence on screen, the assertive live region read off the semantics tree, the action clicked and the retry action acting instead of dismissing), and source contracts for the four screens (a failure is the dialog, a field mistake is the field's supporting text, exactly one declaration).
 - Verified: `:app:testDebugUnitTest` 2087 tests, 0 failures, 1 skipped; `ktlintCheck detekt` clean; `:app:lintDebug` BUILD SUCCESSFUL; `node tools/governance/check-docs.mjs` PASS.
+### The boot count is durable, and the trusted clock refuses a moved one (KB-S0-4B2, R12-CR-07/09)
+- **A deadline filed under a boot number the phone could lose.** `elapsedRealtime` restarts at every reboot, so every deadline measured against it (a break-glass lockout, a pause) has to be filed under *which boot* it was measured on. That number came from `Settings.Global.BOOT_COUNT` on each read, which a settings provider may refuse to answer, and `PauseStore` inferred a boot from two preference keys a cleared preferences file could reset. `BootCount` now keeps its own count in **device-protected storage** (readable before first unlock, where the guard and block screen run), sealed by the device vault under its own `boot_identity` slot, and moves it exactly once per boot: a changed platform count **or** a monotonic reading that went backwards. The reading that proved the boot is persisted with the count, so a second read in the same boot cannot count again.
+- **An edited record is reported, not believed.** The record is digest-covered with a separate high-water mark, so a rewritten count, a deleted record, an old file restored over a newer one, or a platform count that went backwards all produce an identity flagged `tampered` and count *forward* from the last value the phone can still vouch for. A value that does not open (edited, or written by a Keystore the phone no longer has) is the same answer. Nothing here claims to stop code inside the app's sandbox; it stops the file-copy and the settings edit.
+- **`TrustedClock` now has a verdict, not just a number.** It reports `ANCHORED`, `NO_ANCHOR`, `BOOT_CHANGED`, `WALL_ROLLBACK` or `WALL_FORWARD_JUMP` by projecting what the wall clock *must* read from an anchor (wall instant + monotonic reading + boot) and comparing it with what it does read: more than two minutes of disagreement either way is a move, not drift. The projection is relative on purpose, so a phone whose clock is wrong but stable is still anchored (its answer is the server's instant advanced by elapsed time), while one that was moved is refused. A persisted trusted-wall floor catches a rollback across a reboot, where the anchor cannot survive.
+- **Callers that need trusted time fail closed.** `TrustedClock.trustedNowMillis()` returns null rather than a guess, and `GraduationGate` is the first caller to use it: an untrusted clock now decides nothing (`Decision.ClockUntrusted`, `Binding.RefusedUntrustedClock` with a `GRADUATION_REFUSED_CLOCK` receipt) instead of comparing the graduation date against a child-settable wall clock. `unenrollSelf` already required an anchored clock and now refuses on the stricter verdict too.
+- **The anchor is learned from the server and sealed on disk.** `TrustedTimeAnchor` + `TrustedClockStore` persist the anchor, the phone's wall reading at that moment and the floor through `DeviceKeyVault` (new `VaultDomains.CLOCK_ANCHOR`), and `SyncWorker` learns it from `rpc_sync_v1`'s `server_time` on every sync. A stored value that does not open is *no trusted time*, never "no change"; a server time behind the floor is refused, so a rolled-back clock cannot lower the bound it is measured against.
+- Tests: `BootCountTest` (fresh install, reboot by platform count, reboot by monotonic restart, no double count, edited count, restored old copy, deleted record, unreadable record, backwards platform count, encoding round-trip), `TrustedClockTest` (the pause cases as before, plus rollback, forward jump, drift inside the threshold, a wrong-but-stable clock, a rollback below the floor after a reboot, and an unvouched anchor never reporting `ANCHORED`), `TrustedClockStoreTest` (learn/refuse/impossible-document/tamper cases), `GraduationGateClockTest`, `PauseBootIdentityTest`, `PauseDeadlineTest`.
 
 ### A scanned pairing or recovery square is consumed at once, exactly as Continue would (t_9c0df8a8)
 - **The scanner was a text field with a camera attached.** A good square filled the code in and the person still had to press Continue -- one tap in which a single-use, fifteen-minute code can go stale, and one tap in which a parent can walk away believing setup has started. `startPairing` is now the one entry point both the button and the scanner call, so a scan goes through the same `submitCode` path (pairing first, recovery on NOT_FOUND) with the same validation as a typed code.
