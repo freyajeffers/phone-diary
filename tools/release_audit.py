@@ -232,6 +232,41 @@ def _break_signer_label(text: str) -> str:
     )
 
 
+def _version_order_guard(text: str) -> list[str]:
+    """The build refuses a code at or below the published maximum before staging it.
+
+    The counter is a file, so the guard can only be a build-step check: it has to run
+    with the package and code derived from the APK it just built, and it has to be
+    before the artifact reaches the directory the watcher reads. A rule that only
+    grepped for the script's name would pass if the call were moved after staging or
+    given the wrong arguments, so all three are checked.
+    """
+    problems = []
+    gate = text.find("check-version-order.sh")
+    if gate == -1:
+        problems.append("the build never calls the published-versionCode guard")
+        return problems
+    window = text[gate : gate + 800]
+    for token in ('"$PACKAGE"', '"$VERSION_CODE"', '"$VERSION_NAME"'):
+        if token not in window:
+            problems.append(
+                "the guard is not called with the package/version derived from the built APK"
+            )
+    staging = text.find("STAGING_DIR=${FDROID_STAGING_DIR")
+    if staging == -1:
+        problems.append("no staging hand-off found")
+    elif gate > staging:
+        problems.append("the artifact is staged before the published-versionCode guard runs")
+    if "exit 1" not in text[gate : gate + 1200]:
+        problems.append("a failed guard does not stop the build")
+    return problems
+
+
+def _break_version_order_guard(text: str) -> str:
+    """Make the guard a no-op; the rule must notice the build no longer checks."""
+    return text.replace('"$PROJECT_ROOT/tools/check-version-order.sh"', "'/bin/true'", 1)
+
+
 def _hash_pinned_qr(text: str) -> list[str]:
     """The QR lockfile is pinned and the pipeline refuses a lock it does not recognise.
 
@@ -284,6 +319,8 @@ RULES: list[Rule] = [
          _every_rejection_moves_the_apk, _break_rejection),
     Rule("signer-by-scheme", "the signer is read from a scheme-labelled line",
          _reads_signer_by_scheme, _break_signer_label),
+    Rule("version-order-guard", "the build refuses a non-increasing versionCode before staging",
+         _version_order_guard, _break_version_order_guard),
 ]
 
 QR_RULES: list[Rule] = [
