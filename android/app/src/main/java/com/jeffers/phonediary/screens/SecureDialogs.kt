@@ -1,10 +1,11 @@
 package com.jeffers.phonediary.screens
 
-import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -28,16 +29,18 @@ import com.jeffers.phonediary.security.SecureWindow
  * dialog's window `FLAG_SECURE` — and [SecureDialogWindow] does the rest: it checks that the
  * window is this activity's application window, hides non-system overlay windows, and drops
  * touches that arrive while the window is obscured. A window that cannot be brought into line
- * is hidden rather than shown with a defence that silently did not apply.
+ * is dismissed through [onSecurityFailure] rather than hidden in place where an invisible
+ * window could trap focus.
  *
  * Call it inside the dialog's content, not beside the dialog: `LocalView` there is the
  * dialog's own decor view, which is what [DialogWindowProvider] needs to reach.
  */
 @Composable
-fun SecureDialogWindow() {
+fun SecureDialogWindow(onSecurityFailure: () -> Unit) {
     val view = LocalView.current
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
+    val currentOnSecurityFailure by rememberUpdatedState(onSecurityFailure)
     DisposableEffect(view, lifecycle, context) {
         val window = (view.parent as? DialogWindowProvider)?.window
         if (window != null) {
@@ -48,10 +51,11 @@ fun SecureDialogWindow() {
             if (verdict == DialogWindowGuard.Verdict.HARDENED) {
                 SecureWindow.apply(window)
             } else {
-                // Nothing at this depth can dismiss the dialog, and a window an overlay may
-                // own must not be left visible: hiding the content is the one action that
-                // fails closed. The verdict is not logged with the dialog's text.
-                window.decorView.post { window.decorView.rootView.visibility = View.GONE }
+                // A window an overlay may own must not be left visible or trap focus:
+                // dismiss the dialog through the caller's callback instead of hiding the
+                // root view while leaving a focusable window alive. The verdict is not
+                // logged with the dialog's text.
+                window.decorView.post { currentOnSecurityFailure() }
             }
         }
         onDispose { }

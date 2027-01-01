@@ -29,6 +29,7 @@ import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.media.QrScanSheet
 import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdDangerButton
+import com.jeffers.phonediary.ui.PdOverlayScaffold
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.SectionHeading
@@ -70,17 +71,19 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun TransferScreen(onBack: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SectionHeading(text = "Moving to a new phone")
-        Text(
-            "Restore this phone's settings from another phone, or export this one before you uninstall.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        BackupSection()
-        TextAction(label = "Back to setup", onClick = onBack)
+    PdOverlayScaffold(onBack = onBack) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SectionHeading(text = "Moving to a new phone")
+            Text(
+                "Restore this phone's settings from another phone, or export this one before you uninstall.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            BackupSection()
+            TextAction(label = "Back to setup", onClick = onBack)
+        }
     }
 }
 
@@ -156,7 +159,11 @@ internal fun RestoreGateSection(
             onValueChange = onCodeChange,
             enabled = !busy,
         )
-        TextAction(label = "Scan the code instead", onClick = { scanning = true })
+        TextAction(
+            label = "Scan the code instead",
+            enabled = !busy,
+            onClick = { scanning = true },
+        )
         Text(
             "Restoring needs a one-time code from the parent portal. It is spent on use, " +
                 "and nothing about it is stored on this phone — there is no PIN to reuse.",
@@ -403,7 +410,7 @@ private fun ExportClearDialog(
         text = {
             // Inside this slot, not beside `AlertDialog`: LocalView here is the dialog's own
             // decor view, which is what `DialogWindowProvider` needs to reach.
-            SecureDialogWindow()
+            SecureDialogWindow(onSecurityFailure = onCancel)
             Text(
                 "The backup will be written and registered, then this phone's diary " +
                     "is erased and its pairing removed. If the export fails, nothing " +

@@ -35,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +54,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
@@ -78,6 +76,7 @@ import com.jeffers.phonediary.ui.BulletLine
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdValidatedTextField
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
@@ -395,10 +394,22 @@ fun OnboardingScreen(
             // reconnect this install instead of enrolling a new one.
             CodeKindTabs(recoveryMode = recoveryMode, onSelect = { recoveryTab = it })
             CodeKindNote(recoveryMode = recoveryMode)
+            val codeErrorText =
+                onboardingCodeErrorText(
+                    recoveryMode = recoveryMode,
+                    refusal = refusal,
+                    recoveryCode = recoveryCode,
+                    diagnosisIsProblem = diagnosis.isProblem,
+                    diagnosisSentence = diagnosis.sentence,
+                )
+            val canSubmit =
+                consented &&
+                    configured &&
+                    if (recoveryMode) recoveryCode != null else sendable != null
             Box(
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                OutlinedTextField(
+                PdValidatedTextField(
                     value = code,
                     // Room for a whole invite link: truncating one to twelve characters would
                     // turn "you pasted the link" into a code that is silently wrong. A paste
@@ -410,9 +421,8 @@ fun OnboardingScreen(
                         recoveryTab = field.recoveryTab
                         code = field.code.orEmpty()
                     },
-                    label = { Text(codeLabel) },
-                    singleLine = true,
-                    isError = !recoveryMode && (diagnosis.isProblem || refusal.isNotEmpty()),
+                    label = codeLabel,
+                    errorText = codeErrorText,
                     supportingText = {
                         // Once something is wrong the sentence says which character to look
                         // at; before anything is typed it says what a code looks like,
@@ -429,9 +439,19 @@ fun OnboardingScreen(
                     keyboardOptions =
                         KeyboardOptions(
                             capitalization = KeyboardCapitalization.Characters,
-                            imeAction = ImeAction.Done,
                         ),
-                    modifier = Modifier.fillMaxWidth(),
+                    onSubmit = {
+                        submitOnboardingIfReady(
+                            canSubmit = canSubmit,
+                            code = sendable ?: recoveryCode,
+                            context = context,
+                            consented = consented,
+                            recoveryMode = recoveryMode,
+                            run = run,
+                            onState = { state = it },
+                            onPaired = onPaired,
+                        )
+                    },
                 )
             }
 
@@ -448,10 +468,7 @@ fun OnboardingScreen(
             // Detekt's complexity ceiling and this pair is where the cancel decision lives.
             PairingActions(
                 recoveryMode = recoveryMode,
-                enabled =
-                    consented &&
-                        configured &&
-                        if (recoveryMode) recoveryCode != null else sendable != null,
+                enabled = canSubmit,
                 code = sendable ?: recoveryCode,
                 consented = consented,
                 state = state,

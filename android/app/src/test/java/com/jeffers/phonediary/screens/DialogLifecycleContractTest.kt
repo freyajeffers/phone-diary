@@ -59,7 +59,10 @@ class DialogLifecycleContractTest {
             "overlay hiding without a token check trusts whatever window it is handed",
             helper.contains("DialogWindowGuard.harden("),
         )
-        assertTrue("a window that fails the check must not be left visible", helper.contains("View.GONE"))
+        assertTrue(
+            "a window that fails the check must dismiss via onSecurityFailure instead of hiding rootView",
+            helper.contains("onSecurityFailure") && !helper.contains("View.GONE"),
+        )
         assertTrue("the screenshot half is the dialog properties", helper.contains("SecureFlagPolicy.SecureOn"))
     }
 

@@ -2,11 +2,7 @@ package com.jeffers.phonediary.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -14,14 +10,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import com.jeffers.phonediary.sneakernet.SneakernetCopy
 import com.jeffers.phonediary.sneakernet.SneakernetFormat
 import com.jeffers.phonediary.sneakernet.SneakernetTransfer
 import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdValidatedSecureTextField
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.TextAction
 import kotlinx.coroutines.launch
@@ -98,23 +93,35 @@ fun SneakernetSection() {
             }
         }
 
+    val passphraseError =
+        if (passphrase.isNotEmpty() && passphrase.length < SneakernetFormat.MIN_PASSPHRASE_LENGTH) {
+            "At least ${SneakernetFormat.MIN_PASSPHRASE_LENGTH} characters are needed."
+        } else {
+            null
+        }
+
     PdCard(title = "Offline bundle") {
         Text(
             "When this phone has no signal, carry the diary as a file. Both directions are " +
                 "encrypted with a passphrase you type here and on the portal.",
         )
-        OutlinedSecureTextField(
+        PdValidatedSecureTextField(
             state = passphraseState,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Bundle passphrase") },
+            label = "Bundle passphrase",
+            errorText = passphraseError,
+            enabled = !busy,
             supportingText = {
                 Text(
                     "At least ${SneakernetFormat.MIN_PASSPHRASE_LENGTH} characters. " +
                         "Use the same one on the portal.",
                 )
             },
-            textObfuscationMode = TextObfuscationMode.Hidden,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            onSubmit = {
+                if (ready) {
+                    runCatching { createDocument.launch(EXPORT_FILE_NAME) }
+                        .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
+                }
+            },
         )
         PdActionFlow {
             PrimaryAction(
@@ -127,11 +134,12 @@ fun SneakernetSection() {
             )
         }
         PdActionFlow {
-            TextAction(label = "Load a policy from a file") {
-                if (ready) {
-                    runCatching { openDocument.launch(arrayOf("*/*")) }
-                        .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
-                }
+            TextAction(
+                label = "Load a policy from a file",
+                enabled = ready,
+            ) {
+                runCatching { openDocument.launch(arrayOf("*/*")) }
+                    .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
             }
         }
         notice?.let { current -> BackupNoticeLine(current) }

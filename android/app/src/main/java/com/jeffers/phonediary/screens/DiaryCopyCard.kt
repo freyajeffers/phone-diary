@@ -217,7 +217,7 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
             properties = secureDialogProperties(),
             title = { Text(stringResource(R.string.screen_previews_title)) },
             text = {
-                SecureDialogWindow()
+                SecureDialogWindow(onSecurityFailure = { previewsOpenState.dismiss() })
                 when {
                     previewsLoading -> Text(stringResource(R.string.screen_preview_loading))
                     previews == null -> Text(stringResource(R.string.screen_previews_empty))
@@ -248,7 +248,7 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background,
             ) {
-                SecureDialogWindow()
+                SecureDialogWindow(onSecurityFailure = { selectedPreview = null })
                 Column(
                     modifier = Modifier.fillMaxSize().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

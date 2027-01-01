@@ -124,3 +124,46 @@ internal fun PairingActions(
         }
     }
 }
+
+/**
+ * The inline error text for the setup screen's code field, or null when valid / still being typed.
+ *
+ * Lives beside [PairingActions] because `OnboardingScreen.kt` is at Detekt's function and
+ * cyclomatic-complexity budget.
+ */
+internal fun onboardingCodeErrorText(
+    recoveryMode: Boolean,
+    refusal: String,
+    recoveryCode: String?,
+    diagnosisIsProblem: Boolean,
+    diagnosisSentence: String,
+): String? =
+    when {
+        refusal.isNotEmpty() -> refusal
+        recoveryMode -> if (recoveryCode == null && diagnosisIsProblem) diagnosisSentence else null
+        diagnosisIsProblem -> diagnosisSentence
+        else -> null
+    }
+
+/** Starts pairing/recovery from the IME Done action when consent, config, and code are ready. */
+internal fun submitOnboardingIfReady(
+    canSubmit: Boolean,
+    code: String?,
+    context: Context,
+    consented: Boolean,
+    recoveryMode: Boolean,
+    run: PairingRun.Holder,
+    onState: (PairState) -> Unit,
+    onPaired: (Enrollment) -> Unit,
+) {
+    if (!canSubmit || code == null) return
+    startPairing(
+        context = context,
+        code = code,
+        consented = consented,
+        recoveryOnly = recoveryMode,
+        run = run,
+        onState = onState,
+        onPaired = onPaired,
+    )
+}

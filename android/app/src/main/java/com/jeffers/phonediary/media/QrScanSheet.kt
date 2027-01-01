@@ -10,7 +10,6 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +34,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jeffers.phonediary.screens.SecureDialogWindow
 import com.jeffers.phonediary.screens.secureDialogProperties
+import com.jeffers.phonediary.ui.PdOverlayScaffold
 import java.util.concurrent.Executors
 
 /**
@@ -96,6 +96,7 @@ fun QrScanSheet(
             properties = secureDialogProperties(),
             title = { Text("Camera access is off") },
             text = {
+                SecureDialogWindow(onSecurityFailure = onDismiss)
                 Text(
                     "The app can't open the camera to scan a code. Allow camera access for " +
                         "Phone Diary in Settings, or type the code instead.",
@@ -103,12 +104,14 @@ fun QrScanSheet(
             },
             confirmButton = { TextButton(onClick = onDismiss) { Text("Type the code instead") } },
         )
-        SecureDialogWindow()
         return
     }
     if (!granted) return
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    PdOverlayScaffold(
+        onBack = onDismiss,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->

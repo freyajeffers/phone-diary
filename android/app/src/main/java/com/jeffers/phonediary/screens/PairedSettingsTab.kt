@@ -72,7 +72,7 @@ internal fun PairedSettingsTab(
             properties = secureDialogProperties(),
             title = { Text("Pair this phone again?") },
             text = {
-                SecureDialogWindow()
+                SecureDialogWindow(onSecurityFailure = { confirmingState.dismiss() })
                 Text(
                     "This forgets what is stored on this phone and takes you back to " +
                         "setup, where you enter a new code. Anything not exported is lost.",

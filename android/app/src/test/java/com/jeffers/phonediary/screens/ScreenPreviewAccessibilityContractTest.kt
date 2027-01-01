@@ -60,7 +60,7 @@ class ScreenPreviewAccessibilityContractTest {
         assertTrue("viewer must use the sanitized schematic payload", diaryCopy.contains("snapshot = selected.schematic"))
         assertTrue("viewer must fill the available canvas", diaryCopy.contains("modifier = Modifier.fillMaxSize()"))
         assertTrue("viewer dialog must be full width", diaryCopy.contains("usePlatformDefaultWidth = false"))
-        assertTrue("viewer dialog must retain the secure window", diaryCopy.contains("SecureDialogWindow()"))
+        assertTrue("viewer dialog must retain the secure window", diaryCopy.contains("SecureDialogWindow("))
         assertTrue("viewer must use a full-screen surface", diaryCopy.contains("Surface("))
     }
 
