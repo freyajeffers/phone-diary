@@ -193,9 +193,13 @@ test("a page that is none of the three marks none of them", () => {
 });
 
 test("the account nav says which account page is open", () => {
-  for (const current of ["account", "passkeys", "sessions"]) {
+  for (const [current, href, label] of [
+    ["account", "/account", "Account"],
+    ["passkeys", "/account/passkeys", "Passkeys"],
+    ["sessions", "/account/sessions", "Sessions"],
+  ]) {
     const html = layout({ title: "Your account", email: "parent@example.com", current, body: "" });
-    assert.match(html, /<a href="\/account" aria-current="page">Account<\/a>/, `${current} should be marked`);
+    assert.match(html, new RegExp(`<a href="${href}" aria-current="page">${label}</a>`), `${current} should be marked`);
   }
 });
 

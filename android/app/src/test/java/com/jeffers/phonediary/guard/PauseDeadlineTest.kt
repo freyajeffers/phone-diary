@@ -9,24 +9,28 @@ import java.time.ZoneId
 import java.util.Locale
 
 /**
- * A pause is stored as both a wall deadline (what a parent asked for) and an
- * elapsed deadline (what the phone can actually measure). These pin the rule
- * that decides which one wins — before any SharedPreferences are involved — and
- * the clock time the block screen shows for the end.
+ * A pause is stored as both a wall deadline (what a parent asked for) and an elapsed deadline (what
+ * the phone can actually measure). These pin the rule that decides which one wins — before any
+ * SharedPreferences are involved — and the clock time the block screen shows for the end.
  */
 class PauseDeadlineTest {
     private fun clock(
         elapsed: Long,
         wall: Long,
         boot: Long = 1L,
-        anchored: Boolean = true,
+        anchor: TrustedClock.Anchor? =
+            TrustedClock.Anchor(
+                trustedWall = 10_000L,
+                localWall = 10_000L,
+                elapsed = 1_000L,
+                boot = 1L,
+                vouched = true,
+            ),
     ) = TrustedClock(
         elapsed = { elapsed },
         wall = { wall },
         boot = { boot },
-        anchorElapsed = if (anchored) 1_000L else null,
-        anchorWall = if (anchored) 10_000L else null,
-        anchorBoot = if (anchored) 1L else null,
+        anchor = anchor,
     )
 
     private val deadline =
@@ -62,16 +66,15 @@ class PauseDeadlineTest {
 
     @Test
     fun `an unanchored clock still measures this boot's pause monotonically`() {
-        // This test used to assert the opposite, and that expectation was the hole R12-CR-09
-        // names: without an anchor the pause fell back to the wall clock, so a child who moved
-        // it forward ended a pause the monotonic clock was still measuring. An anchor answers
-        // "can wall time be trusted"; comparing two readings from one boot's monotonic clock
-        // needs no anchor at all. The wall clock below says the pause is over, and the elapsed
-        // one says it is not.
-        assertTrue(deadline.active(clock(elapsed = 2_000L, wall = 1_070_000L, anchored = false)))
+        // This test used to assert the opposite, and that expectation was the hole R12-CR-09 names:
+        // without an anchor the pause fell back to the wall clock, so a child who moved it forward
+        // ended a pause the monotonic clock was still measuring. An anchor answers "can wall time be
+        // trusted"; comparing two readings from one boot's monotonic clock needs no anchor at all.
+        // The wall clock below says the pause is over, and the elapsed one says it is not.
+        assertTrue(deadline.active(clock(elapsed = 2_000L, wall = 1_070_000L, anchor = null)))
         assertFalse(
             "and the deadline still ends it",
-            deadline.active(clock(elapsed = 61_000L, wall = 1L, anchored = false)),
+            deadline.active(clock(elapsed = 61_000L, wall = 1L, anchor = null)),
         )
     }
 
@@ -80,8 +83,8 @@ class PauseDeadlineTest {
         val pause = PauseDeadline(untilWall = pauseEndsAtMillis, untilElapsed = 0L, boot = 1L)
 
         assertEquals("3:15 PM", pause.endText(zone = pacific, locale = Locale.US))
-        // The same instant is a different hour on a phone set to UTC, which is why the
-        // screen formats in the device's zone rather than the server's.
+        // The same instant is a different hour on a phone set to UTC, which is why the screen
+        // formats in the device's zone rather than the server's.
         assertEquals("11:15 PM", pause.endText(zone = ZoneId.of("UTC"), locale = Locale.US))
     }
 

@@ -36,7 +36,7 @@ export function deviceIdentitySection(device) {
     .filter(([key]) => info[key] !== undefined && info[key] !== "")
     .map(
       ([key, label]) =>
-        `<tr><th>${escapeHtml(label)}</th><td data-label="${escapeHtml(label)}">${escapeHtml(String(info[key]))}</td></tr>`,
+        `<tr><th scope="row">${escapeHtml(label)}</th><td data-label="${escapeHtml(label)}">${escapeHtml(String(info[key]))}</td></tr>`,
     )
     .join("");
 
@@ -76,6 +76,8 @@ function reconcileRetryForm(device, family, csrf) {
 /** Which data is retained, and which apps are never read. */
 export function captureSection(device, family, csrf, capture, installedApps, readOnly = false, reconcile = null) {
   const days = capture?.retention_days ?? 7;
+  const snapshotTtlHours = capture?.snapshot_ttl_hours ?? 72;
+  const screenshotTtlHours = Math.min(72, Math.max(1, Number(capture?.screenshot_ttl_hours ?? 72)));
   const blocked = capture?.blocked ?? [];
   const policyRevision = capture?.policy_revision;
   const policySource = capture?.policy_source ?? "projection";
@@ -85,6 +87,19 @@ export function captureSection(device, family, csrf, capture, installedApps, rea
     .map(
       (d) =>
         `<option value="${d}" ${Number(days) === d ? "selected" : ""}>${d} day${d === 1 ? "" : "s"}</option>`,
+    )
+    .join("");
+  const formatHours = (h) => (h >= 24 && h % 24 === 0 ? `${h / 24} day${h === 24 ? "" : "s"}` : `${h} hour${h === 1 ? "" : "s"}`);
+  const snapshotTtlChoices = [12, 24, 48, 72, 168, 336, 720]
+    .map(
+      (h) =>
+        `<option value="${h}" ${Number(snapshotTtlHours) === h ? "selected" : ""}>${formatHours(h)}</option>`,
+    )
+    .join("");
+  const screenshotTtlChoices = [1, 6, 12, 24, 48, 72]
+    .map(
+      (h) =>
+        `<option value="${h}" ${Number(screenshotTtlHours) === h ? "selected" : ""}>${formatHours(h)}</option>`,
     )
     .join("");
 
@@ -120,6 +135,12 @@ ${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.
   <label>Keep
     <select name="days">${choices}</select>
   </label>
+  <label>Snapshot TTL
+    <select name="snapshot_ttl_hours">${snapshotTtlChoices}</select>
+  </label>
+  <label>Screenshot TTL (max 72h)
+    <select name="screenshot_ttl_hours">${screenshotTtlChoices}</select>
+  </label>
   <button type="submit">Save</button>
 </form>`}
 <p class="meta">${t("body.device-sections.3")}</p>
@@ -138,7 +159,10 @@ ${reconcile?.ok
 <p class="meta">${fromPolicy
   ? t("body.device-sections.policy-blocks", { revision: String(policyRevision) })
   : t("body.device-sections.projection-blocks")}</p>
-<table class="table-cards"><tbody>${blockedRows}</tbody></table>
+<table class="table-cards">
+  <thead><tr><th scope="col">App</th><th scope="col">Action</th></tr></thead>
+  <tbody>${blockedRows}</tbody>
+</table>
 ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="block">
