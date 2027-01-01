@@ -44,14 +44,23 @@ class WipeCancelActivity : Activity() {
             // A phone with no lockscreen credential has nothing that proves the holder is the
             // owner, so the wipe cannot be cancelled on its word. Refusing is the only
             // authentication available here; the refusal is journaled so the countdown still runs.
-            DeviceOwnerRemoteActions.cancelPendingWipeByLocalAuth(this, verified = false)
-            Toast
-                .makeText(
-                    this,
-                    "This phone has no lockscreen PIN, so the wipe cannot be cancelled.",
-                    Toast.LENGTH_LONG,
-                ).show()
-            finish()
+            val appContext = applicationContext
+            Thread {
+                runCatching {
+                    DeviceOwnerRemoteActions.cancelPendingWipeByLocalAuth(appContext, verified = false)
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast
+                            .makeText(
+                                this,
+                                "This phone has no lockscreen PIN, so the wipe cannot be cancelled.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        finish()
+                    }
+                }
+            }.start()
             return
         }
         val intent =
@@ -61,7 +70,6 @@ class WipeCancelActivity : Activity() {
             )
         if (intent == null) {
             record("DO_WIPE_CANCEL_DENIED", "no_credential_intent")
-            finish()
             return
         }
         val launched =
@@ -71,7 +79,6 @@ class WipeCancelActivity : Activity() {
             }.getOrDefault(false)
         if (!launched) {
             record("DO_WIPE_CANCEL_DENIED", "credential_activity_unavailable")
-            finish()
         }
     }
 
@@ -86,22 +93,34 @@ class WipeCancelActivity : Activity() {
     }
 
     private fun cancelNow() {
-        val cancelled = DeviceOwnerRemoteActions.cancelPendingWipeByLocalAuth(this, verified = true)
-        record(
-            "DO_WIPE_CANCELLED_LOCAL",
-            when {
-                !cancelled -> "nothing_pending"
-                else -> "lockscreen_verified"
-            },
-        )
-        RemoteWipeCountdownWorker.cancel(this)
-        finish()
+        val appContext = applicationContext
+        Thread {
+            val cancelled =
+                runCatching {
+                    DeviceOwnerRemoteActions.cancelPendingWipeByLocalAuth(appContext, verified = true)
+                }.getOrDefault(false)
+            runCatching {
+                CaptureLog.forContext(appContext).record(
+                    "DO_WIPE_CANCELLED_LOCAL",
+                    when {
+                        !cancelled -> "nothing_pending"
+                        else -> "lockscreen_verified"
+                    },
+                )
+            }
+            runCatching { RemoteWipeCountdownWorker.cancel(appContext) }
+            runOnUiThread { if (!isFinishing && !isDestroyed) finish() }
+        }.start()
     }
 
     private fun record(
         type: String,
         label: String,
     ) {
-        runCatching { CaptureLog.forContext(this).record(type, label) }
+        val appContext = applicationContext
+        Thread {
+            runCatching { CaptureLog.forContext(appContext).record(type, label) }
+            runOnUiThread { if (!isFinishing && !isDestroyed) finish() }
+        }.start()
     }
 }

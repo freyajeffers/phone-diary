@@ -93,20 +93,83 @@ object AdminReceipts {
         type: String,
         pending: BroadcastReceiver.PendingResult? = null,
     ) {
+        val appContext = context.applicationContext
+        if (pending != null || android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            FLUSH_SCOPE.launch {
+                try {
+                    val queued = queueEvent(appContext, type)
+                    if (queued && pending != null) {
+                        runExpeditedSync(appContext)
+                    }
+                } finally {
+                    runCatching { pending?.finish() }
+                }
+            }
+            return
+        }
+        queueEvent(appContext, type)
+    }
+
+    /**
+     * Runs optional pre-queue work (such as writing a local receipt), appends the admin event,
+     * and flushes on [Dispatchers.IO], always finishing [pending] in `finally`.
+     */
+    fun recordAsync(
+        context: Context,
+        type: String,
+        pending: BroadcastReceiver.PendingResult? = null,
+        beforeQueue: (() -> Unit)? = null,
+    ): Job {
+        val appContext = context.applicationContext
+        return FLUSH_SCOPE.launch {
+            try {
+                beforeQueue?.invoke()
+                val queued = queueEvent(appContext, type)
+                if (queued && pending != null) {
+                    runExpeditedSync(appContext)
+                }
+            } finally {
+                runCatching { pending?.finish() }
+            }
+        }
+    }
+
+    /** Runs a short receiver task on [Dispatchers.IO] and finishes [pending] when done. */
+    fun runOffMain(
+        pending: BroadcastReceiver.PendingResult? = null,
+        block: () -> Unit,
+    ): Job =
+        FLUSH_SCOPE.launch {
+            try {
+                block()
+            } finally {
+                runCatching { pending?.finish() }
+            }
+        }
+
+    private fun queueEvent(
+        context: Context,
+        type: String,
+    ): Boolean {
         val event =
             event(
                 type = type,
                 observedAt = Instant.now().toString(),
                 deviceName = runCatching { DeviceStore(context).load()?.deviceName.orEmpty() }.getOrDefault(""),
             )
-        val queued =
-            runCatching {
-                EventStore(context).append(event)
-                true
-            }.onFailure { error ->
-                Log.w(TAG, "could not queue $type", error)
-            }.getOrDefault(false)
-        if (queued && pending != null) flush(context, pending)
+        return runCatching {
+            EventStore(context).append(event)
+            true
+        }.onFailure { error ->
+            Log.w(TAG, "could not queue $type", error)
+        }.getOrDefault(false)
+    }
+
+    private suspend fun runExpeditedSync(appContext: Context) {
+        UserSpaceAdminState.syncOnce(FLUSH_TIMEOUT_MILLIS) {
+            runCatching { Syncs.runNow(appContext) }
+                .onFailure { error -> Log.i(TAG, "expedited sync did not finish: ${error.message}") }
+        }
     }
 
     /**
@@ -133,10 +196,7 @@ object AdminReceipts {
         val appContext = context.applicationContext
         return FLUSH_SCOPE.launch {
             try {
-                UserSpaceAdminState.syncOnce(FLUSH_TIMEOUT_MILLIS) {
-                    runCatching { Syncs.runNow(appContext) }
-                        .onFailure { error -> Log.i(TAG, "expedited sync did not finish: ${error.message}") }
-                }
+                runExpeditedSync(appContext)
             } finally {
                 runCatching { pending.finish() }
             }

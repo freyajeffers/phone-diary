@@ -8,6 +8,10 @@ import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.ProfileState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Turns a place transition into a profile, and nothing else.
@@ -25,7 +29,15 @@ class PlaceGeofenceReceiver : BroadcastReceiver() {
         if (intent.action != CoarseGeofenceProfileController.ACTION_GEOFENCE) return
         val placeId = intent.getStringExtra(CoarseGeofenceProfileController.EXTRA_PLACE_ID)
         val inside = intent.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, true)
-        apply(context.applicationContext, placeId, inside)
+        val appContext = context.applicationContext
+        val pending = runCatching { goAsync() }.getOrNull()
+        RECEIVER_SCOPE.launch {
+            try {
+                apply(appContext, placeId, inside)
+            } finally {
+                runCatching { pending?.finish() }
+            }
+        }
     }
 
     private fun apply(
@@ -50,5 +62,9 @@ class PlaceGeofenceReceiver : BroadcastReceiver() {
         state.setPlace(place.id)
         CoarseGeofenceProfileController.recordSwitch(context, place.profile)
         DeviceOwnerScheduleCoordinator.schedule(context, policy)
+    }
+
+    companion object {
+        private val RECEIVER_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

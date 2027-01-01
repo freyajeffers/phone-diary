@@ -95,26 +95,7 @@ class PolicyStore private constructor(
      * A rule without a budget is treated as unlimited rather than as zero, so a
      * malformed policy cannot silently lock a child out of everything.
      */
-    fun rules(): Map<String, Int> =
-        runCatching {
-            val stored = load() ?: return emptyMap()
-            val apps =
-                Json
-                    .parseToJsonElement(stored.body)
-                    .jsonObject["rules"]
-                    ?.jsonObject
-                    ?.get("apps")
-                    ?.jsonArray ?: return emptyMap()
-            apps
-                .mapNotNull { entry ->
-                    val obj = entry as? JsonObject ?: return@mapNotNull null
-                    val pkg = obj["package"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    val budget =
-                        obj["daily_budget_seconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-                            ?: Int.MAX_VALUE
-                    pkg to budget
-                }.toMap()
-        }.getOrDefault(emptyMap())
+    fun rules(): Map<String, Int> = rulesFromBody(load()?.body)
 
     /**
      * The bedtime window the owner policy carries, or null when it has none.
@@ -142,6 +123,53 @@ class PolicyStore private constructor(
     companion object {
         private const val LAST_KNOWN_GOOD = "last_known_good_policy"
 
+        fun rulesFromBody(body: String?): Map<String, Int> =
+            runCatching {
+                if (body == null) return emptyMap()
+                val apps =
+                    Json
+                        .parseToJsonElement(body)
+                        .jsonObject["rules"]
+                        ?.jsonObject
+                        ?.get("apps")
+                        ?.jsonArray ?: return emptyMap()
+                apps
+                    .mapNotNull { entry ->
+                        val obj = entry as? JsonObject ?: return@mapNotNull null
+                        val pkg = obj["package"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        val budget =
+                            obj["daily_budget_seconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                                ?: Int.MAX_VALUE
+                        pkg to budget
+                    }.toMap()
+            }.getOrDefault(emptyMap())
+
+        fun pauseScopeFromBody(body: String?): String =
+            runCatching {
+                if (body == null) return PauseScope.MANAGED
+                Json
+                    .parseToJsonElement(body)
+                    .jsonObject["rules"]
+                    ?.jsonObject
+                    ?.get("pause")
+                    ?.jsonObject
+                    ?.get("scope")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?: PauseScope.MANAGED
+            }.getOrDefault(PauseScope.MANAGED)
+
+        fun managedPackagesFromBody(body: String?): Set<String> =
+            runCatching {
+                if (body == null) return emptySet()
+                val rules = Json.parseToJsonElement(body).jsonObject["rules"] ?: return emptySet()
+                val apps = rules.jsonObject["apps"]?.jsonArray ?: return emptySet()
+                apps
+                    .mapNotNull { entry ->
+                        (entry as? JsonObject)?.get("package")?.jsonPrimitive?.contentOrNull
+                    }.toSet()
+            }.getOrDefault(emptySet())
+
         fun requiredCategoriesFromBody(body: String?): Set<String> =
             runCatching {
                 if (body == null) return emptySet()
@@ -163,20 +191,7 @@ class PolicyStore private constructor(
      * What a pause covers, as the policy states it: "managed" (only apps with a
      * rule) or "all" (everything except the emergency allowlist).
      */
-    fun pauseScope(): String =
-        runCatching {
-            val stored = load() ?: return PauseScope.MANAGED
-            Json
-                .parseToJsonElement(stored.body)
-                .jsonObject["rules"]
-                ?.jsonObject
-                ?.get("pause")
-                ?.jsonObject
-                ?.get("scope")
-                ?.jsonPrimitive
-                ?.contentOrNull
-                ?: PauseScope.MANAGED
-        }.getOrDefault(PauseScope.MANAGED)
+    fun pauseScope(): String = pauseScopeFromBody(load()?.body)
 
     /** How often the guard captures and reports, as the policy states it. */
     fun capture(): CapturePolicy =
@@ -188,16 +203,7 @@ class PolicyStore private constructor(
      * appearing anywhere in the document (a comment, an exception) must not
      * count as managed.
      */
-    fun managedPackages(): Set<String> =
-        runCatching {
-            val stored = load() ?: return emptySet()
-            val rules = Json.parseToJsonElement(stored.body).jsonObject["rules"] ?: return emptySet()
-            val apps = rules.jsonObject["apps"]?.jsonArray ?: return emptySet()
-            apps
-                .mapNotNull { entry ->
-                    (entry as? JsonObject)?.get("package")?.jsonPrimitive?.contentOrNull
-                }.toSet()
-        }.getOrDefault(emptySet())
+    fun managedPackages(): Set<String> = managedPackagesFromBody(load()?.body)
 
     private fun requireDatabase(): PhoneDiaryDatabase =
         database ?: DiaryDatabase.get(checkNotNull(appContext) { "PolicyStore has neither a store nor a context" })

@@ -23,6 +23,7 @@
 
 ### Changed
 
+- Android accessibility guard work and all local database reads and writes now run off the Android main thread, preventing UI jank and ANR stalls during app switches, watchdog ticks, and settings/diary screens. `AppGuardService` serializes mutable guard state and SQLCipher/emergency-stop I/O on a dedicated `pd-guard-worker` single-threaded executor (keeping only accessibility window/node inspection and `BlockActivity` launch on the main looper, with a bounded flush on `onDestroy`), `LimitsWatchdog.refresh` and `DeviceOwnerPackageController.reconcile` hoist repeated `PolicyStore.load()` reads into single-pass snapshots via pure body parsers, remaining Compose screens, activities, services, and broadcast receivers (`goAsync()`) offload storage access to background dispatchers/executors, and `DiaryDatabase.open` no longer calls `.allowMainThreadQueries()`.
 - Capture block lists render from the signed policy (`rules.capture.blocked_apps` of the newest signed revision) whenever one exists, with every row labelled by the policy revision and digest. A device with no signed policy still renders the `app_capture_blocks` projection and keeps the direct-write path.
 
 ## [0.77.0] — 2027-01-01

@@ -19,6 +19,9 @@ import kotlinx.serialization.json.put
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Records notifications with their identifying metadata, and the text only when
@@ -41,22 +44,27 @@ import java.util.UUID
  */
 class NotificationCollector : NotificationListenerService() {
     private val capturePolicy by lazy { CaptureBlocklist(applicationContext) }
+    private val collectorExecutor: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "pd-notif-collector").apply { isDaemon = true }
+        }
+
+    override fun onDestroy() {
+        collectorExecutor.shutdown()
+        runCatching { collectorExecutor.awaitTermination(1_500L, TimeUnit.MILLISECONDS) }
+        super.onDestroy()
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         onNotificationPosted(sbn, null)
     }
 
-    @Suppress("CyclomaticComplexMethod")
     override fun onNotificationPosted(
         sbn: StatusBarNotification?,
         rankingMap: RankingMap?,
     ) {
         val notification = sbn?.notification ?: return
         val pkg = sbn.packageName ?: return
-        // The one switch every Class D collector reads first: a parent's emergency stop halts
-        // collection here, before the policy or the notification text are looked at (R9-SM-01).
-        if (!CollectionGateStore.isOpen(applicationContext)) return
-
         if (pkg == applicationContext.packageName || pkg == SYSTEM_UI) return
         // An ongoing notification is state, not a message -- except for a call or a
         // conversation, where "ongoing" is exactly what an in-progress call looks like and
@@ -65,11 +73,51 @@ class NotificationCollector : NotificationListenerService() {
         if (sbn.isOngoing && !commsOngoing) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
+        val notificationKey = sbn.key ?: "$pkg:${sbn.id}"
+        val ranking = Ranking()
+        val importance =
+            if (rankingMap?.getRanking(notificationKey, ranking) == true) {
+                ranking.importance
+            } else {
+                null
+            }
+        val appContext = applicationContext
+        runCatching {
+            collectorExecutor.execute {
+                runCatching {
+                    processNotificationOnWorker(
+                        appContext = appContext,
+                        sbn = sbn,
+                        notification = notification,
+                        pkg = pkg,
+                        notificationKey = notificationKey,
+                        commsOngoing = commsOngoing,
+                        importance = importance,
+                    )
+                }.onFailure { error -> Log.w(TAG, "failed to process notification for $pkg", error) }
+            }
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongParameterList")
+    private fun processNotificationOnWorker(
+        appContext: Context,
+        sbn: StatusBarNotification,
+        notification: Notification,
+        pkg: String,
+        notificationKey: String,
+        commsOngoing: Boolean,
+        importance: Int?,
+    ) {
+        // The one switch every Class D collector reads first: a parent's emergency stop halts
+        // collection here, before the policy or the notification text are looked at (R9-SM-01).
+        if (!CollectionGateStore.isOpen(appContext)) return
+
         // Before anything is read, including the title: a family that blocked this
         // app does not get its text leaving the phone to be dropped on the server.
         // Nothing is generated that the policy does not ask for: the requirement
         // check below decides whether this notification is collected at all.
-        val requiredCategoriesNow = PolicyStore(applicationContext).requiredCategories()
+        val requiredCategoriesNow = PolicyStore(appContext).requiredCategories()
         if ("notifications" !in requiredCategoriesNow && "notification_text" !in requiredCategoriesNow) return
 
         if (capturePolicy.isBlocked(pkg)) return
@@ -81,14 +129,12 @@ class NotificationCollector : NotificationListenerService() {
 
         val includeText =
             CollectionGate.allows("notification_text") &&
-                ConsentStore(applicationContext).notificationTextEnabled() &&
+                ConsentStore(appContext).notificationTextEnabled() &&
                 ("notification_text" in required)
 
         val extras = notification.extras
 
         fun text(key: String): String? = extras.getCharSequence(key)?.toString()?.takeIf { it.isNotBlank() }
-
-        val notificationKey = sbn.key ?: "$pkg:${sbn.id}"
 
         val payload =
             buildJsonObject {
@@ -104,9 +150,8 @@ class NotificationCollector : NotificationListenerService() {
                 put("when_ms", notification.`when`)
                 put("category", notification.category)
                 put("channel_id", notification.channelId)
-                val ranking = Ranking()
-                if (rankingMap?.getRanking(notificationKey, ranking) == true) {
-                    put("importance", ranking.importance)
+                if (importance != null) {
+                    put("importance", importance)
                 }
                 put("visibility", notification.visibility)
                 put("number", notification.number)
@@ -160,7 +205,7 @@ class NotificationCollector : NotificationListenerService() {
                     ) as JsonObject,
             )
 
-        EventStore(applicationContext).appendOrReplace(notificationKey, event)
+        EventStore(appContext).appendOrReplace(notificationKey, event)
         Log.i(TAG, "recorded $pkg key=$notificationKey text=$includeText hash=$hash")
     }
 

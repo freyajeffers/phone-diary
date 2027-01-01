@@ -16,6 +16,10 @@ import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.ProfileState
 import com.jeffers.phonediary.guard.ScheduleEvaluator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -28,6 +32,7 @@ import java.time.ZonedDateTime
  * and asks the Activity to enter or leave Lock Task. The Activity is the only legal place to call
  * startLockTask/stopLockTask; the receiver never fakes that API from a background context.
  */
+@Suppress("TooManyFunctions")
 object DeviceOwnerScheduleCoordinator {
     private const val PREFS = "device_owner_schedule"
     private const val FOCUS_REQUESTED = "focus_requested"
@@ -102,15 +107,33 @@ object DeviceOwnerScheduleCoordinator {
      * [focusNow] answers, never by handing the Activity a word.
      */
     fun applyToActivity(activity: Activity) {
-        if (!DeviceOwnerGuard.isOwner(activity)) return
-        val policy = loadPolicy(activity) ?: return
-        val enabled = focusNow(activity, policy, now(activity))
-        val action =
-            DeviceOwnerRuntimePolicy.focusAction(
-                isOwner = DeviceOwnerGuard.isOwner(activity),
-                enabled = enabled,
-                inLockTask = activity.isInLockTaskModeCompat(),
-            )
+        val action = computeFocusAction(activity, isInLockTaskMode(activity))
+        applyFocusAction(activity, action)
+    }
+
+    /**
+     * Computes the desired Lock Task transition from local policy. Safe to call on a background
+     * dispatcher; pass the result to [applyFocusAction] on the main thread.
+     */
+    fun computeFocusAction(
+        context: Context,
+        inLockTask: Boolean,
+    ): DeviceOwnerRuntimePolicy.FocusAction {
+        if (!DeviceOwnerGuard.isOwner(context)) return DeviceOwnerRuntimePolicy.FocusAction.NONE
+        val policy = loadPolicy(context) ?: return DeviceOwnerRuntimePolicy.FocusAction.NONE
+        val enabled = focusNow(context, policy, now(context))
+        return DeviceOwnerRuntimePolicy.focusAction(
+            isOwner = true,
+            enabled = enabled,
+            inLockTask = inLockTask,
+        )
+    }
+
+    /** Applies a precomputed Lock Task transition on the Activity's main thread. */
+    fun applyFocusAction(
+        activity: Activity,
+        action: DeviceOwnerRuntimePolicy.FocusAction,
+    ) {
         when (action) {
             DeviceOwnerRuntimePolicy.FocusAction.ENTER -> {
                 activity.startLockTask()
@@ -123,6 +146,8 @@ object DeviceOwnerScheduleCoordinator {
             DeviceOwnerRuntimePolicy.FocusAction.NONE -> Unit
         }
     }
+
+    fun isInLockTaskMode(activity: Activity): Boolean = activity.isInLockTaskModeCompat()
 
     fun nextBoundary(
         context: Context,
@@ -239,7 +264,19 @@ class DeviceOwnerScheduleReceiver : BroadcastReceiver() {
         intent: Intent,
     ) {
         if (intent.action == "com.jeffers.phonediary.action.DEVICE_OWNER_SCHEDULE_BOUNDARY") {
-            DeviceOwnerScheduleCoordinator.onBoundary(context.applicationContext)
+            val appContext = context.applicationContext
+            val pending = runCatching { goAsync() }.getOrNull()
+            RECEIVER_SCOPE.launch {
+                try {
+                    DeviceOwnerScheduleCoordinator.onBoundary(appContext)
+                } finally {
+                    runCatching { pending?.finish() }
+                }
+            }
         }
+    }
+
+    companion object {
+        private val RECEIVER_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

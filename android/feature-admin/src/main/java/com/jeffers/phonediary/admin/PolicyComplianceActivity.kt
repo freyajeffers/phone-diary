@@ -41,10 +41,26 @@ class PolicyComplianceActivity : Activity() {
         // Provisioning hands the phone a management role and can show a QR: no overlays,
         // no obscured touches, and no screenshots of the secret on screen.
         SecureWindow.apply(this, secure = true)
-        val outcome = ZeroTouchEnrollmentHandler.acceptIntent(this, intent)
         setContentView(R.layout.activity_policy_compliance)
-        showPairingState(outcome)
-        showGraduation()
+        val unlocked = isUserUnlocked()
+        val label = findViewById<TextView>(R.id.policy_graduation)
+        val appContext = applicationContext
+        Thread {
+            val outcome = ZeroTouchEnrollmentHandler.acceptIntent(this, intent)
+            val sentence =
+                if (unlocked) {
+                    val body = runCatching { PolicyStore(appContext).load()?.body }.getOrNull()
+                    graduationSentence(GraduationDisclosure.fromPolicyBody(body))
+                } else {
+                    null
+                }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    showPairingState(outcome)
+                    if (sentence != null) label.text = sentence
+                }
+            }
+        }.start()
         findViewById<Button>(R.id.policy_continue).setOnClickListener {
             setResult(RESULT_OK)
             finish()
@@ -63,24 +79,6 @@ class PolicyComplianceActivity : Activity() {
             text = getString(message)
             visibility = View.VISIBLE
         }
-    }
-
-    /**
-     * The graduation date, when the policy already on this phone carries one.
-     *
-     * Read off the main thread and only once the user is unlocked: the policy lives in the
-     * encrypted store, which cannot be opened before the first unlock, and opening a database
-     * — or asking the Keystore for a key — on the wizard's main thread for a date that is
-     * usually not there yet is a stall in the one screen a child is waiting on.
-     */
-    private fun showGraduation() {
-        if (!isUserUnlocked()) return
-        val label = findViewById<TextView>(R.id.policy_graduation)
-        Thread {
-            val body = runCatching { PolicyStore(applicationContext).load()?.body }.getOrNull()
-            val sentence = graduationSentence(GraduationDisclosure.fromPolicyBody(body))
-            runOnUiThread { if (!isFinishing) label.text = sentence }
-        }.start()
     }
 
     private fun graduationSentence(date: String?): String =

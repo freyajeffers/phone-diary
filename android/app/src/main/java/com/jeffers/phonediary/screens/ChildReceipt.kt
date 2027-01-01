@@ -35,28 +35,35 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.CaptureRecord
 import com.jeffers.phonediary.ui.LocaleTime
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdSecondaryButton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ChildReceipt(active: Boolean) {
     val context = LocalContext.current
-    val log = remember { CaptureLog.forContext(context) }
+    val log = remember(context) { CaptureLog.forContext(context) }
     var expanded by remember { mutableStateOf(false) }
     // The list is a file that changes underneath us, and a receipt that only refreshes
     // when tapped shows the state from before the last thing was recorded — a quiet lie.
-    // A slow tick costs one small file read every five seconds.
-    var tick by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
+    // A slow tick costs one small database read every five seconds on Dispatchers.IO.
+    var records by remember { mutableStateOf<List<CaptureRecord>>(emptyList()) }
+    var today by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    LaunchedEffect(log, expanded) {
         while (true) {
+            val (nextRecords, nextToday) =
+                withContext(Dispatchers.IO) {
+                    runCatching { log.all() to log.today() }.getOrDefault(emptyList<CaptureRecord>() to emptyMap())
+                }
+            records = nextRecords
+            today = nextToday
             delay(5_000)
-            tick++
         }
     }
-    val records = remember(tick, expanded) { log.all() }
-    val today = remember(records) { log.today() }
 
     PdCard(title = "What this phone has recorded") {
         if (today.isEmpty()) {

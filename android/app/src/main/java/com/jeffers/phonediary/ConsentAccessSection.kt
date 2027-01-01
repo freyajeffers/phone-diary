@@ -294,9 +294,13 @@ fun ConsentAccessSection(enrollment: Enrollment) {
      */
     fun stopLocally(category: String) {
         actionNotice = null
-        ConsentPreferences(context).revoke(category)
-        actionNotice = ConsentNotice(LOCAL_STOP_NOTICE, PdBadgeTone.Ok)
-        refresh()
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                ConsentPreferences(context).revoke(category)
+            }
+            actionNotice = ConsentNotice(LOCAL_STOP_NOTICE, PdBadgeTone.Ok)
+            refresh()
+        }
     }
 
     LaunchedEffect(enrollment.deviceId) { refresh() }

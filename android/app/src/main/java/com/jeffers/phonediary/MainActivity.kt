@@ -32,7 +32,9 @@ import com.jeffers.phonediary.screens.PairedTabRequest
 import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Long enough to swallow an app switch, short enough to feel immediate. */
 private const val FOREGROUND_SYNC_INTERVAL_MS = 20_000L
@@ -78,18 +80,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        runCatching { DeviceOwnerScheduleCoordinator.applyToActivity(this) }
-            .onFailure { error -> Log.w("PD_DEVICE_OWNER", "focus lifecycle reconciliation failed", error) }
+        reconcileFocusMode("focus lifecycle reconciliation failed")
         // Cheap, and it must not be behind the sync throttle: the child opening the app is
         // exactly when the notice should be right.
-        val watchdogRefresh =
+        val appContext = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 com.jeffers.phonediary.limits.LimitsWatchdog
-                    .refresh(this)
+                    .refresh(appContext)
+            }.onFailure { error ->
+                Log.e("PD_LIMITS", "watchdog refresh failed; continuing to UI", error)
             }
-        val watchdogError = watchdogRefresh.exceptionOrNull()
-        watchdogError?.let { error ->
-            Log.e("PD_LIMITS", "watchdog refresh failed; continuing to UI", error)
         }
         val now = System.currentTimeMillis()
         val enrollment = DeviceStore(applicationContext).load()
@@ -120,8 +121,23 @@ class MainActivity : ComponentActivity() {
         // A notice tapped while the app is open: the screen is already composed, so the
         // request has to arrive as state with a new serial rather than as a new composition.
         readTabRequest(intent)
-        runCatching { DeviceOwnerScheduleCoordinator.applyToActivity(this) }
-            .onFailure { error -> Log.w("PD_DEVICE_OWNER", "focus command reconciliation failed", error) }
+        reconcileFocusMode("focus command reconciliation failed")
+    }
+
+    private fun reconcileFocusMode(failureMessage: String) {
+        val appContext = applicationContext
+        val inLockTask = DeviceOwnerScheduleCoordinator.isInLockTaskMode(this)
+        lifecycleScope.launch {
+            runCatching {
+                val action =
+                    withContext(Dispatchers.IO) {
+                        DeviceOwnerScheduleCoordinator.computeFocusAction(appContext, inLockTask)
+                    }
+                if (!isFinishing && !isDestroyed) {
+                    DeviceOwnerScheduleCoordinator.applyFocusAction(this@MainActivity, action)
+                }
+            }.onFailure { error -> Log.w("PD_DEVICE_OWNER", failureMessage, error) }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

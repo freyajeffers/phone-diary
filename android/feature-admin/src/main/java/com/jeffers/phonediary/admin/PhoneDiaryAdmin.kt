@@ -8,6 +8,10 @@ import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.Updates
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * The device-administration half, used only when a family chooses to make this app the
@@ -27,7 +31,15 @@ class PhoneDiaryAdmin : DeviceAdminReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        applyBaseline(context)
+        val appContext = context.applicationContext
+        val pending = runCatching { goAsync() }.getOrNull()
+        ADMIN_SCOPE.launch {
+            try {
+                applyBaseline(appContext)
+            } finally {
+                runCatching { pending?.finish() }
+            }
+        }
     }
 
     override fun onProfileProvisioningComplete(
@@ -39,16 +51,23 @@ class PhoneDiaryAdmin : DeviceAdminReceiver() {
         // PolicyComplianceActivity, so whichever door the system uses, one copy of the rules
         // decides — and losing the token on this path is what makes a zero-touch setup look
         // like it worked until the portal shows no phone.
-        ZeroTouchEnrollmentHandler.acceptIntent(context, intent)
-        applyBaseline(context)
+        val pending = runCatching { goAsync() }.getOrNull()
+        ADMIN_SCOPE.launch {
+            try {
+                ZeroTouchEnrollmentHandler.acceptIntent(context, intent)
+                applyBaseline(context)
+            } finally {
+                runCatching { pending?.finish() }
+            }
+        }
     }
 
     private fun applyBaseline(context: Context) {
         if (!DeviceOwnerGuard.isOwner(context)) return
         if (!prepareSystemAppBaseline(context)) return
-        val stored = PolicyStore(context).load()
-        val policy = stored?.let { ManagedDevicePolicy.fromBody(it.body) } ?: ManagedDevicePolicy()
-        DeviceOwnerGuard.harden(context, policy, PolicyStore(context).requiredCategories())
+        val body = PolicyStore(context).load()?.body
+        val policy = body?.let { ManagedDevicePolicy.fromBody(it) } ?: ManagedDevicePolicy()
+        DeviceOwnerGuard.harden(context, policy, PolicyStore.requiredCategoriesFromBody(body))
         DeviceOwnerPackageController.reconcile(context)
         DeviceOwnerScheduleCoordinator.refresh(context)
         Updates.ensurePeriodic(context)
@@ -76,6 +95,8 @@ class PhoneDiaryAdmin : DeviceAdminReceiver() {
     }
 
     companion object {
+        private val ADMIN_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         fun component(context: Context): ComponentName = ComponentName(context, PhoneDiaryAdmin::class.java)
     }
 }

@@ -10,7 +10,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.MediaRecorder
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGateStore
@@ -23,6 +25,9 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -39,6 +44,11 @@ class VoiceCheckInService : Service() {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
     private val isRecording = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val workerExecutor: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "pd-voice-checkin").apply { isDaemon = true }
+        }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -51,13 +61,23 @@ class VoiceCheckInService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 val token = intent.getStringExtra(EXTRA_UI_TOKEN)
-                val emergencyStop =
-                    intent.getBooleanExtra(EXTRA_EMERGENCY_STOP, false) ||
-                        !CollectionGateStore.isOpen(this)
-                if (!emergencyStop && consumeUiToken(token)) {
-                    startRecording()
-                } else {
+                val emergencyStopExtra = intent.getBooleanExtra(EXTRA_EMERGENCY_STOP, false)
+                if (emergencyStopExtra) {
                     stopSelf()
+                } else {
+                    val appContext = applicationContext
+                    runCatching {
+                        workerExecutor.execute {
+                            val gateOpen = runCatching { CollectionGateStore.isOpen(appContext) }.getOrDefault(false)
+                            mainHandler.post {
+                                if (gateOpen && consumeUiToken(token)) {
+                                    startRecording()
+                                } else {
+                                    stopSelf()
+                                }
+                            }
+                        }
+                    }.onFailure { stopSelf() }
                 }
             }
             ACTION_STOP -> stopAndFinalize()
@@ -71,6 +91,8 @@ class VoiceCheckInService : Service() {
         outputFile?.delete()
         outputFile = null
         isRecording.set(false)
+        workerExecutor.shutdown()
+        runCatching { workerExecutor.awaitTermination(1_500L, TimeUnit.MILLISECONDS) }
         sweepOrphanedAudio(this)
         super.onDestroy()
     }
@@ -135,37 +157,57 @@ class VoiceCheckInService : Service() {
 
         val file = outputFile
         outputFile = null
-        try {
-            if (file != null && file.exists() && file.length() > 0) {
-                val md = MessageDigest.getInstance("SHA-256")
-                DigestInputStream(file.inputStream(), md).use { dis ->
-                    val buf = ByteArray(8192)
-                    while (dis.read(buf) != -1) { /* stream hash */ }
+        val appContext = applicationContext
+        val scheduled =
+            runCatching {
+                workerExecutor.execute {
+                    try {
+                        finalizeVoiceFile(appContext, file)
+                    } finally {
+                        file?.delete()
+                        mainHandler.post {
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf()
+                        }
+                    }
                 }
-                val sha256 = md.digest().joinToString("") { "%02x".format(it) }
-                val bytes = file.length()
-                val now = Instant.now().toString()
-                CaptureLog.forContext(this).record("VOICE_NOTE", "User-initiated voice note recorded")
-                EventStore(this).append(
-                    DeviceEvent(
-                        eventId = UUID.randomUUID().toString(),
-                        eventType = "USER_VOICE_NOTE",
-                        observedAt = now,
-                        recordedAt = now,
-                        payload =
-                            buildJsonObject {
-                                put("initiated_by", "user_foreground")
-                                put("sha256", sha256)
-                                put("bytes", bytes)
-                            },
-                    ),
-                )
-            }
-        } finally {
+                true
+            }.getOrDefault(false)
+        if (!scheduled) {
             file?.delete()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+    }
+
+    private fun finalizeVoiceFile(
+        context: Context,
+        file: File?,
+    ) {
+        if (file == null || !file.exists() || file.length() <= 0) return
+        val md = MessageDigest.getInstance("SHA-256")
+        DigestInputStream(file.inputStream(), md).use { dis ->
+            val buf = ByteArray(8192)
+            while (dis.read(buf) != -1) { /* stream hash */ }
+        }
+        val sha256 = md.digest().joinToString("") { "%02x".format(it) }
+        val bytes = file.length()
+        val now = Instant.now().toString()
+        CaptureLog.forContext(context).record("VOICE_NOTE", "User-initiated voice note recorded")
+        EventStore(context).append(
+            DeviceEvent(
+                eventId = UUID.randomUUID().toString(),
+                eventType = "USER_VOICE_NOTE",
+                observedAt = now,
+                recordedAt = now,
+                payload =
+                    buildJsonObject {
+                        put("initiated_by", "user_foreground")
+                        put("sha256", sha256)
+                        put("bytes", bytes)
+                    },
+            ),
+        )
     }
 
     private fun ensureChannel() {

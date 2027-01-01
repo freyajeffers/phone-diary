@@ -60,12 +60,11 @@ class ConsentPreferences(
         reason: String = "turned off on this phone",
     ) {
         setCategoryOptedIn(category, optedIn = false, source = "revoked on the phone")
+        val required = PolicyStore(contextForRevocation).requiredCategories()
         ConsentEscalation.refresh(
             contextForRevocation,
-            PolicyStore(contextForRevocation).requiredCategories(),
-            PolicyStore(contextForRevocation).requiredCategories().filterTo(mutableSetOf()) {
-                categoryOptedIn(it)
-            },
+            required,
+            required.filterTo(mutableSetOf()) { categoryOptedIn(it) },
         )
         com.jeffers.phonediary.notifications
             .ConsentStore(contextForRevocation)

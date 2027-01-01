@@ -3,6 +3,10 @@ package com.jeffers.phonediary.apps
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * An app arrived. On a managed phone it waits for a parent before it can be opened.
@@ -22,6 +26,18 @@ class NewAppReceiver : BroadcastReceiver() {
         if (intent.action != Intent.ACTION_PACKAGE_ADDED) return
         if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
         val packageName = intent.data?.schemeSpecificPart ?: return
-        runCatching { QuarantineController.onPackageAdded(context.applicationContext, packageName) }
+        val appContext = context.applicationContext
+        val pending = runCatching { goAsync() }.getOrNull()
+        RECEIVER_SCOPE.launch {
+            try {
+                runCatching { QuarantineController.onPackageAdded(appContext, packageName) }
+            } finally {
+                runCatching { pending?.finish() }
+            }
+        }
+    }
+
+    companion object {
+        private val RECEIVER_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

@@ -18,6 +18,10 @@ import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.UpdateStatusOutcome
 import com.jeffers.phonediary.data.UpdateStatusStore
 import com.jeffers.phonediary.ui.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 private const val TAG = "PD_UPDATE"
@@ -38,8 +42,17 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         val path = intent.getStringExtra(INSTALL_APK_PATH)
         val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
         val packageName = intent.getStringExtra(INSTALL_PACKAGE_NAME).orEmpty().ifBlank { context.packageName }
+        val rawMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
         if (packageName != context.packageName) {
-            handleCuratedResult(context, packageName, status, versionCode, intent, path, sessionId)
+            val appContext = context.applicationContext
+            val pending = runCatching { goAsync() }.getOrNull()
+            RECEIVER_SCOPE.launch {
+                try {
+                    handleCuratedResult(appContext, packageName, status, versionCode, rawMessage, path, sessionId)
+                } finally {
+                    runCatching { pending?.finish() }
+                }
+            }
             return
         }
         val statusStore = UpdateStatusStore(context)
@@ -85,6 +98,27 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
             return
         }
 
+        val appContext = context.applicationContext
+        val pending = runCatching { goAsync() }.getOrNull()
+        RECEIVER_SCOPE.launch {
+            try {
+                handleFinalSelfUpdateResult(appContext, status, versionCode, rawMessage, path, sessionId)
+            } finally {
+                runCatching { pending?.finish() }
+            }
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun handleFinalSelfUpdateResult(
+        context: Context,
+        status: Int,
+        versionCode: Int,
+        rawMessage: String,
+        path: String?,
+        sessionId: Int,
+    ) {
+        val statusStore = UpdateStatusStore(context)
         if (status == PackageInstaller.STATUS_SUCCESS) {
             statusStore.recordOutcome(
                 checkedAtEpochMillis = System.currentTimeMillis(),
@@ -107,10 +141,6 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
                 detail = "package_installer_status_$status",
             )
             UpdateAttemptStore(context).recordFailure(versionCode)
-            val rawMessage =
-                intent
-                    .getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                    .orEmpty()
             val detail = formatFailureMessage(status, rawMessage)
             Log.w(TAG, "update failed: status=$status versionCode=$versionCode message=$rawMessage")
             runCatching {
@@ -121,16 +151,16 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         deleteContainedApk(context, path)
     }
 
+    @Suppress("LongParameterList")
     private fun handleCuratedResult(
         context: Context,
         packageName: String,
         status: Int,
         versionCode: Int,
-        intent: Intent,
+        rawMessage: String,
         path: String?,
         sessionId: Int,
     ) {
-        val rawMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
         val installed = status == PackageInstaller.STATUS_SUCCESS
         val event = if (installed) "DO_CURATED_UPDATE_INSTALLED" else "DO_CURATED_UPDATE_FAILED"
         val detail =
@@ -254,6 +284,7 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private val RECEIVER_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private const val UPDATE_CHANNEL_ID = "pd_updates"
         private const val UPDATE_NOTIFICATION_ID = 4301
 
