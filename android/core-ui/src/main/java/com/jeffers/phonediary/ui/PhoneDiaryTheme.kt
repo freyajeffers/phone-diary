@@ -1,9 +1,14 @@
 package com.jeffers.phonediary.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
+import androidx.compose.material3.RippleThemeConfiguration
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -11,6 +16,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -329,7 +335,44 @@ fun PhoneDiaryTheme(
             colorScheme = phoneDiaryColorScheme(mode),
             typography = PhoneDiaryTypography,
             shapes = PhoneDiaryShapes,
-            content = content,
-        )
+        ) {
+            val focusColor = LocalPhoneDiaryExtendedColors.current.focus
+            val haloColor = MaterialTheme.colorScheme.surface
+            val focusIndication =
+                remember(focusColor, haloColor) {
+                    PhoneDiaryFocusIndication(
+                        focusColor = focusColor,
+                        haloColor = haloColor,
+                    )
+                }
+            val rippleThemeConfiguration =
+                remember {
+                    RippleThemeConfiguration(
+                        focus =
+                            RippleThemeConfiguration.Focus.InsetRing(
+                                outerStrokeInset = 0.dp,
+                                outerStrokeWidth = PdComponentMetrics.FocusRingStroke,
+                                innerStrokeInset = PdComponentMetrics.FocusRingStroke,
+                                innerStrokeWidth = PdComponentMetrics.FocusRingHaloStroke,
+                            ),
+                    )
+                }
+            val rippleConfiguration =
+                remember(focusColor, haloColor) {
+                    RippleConfiguration(
+                        focus =
+                            RippleConfiguration.Focus.InsetRing(
+                                outerStrokeColor = focusColor,
+                                innerStrokeColor = haloColor,
+                            ),
+                    )
+                }
+            CompositionLocalProvider(
+                LocalIndication provides focusIndication,
+                LocalRippleThemeConfiguration provides rippleThemeConfiguration,
+                LocalRippleConfiguration provides rippleConfiguration,
+                content = content,
+            )
+        }
     }
 }
