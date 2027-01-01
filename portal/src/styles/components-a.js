@@ -220,6 +220,7 @@ export const COMPONENTS_A_CSS = `
     margin: 0; padding: 0; border: 0; opacity: 0; }
   .chip:has(> input:checked) { background: var(--accent-soft); color: var(--on-accent-soft);
     border-color: var(--accent); }
+  .chip:has(> input:disabled) { cursor: not-allowed; opacity: .6; }
   /* The label carries the indicator, because the input it belongs to is invisible: the
      same two rings as every other control, drawn where the eye already is. */
   .chip:has(> input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px;
