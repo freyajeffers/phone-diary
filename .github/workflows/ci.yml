@@ -16,12 +16,114 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-24.04
+    outputs:
+      portal: ${{ steps.filter.outputs.portal }}
+      android: ${{ steps.filter.outputs.android }}
+      reproducible: ${{ steps.filter.outputs.reproducible }}
+      deploy: ${{ steps.filter.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          ZERO_SHA = "0" * 40
+          event = os.environ.get("EVENT_NAME", "")
+          base_sha = os.environ.get("PR_BASE_SHA", "") if event == "pull_request" else os.environ.get("PUSH_BEFORE_SHA", "")
+
+          run_all = event == "workflow_dispatch" or not base_sha or base_sha == ZERO_SHA
+          changed_files: list[str] = []
+
+          if not run_all:
+              probe = subprocess.run(
+                  ["git", "cat-file", "-e", f"{base_sha}^{{commit}}"],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
+              if probe.returncode != 0:
+                  run_all = True
+              else:
+                  diff = subprocess.run(
+                      ["git", "-c", "core.quotepath=false", "diff", "--name-only", base_sha, "HEAD"],
+                      check=True,
+                      capture_output=True,
+                      text=True,
+                  )
+                  changed_files = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
+                  if ".github/workflows/ci.yml" in changed_files:
+                      run_all = True
+
+          def any_match(pred) -> bool:
+              return run_all or any(pred(p) for p in changed_files)
+
+          outputs = {
+              "portal": any_match(
+                  lambda p: (
+                      p.startswith(("portal/", "supabase/", "tools/licensing/", "tools/redteam/", "tools/eval/"))
+                      or bool(re.fullmatch(r"compose[^/]*\.yml", p))
+                      or bool(re.fullmatch(r"package[^/]*\.json", p))
+                      or p in {"tools/check-ux.sh", "tools/test_redteam.py"}
+                  )
+              ),
+              "android": any_match(
+                  lambda p: (
+                      p.startswith("android/")
+                      or p in {
+                          "tools/check-gradle-pins.py",
+                          "tools/test_check_gradle_pins.py",
+                          "tools/release-guard.sh",
+                      }
+                  )
+              ),
+              "reproducible": any_match(
+                  lambda p: (
+                      p.startswith("android/")
+                      or p in {
+                          "tools/reproducible_build.py",
+                          "tools/install_diffoscope.py",
+                          "tools/release-guard.sh",
+                      }
+                  )
+              ),
+              "deploy": any_match(
+                  lambda p: (
+                      p.startswith(("deploy/", "tools/"))
+                      or p == ".github/workflows/signed-release.yml"
+                  )
+              ),
+          }
+
+          gh_output = Path(os.environ["GITHUB_OUTPUT"])
+          with gh_output.open("a", encoding="utf-8") as fh:
+              for key, val in outputs.items():
+                  val_str = "true" if val else "false"
+                  fh.write(f"{key}={val_str}\n")
+                  print(f"{key}={val_str}")
+          PY
+
   portal:
     name: Portal
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -276,6 +378,8 @@ jobs:
 
   database:
     name: Database
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -387,6 +491,8 @@ jobs:
 
   portal-a11y-compose:
     name: Portal accessibility Compose profile
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -413,6 +519,11 @@ jobs:
 
   android:
     name: Android
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    concurrency:
+      group: ci-${{ github.job }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -603,42 +714,75 @@ jobs:
 
   # Configure branch protection to require this exact check name. The job is deliberately
   # separate from the broad Portal and Android jobs so one stable required check represents
-  # both visual surfaces; `always()` makes a skipped dependency fail closed rather than
-  # letting a cancelled or missing matrix look green.
+  # both visual surfaces; `!cancelled() && always()` prevents a cancelled workflow run from
+  # turning red while still failing closed on failed or unexpectedly skipped dependencies.
   portal-and-database:
     name: Portal and database
-    if: always()
-    needs: [portal, database]
+    if: ${{ !cancelled() && always() }}
+    needs: [changes, portal, database]
     runs-on: ubuntu-24.04
     steps:
       - name: Require Portal and Database jobs
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          PORTAL_CHANGED: ${{ needs.changes.outputs.portal }}
           PORTAL_RESULT: ${{ needs.portal.result }}
           DATABASE_RESULT: ${{ needs.database.result }}
         run: |
-          if [[ "$PORTAL_RESULT" != "success" || "$DATABASE_RESULT" != "success" ]]; then
-            echo "::error::Portal and database gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT" >&2
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "::error::Portal and database gate blocked: changes=$CHANGES_RESULT" >&2
             exit 1
           fi
-          echo "Portal and database gate: Portal and Database jobs passed"
+          portal_ok=false
+          if [[ "$PORTAL_RESULT" == "success" ]] || [[ "$PORTAL_RESULT" == "skipped" && "$PORTAL_CHANGED" != "true" ]]; then
+            portal_ok=true
+          fi
+          database_ok=false
+          if [[ "$DATABASE_RESULT" == "success" ]] || [[ "$DATABASE_RESULT" == "skipped" && "$PORTAL_CHANGED" != "true" ]]; then
+            database_ok=true
+          fi
+          if [[ "$portal_ok" != "true" || "$database_ok" != "true" ]]; then
+            echo "::error::Portal and database gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT (changed=$PORTAL_CHANGED)" >&2
+            exit 1
+          fi
+          echo "Portal and database gate: portal=$PORTAL_RESULT database=$DATABASE_RESULT (changed=$PORTAL_CHANGED)"
 
   visual-regression-gate:
     name: Visual regression gate (required)
-    if: always()
-    needs: [portal, database, android]
+    if: ${{ !cancelled() && always() }}
+    needs: [changes, portal, database, android]
     runs-on: ubuntu-24.04
     steps:
       - name: Require Portal, Database, and Android jobs
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          PORTAL_CHANGED: ${{ needs.changes.outputs.portal }}
+          ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
           PORTAL_RESULT: ${{ needs.portal.result }}
           DATABASE_RESULT: ${{ needs.database.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
         run: |
-          if [[ "$PORTAL_RESULT" != "success" || "$DATABASE_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
-            echo "::error::Visual regression gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT android=$ANDROID_RESULT" >&2
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "::error::Visual regression gate blocked: changes=$CHANGES_RESULT" >&2
             exit 1
           fi
-          echo "Visual regression gate: Portal, Database, and Android jobs passed"
+          portal_ok=false
+          if [[ "$PORTAL_RESULT" == "success" ]] || [[ "$PORTAL_RESULT" == "skipped" && "$PORTAL_CHANGED" != "true" ]]; then
+            portal_ok=true
+          fi
+          database_ok=false
+          if [[ "$DATABASE_RESULT" == "success" ]] || [[ "$DATABASE_RESULT" == "skipped" && "$PORTAL_CHANGED" != "true" ]]; then
+            database_ok=true
+          fi
+          android_ok=false
+          if [[ "$ANDROID_RESULT" == "success" ]] || [[ "$ANDROID_RESULT" == "skipped" && "$ANDROID_CHANGED" != "true" ]]; then
+            android_ok=true
+          fi
+          if [[ "$portal_ok" != "true" || "$database_ok" != "true" || "$android_ok" != "true" ]]; then
+            echo "::error::Visual regression gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT (changed=$PORTAL_CHANGED) android=$ANDROID_RESULT (changed=$ANDROID_CHANGED)" >&2
+            exit 1
+          fi
+          echo "Visual regression gate: portal=$PORTAL_RESULT database=$DATABASE_RESULT (changed=$PORTAL_CHANGED) android=$ANDROID_RESULT (changed=$ANDROID_CHANGED)"
 
   # The claim "you can rebuild the APK we published" is only worth what a gate
   # proves, so the release build runs twice from two clean copies of the tracked tree
@@ -653,6 +797,11 @@ jobs:
   # reason for it to hold up the quality gates, which finish much sooner.
   reproducible:
     name: Reproducible release build
+    needs: changes
+    if: needs.changes.outputs.reproducible == 'true'
+    concurrency:
+      group: ci-${{ github.job }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -718,6 +867,8 @@ jobs:
   # a check that stops rejecting is caught here rather than during a release.
   deploy:
     name: Release plumbing
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

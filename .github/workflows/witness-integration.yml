@@ -12,11 +12,17 @@ permissions:
 on:
   push:
     branches: [master]
+    paths:
+      - 'tools/verify/**'
+      - '.github/workflows/witness-integration.yml'
   pull_request:
+    paths:
+      - 'tools/verify/**'
+      - '.github/workflows/witness-integration.yml'
   workflow_dispatch:
 
 concurrency:
-  group: witness-integration-${{ github.ref }}
+  group: witness-integration-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
