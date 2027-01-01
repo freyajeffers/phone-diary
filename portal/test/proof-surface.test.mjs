@@ -157,12 +157,20 @@ test("the portal serves hosted /verify.html with externalized assets under the d
   assert.doesNotMatch(html, /\sstyle\s*=/i, "no inline style attribute");
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i, "no inline event handler");
 
+  const extractBlock = (source, openTag, closeTag) => {
+    const start = source.indexOf(openTag);
+    if (start === -1) return undefined;
+    const contentStart = start + openTag.length;
+    const end = source.indexOf(closeTag, contentStart);
+    return end === -1 ? undefined : source.slice(contentStart, end);
+  };
+
   const cssRes = await app.request("http://127.0.0.1/assets/verify.css");
   assert.equal(cssRes.status, 200);
   assert.match(cssRes.headers.get("content-type") ?? "", /text\/css/);
   assert.equal(cssRes.headers.get("cache-control"), "no-cache");
   const css = await cssRes.text();
-  const standaloneCss = STANDALONE_FILE.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+  const standaloneCss = extractBlock(STANDALONE_FILE, "<style>", "</style>");
   assert.equal(css, standaloneCss, "/assets/verify.css stays byte-identical to tools/verify-standalone/verify.html");
 
   const jsRes = await app.request("http://127.0.0.1/assets/verify.js");
@@ -170,7 +178,7 @@ test("the portal serves hosted /verify.html with externalized assets under the d
   assert.match(jsRes.headers.get("content-type") ?? "", /text\/javascript/);
   assert.equal(jsRes.headers.get("cache-control"), "no-store");
   const js = await jsRes.text();
-  const standaloneJs = STANDALONE_FILE.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const standaloneJs = extractBlock(STANDALONE_FILE, "<script>", "</script>");
   assert.equal(js, standaloneJs, "/assets/verify.js stays byte-identical to tools/verify-standalone/verify.html");
   assert.match(js, /const SAS_WORDS = \[/);
   for (const forbidden of ["fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon"]) {

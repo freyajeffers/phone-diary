@@ -26,13 +26,33 @@ export const STANDALONE_VERIFIER = readFileSync(
 );
 
 const STANDALONE_CSP_META = /<meta http-equiv="Content-Security-Policy" content="[^"]+">\r?\n?/;
-const STANDALONE_STYLE_BLOCK = /<style>([\s\S]*?)<\/style>/;
-const STANDALONE_SCRIPT_BLOCK = /<script>([\s\S]*?)<\/script>/;
 const OFFLINE_DROP_NOTE =
   '<p class="meta">Nothing leaves this page. Opening this file from a folder is enough.</p>';
 const HOSTED_DROP_NOTE =
   '<p class="meta">Nothing leaves this page. Want a single file you can open from a local folder with no server? ' +
   '<a href="/verify-offline.html" download="verify.html">Download the offline verifier</a>.</p>';
+
+/**
+ * Find the exact slice between a literal opening and closing tag using string search
+ * rather than an HTML-matching regular expression.
+ *
+ * @param {string} html
+ * @param {string} openTag
+ * @param {string} closeTag
+ * @returns {{ start: number, end: number, content: string } | null}
+ */
+function findTagBlock(html, openTag, closeTag) {
+  const start = html.indexOf(openTag);
+  if (start === -1) return null;
+  const contentStart = start + openTag.length;
+  const closeStart = html.indexOf(closeTag, contentStart);
+  if (closeStart === -1) return null;
+  return {
+    start,
+    end: closeStart + closeTag.length,
+    content: html.slice(contentStart, closeStart),
+  };
+}
 
 /**
  * Derive the hosted verifier HTML, stylesheet, and script from the single-file offline
@@ -42,18 +62,25 @@ const HOSTED_DROP_NOTE =
  * @returns {{ html: string, css: string, js: string }}
  */
 export function buildHostedVerifier(standaloneHtml) {
-  const styleMatch = standaloneHtml.match(STANDALONE_STYLE_BLOCK);
-  const scriptMatch = standaloneHtml.match(STANDALONE_SCRIPT_BLOCK);
-  if (!styleMatch) throw new Error("tools/verify-standalone/verify.html has no inline <style> block");
-  if (!scriptMatch) throw new Error("tools/verify-standalone/verify.html has no inline <script> block");
   if (!STANDALONE_CSP_META.test(standaloneHtml)) {
     throw new Error("tools/verify-standalone/verify.html has no inline CSP meta tag");
   }
 
-  let html = standaloneHtml
-    .replace(STANDALONE_CSP_META, "")
-    .replace(STANDALONE_STYLE_BLOCK, '<link rel="stylesheet" href="/assets/verify.css">')
-    .replace(STANDALONE_SCRIPT_BLOCK, '<script src="/assets/verify.js"></script>');
+  let html = standaloneHtml.replace(STANDALONE_CSP_META, "");
+
+  const styleBlock = findTagBlock(html, "<style>", "</style>");
+  if (!styleBlock) throw new Error("tools/verify-standalone/verify.html has no inline <style> block");
+  html =
+    html.slice(0, styleBlock.start) +
+    '<link rel="stylesheet" href="/assets/verify.css">' +
+    html.slice(styleBlock.end);
+
+  const scriptBlock = findTagBlock(html, "<script>", "</script>");
+  if (!scriptBlock) throw new Error("tools/verify-standalone/verify.html has no inline <script> block");
+  html =
+    html.slice(0, scriptBlock.start) +
+    '<script src="/assets/verify.js"></script>' +
+    html.slice(scriptBlock.end);
 
   if (html.includes(OFFLINE_DROP_NOTE)) {
     html = html.replace(OFFLINE_DROP_NOTE, HOSTED_DROP_NOTE);
@@ -61,8 +88,8 @@ export function buildHostedVerifier(standaloneHtml) {
 
   return {
     html,
-    css: styleMatch[1],
-    js: scriptMatch[1],
+    css: styleBlock.content,
+    js: scriptBlock.content,
   };
 }
 
