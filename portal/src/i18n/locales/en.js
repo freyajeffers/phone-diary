@@ -729,6 +729,8 @@ export default {
   "diary.snapshot.defaultDeviceName": "Phone",
   "diary.snapshot.captured": "Captured",
   "diary.snapshot.expires": "Expires",
+  "diary.snapshot.screenshot": "Screenshot",
+  "diary.snapshot.screenshotAlt": "Low-resolution still screenshot of the captured screen",
   "diary.snapshot.schematic": "Plain schematic",
   "diary.snapshot.bounds": "Bounds",
   "diary.snapshot.preview": "Structural screen preview",

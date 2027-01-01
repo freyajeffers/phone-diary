@@ -36,6 +36,7 @@ import { deliverWake } from "../_shared/deliver.js";
 import { createRestClient } from "../_shared/postgrest.js";
 import { pushCallerAllowed } from "./auth.js";
 import { classifyPushOutcome, preflightTarget } from "./dispatch.js";
+import { drainScreenshotDeletions } from "./screenshots.js";
 
 type Due = {
   device_id: string;
@@ -94,8 +95,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
     targets = targets.filter((t) => only.has(t.device_id));
   }
 
+  const isScheduledFlush = !Array.isArray(body.device_ids);
   if (targets.length === 0) {
-    return jsonResponse(req, { sent: 0, failed: 0, skipped: 0, reason: "nothing_pending" });
+    const screenshots = isScheduledFlush
+      ? await drainScreenshotDeletions({ db, storageBaseUrl: url, serviceKey })
+      : { claimed: 0, deleted: 0, failed: 0 };
+    return jsonResponse(req, {
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      reason: "nothing_pending",
+      screenshots_deleted: screenshots.deleted,
+    });
   }
 
   let sent = 0;
@@ -137,9 +148,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (classified.error) errors.push(classified.error);
   }
 
+  const screenshots = isScheduledFlush
+    ? await drainScreenshotDeletions({ db, storageBaseUrl: url, serviceKey })
+    : { claimed: 0, deleted: 0, failed: 0 };
+
   return jsonResponse(
     req,
-    { sent, failed, persistence_failed: persistenceFailed, skipped: 0, errors },
+    {
+      sent,
+      failed,
+      persistence_failed: persistenceFailed,
+      skipped: 0,
+      errors,
+      screenshots_deleted: screenshots.deleted,
+    },
     persistenceFailed > 0 ? 500 : 200,
   );
 });

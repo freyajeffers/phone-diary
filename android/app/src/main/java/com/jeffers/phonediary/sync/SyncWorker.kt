@@ -38,15 +38,18 @@ import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.data.ensureBreakGlassSeed
 import com.jeffers.phonediary.data.hasDeviceSigningKey
+import com.jeffers.phonediary.data.pruneUploadedScreenshots
 import com.jeffers.phonediary.data.syncAction
 import com.jeffers.phonediary.data.syncProblem
 import com.jeffers.phonediary.data.takeWithinByteBudget
+import com.jeffers.phonediary.data.uploadPendingScreenshots
 import com.jeffers.phonediary.device.DeviceInfo
 import com.jeffers.phonediary.files.FileInventoryCollector
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.location.LocationCollector
 import com.jeffers.phonediary.notifications.ConsentStore
+import com.jeffers.phonediary.security.TrustedClockStore
 import com.jeffers.phonediary.sync.CommandApplier
 import com.jeffers.phonediary.sync.PolicyApplier
 import com.jeffers.phonediary.update.InstalledBinaryReport
@@ -636,6 +639,7 @@ private suspend fun uploadAndApply(
     isolated: Boolean,
 ): ListenableWorker.Result =
     try {
+        val uploadedPendingScreenshots = uploadPendingScreenshots(context, api, pending)
         val result = api.sync(envelope)
         PolicyRollbackCoordinator.recordSuccess(context)
         // The server's own time, remembered against this boot. The release gate's expiry is
@@ -643,8 +647,13 @@ private suspend fun uploadAndApply(
         // is not a deadline (KB-W12-02D). Best effort: a phone that cannot record it keeps the
         // previous anchor, and failing to parse simply leaves the gate unanchored.
         runCatching {
-            UpdateClockAnchorStore(context)
-                .record(UpdateClockAnchor.epochMillis(result["server_time"]?.jsonPrimitive?.contentOrNull))
+            val serverTime = UpdateClockAnchor.epochMillis(result["server_time"]?.jsonPrimitive?.contentOrNull)
+            UpdateClockAnchorStore(context).record(serverTime)
+            // The same answer anchors the trusted clock the security decisions read: the
+            // break-glass lockout, the pause, the graduation date. A phone that has not
+            // synced since its last boot has no anchor, and those callers refuse rather
+            // than compare a wall clock the child can set.
+            TrustedClockStore(context).learn(serverTime)
         }
         // 0 means the server has no policy for this device yet; it is not an error, it
         // is the state a newly paired phone is in until the parent saves settings.
@@ -666,6 +675,10 @@ private suspend fun uploadAndApply(
         val settlement = QueueAdvance.settled(queued, pending.size, result)
         if (settlement.removable > 0) {
             events.removeFirst(settlement.removable)
+            pruneUploadedScreenshots(
+                context,
+                pending.take(settlement.removable).map { it.eventId }.filter { it in uploadedPendingScreenshots },
+            )
             // The queue moved, which is the exit from QUEUE_QUARANTINED: the rows that were
             // refused are no longer in front of it. The dead letters themselves stay on the
             // shelf -- recovery ends the state, not the evidence (R12-A1-05).

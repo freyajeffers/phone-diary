@@ -18,6 +18,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.device.InstallSource
 import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
@@ -125,6 +126,11 @@ internal sealed interface SelfUpdateUiState {
  */
 @Composable
 internal fun SelfUpdatePrompt(context: Context) {
+    // The card is an F-Droid card: it reads F-Droid's signed index and offers a build from
+    // that repository. A Play install, an `adb install` or a file-manager install has no such
+    // channel, so this composable draws nothing at all rather than a card that promises an
+    // update path this install does not have.
+    if (!InstallSource.isFdroidInstallNow(context)) return
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<SelfUpdateUiState>(SelfUpdateUiState.Idle) }
