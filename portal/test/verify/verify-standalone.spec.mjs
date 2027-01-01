@@ -9,12 +9,25 @@
  */
 
 import { expect, test } from "@playwright/test";
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { buildFixtureSet, emit, variants } from "../../../tools/verify-chain-fixtures.mjs";
+
+process.env.SUPABASE_ANON_KEY ||= "test-anon-key-for-hosted-verify";
+process.env.SUPABASE_URL ||= "http://127.0.0.1:54321";
+
+const { securityHeadersMiddleware } = await import("../../src/routes/middleware.js");
+const {
+  getOfflineVerifier,
+  getStandaloneVerifier,
+  getVerifyCss,
+  getVerifyJs,
+} = await import("../../src/routes/static-assets.js");
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..", "..");
@@ -121,4 +134,50 @@ test("the standalone six-word SAS agrees with the published vectors", async ({ p
   await expect(page.locator("#pd-sas-note")).toContainText("Compare these six words");
   const words = await page.locator("#pd-sas-words li").allTextContents();
   expect(words).toEqual(vector.sas);
+});
+
+test("hosted /verify.html verifies all six links under default CSP with zero post-load network requests", async ({ page }) => {
+  const app = new Hono();
+  app.use("*", securityHeadersMiddleware);
+  app.get("/verify.html", getStandaloneVerifier);
+  app.get("/verify-offline.html", getOfflineVerifier);
+  app.get("/assets/verify.css", getVerifyCss);
+  app.get("/assets/verify.js", getVerifyJs);
+
+  const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
+  await new Promise((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  const origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+
+  try {
+    /** @type {string[]} */
+    const requests = [];
+    page.on("request", (request) => requests.push(request.url()));
+    await page.addInitScript(() => {
+      window.__csp = [];
+      document.addEventListener("securitypolicyviolation", (event) => {
+        window.__csp.push(`${event.violatedDirective} ${event.blockedURI}`);
+      });
+    });
+
+    await page.goto(`${origin}/verify.html`, { waitUntil: "networkidle" });
+    const initialCount = requests.length;
+    expect(requests.sort()).toEqual([
+      `${origin}/assets/verify.css`,
+      `${origin}/assets/verify.js`,
+      `${origin}/verify.html`,
+    ]);
+
+    await page.setInputFiles("#pd-file", validPath);
+    await expect(page.locator("#pd-verdict")).toHaveText(/Verified — all six links checked/);
+    const links = await page.locator("#pd-links section").allTextContents();
+    expect(links).toHaveLength(6);
+    for (const link of links) expect(link, link).toContain("VERIFIED");
+
+    expect(requests.length).toBe(initialCount);
+    expect(await page.evaluate(() => window.__csp)).toEqual([]);
+    await expect(page.locator('a[href="/verify-offline.html"]')).toBeVisible();
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

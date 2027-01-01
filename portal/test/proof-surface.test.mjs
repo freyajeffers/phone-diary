@@ -2,7 +2,9 @@
 // and the retired server-held unenroll code sentence.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { Hono } from "hono";
 
 process.env.SUPABASE_ANON_KEY ||= "test-anon-key-for-the-proof-cases";
 process.env.SUPABASE_URL ||= "http://127.0.0.1:54321";
@@ -10,8 +12,21 @@ process.env.SUPABASE_URL ||= "http://127.0.0.1:54321";
 const { deletionScheduleBanner, familyDeletionPanel } = await import("../src/views.js");
 const { integrityPage } = await import("../src/views/pages-audit.js");
 const { breakGlassErrorKey } = await import("../src/lib/breakglass.js");
+const { securityHeaders } = await import("../src/lib/http-security.js");
 const { formErrorSentence } = await import("../src/views/copy.js");
-const { getStandaloneVerifier } = await import("../src/routes/static-assets.js");
+const { securityHeadersMiddleware } = await import("../src/routes/middleware.js");
+const {
+  getOfflineVerifier,
+  getStandaloneVerifier,
+  getVerifyCss,
+  getVerifyJs,
+} = await import("../src/routes/static-assets.js");
+const { indexSource } = await import("./source-bundle.mjs");
+
+const STANDALONE_FILE = readFileSync(
+  new URL("../../tools/verify-standalone/verify.html", import.meta.url),
+  "utf8",
+);
 
 const family = { id: "fam1", name: "Winslow household", deletion_state: "pending_deletion" };
 const csrf = "csrf-token";
@@ -113,23 +128,71 @@ test("the page links a Rekor entry only when one is present, and says so when it
   assert.match(html, /rel="noopener noreferrer"/);
 });
 
-test("the portal serves verify.html with its own strict CSP", () => {
-  const headers = {};
-  const c = {
-    header(name, value) {
-      headers[name.toLowerCase()] = value;
-    },
-    body(value) {
-      return value;
-    },
-  };
-  const html = getStandaloneVerifier(c);
+test("the portal serves hosted /verify.html with externalized assets under the default CSP and byte-identical /verify-offline.html", async () => {
+  const app = new Hono();
+  app.use("*", securityHeadersMiddleware);
+  app.get("/verify.html", getStandaloneVerifier);
+  app.get("/verify-offline.html", getOfflineVerifier);
+  app.get("/assets/verify.css", getVerifyCss);
+  app.get("/assets/verify.js", getVerifyJs);
+
+  const expectedCsp = securityHeaders({
+    secureCookies: false,
+    supabaseUrl: process.env.SUPABASE_URL,
+  })["Content-Security-Policy"];
+
+  const pageRes = await app.request("http://127.0.0.1/verify.html");
+  assert.equal(pageRes.status, 200);
+  assert.match(pageRes.headers.get("content-type") ?? "", /text\/html/);
+  assert.equal(pageRes.headers.get("content-security-policy"), expectedCsp);
+  assert.equal(pageRes.headers.get("cache-control"), "no-store");
+  const html = await pageRes.text();
   assert.match(html, /<title>Phone Diary — standalone verifier<\/title>/);
-  assert.match(headers["content-type"], /text\/html/);
-  assert.match(headers["content-security-policy"], /default-src 'none'/);
-  assert.match(headers["content-security-policy"], /script-src 'sha256-/);
-  assert.match(headers["cache-control"], /no-store/);
-  assert.match(html, /const SAS_WORDS = \[/);
+  assert.match(html, /<link rel="stylesheet" href="\/assets\/verify\.css">/);
+  assert.match(html, /<script src="\/assets\/verify\.js"><\/script>/);
+  assert.match(html, /href="\/verify-offline\.html"/);
+  assert.doesNotMatch(html, /<style\b/i, "no inline <style> block");
+  assert.doesNotMatch(html, /<script(?![^>]*\bsrc="\/assets\/verify\.js")/i, "no inline <script> block");
+  assert.doesNotMatch(html, /<meta[^>]+http-equiv="Content-Security-Policy"/i, "no conflicting meta CSP");
+  assert.doesNotMatch(html, /\sstyle\s*=/i, "no inline style attribute");
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i, "no inline event handler");
+
+  const cssRes = await app.request("http://127.0.0.1/assets/verify.css");
+  assert.equal(cssRes.status, 200);
+  assert.match(cssRes.headers.get("content-type") ?? "", /text\/css/);
+  assert.equal(cssRes.headers.get("cache-control"), "no-cache");
+  const css = await cssRes.text();
+  const standaloneCss = STANDALONE_FILE.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+  assert.equal(css, standaloneCss, "/assets/verify.css stays byte-identical to tools/verify-standalone/verify.html");
+
+  const jsRes = await app.request("http://127.0.0.1/assets/verify.js");
+  assert.equal(jsRes.status, 200);
+  assert.match(jsRes.headers.get("content-type") ?? "", /text\/javascript/);
+  assert.equal(jsRes.headers.get("cache-control"), "no-store");
+  const js = await jsRes.text();
+  const standaloneJs = STANDALONE_FILE.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  assert.equal(js, standaloneJs, "/assets/verify.js stays byte-identical to tools/verify-standalone/verify.html");
+  assert.match(js, /const SAS_WORDS = \[/);
+  for (const forbidden of ["fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon"]) {
+    assert.equal(js.includes(forbidden), false, `/assets/verify.js must not use ${forbidden}`);
+  }
+
+  const offlineRes = await app.request("http://127.0.0.1/verify-offline.html");
+  assert.equal(offlineRes.status, 200);
+  assert.match(offlineRes.headers.get("content-type") ?? "", /text\/html/);
+  assert.equal(offlineRes.headers.get("content-disposition"), 'attachment; filename="verify.html"');
+  assert.equal(offlineRes.headers.get("cache-control"), "no-store");
+  assert.equal(await offlineRes.text(), STANDALONE_FILE, "/verify-offline.html is byte-identical to tools/verify-standalone/verify.html");
+
+  const index = indexSource();
+  for (const route of [
+    'app.get("/verify.html", getStandaloneVerifier)',
+    'app.get("/verify-offline.html", getOfflineVerifier)',
+    'app.get("/assets/verify.css", getVerifyCss)',
+    'app.get("/assets/verify.js", getVerifyJs)',
+  ]) {
+    assert.ok(index.includes(route), `index.js registers ${route}`);
+  }
 });
 
 test("the retired unenroll scope maps to its own sentence", () => {

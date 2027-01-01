@@ -82,7 +82,13 @@ test("every role sees the same facts, the same reads and the same download link"
     assert.match(html, /sha256:0123456789abcdef/, "the phone's key fingerprint is shown");
     assert.match(html, /1 entry in the family's chain|412 entries in the family's chain|412 entries/);
     assert.match(html, /diary/, "the sensitive-read ledger is rendered");
-    assert.match(html, /node tools\/verify-family-chain\.mjs bundle\.json/, "the reader is told how to check it");
+    assert.match(html, /href="\/verify\.html"/, "the browser verifier is linked");
+    assert.match(html, /href="\/verify-offline\.html"/, "the offline verifier download is linked");
+    assert.match(html, /<details>[\s\S]*node tools\/verify-family-chain\.mjs bundle\.json[\s\S]*<\/details>/, "the CLI command lives in a secondary disclosure");
+    assert.ok(
+      html.indexOf('href="/verify.html"') < html.indexOf("node tools/verify-family-chain.mjs bundle.json"),
+      "browser verification steps appear before the optional CLI command",
+    );
   }
 });
 

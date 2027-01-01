@@ -49,13 +49,9 @@ ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""
 
 <p class="meta">${t("body.w11b.pages-household.2")}<strong>owner</strong>${t("body.w11b.pages-household.3")}<strong>parent</strong>${t("body.w11b.pages-household.4")}<strong>viewer</strong>${t("body.w11b.pages-household.5")}<strong>${escapeHtml(role)}</strong>.</p>
 
-${
-    role === "owner" || role === "parent"
-      ? `<p class="meta"><a href="/f/${family.id}/custody/keys">Custody keys</a> — the two
-         parents' keys that a policy, an offboarding, a reset or a deletion has to carry once
-         this household is in split custody.</p>`
-      : ""
-  }
+<p class="meta"><a href="/f/${family.id}/custody/keys">Custody keys</a> — the two
+   parents' keys that a policy, an offboarding, a reset or a deletion has to carry once
+   this household is in split custody.</p>
 
 ${membersSection({ family, members, csrf, canManageAdults, activeOwners })}
 ${childrenSection({ family, children, devices, csrf, canManageChildren })}
