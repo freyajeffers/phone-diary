@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.80.0] — 2027-01-01
+
 ### Added
 
 - `BlockActivity` handles Back as the same dismissal as Close — the launcher, not a silent
