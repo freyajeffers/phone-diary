@@ -4,6 +4,7 @@ import android.content.Context
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.guard.PauseStore
+import com.jeffers.phonediary.security.TrustedClock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -44,6 +45,14 @@ object GraduationGate {
         data class MayGraduate(
             val graduationAt: String,
         ) : Decision
+
+        /**
+         * The clock is not trusted, so the date cannot be judged.
+         *
+         * A separate answer rather than [NotYet] or [NotSet]: both of those are claims about the
+         * calendar, and this phone does not know what day it is. It is never a reason to release.
+         */
+        data object ClockUntrusted : Decision
     }
 
     /** The stored promise, as epoch days, or null when there is none or it is unreadable. */
@@ -68,6 +77,18 @@ object GraduationGate {
         val text = graduationAt?.trim().orEmpty()
         return if (nowDay >= epochDay) Decision.MayGraduate(text) else Decision.NotYet(text)
     }
+
+    /**
+     * Evaluates the promise only when this phone can vouch for the clock that judges it.
+     *
+     * The epoch-millis overload remains a pure calendar helper for callers that already own a
+     * trusted instant. Security-sensitive callers pass the clock itself so an unanchored, rolled
+     * back or jumped wall clock becomes [Decision.ClockUntrusted] instead of a calendar answer.
+     */
+    fun decision(
+        graduationAt: String?,
+        clock: TrustedClock,
+    ): Decision = trustedNow(clock)?.let { decision(graduationAt, it) } ?: Decision.ClockUntrusted
 
     /**
      * Whether a policy's date may become this phone's promise.
@@ -109,6 +130,14 @@ object GraduationGate {
         /** Further out than the five-year sunset. */
         RefusedTooFar,
 
+        /**
+         * The clock could not be trusted, so nothing was decided.
+         *
+         * Not [Ignore]: a date was named and was not bound, which is a refusal worth a receipt,
+         * rather than a policy that carried nothing.
+         */
+        RefusedUntrustedClock,
+
         /** First bound. */
         Bind,
     }
@@ -118,6 +147,10 @@ object GraduationGate {
      *
      * Runs on every accepted policy, so a family that publishes weekly produces one receipt at
      * most per change rather than one per sync.
+     *
+     * A clock this phone cannot trust binds nothing: the five-year sunset below is measured from
+     * "now", and a wall clock moved forward would make an arbitrary date look inside it. The
+     * existing promise is unaffected either way, so this refuses only the *new* binding.
      */
     fun reconcile(
         context: Context,
@@ -125,11 +158,8 @@ object GraduationGate {
     ): Binding {
         val store = DeviceStore(context)
         val stored = store.load()?.graduationAt
-        val bindingNow =
-            runCatching { PauseStore(context).clock() }
-                .map { it.nowMillis() }
-                .getOrDefault(System.currentTimeMillis())
-        val binding = bindingAllowed(stored, graduationAt, bindingNow)
+        val now = trustedNow(PauseStore(context).clock()) ?: return Binding.RefusedUntrustedClock
+        val binding = bindingAllowed(stored, graduationAt, now)
         when (binding) {
             Binding.Bind -> {
                 if (store.bindGraduationAtOnce(graduationAt.orEmpty())) {
@@ -149,15 +179,30 @@ object GraduationGate {
                     "GRADUATION_REFUSED_SUNSET",
                     "A graduation date beyond five years was not bound",
                 )
+            Binding.RefusedUntrustedClock ->
+                CaptureLog.forContext(context).record(
+                    "GRADUATION_REFUSED_CLOCK",
+                    "The phone's clock is not trusted, so a graduation date was not bound",
+                )
             Binding.AlreadyBound, Binding.Ignore -> Unit
         }
         return binding
     }
 
+    /**
+     * The instant a graduation decision may use, or null when this phone cannot vouch for one.
+     *
+     * The date is the child's own exit from management, so the two ways a clock can lie both
+     * matter in the same direction: a forward jump reaches the date early, and a rollback hides
+     * it past the day it was promised. An untrusted clock therefore decides nothing, and the
+     * screen says why rather than showing a "not yet" it cannot support.
+     */
+    fun trustedNow(clock: TrustedClock): Long? = clock.trustedNowMillis()
+
     /** The stored promise evaluated against this phone's anchored clock. */
     fun status(context: Context): Decision {
         val stored = DeviceStore(context).load()?.graduationAt
-        val now = runCatching { PauseStore(context).clock().nowMillis() }.getOrDefault(System.currentTimeMillis())
+        val now = trustedNow(PauseStore(context).clock()) ?: return Decision.ClockUntrusted
         return decision(stored, now)
     }
 }

@@ -347,5 +347,5 @@ test("the v0.5.6 live status script is still served as its own file", () => {
   // refresh script is imported from `assets.js` and returned by its own handler, not that
   // the destructuring list never grows (custody added one to it).
   assert.match(source, /import \{[^}]*\bPORTAL_REFRESH_JS\b[^}]*\} from "\.\.\/assets\.js"/);
-  assert.match(source, /c\.header\("content-type", "text\/javascript; charset=utf-8"\);\n\s+c\.header\("cache-control", "no-store"\);\n\s+return c\.body\(PORTAL_REFRESH_JS\)/);
+  assert.match(source, /sendCachedAsset\(c, PORTAL_REFRESH_JS, \{[\s\S]*?contentType: "text\/javascript; charset=utf-8"[\s\S]*?cacheControl: "no-cache"/);
 });

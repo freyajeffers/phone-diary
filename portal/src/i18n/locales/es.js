@@ -206,6 +206,7 @@ export default {
 
   "pageError.generic": "Algo salió mal.",
   "pageError.notFoundHeading": "No encontrado",
+  "pageError.deviceNotInFamily": "Ese dispositivo no pertenece a esta familia.",
   "pageError.returnHome": "Volver al inicio",
   "pageError.tryAgain": "Intentar de nuevo",
   "pageError.notFoundTitle": "Página no encontrada",
@@ -707,6 +708,8 @@ export default {
   "diary.snapshot.defaultDeviceName": "Teléfono",
   "diary.snapshot.captured": "Capturada",
   "diary.snapshot.expires": "Caduca",
+  "diary.snapshot.screenshot": "Captura de pantalla",
+  "diary.snapshot.screenshotAlt": "Captura de pantalla fija de baja resolución de la pantalla registrada",
   "diary.snapshot.schematic": "Esquema sencillo",
   "diary.snapshot.bounds": "Límites",
   "diary.snapshot.preview": "Vista estructural de la pantalla",
