@@ -39,4 +39,13 @@ class InstallSourceTest {
         assertTrue(InstallSource.restrictedSettingsMayApply(sdkInt = 34, installerPackage = null))
         assertTrue(InstallSource.restrictedSettingsMayApply(sdkInt = 34, installerPackage = ""))
     }
+
+    @Test
+    fun `only the F-Droid client gets the F-Droid update card`() {
+        assertTrue(InstallSource.isFdroidInstall(InstallSource.FDROID))
+        assertFalse("Play owns updates on a Play install", InstallSource.isFdroidInstall(InstallSource.PLAY_STORE))
+        assertFalse("adb install is not F-Droid", InstallSource.isFdroidInstall(null))
+        assertFalse("an empty installer is not F-Droid", InstallSource.isFdroidInstall(""))
+        assertFalse("another updater is not F-Droid", InstallSource.isFdroidInstall("com.example.updater"))
+    }
 }

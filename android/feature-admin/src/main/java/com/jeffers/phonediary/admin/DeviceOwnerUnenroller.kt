@@ -357,6 +357,12 @@ object DeviceOwnerUnenroller {
                 "DO_UNENROLLED",
                 "Device Owner cleared after captured state was restored",
             )
+        } else {
+            // The final removal did not happen. The marker is stable so the UI can say the
+            // system refused rather than leaving a restore error to imply the phone was
+            // released; ownership stays, and the phone remains managed with every rule in
+            // place. `unenrollSelf` never erases the identity in this state.
+            errors += "clear_device_owner_rejected"
         }
         return UnenrollReport(true, ownerCleared, restored, errors)
     }
