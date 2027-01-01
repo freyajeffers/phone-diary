@@ -10,6 +10,8 @@
   booleans, ISO timestamps, or cryptographic digests (`DeviceOwnerStatusScreen`,
   `ManagementStatus`, `UnenrollConfirmation`, `ProofAndPrivacyCard`, and `LocaleTime`).
 
+## [0.83.0] — 2027-01-01
+
 ## [0.82.0] — 2027-01-01
 
 ### Added
@@ -111,6 +113,9 @@
 ### Added
 
 - Tests for the owner-only local release gate, the confirmation-before-action contract, the "still managed" failure sentences, the F-Droid installer decision, and the update prompt's installer gate.
+### Fixed
+
+- Portal radio preset chips and collection switches now visibly mark disabled native controls while preserving their checked and focus-visible states.
 
 ## [0.78.0] — 2027-01-01
 
