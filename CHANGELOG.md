@@ -1,7 +1,5 @@
 ## [Unreleased]
 
-## [0.82.0] — 2027-01-01
-
 ### Added
 
 - A guided three-step post-pairing policy setup wizard (`/f/:familyId/devices/:deviceId/setup`)
@@ -13,6 +11,11 @@
 - Distinct managed-device quarantine defaults for `balanced` (`quarantine_enabled: true`) and
   `autonomous` (`quarantine_enabled: false`) in `trustLevelChanges` (`portal/src/lib/trust-presets.js`)
   with matching plain-language descriptions in `describeOwnerChange`.
+
+## [0.82.0] — 2027-01-01
+
+### Added
+
 - The onboarding accessibility primitives ship previews — the card, the summary and a
   collection row in light, dark and at 200% type — and a summary block can announce
   itself when its sentence changes. The announcement is opt-in, so standing copy is never
