@@ -6,7 +6,7 @@ process.env.PORTAL_SUPABASE_ANON_KEY = process.env.PORTAL_SUPABASE_ANON_KEY || "
 
 const { Hono } = await import("hono");
 const { config } = await import("../src/env.js");
-const { postDeviceCapture } = await import("../src/routes/device-data.js");
+const { postDeviceCapture, postCaptureReconcile } = await import("../src/routes/device-data.js");
 const { sha256Hex } = await import("../src/lib/policy-signing.js");
 
 const FAMILY = "family-1";
@@ -33,7 +33,7 @@ const signedV2 = (/** @type {any} */ body, expectedRevision = 2) => {
   };
 };
 
-function fakeClient({ revision = null } = {}) {
+function fakeClient({ revision = null, applyError = null, publishError = null } = {}) {
   const rpcCalls = [];
   const client = {
     rpcCalls,
@@ -65,6 +65,15 @@ function fakeClient({ revision = null } = {}) {
         const canonical = canonicalOf(args?.p_body);
         return { data: { canonical, sha256: sha256Hex(canonical) }, error: null };
       }
+      if (name === "rpc_apply_capture_blocks_v1") {
+        if (applyError) return { data: null, error: applyError };
+        // The RPC returns the row counts it wrote and the revision it projected from.
+        return { data: { applied: 1, added: 1, removed: 0, policy_revision: 3 }, error: null };
+      }
+      if (name === "rpc_publish_policy_v2") {
+        if (publishError) return { data: null, error: publishError };
+        return { data: {}, error: null };
+      }
       return { data: {}, error: null };
     },
   };
@@ -81,11 +90,12 @@ function appFor(client) {
     await next();
   });
   app.post("/f/:familyId/devices/:deviceId/capture", postDeviceCapture);
+  app.post("/f/:familyId/devices/:deviceId/capture/apply", postCaptureReconcile);
   return app;
 }
 
-async function postForm(app, fields) {
-  return app.request(`/f/${FAMILY}/devices/${DEVICE}/capture`, {
+async function postForm(app, fields, path = "/capture") {
+  return app.request(`/f/${FAMILY}/devices/${DEVICE}${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
@@ -110,7 +120,12 @@ test("a signed-policy block publishes and applies instead of writing the project
       csrf: CSRF, action: "block", package: "com.example.game", expected_revision: "2",
     });
     assert.equal(response.status, 303);
-    assert.match(response.headers.get("location"), /notice=capture-saved/);
+    // The redirect carries the reconcile counts, not a generic "saved": a parent should
+    // see that the projection was pushed, not just that a form was accepted.
+    assert.equal(
+      response.headers.get("location"),
+      `/f/${FAMILY}/devices/${DEVICE}?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=1&removed=0`,
+    );
     assert.deepEqual(client.rpcCalls.map((call) => call.name), [
       "rpc_list_parent_keys_v1",
       // The canonical form of the body is read back before signing so the signed
@@ -157,6 +172,78 @@ test("an already-applied block still reconciles the projection", async () => {
       "rpc_list_parent_keys_v1",
       "rpc_apply_capture_blocks_v1",
     ]);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("a failed projection reconcile after a publish warns without claiming the publish failed", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) =>
+      new Response(JSON.stringify(signedV2(JSON.parse(String(init?.body ?? "{}")).body)), { status: 200 });
+  try {
+    const client = fakeClient({
+      revision: { revision: 2, body: { rules: { capture: { blocked_apps: [] } } } },
+      applyError: { code: "PT503", message: "the projection is unavailable" },
+    });
+    const response = await postForm(appFor(client), {
+      csrf: CSRF, action: "block", package: "com.example.game", expected_revision: "2",
+    });
+    assert.equal(response.status, 303);
+    const location = response.headers.get("location");
+    assert.match(location, /notice=capture-reconcile-failed/);
+    assert.match(location, /reconcile-failed=1/);
+    // The publish landed; the failure is the projection, so the page must not say the
+    // capture setting did not save or that nothing changed.
+    assert.doesNotMatch(location, /capture-failed|capture-saved/);
+    assert.equal(client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2").length, 1);
+    assert.equal(client.rpcCalls.filter((call) => call.name === "rpc_apply_capture_blocks_v1").length, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("the reconcile retry re-runs the projection and reports its counts", async () => {
+  const client = fakeClient({
+    revision: { revision: 3, body: { rules: { capture: { blocked_apps: ["com.example.game"] } } } },
+  });
+  const response = await postForm(appFor(client), { csrf: CSRF }, "/capture/apply");
+  assert.equal(response.status, 303);
+  assert.equal(
+    response.headers.get("location"),
+    `/f/${FAMILY}/devices/${DEVICE}?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=1&removed=0`,
+  );
+  assert.deepEqual(client.rpcCalls.map((call) => call.name), ["rpc_apply_capture_blocks_v1"]);
+});
+
+test("the reconcile retry surfaces an apply failure as its own warning", async () => {
+  const client = fakeClient({ applyError: { code: "PT503", message: "the projection is unavailable" } });
+  const response = await postForm(appFor(client), { csrf: CSRF }, "/capture/apply");
+  assert.equal(response.status, 303);
+  const location = response.headers.get("location");
+  assert.match(location, /notice=capture-reconcile-failed/);
+  assert.match(location, /reconcile-failed=1/);
+  assert.doesNotMatch(location, /capture-failed|capture-saved/);
+  assert.deepEqual(client.rpcCalls.map((call) => call.name), ["rpc_apply_capture_blocks_v1"]);
+});
+
+test("a refused publish still flashes the capture failure", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) =>
+      new Response(JSON.stringify(signedV2(JSON.parse(String(init?.body ?? "{}")).body)), { status: 200 });
+  try {
+    const client = fakeClient({
+      revision: { revision: 2, body: { rules: { capture: { blocked_apps: [] } } } },
+      publishError: { code: "PT422", message: "invalid policy" },
+    });
+    const response = await postForm(appFor(client), {
+      csrf: CSRF, action: "block", package: "com.example.game", expected_revision: "2",
+    });
+    assert.equal(response.status, 303);
+    assert.match(response.headers.get("location"), /error=capture-failed/);
+    // Nothing was published, so nothing should have been reconciled.
+    assert.equal(client.rpcCalls.filter((call) => call.name === "rpc_apply_capture_blocks_v1").length, 0);
+    assert.equal(client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2").length, 1);
   } finally {
     globalThis.fetch = previousFetch;
   }
