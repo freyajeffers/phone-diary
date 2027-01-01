@@ -22,9 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,7 +49,9 @@ import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.ScreenSchematicRecord
 import com.jeffers.phonediary.data.ScreenSchematicStore
+import com.jeffers.phonediary.ui.PdAdaptiveScreen
 import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdScrollableDialog
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.TextAction
@@ -212,12 +212,18 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
         BackupNoticeLine(notice = exportNotice)
     }
     if (previewsOpen) {
-        AlertDialog(
+        PdScrollableDialog(
             onDismissRequest = { previewsOpenState.dismiss() },
             properties = secureDialogProperties(),
+            windowHardening = { SecureDialogWindow() },
             title = { Text(stringResource(R.string.screen_previews_title)) },
+            confirmButton = {
+                TextAction(label = stringResource(android.R.string.ok)) {
+                    previewsOpenState.dismiss()
+                    selectedPreview = null
+                }
+            },
             text = {
-                SecureDialogWindow()
                 when {
                     previewsLoading -> Text(stringResource(R.string.screen_preview_loading))
                     previews == null -> Text(stringResource(R.string.screen_previews_empty))
@@ -229,12 +235,6 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                                 onClick = { selectedPreview = previews },
                             )
                         }
-                }
-            },
-            confirmButton = {
-                TextAction(label = stringResource(android.R.string.ok)) {
-                    previewsOpenState.dismiss()
-                    selectedPreview = null
                 }
             },
         )
@@ -249,16 +249,23 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                 color = MaterialTheme.colorScheme.background,
             ) {
                 SecureDialogWindow()
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                PdAdaptiveScreen(
+                    modifier = Modifier.padding(16.dp),
+                    topBanner = {
+                        TextAction(
+                            label = stringResource(R.string.screen_previews_heading),
+                            onClick = { selectedPreview = null },
+                        )
+                    },
+                    bottomFooter = {
+                        Text(
+                            text = stringResource(R.string.screen_preview_canvas_description),
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    },
                 ) {
-                    TextAction(
-                        label = stringResource(R.string.screen_previews_heading),
-                        onClick = { selectedPreview = null },
-                    )
                     Box(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        modifier = Modifier.fillMaxSize().padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         ScreenPreviewCanvas(
@@ -266,7 +273,6 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    Text(stringResource(R.string.screen_preview_canvas_description))
                 }
             }
         }

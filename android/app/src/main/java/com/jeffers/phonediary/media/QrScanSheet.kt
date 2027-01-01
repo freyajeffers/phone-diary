@@ -11,13 +11,11 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +33,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jeffers.phonediary.screens.SecureDialogWindow
 import com.jeffers.phonediary.screens.secureDialogProperties
+import com.jeffers.phonediary.ui.PdScrollableDialog
+import com.jeffers.phonediary.ui.PdScrollableSurface
 import java.util.concurrent.Executors
 
 /**
@@ -91,19 +91,19 @@ fun QrScanSheet(
     }
 
     if (!granted && asked) {
-        AlertDialog(
+        PdScrollableDialog(
             onDismissRequest = onDismiss,
             properties = secureDialogProperties(),
+            windowHardening = { SecureDialogWindow() },
             title = { Text("Camera access is off") },
+            confirmButton = { TextButton(onClick = onDismiss) { Text("Type the code instead") } },
             text = {
                 Text(
                     "The app can't open the camera to scan a code. Allow camera access for " +
                         "Phone Diary in Settings, or type the code instead.",
                 )
             },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("Type the code instead") } },
         )
-        SecureDialogWindow()
         return
     }
     if (!granted) return
@@ -145,7 +145,7 @@ fun QrScanSheet(
                 previewView
             },
         )
-        Surface(
+        PdScrollableSurface(
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -153,31 +153,28 @@ fun QrScanSheet(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = MaterialTheme.shapes.medium,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            Text(
+                "Point the camera at the code on the parent's screen.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                note,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (error.isNotEmpty()) {
+                // The square was read but refused, so the sheet stays open: the camera
+                // is still pointed at the parent's screen, and the sentence says which
+                // part of it was wrong.
                 Text(
-                    "Point the camera at the code on the parent's screen.",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                    note,
+                    error,
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
-                if (error.isNotEmpty()) {
-                    // The square was read but refused, so the sheet stays open: the camera
-                    // is still pointed at the parent's screen, and the sentence says which
-                    // part of it was wrong.
-                    Text(
-                        error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                TextButton(onClick = onDismiss) { Text("Type the code instead") }
             }
+            TextButton(onClick = onDismiss) { Text("Type the code instead") }
         }
     }
 }

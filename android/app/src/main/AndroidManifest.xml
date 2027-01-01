@@ -238,7 +238,8 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:resizeableActivity="false"
-            android:theme="@style/PhoneDiaryTheme" />
+            android:theme="@style/PhoneDiaryTheme"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- The child's side of a parent-ordered wipe: confirm with the phone's own lockscreen
              credential and cancel the countdown (R10-ADV8-04). Not exported: the only way in is

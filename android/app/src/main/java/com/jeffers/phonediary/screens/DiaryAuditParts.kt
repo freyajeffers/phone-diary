@@ -14,22 +14,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.DiaryAudit
 import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.minimumTouchTarget
@@ -154,32 +155,32 @@ private fun FilterToggle(
 }
 
 /**
- * Every row a filter chose, in order.
+ * Every row a filter chose, paged incrementally inside [PairedTabPage]'s single outer scroll.
  *
- * The list is the page's own scroll ([verticalScroll] inside a bounded height), not an
- * unbounded column: a diary with a thousand queued events is an ordinary Tuesday after a
- * week offline, and a column that grows without limit inside the page's scroll is the one
- * layout that makes 200% type unusable.
+ * Removing the nested `verticalScroll` avoids scroll traps at 200% font scale while incremental
+ * paging keeps large offline diaries responsive without rendering thousands of rows at once.
  */
 @Composable
 internal fun AuditRows(
     rows: List<DiaryAudit.RowReport>,
     expanded: Set<String>,
     onToggle: (String) -> Unit,
+    pageSize: Int = AUDIT_ROW_PAGE_SIZE,
 ) {
     if (rows.isEmpty()) {
         Text("No rows match this view.", style = MaterialTheme.typography.bodySmall)
         return
     }
+    val step = pageSize.coerceAtLeast(1)
+    var visibleCount by remember(rows, step) { mutableIntStateOf(step) }
+    val shown = rows.take(visibleCount)
+    val remaining = (rows.size - shown.size).coerceAtLeast(0)
+
     Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = RowListMaxHeight)
-                .verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm),
     ) {
-        rows.forEach { row ->
+        shown.forEach { row ->
             val key = "${row.table}:${row.rowId}"
             AuditRow(
                 row = row,
@@ -187,11 +188,19 @@ internal fun AuditRows(
                 onToggle = { onToggle(key) },
             )
         }
+        if (remaining > 0) {
+            val nextBatch = minOf(step, remaining)
+            PdSecondaryButton(
+                label = "Show $nextBatch more ($remaining remaining)",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { visibleCount += step },
+            )
+        }
     }
 }
 
-/** How tall the row list may get before it scrolls on its own. */
-private val RowListMaxHeight = 480.dp
+/** Number of audit rows revealed per page inside [PairedTabPage]. */
+internal const val AUDIT_ROW_PAGE_SIZE = 25
 
 /**
  * One row: the sentence, the state, and the details on request.

@@ -21,13 +21,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,10 +41,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.R
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdPrimaryButton
+import com.jeffers.phonediary.ui.PdScrollableDialog
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.minimumTouchTarget
 import kotlinx.coroutines.Dispatchers
@@ -120,35 +117,29 @@ private fun LicenceDialog(
 
     val activeText = if (selectedTab == 0) notice else apacheLicence
 
-    AlertDialog(
+    PdScrollableDialog(
         onDismissRequest = onDismiss,
         properties = secureDialogProperties(),
+        windowHardening = { SecureDialogWindow() },
+        scrollState = scrollState,
         title = { Text(stringResource(R.string.licence_dialog_title)) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(closeLabel) }
+        },
         text = {
-            SecureDialogWindow()
             Column {
                 LicenceTabStrip(
                     selectedTab = selectedTab,
                     onSelect = { selectedTab = it },
                 )
                 Spacer(Modifier.height(PhoneDiarySpacing.Sm))
-                Column(
-                    modifier =
-                        Modifier
-                            .heightIn(max = 380.dp)
-                            .verticalScroll(scrollState),
-                ) {
-                    Text(
-                        text =
-                            activeText?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.licence_unavailable),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                Text(
+                    text =
+                        activeText?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.licence_unavailable),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(closeLabel) }
         },
     )
 }
