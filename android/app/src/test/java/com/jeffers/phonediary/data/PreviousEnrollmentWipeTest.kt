@@ -83,6 +83,7 @@ class PreviousEnrollmentWipeTest {
                 "UsageLedger(context).clear()",
                 "PauseStore(context).clear()",
                 "EventStore(context).clear()",
+                "ScreenScreenshotStore(context).clear()",
                 "CaptureLog.forContext(context).clear()",
                 "SplitCustodyStore(context).clearCustody()",
             )

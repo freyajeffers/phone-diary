@@ -27,6 +27,7 @@ import {
   readDiary,
   readDiaryWindow,
   readExport,
+  downloadScreenScreenshot,
   readScreenSnapshot,
   revokeDeviceRecoveryCode,
   searchEvents,
@@ -179,6 +180,63 @@ function snapshotNotFound(c, family, session, backHref) {
 }
 
 /** @param {unknown} value */
+/** @param {any} c */
+export async function getDeviceScreenSnapshotImage(c) {
+  const client = c.get("client");
+  const family = c.get("family");
+  const familyId = c.req.param("familyId");
+  const deviceId = c.req.param("deviceId");
+  const eventId = c.req.param("eventId");
+
+  if (!isUuid(familyId) || !isUuid(deviceId) || !isUuid(eventId)) {
+    return c.json({ error: "NOT_FOUND" }, 404);
+  }
+  let device;
+  try {
+    device = await deviceInFamily(client, family, deviceId);
+  } catch (error) {
+    console.error("portal: screen screenshot device lookup failed:", String(error));
+    return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
+  }
+  if (!device) return c.json({ error: "NOT_FOUND" }, 404);
+
+  let payload;
+  try {
+    payload = await readScreenSnapshot(client, deviceId, eventId);
+  } catch (error) {
+    const code = String(error?.code ?? "");
+    const message = String(error?.message ?? "");
+    if (code === "PT404" || code === "PT410" || message.includes("NOT_FOUND") || message.includes("EXPIRED")) {
+      return c.json({ error: "NOT_FOUND" }, 404);
+    }
+    console.error("portal: screen screenshot read failed:", String(error));
+    return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
+  }
+  const objectPath = typeof payload?.screenshot_path === "string" ? payload.screenshot_path : "";
+  const expectedPrefix = `${familyId.toLowerCase()}/${deviceId.toLowerCase()}/`;
+  if (!objectPath.toLowerCase().startsWith(expectedPrefix) || !objectPath.endsWith(".webp")) {
+    return c.json({ error: "NOT_FOUND" }, 404);
+  }
+
+  let asset;
+  try {
+    asset = await downloadScreenScreenshot(client, objectPath);
+  } catch (error) {
+    console.error("portal: screen screenshot download failed:", String(error));
+    return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
+  }
+  if (!asset) return c.json({ error: "NOT_FOUND" }, 404);
+
+  return new Response(asset.bytes, {
+    status: 200,
+    headers: {
+      "Content-Type": asset.contentType,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
 function isUuid(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value ?? ""));
 }
@@ -532,10 +590,19 @@ export async function postDeviceCapture(c) {
   }
 
   if (action === "retention") {
-    result = await client.rpc("rpc_set_retention_v1", {
+    const rawSnapshotTtl = formValue(c, "snapshot_ttl_hours");
+    const rawScreenshotTtl = formValue(c, "screenshot_ttl_hours");
+    const rpcArgs = {
       p_device: deviceId,
       p_days: Number(formValue(c, "days")),
-    });
+    };
+    if (rawSnapshotTtl !== undefined && rawSnapshotTtl !== "") {
+      rpcArgs.p_snapshot_ttl_hours = Number(rawSnapshotTtl);
+    }
+    if (rawScreenshotTtl !== undefined && rawScreenshotTtl !== "") {
+      rpcArgs.p_screenshot_ttl_hours = Math.min(72, Math.max(1, Number(rawScreenshotTtl)));
+    }
+    result = await client.rpc("rpc_set_retention_v1", rpcArgs);
   } else if (action === "block") {
     result = await client.rpc("rpc_block_app_v1", {
       p_device: deviceId,

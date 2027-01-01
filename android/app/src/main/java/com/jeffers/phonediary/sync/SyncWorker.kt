@@ -41,6 +41,7 @@ import com.jeffers.phonediary.data.hasDeviceSigningKey
 import com.jeffers.phonediary.data.syncAction
 import com.jeffers.phonediary.data.syncProblem
 import com.jeffers.phonediary.data.takeWithinByteBudget
+import com.jeffers.phonediary.data.uploadPendingScreenshots
 import com.jeffers.phonediary.device.DeviceInfo
 import com.jeffers.phonediary.files.FileInventoryCollector
 import com.jeffers.phonediary.guard.BonusStore
@@ -347,6 +348,7 @@ private suspend fun performSyncOnce(
             store,
         )
 
+    uploadPendingScreenshots(context, api, pending)
     return uploadAndApply(context, api, store, events, queued.size, pending, envelope, isolated)
 }
 
