@@ -33,6 +33,8 @@ import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.minimumTouchTarget
+import com.jeffers.phonediary.ui.pdFilterChipBorder
+import com.jeffers.phonediary.ui.pdFilterChipColors
 
 /**
  * What this is, and the one action that re-runs it.
@@ -146,6 +148,8 @@ private fun FilterToggle(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
+        colors = pdFilterChipColors(),
+        border = pdFilterChipBorder(enabled = true, selected = selected),
         modifier =
             Modifier
                 .minimumTouchTarget()
