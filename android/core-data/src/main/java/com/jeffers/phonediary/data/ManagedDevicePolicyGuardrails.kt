@@ -68,6 +68,8 @@ object ManagedDevicePolicyGuardrails {
     const val MAX_PACKAGES: Int = 8
     const val MAX_SSIDS: Int = 8
     const val MAX_SSID_LENGTH: Int = 32
+    const val MAX_URL_RULES: Int = 100
+    const val MAX_DOMAIN_LENGTH: Int = 253
     const val DEFAULT_STALE_AFTER_DAYS: Int = 14
     const val MAX_STALE_AFTER_DAYS: Int = 90
 
@@ -95,6 +97,8 @@ object ManagedDevicePolicyGuardrails {
         val packages: Set<String> = emptySet(),
         val safeSearch: Boolean = true,
         val youtubeRestricted: Boolean = true,
+        val urlAllowlist: List<String> = emptyList(),
+        val urlBlocklist: List<String> = emptyList(),
     ) {
         /** The packages to write to; an empty list means the three default browsers. */
         fun effectivePackages(): Set<String> = packages.ifEmpty { DEFAULT_BROWSER_PACKAGES }
@@ -162,8 +166,23 @@ object ManagedDevicePolicyGuardrails {
                     .toSet(),
             safeSearch = block.guardrailBoolean("safe_search") ?: true,
             youtubeRestricted = block.guardrailBoolean("youtube_restricted") ?: true,
+            urlAllowlist = parseDomainList(block, "url_allowlist"),
+            urlBlocklist = parseDomainList(block, "url_blocklist"),
         )
     }
+
+    private fun parseDomainList(
+        block: JsonObject,
+        key: String,
+    ): List<String> =
+        block
+            .guardrailStrings(key)
+            .map { raw ->
+                val trimmed = raw.trim().lowercase()
+                if (trimmed == "*") "*" else trimmed.trimEnd('.')
+            }.filter(::validDomainRule)
+            .distinct()
+            .take(MAX_URL_RULES)
 
     /** The Wi-Fi and cellular block, or null when absent. An all-default block is inert. */
     fun networkGuardrails(owner: JsonObject): NetworkGuardrails? {
@@ -216,6 +235,21 @@ object ManagedDevicePolicyGuardrails {
     fun validSsid(value: String): Boolean {
         val lengthOk = value.length in 1..MAX_SSID_LENGTH
         return lengthOk && value.none { it.isISOControl() }
+    }
+
+    private val ipv4Pattern = Regex("^[0-9]+(\\.[0-9]+){3}$")
+    private val domainLabelPattern = Regex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+
+    /**
+     * A Chromium domain rule: `*` (match all) or a bare DNS hostname up to 253 characters,
+     * with no scheme, path, port, whitespace, or raw IPv4 address.
+     */
+    fun validDomainRule(value: String): Boolean {
+        if (value == "*") return true
+        if (value.length !in 1..MAX_DOMAIN_LENGTH) return false
+        if (value.any { it.isISOControl() || it.isWhitespace() } || ipv4Pattern.matches(value)) return false
+        val labels = value.split('.')
+        return labels.size >= 2 && labels.all { domainLabelPattern.matches(it) }
     }
 
     private fun wifiFloor(value: String?): WifiSecurityFloor =

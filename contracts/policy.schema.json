@@ -49,6 +49,51 @@
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     },
+    "browserDomainPattern": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^(?:\\*|(?=.{1,253}$)(?![0-9]{1,3}(?:\\.[0-9]{1,3}){3}$)(?!.*[\\s/:?#\\\\@])(?!.*\\.\\.)(?![.-])(?!.*[.-]$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)$"
+    },
+    "browserPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "packages": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/packageName"
+          }
+        },
+        "safe_search": {
+          "type": "boolean"
+        },
+        "youtube_restricted": {
+          "type": "boolean"
+        },
+        "url_allowlist": {
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/browserDomainPattern"
+          }
+        },
+        "url_blocklist": {
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/browserDomainPattern"
+          }
+        }
+      }
+    },
     "releaseGate": {
       "type": "object",
       "additionalProperties": false,
@@ -377,6 +422,9 @@
             "type": "string",
             "format": "email"
           }
+        },
+        "browser_policy": {
+          "$ref": "#/$defs/browserPolicy"
         }
       }
     }

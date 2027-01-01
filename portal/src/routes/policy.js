@@ -11,7 +11,9 @@ import {
   editorRequiredCategories,
   managedDevicePolicyFromEditorFields,
   readAppBudget,
+  readBrowserDomainList,
   readDailyWindow,
+  restoreWebDefaults,
   withApprovedPackage,
 } from "../lib/policy-editor.js";
 import {
@@ -675,6 +677,15 @@ export async function postPolicy(c) {
     };
     parsed = managedDevicePolicyFromEditorFields(parsed, form);
 
+    // Restore web defaults is a preview, never a publish: it clears custom domain lists,
+    // enables SafeSearch and YouTube Restricted Mode, and resets Private DNS to automatic
+    // so the parent can review the diff before pressing Publish (signing, revision lock,
+    // and the safety linter still run on Publish).
+    if (String(formValue(c, "web_defaults_action") ?? "").trim() === "restore") {
+      const restored = restoreWebDefaults(parsed);
+      return render({ draftBody: restored.body, webDefaultsPreview: restored, status: 200 });
+    }
+
     // A bedtime is two clock times the phone compares against its own clock, and the one
     // pair that cannot mean anything is both the same: zero minutes, or a whole day, and
     // Android has to pick one, so the managed block drops the window. 21:00 → 07:00 is not
@@ -725,6 +736,23 @@ export async function postPolicy(c) {
             message: "The patch reminder is between 1 and 90 days",
           });
         }
+      }
+
+      if (form?.has("device_owner_browser_url_allowlist")) {
+        const allowlist = readBrowserDomainList(
+          /** @type {any} */ (form),
+          "device_owner_browser_url_allowlist",
+          "Allowed websites",
+        );
+        problems.push(...allowlist.problems);
+      }
+      if (form?.has("device_owner_browser_url_blocklist")) {
+        const blocklist = readBrowserDomainList(
+          /** @type {any} */ (form),
+          "device_owner_browser_url_blocklist",
+          "Blocked websites",
+        );
+        problems.push(...blocklist.problems);
       }
     }
 

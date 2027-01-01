@@ -141,6 +141,53 @@ class DeviceOwnerGuardrailsTest {
     }
 
     @Test
+    fun `browser domain lists normalize, drop invalid patterns, and cap at 100 entries`() {
+        val parsed =
+            requireNotNull(
+                policy(
+                    """
+                    {"device_owner":{"browser_policy":{
+                      "enabled":true,
+                      "url_allowlist":["  KhanAcademy.org. ","https://bad.example.com","school.edu","khanacademy.org","192.168.1.1"],
+                      "url_blocklist":["*","video.example.com","bad domain.com","example.com/path",""]
+                    }}}
+                    """.trimIndent(),
+                ).browserPolicy,
+            )
+
+        assertEquals(listOf("khanacademy.org", "school.edu"), parsed.urlAllowlist)
+        assertEquals(listOf("*", "video.example.com"), parsed.urlBlocklist)
+
+        val entries = ManagedBrowserRestrictions.entries(parsed)
+        assertEquals("""["khanacademy.org","school.edu"]""", entries[ManagedBrowserRestrictions.URL_ALLOWLIST])
+        assertEquals("""["*","video.example.com"]""", entries[ManagedBrowserRestrictions.URL_BLOCKLIST])
+
+        val summary =
+            ManagedBrowserRestrictions.describe(
+                parsed.copy(packages = setOf("com.android.chrome")),
+            )
+        assertEquals(
+            "com.android.chrome: DoH off, incognito blocked, SafeSearch on, YouTube restricted, 2 allowed sites, 2 blocked sites",
+            summary,
+        )
+
+        val empty = requireNotNull(policy("""{"device_owner":{"browser_policy":{"url_allowlist":[],"url_blocklist":[]}}}""").browserPolicy)
+        assertTrue(empty.urlAllowlist.isEmpty())
+        assertTrue(empty.urlBlocklist.isEmpty())
+        assertFalse(ManagedBrowserRestrictions.entries(empty).containsKey(ManagedBrowserRestrictions.URL_ALLOWLIST))
+        assertFalse(ManagedBrowserRestrictions.entries(empty).containsKey(ManagedBrowserRestrictions.URL_BLOCKLIST))
+
+        val manyJson = (1..105).joinToString(",") { "\"site$it.example.com\"" }
+        val capped =
+            requireNotNull(
+                policy("""{"device_owner":{"browser_policy":{"url_blocklist":[$manyJson]}}}""").browserPolicy,
+            )
+        assertEquals(ManagedDevicePolicyGuardrails.MAX_URL_RULES, capped.urlBlocklist.size)
+        assertEquals("site1.example.com", capped.urlBlocklist.first())
+        assertEquals("site100.example.com", capped.urlBlocklist.last())
+    }
+
+    @Test
     fun `each wireless lock maps to one user restriction and nothing else`() {
         val none = NetworkGuardrails()
         assertTrue(none.isInert)

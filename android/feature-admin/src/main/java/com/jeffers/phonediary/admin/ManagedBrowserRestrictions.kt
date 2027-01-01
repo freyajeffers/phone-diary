@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Bundle
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicyGuardrails.BrowserPolicy
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The managed configuration pushed to Chromium-based browsers.
@@ -27,6 +29,8 @@ object ManagedBrowserRestrictions {
     const val INCOGNITO_MODE_AVAILABILITY: String = "IncognitoModeAvailability"
     const val FORCE_GOOGLE_SAFE_SEARCH: String = "ForceGoogleSafeSearch"
     const val FORCE_YOUTUBE_RESTRICT: String = "ForceYouTubeRestrict"
+    const val URL_ALLOWLIST: String = "URLAllowlist"
+    const val URL_BLOCKLIST: String = "URLBlocklist"
 
     /** Chromium's value for "disabled"; 0 is "available" and 2 is "forced". */
     const val INCOGNITO_DISABLED: Int = 1
@@ -41,7 +45,12 @@ object ManagedBrowserRestrictions {
             put(INCOGNITO_MODE_AVAILABILITY, INCOGNITO_DISABLED)
             if (policy.safeSearch) put(FORCE_GOOGLE_SAFE_SEARCH, true)
             if (policy.youtubeRestricted) put(FORCE_YOUTUBE_RESTRICT, YOUTUBE_STRICT)
+            if (policy.urlAllowlist.isNotEmpty()) put(URL_ALLOWLIST, encodeUrlList(policy.urlAllowlist))
+            if (policy.urlBlocklist.isNotEmpty()) put(URL_BLOCKLIST, encodeUrlList(policy.urlBlocklist))
         }
+
+    /** Encodes a list of domain patterns as the JSON array string Chromium reads from a Bundle. */
+    fun encodeUrlList(domains: List<String>): String = JsonArray(domains.map(::JsonPrimitive)).toString()
 
     /** The same entries as the Bundle the platform call takes. */
     fun bundle(entries: Map<String, Any>): Bundle =
@@ -91,7 +100,16 @@ object ManagedBrowserRestrictions {
         val names = policy.effectivePackages().sorted().joinToString(", ")
         val safeSearch = if (policy.safeSearch) "SafeSearch on" else "SafeSearch unchanged"
         val youtube = if (policy.youtubeRestricted) "YouTube restricted" else "YouTube unchanged"
-        return "$names: DoH off, incognito blocked, $safeSearch, $youtube"
+        val parts = mutableListOf("DoH off", "incognito blocked", safeSearch, youtube)
+        if (policy.urlAllowlist.isNotEmpty()) {
+            val count = policy.urlAllowlist.size
+            parts += if (count == 1) "1 allowed site" else "$count allowed sites"
+        }
+        if (policy.urlBlocklist.isNotEmpty()) {
+            val count = policy.urlBlocklist.size
+            parts += if (count == 1) "1 blocked site" else "$count blocked sites"
+        }
+        return "$names: ${parts.joinToString(", ")}"
     }
 
     /**

@@ -2,6 +2,13 @@
 
 ### Added
 
+- Parents can now allow or block specific websites in managed Chromium browsers (`url_allowlist`
+  and `url_blocklist`, up to 100 entries each), choose a curated Private DNS filter preset
+  (such as Family Safe or Malware Only) or Custom hostname, and click **Restore web defaults**
+  to preview safe defaults in the policy editor before publishing. Android Device Owner pushes
+  `URLAllowlist` and `URLBlocklist` JSON-array restrictions to Chrome, Brave, and Edge, verifies
+  them on read-back, clears them when disabled, and reports active rule counts on the child
+  status screen.
 - The onboarding accessibility primitives ship previews — the card and the summary in
   light, dark and at 200% type — and a summary block can announce itself when its sentence
   changes. The announcement is opt-in, so standing copy is never read aloud again when it
