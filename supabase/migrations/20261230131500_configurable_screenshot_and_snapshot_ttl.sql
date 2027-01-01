@@ -812,6 +812,16 @@ begin
     end;
   end if;
 
+  -- Cancel queued orphan deletions if a matching unexpired snapshot has since arrived.
+  delete from public.screen_screenshot_deletions d
+  where exists (
+    select 1
+    from public.screen_snapshots s
+    where s.screenshot_path = d.object_path
+      and s.expires_at > now()
+      and coalesce(s.screenshot_expires_at, s.expires_at) > now()
+  );
+
   -- Dispatch Storage API DELETE calls for pending screenshot deletions via pg_net.
   if to_regclass('vault.decrypted_secrets') is not null
      and to_regclass('net.http_request_queue') is not null then
@@ -823,11 +833,18 @@ begin
     if v_url is not null and v_key is not null then
       v_storage_base := regexp_replace(rtrim(v_url, '/'), '/functions/v1$', '');
       for v_row in
-        select object_path
-        from public.screen_screenshot_deletions
-        where last_attempted_at is null
-           or last_attempted_at < now() - interval '5 minutes'
-        order by queued_at asc
+        select d.object_path
+        from public.screen_screenshot_deletions d
+        where (d.last_attempted_at is null
+           or d.last_attempted_at < now() - interval '5 minutes')
+          and not exists (
+            select 1
+            from public.screen_snapshots s
+            where s.screenshot_path = d.object_path
+              and s.expires_at > now()
+              and coalesce(s.screenshot_expires_at, s.expires_at) > now()
+          )
+        order by d.queued_at asc
         limit 100
       loop
         perform net.http_delete(
