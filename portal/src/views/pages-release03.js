@@ -29,7 +29,7 @@ function gateNotice(gate) {
   return `<div class="notice warn" role="status">
   <p><strong>${t("body.pages-release03.1")}</strong></p>
   <p class="meta">Still missing: ${missing.map((item) => escapeHtml(item)).join("; ")}. Nothing here captures
-  anything or pauses a phone while they are missing — the database refuses the request, and this page
+  anything while they are missing — the database refuses the request, and this page
   says so rather than showing a button that cannot work.</p>
 </div>`;
 }
@@ -40,9 +40,9 @@ function gateNotice(gate) {
  * "x".
  *
  * @param {{family: any, csrf: string, pause: any, canControl: boolean, now?: number,
- *          moreHref?: string, enabled?: boolean}} opts
+ *          moreHref?: string, returnTo?: string}} opts
  */
-export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now(), moreHref = "", enabled = true }) {
+export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now(), moreHref = "", returnTo = "" }) {
   const live = pause && pause.expires_at && Date.parse(pause.expires_at) > now;
   const heading = `<h2 id="family-pause-heading">Pause every phone</h2>`;
   // One link, drawn in every branch, so the way to the rest of Release 0.3 does not depend
@@ -50,14 +50,9 @@ export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now
   const more = moreHref
     ? `<p class="meta"><a href="${escapeHtml(moreHref)}">${t("body.pages-release03.2")}</a></p>`
     : "";
-
-  if (!enabled) {
-    return `<section class="card" aria-labelledby="family-pause-heading">
-  ${heading}
-  <p class="meta">${t("body.pages-release03.3")}</p>
-  ${more}
-</section>`;
-  }
+  const returnField = returnTo
+    ? `\n    <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">`
+    : "";
 
   if (live) {
     return `<section class="card" aria-labelledby="family-pause-heading">
@@ -70,7 +65,7 @@ export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now
   </div>
   ${canControl
       ? `<form method="post" action="/f/${escapeHtml(family.id)}/pause/end">
-    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">${returnField}
     <button type="submit">End the pause now</button>
   </form>`
       : ""}
@@ -90,7 +85,7 @@ export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now
   ${heading}
   <p class="meta">${t("body.pages-release03.6")}</p>
   <form method="post" action="/f/${escapeHtml(family.id)}/pause" class="stack">
-    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">${returnField}
     <fieldset class="chips" id="pause-length">
       <legend>How long</legend>
       ${PAUSE_CHOICES.map(
@@ -284,7 +279,7 @@ this page is visible to the child as well.</p>
 ${error ? `<div class="notice bad" role="alert"><p>${escapeHtml(error)}</p></div>` : ""}
 ${notice ? `<div class="notice" role="status"><p>${escapeHtml(notice)}</p></div>` : ""}
 ${gateNotice(gate ?? {})}
-${familyPauseBar({ family, csrf, pause, canControl, enabled, now })}
+${familyPauseBar({ family, csrf, pause, canControl, now })}
 ${mediaSection}
 <div class="cards">${list
     .map((device) => deviceMediaCard({ family, device, csrf, enabled, canControl, now }))

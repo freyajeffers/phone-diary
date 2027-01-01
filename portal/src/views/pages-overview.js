@@ -42,6 +42,11 @@ export function overviewPage({
 </div>`
     : "";
 
+  const canControlDevices = Boolean(
+    isOwner || isParent || release?.role === "owner" || release?.role === "parent",
+  );
+  const overviewPath = `/f/${family.id}`;
+
   const cards = devices
     .map((d) => {
       const [label, tone] = policyLabel[d.policy_state] ?? ["unknown", ""];
@@ -126,6 +131,43 @@ export function overviewPage({
         home,
       );
 
+      const isActiveDevice =
+        d.enrollment_state === undefined ||
+        d.enrollment_state === null ||
+        String(d.enrollment_state) === "active";
+      const quickActions =
+        canControlDevices && isActiveDevice
+          ? `<div class="card-actions" role="group" aria-label="Quick actions for ${escapeHtml(d.nickname)}">
+    <form method="post" action="/f/${escapeHtml(family.id)}/devices/${escapeHtml(d.id)}/commands">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <input type="hidden" name="return_to" value="${escapeHtml(overviewPath)}">
+      <input type="hidden" name="kind" value="pause">
+      <input type="hidden" name="pause_minutes" value="60">
+      <button type="submit">Pause<span class="sr-only"> ${escapeHtml(d.nickname)}</span></button>
+    </form>
+    <form method="post" action="/f/${escapeHtml(family.id)}/devices/${escapeHtml(d.id)}/commands">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <input type="hidden" name="return_to" value="${escapeHtml(overviewPath)}">
+      <input type="hidden" name="kind" value="resume">
+      <button type="submit" class="secondary">Resume<span class="sr-only"> ${escapeHtml(d.nickname)}</span></button>
+    </form>
+    <form method="post" action="/f/${escapeHtml(family.id)}/devices/${escapeHtml(d.id)}/commands">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <input type="hidden" name="return_to" value="${escapeHtml(overviewPath)}">
+      <input type="hidden" name="kind" value="bonus_time">
+      <input type="hidden" name="minutes" value="15">
+      <button type="submit" class="secondary">+15m<span class="sr-only"> bonus time for ${escapeHtml(d.nickname)}</span></button>
+    </form>
+    <form method="post" action="/f/${escapeHtml(family.id)}/devices/${escapeHtml(d.id)}/commands">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <input type="hidden" name="return_to" value="${escapeHtml(overviewPath)}">
+      <input type="hidden" name="kind" value="bonus_time">
+      <input type="hidden" name="minutes" value="30">
+      <button type="submit" class="secondary">+30m<span class="sr-only"> bonus time for ${escapeHtml(d.nickname)}</span></button>
+    </form>
+  </div>`
+          : "";
+
       // The title and the badge that qualifies it are one row when the card has room for
       // both and two when it has not. The measurement is the card's own width, in the
       // stylesheet: a card is a third of the dashboard on a laptop and the whole page on a
@@ -139,6 +181,7 @@ export function overviewPage({
   <p class="meta">${usageLine}</p>
   ${topsLine}
   ${d.policy_state === "rejected" ? `<p class="meta">${statusBadge({ tone: "bad", label: "limits not in force" })} this phone refused the last policy</p>` : ""}
+  ${quickActions}
 </article>`;
     })
     .join("");
@@ -159,8 +202,8 @@ ${release
         csrf,
         pause: release.pause ?? null,
         canControl: release.role === "owner" || release.role === "parent",
-        enabled: release.gate?.enabled === true,
         moreHref: `/f/${family.id}/autonomy`,
+        returnTo: overviewPath,
       })
     : ""}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
