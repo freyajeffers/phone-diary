@@ -16,6 +16,7 @@ import com.jeffers.phonediary.data.RePair
 import com.jeffers.phonediary.data.RePairExchange
 import com.jeffers.phonediary.data.RePairOutcome
 import com.jeffers.phonediary.data.RePairRequest
+import com.jeffers.phonediary.data.ScreenScreenshotStore
 import com.jeffers.phonediary.data.Session
 import com.jeffers.phonediary.data.SplitCustodyStore
 import com.jeffers.phonediary.data.encodedPrivateKey
@@ -400,6 +401,7 @@ object EnrollmentService {
         clear { UsageLedger(context).clear() }
         clear { PauseStore(context).clear() }
         clear { EventStore(context).clear() }
+        clear { ScreenScreenshotStore(context).clear() }
         clear { CaptureLog.forContext(context).clear() }
 
         firstFailure?.let { throw IllegalStateException("could not clear previous family state", it) }

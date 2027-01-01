@@ -131,8 +131,9 @@ private val CONSENT_LABELS =
             ("Coarse location" to "General area for family place profiles, without GPS-level precision."),
         "screen_text" to
             (
-                "Text visible on the screen" to
-                    "A short unredacted text excerpt (including visible password fields), never a screen recording."
+                "Text and still screenshots of the screen" to
+                    "A short unredacted text excerpt (including visible password fields) and a " +
+                    "low-resolution still WebP screenshot, never continuous video."
             ),
         "sms_metadata" to
             (
@@ -171,7 +172,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var state by remember { mutableStateOf(ConsentRowsState(emptyList())) }
     var globalConsentAccepted by
-        remember { mutableStateOf(ConsentPreferences(context).globalConsentAccepted()) }
+        remember { mutableStateOf(ConsentPreferences(context).hasCurrentGlobalDisclosure()) }
     var disclosureBusy by remember { mutableStateOf(false) }
     var busyCategory by remember { mutableStateOf<String?>(null) }
     var actionNotice by remember { mutableStateOf<ConsentNotice?>(null) }

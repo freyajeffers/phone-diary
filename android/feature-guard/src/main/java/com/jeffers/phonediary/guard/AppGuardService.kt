@@ -503,32 +503,87 @@ class AppGuardService : AccessibilityService() {
                     persistScreenSchematicIfStale(packageName, hash, snapshotJson)
                     if (lastCaptureHash[packageName] == hash) return@execute
                     lastCaptureHash[packageName] = hash
-                    val stamp = Instant.now().toString()
-                    runCatching {
-                        events.append(
-                            DeviceEvent(
-                                eventId = UUID.randomUUID().toString(),
-                                eventType = "SCREEN_TEXT",
-                                observedAt = stamp,
-                                recordedAt = stamp,
-                                consentCategory = "screen_text",
-                                payload =
-                                    buildJsonObject {
-                                        put("package_name", packageName)
-                                        put("label", resolvePackageLabel(applicationContext, packageName))
-                                        put("screen_text", result.text)
-                                        put("truncated", result.truncated)
-                                        put("content_hash", hash)
-                                        snapshotJson?.let {
-                                            val snapshot = Json.parseToJsonElement(it)
-                                            put("screen_snapshot", snapshot)
-                                        }
-                                    },
-                            ),
-                        )
-                    }
+                    recordScreenTextEvent(packageName, result.text, result.truncated, hash, snapshotJson)
                 }
             }
+        }
+    }
+
+    private fun recordScreenTextEvent(
+        packageName: String,
+        screenText: String,
+        truncated: Boolean,
+        hash: String,
+        snapshotJson: String?,
+    ) {
+        val eventId = UUID.randomUUID().toString()
+        val stamp = Instant.now().toString()
+        if (CollectionGate.allows(CollectionGate.CATEGORY_SCREEN_SCREENSHOT)) {
+            ScreenScreenshotCapturer.captureAsync(this, captureExecutor, eventId, packageName) { screenshot ->
+                appendScreenTextEvent(
+                    eventId = eventId,
+                    stamp = stamp,
+                    packageName = packageName,
+                    screenText = screenText,
+                    truncated = truncated,
+                    hash = hash,
+                    snapshotJson = snapshotJson,
+                    screenshot = screenshot,
+                )
+            }
+        } else {
+            appendScreenTextEvent(
+                eventId = eventId,
+                stamp = stamp,
+                packageName = packageName,
+                screenText = screenText,
+                truncated = truncated,
+                hash = hash,
+                snapshotJson = snapshotJson,
+                screenshot = null,
+            )
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun appendScreenTextEvent(
+        eventId: String,
+        stamp: String,
+        packageName: String,
+        screenText: String,
+        truncated: Boolean,
+        hash: String,
+        snapshotJson: String?,
+        screenshot: CapturedScreenshotMeta?,
+    ) {
+        runCatching {
+            events.append(
+                DeviceEvent(
+                    eventId = eventId,
+                    eventType = "SCREEN_TEXT",
+                    observedAt = stamp,
+                    recordedAt = stamp,
+                    consentCategory = "screen_text",
+                    payload =
+                        buildJsonObject {
+                            put("package_name", packageName)
+                            put("label", resolvePackageLabel(applicationContext, packageName))
+                            put("screen_text", screenText)
+                            put("truncated", truncated)
+                            put("content_hash", hash)
+                            snapshotJson?.let {
+                                val snapshot = Json.parseToJsonElement(it)
+                                put("screen_snapshot", snapshot)
+                            }
+                            screenshot?.let { shot ->
+                                put("screenshot_path", shot.objectPath)
+                                put("screenshot_width", shot.width)
+                                put("screenshot_height", shot.height)
+                                put("screenshot_sha256", shot.sha256)
+                            }
+                        },
+                ),
+            )
         }
     }
 
