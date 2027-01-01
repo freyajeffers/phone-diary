@@ -116,8 +116,12 @@ CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$PAGE" | head -1)
 [ -n "$CSRF" ] && pass "CSRF token present" || bad "empty CSRF token"
 
 echo "== the theme controls say what they are =="
-grep -q '> Light</a>' <<<"$PAGE" && pass "theme control is labelled Light" || bad "theme control has no visible label"
-grep -q '> Auto</a>' <<<"$PAGE" && pass "theme control is labelled Auto" || bad "no visible Auto label"
+# The picker is a <details>/<summary> list (0cf994bf), so the labels sit immediately
+# inside the anchor with no inter-element whitespace. Match the text, not the
+# formatting: the assertion is that a human-readable label is rendered, not that a
+# space survived a template refactor.
+grep -qE '>[[:space:]]*Light[[:space:]]*</a>' <<<"$PAGE" && pass "theme control is labelled Light" || bad "theme control has no visible label"
+grep -qE '>[[:space:]]*Auto[[:space:]]*</a>' <<<"$PAGE" && pass "theme control is labelled Auto" || bad "no visible Auto label"
 grep -q '>☀</a>' <<<"$PAGE" && bad "a bare glyph is back" || pass "no glyph-only control"
 grep -q 'aria-label="Colour theme"' <<<"$PAGE" && pass "the group is still announced to screen readers" || bad "theme group unlabelled for assistive tech"
 

@@ -140,7 +140,7 @@ export function policyPage({
 
   /** @param {string} rows */
   const table = (rows) => `<table class="table-cards">
-    <thead><tr><th>App</th><th>Minutes per day</th></tr></thead>
+    <thead><tr><th scope="col">App</th><th scope="col">Minutes per day</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>`;
 
