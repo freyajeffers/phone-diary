@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { errorPage, notFoundPage, serverErrorPage } from "../src/views.js";
+import { errorPage, formErrorSentence, notFoundPage, serverErrorPage } from "../src/views.js";
 import { bundle, functionSource } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -70,19 +70,30 @@ test("no recovery row is rendered when there is nothing extra to offer", () => {
 const notFoundRoute = functionSource("notFoundHandler");
 const onErrorRoute = functionSource("errorHandler");
 
-test("the not-found handler returns generic JSON and stays off the database", () => {
+test("the not-found handler negotiates HTML recovery pages, preserves JSON, and stays off the database", () => {
   assert.ok(notFoundRoute.length > 0, "notFound handler should remain identifiable");
+  assert.match(notFoundRoute, /prefersHtml\(c\)/);
+  assert.match(notFoundRoute, /notFoundPage\(\{ signedIn: Boolean\(session\) \}\)/);
+  assert.match(notFoundRoute, /readSessionCookie\(c\.req\.raw\)/);
   assert.match(notFoundRoute, /c\.json\(\{ error: "not_found", message: "resource not found" \}, 404\)/);
-  assert.doesNotMatch(notFoundRoute, /readSessionCookie|loadSession\(/);
-  assert.doesNotMatch(notFoundRoute, /stack|pathname|url/i);
+  assert.doesNotMatch(notFoundRoute, /loadSession\(/, "a 404 must not query the database");
+  assert.doesNotMatch(notFoundRoute, /stack|pathname|url/i, "a 404 must not reflect the requested URL");
 });
 
-test("the error handler returns generic JSON with a request id and logs detail server-side", () => {
+test("the error handler negotiates HTML recovery pages, preserves JSON with request id, and suppresses POST reload", () => {
   assert.ok(onErrorRoute.length > 0, "onError handler should remain identifiable");
   assert.match(onErrorRoute, /randomUUID\(\)/);
   assert.match(onErrorRoute, /X-Request-Id/);
   assert.match(onErrorRoute, /console\.error/);
+  assert.match(onErrorRoute, /prefersHtml\(c\)/);
+  assert.match(onErrorRoute, /serverErrorPage\(/);
+  assert.match(onErrorRoute, /c\.req\.method === "GET"/);
   assert.match(onErrorRoute, /internal server error/);
   assert.match(onErrorRoute, /500/);
-  assert.doesNotMatch(onErrorRoute, /serverErrorPage|notice=session-elsewhere/);
+});
+
+test("confirm-unenroll is a registered form error code that tells the parent to type UNENROLL", () => {
+  const sentence = formErrorSentence("confirm-unenroll");
+  assert.ok(sentence.length > 0, "confirm-unenroll must resolve to a non-empty sentence");
+  assert.match(sentence, /UNENROLL/);
 });

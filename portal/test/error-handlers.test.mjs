@@ -12,8 +12,10 @@ import test from "node:test";
 
 import { Hono } from "hono";
 
+import { config } from "../src/env.js";
 import { BodyTooLargeError } from "../src/lib/body.js";
 import { errorHandler, notFoundHandler } from "../src/routes/errors.js";
+import { encodeSession } from "../src/session.js";
 import { indexSource } from "./source-bundle.mjs";
 
 /**
@@ -148,4 +150,114 @@ test("a body over the cap is a 413 that names the limit, not a 500", async () =>
   assert.equal(body.error, "too_large");
   assert.equal(body.limit_bytes, 256 * 1024);
   assert.match(body.request_id, /^[0-9a-f-]{36}$/);
+});
+
+test("an unmatched browser request preferring text/html receives the HTML 404 recovery page without path reflection", async () => {
+  const res = await appWith().request("http://127.0.0.1:8091/missing/secret-path", {
+    headers: {
+      host: "127.0.0.1:8091",
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    },
+  });
+
+  assert.equal(res.status, 404);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  const html = await res.text();
+  assert.match(html, /<!doctype html>/i);
+  assert.match(html, /<h1>Page not found<\/h1>/);
+  assert.match(html, /href="\/sign-in">Sign in<\/a>/);
+  assert.doesNotMatch(html, /secret-path/, "requested path must never be reflected");
+});
+
+test("an unmatched signed-in browser request offers family and account recovery links", async () => {
+  const cookie = encodeSession({
+    access_token: "test-access-token",
+    refresh_token: "test-refresh-token",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    email: "parent@example.com",
+    user_id: "user-1",
+    sid: "sid-1",
+  });
+  const res = await appWith().request("http://127.0.0.1:8091/f/old-bookmark", {
+    headers: {
+      host: "127.0.0.1:8091",
+      accept: "text/html",
+      cookie: `${config.cookieName}=${cookie}`,
+    },
+  });
+
+  assert.equal(res.status, 404);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  const html = await res.text();
+  assert.match(html, /class="button" href="\/">Go to your families<\/a>/);
+  assert.match(html, /href="\/account">Your account<\/a>/);
+});
+
+test("an API client preferring application/json still receives JSON on 404 and 500", async () => {
+  const app = appWith({
+    "/boom": () => {
+      throw new Error("internal failure");
+    },
+  });
+  const notFound = await app.request("http://127.0.0.1:8091/nope", {
+    headers: { host: "127.0.0.1:8091", accept: "application/json, text/html;q=0.5" },
+  });
+  assert.equal(notFound.status, 404);
+  assert.match(notFound.headers.get("content-type") ?? "", /application\/json/);
+
+  const boom = await app.request("http://127.0.0.1:8091/boom", {
+    headers: { host: "127.0.0.1:8091", accept: "application/json, text/html;q=0.5" },
+  });
+  assert.equal(boom.status, 500);
+  assert.match(boom.headers.get("content-type") ?? "", /application\/json/);
+  assert.ok(boom.headers.get("x-request-id"));
+});
+
+test("a browser GET 500 renders HTML with request id and a reload link", async () => {
+  const app = appWith({
+    "/f/f1/reports": () => {
+      throw new Error("db timeout");
+    },
+  });
+  const res = await app.request("http://127.0.0.1:8091/f/f1/reports?days=7", {
+    headers: {
+      host: "127.0.0.1:8091",
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    },
+  });
+
+  assert.equal(res.status, 500);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  const requestId = res.headers.get("x-request-id") ?? "";
+  assert.match(requestId, /^[0-9a-f-]{36}$/);
+  const html = await res.text();
+  assert.match(html, /<h1>Something went wrong<\/h1>/);
+  assert.ok(html.includes(requestId), "HTML error page includes the correlation id");
+  assert.match(html, /href="\/f\/f1\/reports\?days=7">Reload this page<\/a>/);
+  assert.doesNotMatch(html, /db timeout/, "internal error detail is not leaked");
+});
+
+test("a browser POST 500 renders HTML without a reload link so forms are not resubmitted", async () => {
+  const app = new Hono();
+  app.post("/f/f1/delete", () => {
+    throw new Error("boom");
+  });
+  app.notFound(notFoundHandler);
+  app.onError(errorHandler);
+  const res = await app.request("http://127.0.0.1:8091/f/f1/delete", {
+    method: "POST",
+    headers: {
+      host: "127.0.0.1:8091",
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: "csrf=x",
+  });
+
+  assert.equal(res.status, 500);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  assert.ok(res.headers.get("x-request-id"));
+  const html = await res.text();
+  assert.match(html, /<h1>Something went wrong<\/h1>/);
+  assert.doesNotMatch(html, /Reload this page/, "POST failures must not offer a reload link");
 });

@@ -96,6 +96,7 @@ export const FORM_ERROR_CODES = Object.freeze([
   "csrf",
   "confirm-name",
   "confirm-reset",
+  "confirm-unenroll",
   "confirm-family",
   "confirm-cosign",
   "second-parent-required",

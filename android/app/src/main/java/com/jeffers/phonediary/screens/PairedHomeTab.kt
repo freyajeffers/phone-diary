@@ -30,6 +30,7 @@ import com.jeffers.phonediary.db.StorageState
 import com.jeffers.phonediary.guard.LimitsSection
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdStatusBanner
+import com.jeffers.phonediary.ui.PrimaryAction
 
 @Composable
 internal fun PairedHomeTab(
@@ -38,6 +39,7 @@ internal fun PairedHomeTab(
     onCheckedIn: (Enrollment) -> Unit,
 ) {
     val storageState = DiaryDatabase.state()
+    val confirmingState = rememberDialogOpenState()
     // The queue's own state, drawn only while it is holding something back: rows the server
     // refused are on the phone's dead-letter shelf and the family has a receipt. A card
     // rather than a line in the receipt list because it is a state, not an event. Read once
@@ -79,6 +81,17 @@ internal fun PairedHomeTab(
                     System.currentTimeMillis(),
                 ),
             titleStyle = MaterialTheme.typography.headlineSmall,
+            action =
+                if (blocking && onPairAgain != null) {
+                    {
+                        PrimaryAction(
+                            label = "Pair this phone again",
+                            onClick = { confirmingState.show() },
+                        )
+                    }
+                } else {
+                    null
+                },
         )
         if (storageState == StorageState.CORRUPTED_OR_WIPED) {
             StorageHealthCard(state = storageState, onRepair = onPairAgain)
@@ -112,6 +125,13 @@ internal fun PairedHomeTab(
                 "its name, consent and backup are on Settings.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    if (onPairAgain != null) {
+        RePairConfirmationDialog(
+            confirmingState = confirmingState,
+            onConfirm = onPairAgain,
         )
     }
 }

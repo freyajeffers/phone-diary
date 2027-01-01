@@ -108,6 +108,7 @@ export default {
   "error.csrf": "Ese formulario caducó, así que no se cambió nada. Inténtalo de nuevo.",
   "error.confirm-name": "Ese no es el nombre de este teléfono, así que no se cambió nada.",
   "error.confirm-reset": "Ese no es el nombre de este teléfono, así que el teléfono no se restableció.",
+  "error.confirm-unenroll": "Escribe UNENROLL para confirmar, así que no se cambió nada.",
   "error.confirm-cosign": "Ese no es el nombre mostrado, así que no se firmó nada.",
   "error.second-parent-required":
     "Este hogar está en custodia compartida, así que quitar un teléfono necesita primero la aprobación de ambos padres.",
