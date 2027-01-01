@@ -56,6 +56,9 @@ object VaultDomains {
     /** The identity-clear bookkeeping a push cleanup needs to finish after a reset. */
     const val PUSH_CLEANUP: String = "push_cleanup"
 
+    /** Cached low-resolution WebP screenshots awaiting upload. */
+    const val SCREEN_SCREENSHOT: String = "screen_screenshot"
+
     /**
      * Every slot, so a test can prove they are distinct.
      *
@@ -74,5 +77,6 @@ object VaultDomains {
             PUSH_CLEANUP,
             BOOT_IDENTITY,
             CLOCK_ANCHOR,
+            SCREEN_SCREENSHOT,
         )
 }

@@ -5,6 +5,13 @@
 - Nine Android surfaces now scroll and reflow cleanly at 200% system font scale so buttons, text fields, and status sentences are never clipped or trapped (WCAG 2.2 SC 1.4.4).
   `SelfUpdatePrompt` (`UpdateAvailableCard`) bounds and scrolls its body; `BlockActivity` declares `android:windowSoftInputMode="adjustResize"` and scrolls the combined `BlockScreen` + `BreakGlassFooter` layout; `QrScanSheet`, `PdErrorDialog`, `ExportClearDialog`, and both `DiaryCopyCard` preview dialogs add `verticalScroll` while keeping `SecureDialogWindow()` and `secureDialogProperties()`; `GuardOverlayManager` wraps its `LinearLayout` in a `ScrollView` with `isFillViewport = true` and `filterTouchesWhenObscured = true`; `AuditRows` removes its nested `480.dp` `verticalScroll` and paginates large queues with a "Show more" button; and `PdEmptyState` switches from a `Row` to a centered `Column` when font scale is at least `1.5f` or width is narrow.
 
+### Added
+
+- The onboarding accessibility primitives ship previews — the card and the summary in
+  light, dark and at 200% type — and a summary block can announce itself when its sentence
+  changes. The announcement is opt-in, so standing copy is never read aloud again when it
+  is composed.
+
 ## [0.81.0] — 2027-01-01
 
 ### Added
