@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.update
 
 import com.jeffers.phonediary.codeOnly
+import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,5 +70,14 @@ class SelfUpdateUiTest {
         assertFalse("a bare TextButton skips the floor", Regex("(?<![A-Za-z])TextButton\\(").containsMatchIn(source))
         assertTrue("the card can be left for later", source.contains("PdSecondaryButton(label = \"Not now\""))
         assertTrue("a failure is announced where it stands", source.contains("PdCalloutBox("))
+    }
+
+    @Test
+    fun `the update card is drawn only for an F-Droid install`() {
+        val prompt = functionBody(ui(), "internal fun SelfUpdatePrompt(")
+        assertTrue(
+            "the composable reads the installer before drawing anything",
+            prompt.contains("if (!InstallSource.isFdroidInstallNow(context)) return"),
+        )
     }
 }
