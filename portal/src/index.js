@@ -94,7 +94,7 @@ import {
   postTrustLevel,
 } from "./routes/release03.js";
 import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
-import { getDemo, getHealth, getHealthDetail, getLanguage, getMetrics, getTheme } from "./routes/public.js";
+import { getDemo, getHealth, getHealthDetail, getLanguage, getMetrics, getPrivacy, getSecurity, getTheme } from "./routes/public.js";
 import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
@@ -161,6 +161,8 @@ app.use("*", resolveLocale);
 // The route modules carry no token comparison of their own (see routes/middleware.js).
 app.use("*", csrfGuard);
 app.use("*", resolveTheme);
+app.get("/security", getSecurity);
+app.get("/privacy", getPrivacy);
 app.use("/f/*", familyGuard);
 // ---------------------------------------------------------------------------
 // Static asset and health

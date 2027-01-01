@@ -13,6 +13,7 @@
 
 ### Added
 
+- First-party localized Privacy and Security hub in both the web portal (`GET /privacy`, `GET /security`, linked from the shared footer, sign-in, and account pages) and offline in the Android About tab (`PrivacySecurityCard` beside `LicenceCard`, reading local `en`/`es` string resources into a scrollable tabbed dialog).
 - `tools/allocate-release-code.sh` (single allocation, published-order check, explicit-code
   mode) and `tools/test-release-code-allocation.sh`, which runs the real allocator twice from
   the same counter in environments with divergent `XDG_STATE_HOME` and asserts identical

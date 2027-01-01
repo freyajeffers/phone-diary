@@ -160,7 +160,10 @@ ${noindex
   </span>
 </header>
 <main id="main-content">${body}</main>
-<footer>${t("shell.footer")}</footer>
+<footer>
+  <p>${t("shell.footer")}</p>
+  <nav class="footer-links" aria-label="${t("shell.nav.trust")}"><a href="/privacy" ${current === "privacy" ? 'aria-current="page"' : ""}>${t("shell.nav.privacy")}</a> · <a href="/security" ${current === "security" ? 'aria-current="page"' : ""}>${t("shell.nav.security")}</a></nav>
+</footer>
 ${scripts}
 </body>
 </html>`;

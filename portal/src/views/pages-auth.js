@@ -60,6 +60,10 @@ ${passkeysAvailable
 <script src="/assets/portal-auth.js"></script>`
     : `<p class="meta">Passkeys need HTTPS. Use a link or Google on this address.</p>`}
 <p class="meta">${t("body.w11b.pages-auth.4")}<a href="/account/passkeys">your account</a>.</p>
+<p class="meta">${t("auth.signIn.trustLinks", {
+    privacy: `<a href="/privacy">${t("shell.nav.privacy")}</a>`,
+    security: `<a href="/security">${t("shell.nav.security")}</a>`,
+  })}</p>
 ${passwordLogin ? `<h2>Development: password</h2>
 <form class="stack" method="post" action="/sign-in">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
