@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- All nine Android surfaces that clipped controls, squeezed text, or trapped scrolling at 200% font scale (WCAG 2.2 SC 1.4.4) now scroll cleanly and keep every action button reachable on 360dp viewports with or without the soft keyboard open. Introduced shared `PdScrollableDialog`, `PdAdaptiveScreen`, and `PdScrollableSurface` primitives in `:core-ui`, migrated all Compose dialogs in `:app` (preserving `SecureDialogWindow` and `secureDialogProperties()` hardening), migrated `MainScreen`, `BlockActivity` (with `android:windowSoftInputMode="adjustResize"`), `QrScanSheet`, and the `DiaryCopyCard` preview viewer, wrapped `GuardOverlayManager` in a hardened `ScrollView`, replaced nested `AuditRows` scrolling with incremental row paging inside `PairedTabPage`, and stacked `PdEmptyState` vertically at `>= 1.5x` font scale.
+
 ## [0.78.0] — 2027-01-01
 
 ### Fixed

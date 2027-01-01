@@ -11,12 +11,12 @@ package com.jeffers.phonediary.screens
 // phone's identity, and because it is destructive: it belongs where a person is deliberately
 // changing things, not beside the button they press every day.
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.jeffers.phonediary.ConsentAccessSection
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.ui.PdScrollableDialog
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.TextAction
 
@@ -67,17 +67,11 @@ internal fun PairedSettingsTab(
         // every call, and the only way out the app offered was uninstalling it — which erases
         // a diary that may not have been exported. The question is drawn outside the page's
         // scroll so it is a dialog and not a card that can be scrolled past.
-        AlertDialog(
+        PdScrollableDialog(
             onDismissRequest = { confirmingState.dismiss() },
             properties = secureDialogProperties(),
+            windowHardening = { SecureDialogWindow() },
             title = { Text("Pair this phone again?") },
-            text = {
-                SecureDialogWindow()
-                Text(
-                    "This forgets what is stored on this phone and takes you back to " +
-                        "setup, where you enter a new code. Anything not exported is lost.",
-                )
-            },
             confirmButton = {
                 TextAction(label = "Pair again") {
                     confirmingState.dismiss()
@@ -87,6 +81,11 @@ internal fun PairedSettingsTab(
             dismissButton = {
                 TextAction(label = "Keep this phone") { confirmingState.dismiss() }
             },
-        )
+        ) {
+            Text(
+                "This forgets what is stored on this phone and takes you back to " +
+                    "setup, where you enter a new code. Anything not exported is lost.",
+            )
+        }
     }
 }

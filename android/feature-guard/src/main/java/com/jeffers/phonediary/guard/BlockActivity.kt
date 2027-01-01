@@ -4,13 +4,9 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -22,6 +18,7 @@ import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.latestTimeRequestState
 import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
+import com.jeffers.phonediary.ui.PdAdaptiveScreen
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -183,19 +180,21 @@ class BlockActivity : ComponentActivity() {
                 // screen — the paper fills the window, only the words are capped.
                 AppSurface {
                     // The block screen keeps its own column and scrolling; the footer is a
-                    // sibling so the four-parameter ceiling on BlockScreen does not move.
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            BlockScreen(
-                                state = state,
-                                onSelectReason = { reason ->
-                                    if (state.request.canSubmit) state = state.withReason(reason)
-                                },
-                                onAsk = { askForMore() },
-                                onClose = { goHome() },
-                            )
-                        }
-                        BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
+                    // bounded scrollable sibling so the four-parameter ceiling on BlockScreen
+                    // does not move and large text / IME resizing never clip the code field.
+                    PdAdaptiveScreen(
+                        bottomFooter = {
+                            BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
+                        },
+                    ) {
+                        BlockScreen(
+                            state = state,
+                            onSelectReason = { reason ->
+                                if (state.request.canSubmit) state = state.withReason(reason)
+                            },
+                            onAsk = { askForMore() },
+                            onClose = { goHome() },
+                        )
                     }
                 }
             }

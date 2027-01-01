@@ -19,7 +19,8 @@ import java.io.File
 class DialogLifecycleContractTest {
     private fun dialogFiles(): List<File> =
         allMainSources().filter { file ->
-            Regex("""\b(AlertDialog|BasicAlertDialog|Dialog)\s*[({]""").containsMatchIn(codeOnly(file.readText()))
+            Regex("""\b(AlertDialog|BasicAlertDialog|PdScrollableDialog|Dialog)\s*[({]""")
+                .containsMatchIn(codeOnly(file.readText()))
         }
 
     /** The text of the brace-delimited block that starts at [start] (a `{` index). */
@@ -92,7 +93,7 @@ class DialogLifecycleContractTest {
                     .filter { match ->
                         val flag = match.groupValues[1]
                         Regex("""if\s*\(\s*$flag\s*\)\s*\{""").findAll(code).any { gate ->
-                            Regex("""\b(AlertDialog|BasicAlertDialog|Dialog)\s*[({]""")
+                            Regex("""\b(AlertDialog|BasicAlertDialog|PdScrollableDialog|Dialog)\s*[({]""")
                                 .containsMatchIn(block(code, gate.range.last))
                         }
                     }.map { "${file.name}: ${it.groupValues[1]}" }

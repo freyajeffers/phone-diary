@@ -19,7 +19,7 @@ class DialogLoggingContractTest {
     private fun dialogFiles(): List<File> =
         allMainSources().filter { file ->
             val code = codeOnly(file.readText())
-            Regex("""\b(AlertDialog|BasicAlertDialog|Dialog)\s*[({]""").containsMatchIn(code)
+            Regex("""\b(AlertDialog|BasicAlertDialog|PdScrollableDialog|Dialog)\s*[({]""").containsMatchIn(code)
         }
 
     @Test

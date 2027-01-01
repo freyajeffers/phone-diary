@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -165,6 +167,15 @@ fun PdStatusBadge(
     }
 }
 
+/** Font scale threshold at which [PdEmptyState] stacks its illustration above its copy. */
+const val PD_EMPTY_STATE_STACK_FONT_SCALE = 1.5f
+
+/**
+ * Whether [PdEmptyState] should stack vertically instead of placing a fixed 96dp illustration
+ * beside the text column, preventing narrow text columns at 150%–200% font scale.
+ */
+fun shouldStackEmptyState(fontScale: Float): Boolean = fontScale >= PD_EMPTY_STATE_STACK_FONT_SCALE
+
 /**
  * An empty state: the spot illustration, then the sentence the page already said.
  *
@@ -173,6 +184,9 @@ fun PdStatusBadge(
  * fact twice. The illustration is one of the five generated `ill_pd_*` vectors, which
  * carry their colours as `@color/pd_ill_*` resources so the artwork follows the
  * system's light/dark answer like the rest of the screen.
+ *
+ * At [PD_EMPTY_STATE_STACK_FONT_SCALE] and above, the illustration stacks above the text
+ * so narrow 360dp viewports do not squeeze the copy into a slim column beside a 96dp image.
  */
 @Composable
 fun PdEmptyState(
@@ -181,21 +195,17 @@ fun PdEmptyState(
     modifier: Modifier = Modifier,
     body: String? = null,
 ) {
-    Row(
-        modifier =
-            modifier
-                .heightIn(min = PhoneDiarySpacing.Xxxl)
-                .padding(vertical = PhoneDiarySpacing.Sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Lg),
-    ) {
+    val stackVertically = shouldStackEmptyState(LocalDensity.current.fontScale)
+    val illustrationView: @Composable () -> Unit = {
         Image(
             painter = painterResource(illustration),
             contentDescription = null,
             modifier = Modifier.width(96.dp),
         )
+    }
+    val textView: @Composable (Modifier) -> Unit = { textModifier ->
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = textModifier,
             verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
         ) {
             Text(
@@ -210,6 +220,33 @@ fun PdEmptyState(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+
+    if (stackVertically) {
+        Column(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .heightIn(min = PhoneDiarySpacing.Xxxl)
+                    .padding(vertical = PhoneDiarySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
+            horizontalAlignment = Alignment.Start,
+        ) {
+            illustrationView()
+            textView(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            modifier =
+                modifier
+                    .heightIn(min = PhoneDiarySpacing.Xxxl)
+                    .padding(vertical = PhoneDiarySpacing.Sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Lg),
+        ) {
+            illustrationView()
+            textView(Modifier.weight(1f))
         }
     }
 }

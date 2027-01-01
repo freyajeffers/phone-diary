@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +28,7 @@ import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.media.QrScanSheet
 import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdDangerButton
+import com.jeffers.phonediary.ui.PdScrollableDialog
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.SectionHeading
@@ -396,27 +396,26 @@ private fun ExportClearDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    AlertDialog(
+    PdScrollableDialog(
         onDismissRequest = onCancel,
         properties = secureDialogProperties(),
+        // Passed into PdScrollableDialog's windowHardening slot so LocalView resolves to the
+        // dialog's own decor view, which is what `DialogWindowProvider` needs to reach.
+        windowHardening = { SecureDialogWindow() },
         title = { Text("Export and clear this phone?") },
-        text = {
-            // Inside this slot, not beside `AlertDialog`: LocalView here is the dialog's own
-            // decor view, which is what `DialogWindowProvider` needs to reach.
-            SecureDialogWindow()
-            Text(
-                "The backup will be written and registered, then this phone's diary " +
-                    "is erased and its pairing removed. If the export fails, nothing " +
-                    "is cleared.",
-            )
-        },
         confirmButton = {
             PdDangerButton(label = "Export and clear") { onConfirm() }
         },
         dismissButton = {
             TextAction(label = "Cancel", onClick = onCancel)
         },
-    )
+    ) {
+        Text(
+            "The backup will be written and registered, then this phone's diary " +
+                "is erased and its pairing removed. If the export fails, nothing " +
+                "is cleared.",
+        )
+    }
 }
 
 /** What a merge would cost, in the words the screen uses. */
