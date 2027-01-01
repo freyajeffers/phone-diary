@@ -270,9 +270,14 @@ class DeviceOwnerUnenrollerCosignTest {
             elapsed = { 1_000L },
             wall = { seconds * 1000 },
             boot = { 1L },
-            anchorElapsed = 1_000L,
-            anchorWall = seconds * 1000,
-            anchorBoot = 1L,
+            anchor =
+                TrustedClock.Anchor(
+                    trustedWall = seconds * 1000,
+                    localWall = seconds * 1000,
+                    elapsed = 1_000L,
+                    boot = 1L,
+                    vouched = true,
+                ),
         )
 
     private fun freshKeyPair(): KeyPair = Ed25519.keyPairGenerator().generateKeyPair()

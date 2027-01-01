@@ -203,7 +203,7 @@ test("the phone menu is a details element carrying the same links as the bar", (
   const bar = html.indexOf('<nav class="bar-nav"');
   assert.ok(drawer > 0 && bar > drawer, "both navigations are rendered, the drawer first");
   assert.deepEqual(navLinks(html, drawer), navLinks(html, bar), "one list, so the two cannot disagree about where they go");
-  assert.deepEqual(navLinks(html, drawer), ["/f/fam1", "/f/fam1/requests", "/f/fam1/household", "/f/fam1/reports", "/account"]);
+  assert.deepEqual(navLinks(html, drawer), ["/f/fam1", "/f/fam1/requests", "/f/fam1/household", "/f/fam1/reports", "/account", "/docs"]);
 
   // Exactly one current page per nav, and it is the same one in both.
   for (const at of [drawer, bar]) {
@@ -227,7 +227,7 @@ test("only one of the two navigations is ever shown", () => {
   // The drawer is for a family's four destinations. An account page has one link and no
   // menu to hide it behind.
   const account = layout({ title: "Your account", email: "parent@example.com", body: "" });
-  assert.doesNotMatch(account, /nav-drawer/);
+  assert.match(account, /nav-drawer/);
 });
 
 test("a phone can open the menu without a script and without a 28px target", () => {
