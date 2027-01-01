@@ -11,10 +11,10 @@
 - Distinct managed-device quarantine defaults for `balanced` (`quarantine_enabled: true`) and
   `autonomous` (`quarantine_enabled: false`) in `trustLevelChanges` (`portal/src/lib/trust-presets.js`)
   with matching plain-language descriptions in `describeOwnerChange`.
-- The onboarding accessibility primitives ship previews — the card and the summary in
-  light, dark and at 200% type — and a summary block can announce itself when its sentence
-  changes. The announcement is opt-in, so standing copy is never read aloud again when it
-  is composed.
+- The onboarding accessibility primitives ship previews — the card, the summary and a
+  collection row in light, dark and at 200% type — and a summary block can announce
+  itself when its sentence changes. The announcement is opt-in, so standing copy is never
+  read aloud again when it is composed.
 
 ## [0.81.0] — 2027-01-01
 
