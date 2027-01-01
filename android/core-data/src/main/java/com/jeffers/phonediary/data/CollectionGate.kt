@@ -76,6 +76,9 @@ object CollectionGate {
 
     const val TAG: String = "PD_COLLECTION_GATE"
 
+    /** Virtual gate requiring v2 screenshot disclosure consent on top of `screen_text`. */
+    const val CATEGORY_SCREEN_SCREENSHOT: String = "screen_screenshot"
+
     fun open(state: CollectionGateState): Boolean = !state.stopped
 
     /**
@@ -154,6 +157,7 @@ object CollectionGate {
     val LOCAL_CONSENT_REQUIRED: Set<String> =
         setOf(
             "screen_text",
+            CATEGORY_SCREEN_SCREENSHOT,
             "comms",
             "sms_metadata",
             "call_log",

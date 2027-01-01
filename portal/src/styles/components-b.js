@@ -283,5 +283,41 @@ export const COMPONENTS_B_CSS = `
   align-items: flex-end;
   gap: var(--space-2);
 }
+
+  .signin-hero { margin-block-end: var(--space-5); }
+  .signin-features {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: var(--space-3);
+    margin-block-start: var(--space-3);
+  }
+  .signin-feature {
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+  }
+  .signin-feature h2 { font-size: var(--text-base); margin-block: 0 var(--space-1); }
+  .docs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: var(--space-4);
+    margin-block: var(--space-4);
+  }
+  .docs-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: var(--space-3);
+  }
+  .checkbox-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    font-weight: 400;
+  }
+  .checkbox-row input[type="checkbox"] { width: auto; margin-block-start: 0.25rem; }
+  .docs-qr-output { margin-block-start: var(--space-4); }
+  .docs-actions { margin-block-start: var(--space-4); }
+  .docs-source-box { margin-block-start: var(--space-4); }
 }
 `;
