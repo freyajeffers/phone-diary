@@ -4,6 +4,8 @@
 
 - Android accessibility guard policy and emergency-stop lookups now serve from in-memory snapshots instead of hitting SQLCipher and `emergency_stop_collection.jsonl` on every window switch and watchdog tick. `PolicyStore` caches a `PhoneDiaryDatabase`-scoped volatile `PolicySnapshot` invalidated synchronously on `save`, `clear`, `DiaryDatabase.close`, and `DiaryDatabase.wipe`; `EmergencyStopStore` and `CollectionGateStore` cache a stat-validated `StopVerdict` with dynamic `stoppedAt(nowMs)` expiry, synchronous invalidation on `append`, and fail-closed bypass on corrupt or unreadable files; `LimitsWatchdog.refresh`, `AppGuardService.trackablePane`, and `DeviceOwnerPackageController.reconcile`/`reapplyIfNeeded` hoist policy reads out of loops.
 
+## [0.83.0] — 2027-01-01
+
 ## [0.82.0] — 2027-01-01
 
 ### Added
@@ -105,6 +107,9 @@
 ### Added
 
 - Tests for the owner-only local release gate, the confirmation-before-action contract, the "still managed" failure sentences, the F-Droid installer decision, and the update prompt's installer gate.
+### Fixed
+
+- Portal radio preset chips and collection switches now visibly mark disabled native controls while preserving their checked and focus-visible states.
 
 ## [0.78.0] — 2027-01-01
 
