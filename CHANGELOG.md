@@ -8,6 +8,8 @@
 
 - Reordered the Android Settings tab (`PairedSettingsTab`) so `DeviceOwnerStatusScreen`, `UserSpaceAdminSection`, and `ConsentAccessSection` appear above `BackupSection` and `SneakernetSection`.
 
+## [0.79.0] — 2027-01-01
+
 ### Fixed
 
 - `sign-policy` returns the exact prepared canonical (`prepared_canonical`) that the parent
