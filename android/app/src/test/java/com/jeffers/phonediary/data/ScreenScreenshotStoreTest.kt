@@ -77,7 +77,16 @@ class ScreenScreenshotStoreTest {
     }
 
     @Test
-    fun `uploadPendingScreenshots retains pending copies until pruned and deletes leftover copies`() {
+    fun `collection gate enforces local consent resolver for screen_screenshot`() {
+        assertTrue(CollectionGate.requiresLocalConsent(CollectionGate.CATEGORY_SCREEN_SCREENSHOT))
+        CollectionGate.install(resolver = { it != CollectionGate.CATEGORY_SCREEN_SCREENSHOT })
+        assertFalse(CollectionGate.allows(CollectionGate.CATEGORY_SCREEN_SCREENSHOT))
+        CollectionGate.install(resolver = { it == CollectionGate.CATEGORY_SCREEN_SCREENSHOT })
+        assertTrue(CollectionGate.allows(CollectionGate.CATEGORY_SCREEN_SCREENSHOT))
+    }
+
+    @Test
+    fun `uploadPendingScreenshots retains pending and queued-later copies and deletes synced leftovers`() {
         val dir = Files.createTempDirectory("pd-screenshots-upload-test").toFile()
         try {
             val store =
@@ -95,11 +104,13 @@ class ScreenScreenshotStoreTest {
             val familyId = "11111111-1111-4111-8111-111111111111"
             val deviceId = "22222222-2222-4222-8222-222222222222"
             val pendingId = "33333333-3333-4333-8333-333333333333"
-            val leftoverId = "44444444-4444-4444-8444-444444444444"
+            val queuedLaterId = "44444444-4444-4444-8444-444444444444"
+            val leftoverId = "55555555-5555-4555-8555-555555555555"
             val pendingPath = ScreenScreenshotStore.storageObjectPath(familyId, deviceId, pendingId)!!
 
             assertNotNull(store.save(pendingId, byteArrayOf(1, 2, 3), 480, 960))
-            assertNotNull(store.save(leftoverId, byteArrayOf(4, 5, 6), 480, 960))
+            assertNotNull(store.save(queuedLaterId, byteArrayOf(4, 5, 6), 480, 960))
+            assertNotNull(store.save(leftoverId, byteArrayOf(7, 8, 9), 480, 960))
 
             val uploadedPaths = mutableListOf<String>()
             val pendingEvent =
@@ -115,6 +126,7 @@ class ScreenScreenshotStoreTest {
                     store = store,
                     pending = listOf(pendingEvent),
                     leftoverPathFor = { id -> ScreenScreenshotStore.storageObjectPath(familyId, deviceId, id) },
+                    canDeleteLeftover = { id -> id != queuedLaterId },
                     upload = { path, _ ->
                         uploadedPaths.add(path)
                         true
@@ -122,9 +134,10 @@ class ScreenScreenshotStoreTest {
                 )
 
             assertEquals(setOf(pendingId), uploadedPending)
-            assertEquals(2, uploadedPaths.size)
+            assertEquals(3, uploadedPaths.size)
             assertNotNull("pending screenshot must stay cached until event ingest settles", store.readBytes(pendingId))
-            assertNull("leftover screenshot should be deleted once uploaded", store.readBytes(leftoverId))
+            assertNotNull("later-batch queued screenshot must stay cached until ingested", store.readBytes(queuedLaterId))
+            assertNull("synced leftover screenshot should be deleted once uploaded", store.readBytes(leftoverId))
         } finally {
             dir.deleteRecursively()
         }

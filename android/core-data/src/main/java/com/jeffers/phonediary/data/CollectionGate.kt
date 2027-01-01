@@ -157,6 +157,7 @@ object CollectionGate {
     val LOCAL_CONSENT_REQUIRED: Set<String> =
         setOf(
             "screen_text",
+            CATEGORY_SCREEN_SCREENSHOT,
             "comms",
             "sms_metadata",
             "call_log",

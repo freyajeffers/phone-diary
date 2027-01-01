@@ -12,6 +12,7 @@ private const val HTTP_OK_START = 200
 private const val HTTP_OK_END = 299
 private const val HTTP_BAD_REQUEST = 400
 private const val HTTP_CONFLICT = 409
+private const val LEFTOVER_MIN_AGE_MS = 60_000L
 
 /**
  * Uploads one low-resolution WebP screenshot to Supabase Storage under the
@@ -76,8 +77,9 @@ private fun isDuplicateStorageObject(
  * retained locally until the caller confirms event ingest via
  * [pruneUploadedScreenshots], so a sync outage longer than the server's orphan
  * grace period can still re-upload the screenshot on retry. Leftover cached
- * screenshots whose structured event already synced previously are pruned
- * immediately once Storage accepts them.
+ * screenshots whose structured event is no longer in the full [EventStore]
+ * queue (and is older than [LEFTOVER_MIN_AGE_MS] so in-flight captures cannot
+ * race) are pruned once Storage accepts them.
  */
 fun uploadPendingScreenshots(
     context: Context,
@@ -86,6 +88,7 @@ fun uploadPendingScreenshots(
 ): Set<String> {
     val store = ScreenScreenshotStore(context)
     val enrollment = runCatching { DeviceStore(context).load() }.getOrNull()
+    val events = EventStore(context)
     return uploadPendingScreenshots(
         store = store,
         pending = pending,
@@ -93,6 +96,10 @@ fun uploadPendingScreenshots(
             enrollment?.let {
                 ScreenScreenshotStore.storageObjectPath(it.familyId, it.deviceId, eventId)
             }
+        },
+        canDeleteLeftover = { eventId ->
+            store.isOlderThan(eventId, LEFTOVER_MIN_AGE_MS) &&
+                runCatching { events.peek().none { it.eventId == eventId } }.getOrDefault(false)
         },
         upload = { path, bytes -> api.uploadScreenScreenshot(path, bytes) },
     )
@@ -102,6 +109,7 @@ fun uploadPendingScreenshots(
     store: ScreenScreenshotStore,
     pending: List<DeviceEvent>,
     leftoverPathFor: (String) -> String?,
+    canDeleteLeftover: (String) -> Boolean,
     upload: (String, ByteArray) -> Boolean,
 ): Set<String> {
     val pendingPaths = LinkedHashMap<String, String>()
@@ -123,7 +131,7 @@ fun uploadPendingScreenshots(
         val path = leftoverPathFor(eventId) ?: continue
         val bytes = store.readBytes(eventId) ?: continue
         val uploaded = runCatching { upload(path, bytes) }.getOrDefault(false)
-        if (uploaded) store.delete(eventId)
+        if (uploaded && canDeleteLeftover(eventId)) store.delete(eventId)
     }
     return uploadedPending
 }

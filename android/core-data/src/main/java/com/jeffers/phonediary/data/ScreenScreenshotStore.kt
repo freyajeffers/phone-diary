@@ -75,6 +75,17 @@ class ScreenScreenshotStore(
         }.getOrNull()
     }
 
+    fun isOlderThan(
+        eventId: String,
+        minAgeMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (!UUID_PATTERN.matches(eventId)) return false
+        val file = fileFor(eventId)
+        if (!file.isFile) return false
+        return nowMs - file.lastModified() >= minAgeMs
+    }
+
     fun delete(eventId: String): Boolean {
         if (!UUID_PATTERN.matches(eventId)) return false
         val file = fileFor(eventId)
