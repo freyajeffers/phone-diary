@@ -1,6 +1,6 @@
 package com.jeffers.phonediary.admin
 
-import java.security.MessageDigest
+import com.jeffers.phonediary.security.Sha256
 
 /**
  * The four documents a graduation writes, and the check that they were written intact.
@@ -91,8 +91,5 @@ object GraduationArchive {
         return parts.size == 2 && Regex(HEX_SHA256).matches(parts[0]) && parts[1].isNotBlank()
     }
 
-    fun sha256(text: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    fun sha256(text: String): String = Sha256.hex(text)
 }

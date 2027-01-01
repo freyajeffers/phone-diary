@@ -1,9 +1,9 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.security.Sha256
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.security.MessageDigest
 
 /**
  * The one event that exists because the queue gave up on a row.
@@ -173,8 +173,7 @@ object QueueQuarantine {
     fun digest(letters: List<Letter>): String {
         val text =
             letters.joinToString(separator = "\n") { letter -> "${letter.eventId}|${letter.eventType}" }
-        val hash = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        return hash.joinToString(separator = "") { byte -> "%02x".format(byte) }
+        return Sha256.hex(text)
     }
 
     /** The exact bytes the signature covers: the domain tag, then the canonical summary. */

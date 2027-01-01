@@ -14,6 +14,7 @@ import com.jeffers.phonediary.db.LegacyMigration
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.security.DatabaseKeyVault
 import com.jeffers.phonediary.security.DeviceKeyVault
+import com.jeffers.phonediary.security.Sha256
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -750,11 +751,7 @@ class BackupService(
         val portableExtras: Set<String> = setOf("push-endpoint.json")
 
         /** The same hash the server stores, so both sides name the file identically. */
-        fun sha256Hex(bytes: ByteArray): String =
-            java.security.MessageDigest
-                .getInstance("SHA-256")
-                .digest(bytes)
-                .joinToString("") { "%02x".format(it) }
+        fun sha256Hex(bytes: ByteArray): String = Sha256.hex(bytes)
     }
 }
 

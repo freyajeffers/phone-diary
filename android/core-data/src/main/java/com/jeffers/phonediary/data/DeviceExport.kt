@@ -1,8 +1,8 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.security.Sha256
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import java.security.MessageDigest
 import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneOffset
@@ -120,10 +120,7 @@ object DeviceExport {
         return out.toString()
     }
 
-    fun sha256Hex(text: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    fun sha256Hex(text: String): String = Sha256.hex(text)
 
     /**
      * The manifest comes first and hashes the line without it, so a reader can strip

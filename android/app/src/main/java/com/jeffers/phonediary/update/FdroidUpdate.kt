@@ -2,6 +2,7 @@ package com.jeffers.phonediary.update
 
 import com.jeffers.phonediary.admin.RekorTransparency
 import com.jeffers.phonediary.admin.RekorVerifier
+import com.jeffers.phonediary.security.Sha256
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -9,9 +10,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.File
-import java.io.FileInputStream
-import java.io.InputStream
-import java.security.MessageDigest
 import java.util.Base64
 
 /** One release advertised by the repository's F-Droid v2 index. */
@@ -393,16 +391,5 @@ object FdroidUpdateVerifier {
             file.length() == expectedSize &&
             sha256Hex(file).equals(expectedSha256, ignoreCase = true)
 
-    fun sha256Hex(file: File): String = FileInputStream(file).use(::sha256Hex)
-
-    private fun sha256Hex(input: InputStream): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            digest.update(buffer, 0, count)
-        }
-        return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
-    }
+    fun sha256Hex(file: File): String = Sha256.hex(file)
 }

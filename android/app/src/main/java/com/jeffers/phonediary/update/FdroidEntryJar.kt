@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.update
 
+import com.jeffers.phonediary.security.Sha256
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -9,7 +10,6 @@ import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.util.jar.JarFile
 
@@ -93,7 +93,7 @@ object FdroidEntryJar {
                             ?: return Outcome.Refused("entry_json_oversized")
                     }
                 val certificates = entry.certificates.orEmpty().filterIsInstance<X509Certificate>()
-                val digests = certificates.map(::certificateDigest)
+                val digests = certificates.map { Sha256.hex(it.encoded) }
                 val blocks = countSignatureBlocks(jar)
                 when {
                     digests.isEmpty() -> Outcome.Refused("entry_jar_unsigned")
@@ -134,7 +134,7 @@ object FdroidEntryJar {
         if (claim.size != indexBytes.size.toLong()) {
             return Outcome.Refused("index_size_differs_from_entry", "${claim.size} != ${indexBytes.size}")
         }
-        val actual = sha256Hex(indexBytes)
+        val actual = Sha256.hex(indexBytes)
         if (!actual.equals(claim.sha256, ignoreCase = true)) {
             return Outcome.Refused("index_sha256_differs_from_entry", actual)
         }
@@ -196,16 +196,4 @@ object FdroidEntryJar {
         require(timestamp > 0L) { "entry timestamp is not positive" }
         return IndexClaim(name, sha256.lowercase(), size, timestamp)
     }
-
-    private fun certificateDigest(certificate: X509Certificate): String =
-        MessageDigest
-            .getInstance("SHA-256")
-            .digest(certificate.encoded)
-            .joinToString("") { byte -> "%02x".format(byte) }
-
-    private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest
-            .getInstance("SHA-256")
-            .digest(bytes)
-            .joinToString("") { byte -> "%02x".format(byte) }
 }

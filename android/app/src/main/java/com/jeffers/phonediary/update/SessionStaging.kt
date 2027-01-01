@@ -2,6 +2,7 @@ package com.jeffers.phonediary.update
 
 import android.content.Context
 import android.content.pm.PackageInstaller
+import com.jeffers.phonediary.security.Sha256
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -61,7 +62,7 @@ internal object SessionStaging {
         }
         output.flush()
         if (written != expectedSize) throw SecurityException("staged APK is not the indexed size")
-        val actual = digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+        val actual = Sha256.formatHex(digest.digest())
         if (!constantTimeEquals(actual, expectedSha256)) {
             throw SecurityException("staged APK is not the indexed archive")
         }
