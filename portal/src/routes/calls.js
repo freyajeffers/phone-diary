@@ -6,7 +6,7 @@ import { parsePageParam } from "../lib/format.js";
 import { callsPage, errorPage } from "../views.js";
 import { denialPage, isForbidden, isNotFound } from "../lib/access.js";
 import { deviceInFamily } from "./device.js";
-import { familyLayout, html } from "./page-frame.js";
+import { deviceNotFound, familyLayout, html } from "./page-frame.js";
 
 export const CALLS_PAGE_SIZE = 25;
 

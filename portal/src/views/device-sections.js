@@ -76,6 +76,8 @@ function reconcileRetryForm(device, family, csrf) {
 /** Which data is retained, and which apps are never read. */
 export function captureSection(device, family, csrf, capture, installedApps, readOnly = false, reconcile = null) {
   const days = capture?.retention_days ?? 7;
+  const snapshotTtlHours = capture?.snapshot_ttl_hours ?? 72;
+  const screenshotTtlHours = Math.min(72, Math.max(1, Number(capture?.screenshot_ttl_hours ?? 72)));
   const blocked = capture?.blocked ?? [];
   const policyRevision = capture?.policy_revision;
   const policySource = capture?.policy_source ?? "projection";
@@ -85,6 +87,19 @@ export function captureSection(device, family, csrf, capture, installedApps, rea
     .map(
       (d) =>
         `<option value="${d}" ${Number(days) === d ? "selected" : ""}>${d} day${d === 1 ? "" : "s"}</option>`,
+    )
+    .join("");
+  const formatHours = (h) => (h >= 24 && h % 24 === 0 ? `${h / 24} day${h === 24 ? "" : "s"}` : `${h} hour${h === 1 ? "" : "s"}`);
+  const snapshotTtlChoices = [12, 24, 48, 72, 168, 336, 720]
+    .map(
+      (h) =>
+        `<option value="${h}" ${Number(snapshotTtlHours) === h ? "selected" : ""}>${formatHours(h)}</option>`,
+    )
+    .join("");
+  const screenshotTtlChoices = [1, 6, 12, 24, 48, 72]
+    .map(
+      (h) =>
+        `<option value="${h}" ${Number(screenshotTtlHours) === h ? "selected" : ""}>${formatHours(h)}</option>`,
     )
     .join("");
 
@@ -119,6 +134,12 @@ ${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.
   <input type="hidden" name="action" value="retention">
   <label>Keep
     <select name="days">${choices}</select>
+  </label>
+  <label>Snapshot TTL
+    <select name="snapshot_ttl_hours">${snapshotTtlChoices}</select>
+  </label>
+  <label>Screenshot TTL (max 72h)
+    <select name="screenshot_ttl_hours">${screenshotTtlChoices}</select>
   </label>
   <button type="submit">Save</button>
 </form>`}

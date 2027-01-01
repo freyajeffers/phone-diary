@@ -225,8 +225,14 @@ fun PdConsentCard(
         ) {
             // One swipe per category rather than four. The sentence is built by
             // `summarySpeech` from the same strings the card draws, so what is heard and
-            // what is seen cannot drift apart.
-            SummaryBlock(speech = summarySpeech(title, body, status)) {
+            // what is seen cannot drift apart. This is the one card whose sentence can
+            // change while the reader is elsewhere — the status arrives from the server — so
+            // it asks to be told, politely, when it does. Everything else on this screen
+            // stays quiet until something draws its attention.
+            SummaryBlock(
+                speech = summarySpeech(title, body, status),
+                announce = true,
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
