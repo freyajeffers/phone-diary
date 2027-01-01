@@ -58,10 +58,9 @@ fi
 # GitHub releases) skips the counter. It is still checked against the published maximum
 # below, unless the workflow's own skip says it already did.
 EXPLICIT_CODE=""
-EXPLICIT_CODE_FROM_ARGS=0
 for arg in "$@"; do
   case $arg in
-    -PpdVersionCode=*) EXPLICIT_CODE=${arg#*=}; EXPLICIT_CODE_FROM_ARGS=1 ;;
+    -PpdVersionCode=*) EXPLICIT_CODE=${arg#*=} ;;
   esac
 done
 if [[ -z $EXPLICIT_CODE && -n ${PD_VERSION_CODE:-} ]]; then
