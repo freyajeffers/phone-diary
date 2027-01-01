@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Fixed
+
+- The device-management screen now distinguishes a Device Owner from a device administrator. The unenrolment card is drawn when the app holds either role, but the local "Finish managing this phone" action is enabled only for a confirmed owner; an admin-only install says the parent portal must remove the phone instead of offering a control that cannot clear the owner role.
+- The local graduation path asks a confirmation dialog before it runs, and a teardown the system refuses (or one that fails before the owner release) now reports that the phone is still managed. The unenroller tags a failed final `clearDeviceOwnerApp` with `clear_device_owner_rejected`, and the report no longer claims a release from `authorized` alone: `ownerCleared` is what decides the sentence.
+- The update card is an F-Droid card: it is drawn only when the installed app came from the F-Droid client (`org.fdroid.fdroid`). A Play install, an `adb install` or any other installer draws nothing rather than a card for a repository the phone is not using.
+
+### Added
+
+- Tests for the owner-only local release gate, the confirmation-before-action contract, the "still managed" failure sentences, the F-Droid installer decision, and the update prompt's installer gate.
+
 ## [0.78.0] — 2027-01-01
 
 ### Fixed

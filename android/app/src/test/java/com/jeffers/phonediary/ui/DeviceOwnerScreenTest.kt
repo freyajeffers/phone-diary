@@ -1,12 +1,18 @@
 package com.jeffers.phonediary.ui
 
+import com.jeffers.phonediary.admin.DeviceOwnerStatus
+import com.jeffers.phonediary.admin.DeviceOwnerStatusReadState
 import com.jeffers.phonediary.admin.GraduationGate
 import com.jeffers.phonediary.admin.UnenrollReport
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.screens.UnenrollGuard
+import com.jeffers.phonediary.screens.canReleaseLocally
 import com.jeffers.phonediary.screens.graduationReportSentence
+import com.jeffers.phonediary.screens.managementBadge
+import com.jeffers.phonediary.screens.managementText
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,14 +87,37 @@ class DeviceOwnerScreenTest {
             ).contains("no longer managed"),
         )
         assertTrue(
+            "a teardown that failed before the owner release did not release the phone",
             graduationReportSentence(
                 UnenrollReport(
                     authorized = true,
                     ownerCleared = false,
                     restoredSystemApps = 0,
-                    errors = listOf("restore_restrictions"),
+                    errors = listOf("restore_restrictions:boom"),
                 ),
-            ).contains("could not be read back"),
+            ).contains("still managed"),
+        )
+        assertFalse(
+            "and it must not claim a release",
+            graduationReportSentence(
+                UnenrollReport(
+                    authorized = true,
+                    ownerCleared = false,
+                    restoredSystemApps = 0,
+                    errors = listOf("restore_restrictions:boom"),
+                ),
+            ).contains("no longer managed"),
+        )
+        assertTrue(
+            "a system refusal of the final removal is named as a refusal",
+            graduationReportSentence(
+                UnenrollReport(
+                    authorized = true,
+                    ownerCleared = false,
+                    restoredSystemApps = 0,
+                    errors = listOf("clear_device_owner:SecurityException", "clear_device_owner_rejected"),
+                ),
+            ).contains("refused"),
         )
         assertTrue(
             graduationReportSentence(
@@ -147,4 +176,121 @@ class DeviceOwnerScreenTest {
         assertTrue("the card says the portal is a path", card.contains("your parent"))
         assertTrue("and that nothing local removes it early", UnenrollGuard.EXPLANATION.contains("no local removal PIN"))
     }
+
+    @Test
+    fun `the local graduation asks before it acts`() {
+        val card = functionBody(screen(), "private fun GuardedUnenrollCard(")
+        assertTrue(
+            "the danger control only opens the question",
+            card.contains("onClick = { confirming = true }"),
+        )
+        assertFalse(
+            "the action never runs from the button itself",
+            card.contains("onClick = onGraduate"),
+        )
+        assertTrue("the question is a dialog", card.contains("UnenrollConfirmationDialog("))
+        val dialog = codeOnly(mainSource("java/com/jeffers/phonediary/screens/UnenrollConfirmation.kt"))
+        assertTrue(
+            "the dialog says what cannot be undone",
+            dialog.contains("cannot be undone from") && dialog.contains("this phone"),
+        )
+        assertTrue(
+            "and it names the action",
+            dialog.contains("Finish managing"),
+        )
+        assertTrue(
+            "the window is hardened like the app's other dialogs",
+            dialog.contains("secureDialogProperties()"),
+        )
+    }
+
+    @Test
+    fun `the unenrol card is drawn for an owner or a device admin and not for an unmanaged phone`() {
+        val body = functionBody(screen(), "fun DeviceOwnerStatusScreen(")
+        assertTrue(
+            "the card exists whenever the app holds either role",
+            body.contains("status.isConfirmedOwner || status.isDeviceAdmin"),
+        )
+        assertTrue(
+            "the card is a separate call from the evidence list, not the same flag",
+            body.contains("GuardedUnenrollCard("),
+        )
+    }
+
+    @Test
+    fun `a partial owner read is not presented as a device admin`() {
+        val card = functionBody(screen(), "private fun GuardedUnenrollCard(")
+        assertTrue(
+            "a partial owner read says the phone is still managed",
+            card.contains("could not be read completely"),
+        )
+        assertTrue(
+            "and the local action is not offered as available",
+            card.contains("status.isOwner ->"),
+        )
+    }
+
+    @Test
+    fun `a device admin reads as an administrator, not as the owner`() {
+        assertEquals("device admin", managementBadge(adminOnly()).first)
+        assertTrue(managementText(adminOnly()).contains("not as Device Owner"))
+        assertFalse(
+            "an owner is not described as an administrator",
+            managementText(confirmedOwner()).contains("not as Device Owner"),
+        )
+        assertEquals("managed", managementBadge(confirmedOwner()).first)
+    }
+
+    @Test
+    fun `only a confirmed owner may release the phone locally`() {
+        val day = GraduationGate.Decision.MayGraduate("2026-12-12")
+        assertTrue(
+            "the owner on the day may release",
+            canReleaseLocally(confirmedOwner(), day, busy = false),
+        )
+        assertFalse(
+            "a device admin is not the owner and cannot clear the owner role",
+            canReleaseLocally(adminOnly(), day, busy = false),
+        )
+        assertFalse(
+            "a date still ahead is still the parent's decision",
+            canReleaseLocally(confirmedOwner(), GraduationGate.Decision.NotYet("2031-06-01"), busy = false),
+        )
+        assertFalse(
+            "an attempt already in flight cannot be doubled",
+            canReleaseLocally(confirmedOwner(), day, busy = true),
+        )
+    }
+
+    private fun confirmedOwner(): DeviceOwnerStatus =
+        DeviceOwnerStatus(
+            isOwner = true,
+            isDeviceAdmin = true,
+            restrictions = emptyList(),
+            uninstallBlocked = false,
+            userControlDisabled = false,
+            suspendedPackages = emptyList(),
+            hiddenPackages = emptyList(),
+            lockTaskPackages = emptyList(),
+            privateDns = "",
+            vpn = "",
+            frpAccounts = 0,
+            readState = DeviceOwnerStatusReadState.CONFIRMED_OWNER,
+        )
+
+    private fun adminOnly(): DeviceOwnerStatus =
+        DeviceOwnerStatus(
+            isOwner = false,
+            isDeviceAdmin = true,
+            restrictions = emptyList(),
+            uninstallBlocked = false,
+            userControlDisabled = false,
+            suspendedPackages = emptyList(),
+            hiddenPackages = emptyList(),
+            lockTaskPackages = emptyList(),
+            privateDns = "",
+            vpn = "",
+            frpAccounts = 0,
+            readState = DeviceOwnerStatusReadState.CONFIRMED_DEVICE_ADMIN,
+        )
 }
