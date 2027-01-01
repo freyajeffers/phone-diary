@@ -96,6 +96,14 @@ import {
 } from "./routes/release03.js";
 import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
 import { getDemo, getHealth, getHealthDetail, getLanguage, getMetrics, getTheme } from "./routes/public.js";
+import {
+  getDocsChangelogs,
+  getDocsGettingStarted,
+  getDocsIndex,
+  getDocsPrivacy,
+  getDocsProvisioning,
+  postDocsProvisioning,
+} from "./routes/docs.js";
 import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
@@ -187,6 +195,13 @@ app.post("/attest", postAttest);
 app.get("/theme", getTheme);
 app.get("/language", getLanguage);
 app.get("/demo", getDemo);
+app.get("/docs", getDocsIndex);
+app.get("/docs/getting-started", getDocsGettingStarted);
+app.get("/docs/provisioning", getDocsProvisioning);
+app.post("/docs/provisioning", postDocsProvisioning);
+app.get("/docs/privacy", getDocsPrivacy);
+app.get("/docs/changelogs", getDocsChangelogs);
+app.get("/changelogs", getDocsChangelogs);
 // A finished deletion's receipt. No session: the family it describes is gone, and the
 // code in the path is the credential.
 app.get("/deletion-receipt/:code", getDeletionReceipt);

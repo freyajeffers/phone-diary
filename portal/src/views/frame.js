@@ -79,6 +79,7 @@ export function layout({
          <a href="/f/${familyId}/household" ${current === "household" ? 'aria-current="page"' : ""}>${t("shell.nav.household")}</a>
          <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>${t("shell.nav.reports")}</a>
          <a href="/account">${t("shell.nav.accountPage")}</a>
+         <a href="/docs" ${current === "docs" ? 'aria-current="page"' : ""}>${t("shell.nav.docs")}</a>
        `
     : "";
   const accountLinks = email
@@ -87,6 +88,7 @@ export function layout({
          <a href="/account" ${current === "account" ? 'aria-current="page"' : ""}>${t("shell.nav.accountPage")}</a>
          <a href="/account/passkeys" ${current === "passkeys" ? 'aria-current="page"' : ""}>${t("shell.nav.passkeys")}</a>
          <a href="/account/sessions" ${current === "sessions" ? 'aria-current="page"' : ""}>${t("shell.nav.sessions")}</a>
+         <a href="/docs" ${current === "docs" ? 'aria-current="page"' : ""}>${t("shell.nav.docs")}</a>
        `
     : "";
   const nav = familyId
@@ -171,7 +173,7 @@ ${noindex
   </span>
 </header>
 <main id="main-content">${body}</main>
-<footer>${t("shell.footer")}</footer>
+<footer>${t("shell.footer")} · <a href="/docs">${t("shell.nav.docs")}</a> · <a href="/docs/changelogs">${t("docs.navChangelogs")}</a> · <a href="https://github.com/freyajeffers/phone-diary" rel="noopener noreferrer">GitHub</a></footer>
 ${scripts}
 </body>
 </html>`;
