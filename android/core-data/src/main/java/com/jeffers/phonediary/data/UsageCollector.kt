@@ -24,16 +24,7 @@ import java.time.ZoneId
 class UsageCollector(
     private val context: Context,
 ) {
-    fun hasAccess(): Boolean {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode =
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName,
-            )
-        return mode == AppOpsManager.MODE_ALLOWED
-    }
+    fun hasAccess(): Boolean = hasAccess(context)
 
     /**
      * @param now the instant this pass reports on; injectable so a test does not depend
@@ -136,6 +127,20 @@ class UsageCollector(
     )
 
     companion object {
+        /** True when usage access (`PACKAGE_USAGE_STATS`) is granted to this package. */
+        fun hasAccess(context: Context): Boolean =
+            runCatching {
+                val appOps =
+                    context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
+                        ?: return false
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    context.packageName,
+                ) == AppOpsManager.MODE_ALLOWED
+            }.getOrDefault(false)
+
         /**
          * Applies the envelope's bucket cap and reports what it cost (R9-AN-07).
          *
