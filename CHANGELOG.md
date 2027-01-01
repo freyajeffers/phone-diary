@@ -4,6 +4,18 @@
 
 - Android accessibility guard policy and emergency-stop lookups now serve from in-memory snapshots instead of hitting SQLCipher and `emergency_stop_collection.jsonl` on every window switch and watchdog tick. `PolicyStore` caches a `PhoneDiaryDatabase`-scoped volatile `PolicySnapshot` invalidated synchronously on `save`, `clear`, `DiaryDatabase.close`, and `DiaryDatabase.wipe`; `EmergencyStopStore` and `CollectionGateStore` cache a stat-validated `StopVerdict` with dynamic `stoppedAt(nowMs)` expiry, synchronous invalidation on `append`, and fail-closed bypass on corrupt or unreadable files; `LimitsWatchdog.refresh`, `AppGuardService.trackablePane`, and `DeviceOwnerPackageController.reconcile`/`reapplyIfNeeded` hoist policy reads out of loops.
 
+### Fixed
+
+- `sign-policy` returns the exact prepared canonical (`prepared_canonical`) that the parent
+  co-signed, beside the v2 envelope that replaces `canonical` for the phone. The envelope
+  renders `expires_at` with milliseconds; `rpc_prepare_unenroll_v1` renders it with
+  microseconds, so the envelope cannot rebuild the signed text. The key is present only
+  where a prepared canonical exists — unenroll, v1 and v2 — and absent for
+  `publish_policy`, which signs the body it was given. A co-signature over the re-rendered
+  envelope is refused, so the returned text is provably the verified one. Covered by
+  `supabase/functions/sign-policy/index_test.mjs`, which drives the real handler under
+  Node with a stubbed Deno and mocked PostgREST.
+
 ## [0.78.0] — 2027-01-01
 
 ### Fixed
