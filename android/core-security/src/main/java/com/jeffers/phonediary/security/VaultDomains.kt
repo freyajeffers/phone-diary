@@ -39,6 +39,17 @@ object VaultDomains {
     /** The provisioning token a zero-touch QR handed this phone. */
     const val ZEROTOUCH_TOKEN: String = "zerotouch_token"
 
+    /** This phone's durable boot identity: the count, its readings and the high-water mark. */
+    const val BOOT_IDENTITY: String = "boot_identity"
+
+    /**
+     * The trusted clock's anchor and floor.
+     *
+     * Sealed for integrity rather than secrecy: it decides whether wall time may be believed, so an
+     * editable copy would be the power to erase the evidence of a clock change.
+     */
+    const val CLOCK_ANCHOR: String = "clock_anchor"
+
     /** The UnifiedPush endpoint URL. */
     const val PUSH_ENDPOINT: String = "push_endpoint"
 
@@ -61,5 +72,7 @@ object VaultDomains {
             ZEROTOUCH_TOKEN,
             PUSH_ENDPOINT,
             PUSH_CLEANUP,
+            BOOT_IDENTITY,
+            CLOCK_ANCHOR,
         )
 }
