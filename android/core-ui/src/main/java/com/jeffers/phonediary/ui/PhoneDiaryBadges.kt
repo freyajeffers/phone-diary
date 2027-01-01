@@ -5,8 +5,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,8 +24,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /**
@@ -181,38 +185,71 @@ fun PdEmptyState(
     modifier: Modifier = Modifier,
     body: String? = null,
 ) {
-    Row(
-        modifier =
-            modifier
-                .heightIn(min = PhoneDiarySpacing.Xxxl)
-                .padding(vertical = PhoneDiarySpacing.Sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Lg),
-    ) {
-        Image(
-            painter = painterResource(illustration),
-            contentDescription = null,
-            modifier = Modifier.width(96.dp),
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = modifier) {
+        val stackVertically =
+            fontScale >= EMPTY_STATE_STACK_FONT_SCALE || maxWidth < EmptyStateStackWidth
+        val artwork: @Composable () -> Unit = {
+            Image(
+                painter = painterResource(illustration),
+                contentDescription = null,
+                modifier = Modifier.width(96.dp),
             )
-            if (body != null) {
-                Text(
-                    text = body,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        }
+        val copy: @Composable (Modifier, Alignment.Horizontal, TextAlign) -> Unit =
+            { copyModifier, alignment, textAlign ->
+                Column(
+                    modifier = copyModifier,
+                    horizontalAlignment = alignment,
+                    verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = textAlign,
+                    )
+                    if (body != null) {
+                        Text(
+                            text = body,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = textAlign,
+                        )
+                    }
+                }
+            }
+        if (stackVertically) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PhoneDiarySpacing.Xxxl)
+                        .padding(vertical = PhoneDiarySpacing.Sm),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
+            ) {
+                artwork()
+                copy(Modifier.fillMaxWidth(), Alignment.CenterHorizontally, TextAlign.Center)
+            }
+        } else {
+            Row(
+                modifier =
+                    Modifier
+                        .heightIn(min = PhoneDiarySpacing.Xxxl)
+                        .padding(vertical = PhoneDiarySpacing.Sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Lg),
+            ) {
+                artwork()
+                copy(Modifier.weight(1f), Alignment.Start, TextAlign.Start)
             }
         }
     }
 }
+
+private const val EMPTY_STATE_STACK_FONT_SCALE = 1.5f
+private val EmptyStateStackWidth = 260.dp
 
 /**
  * The badge's shape, filled at whatever size the caller asked for.

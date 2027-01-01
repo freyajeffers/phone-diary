@@ -5,12 +5,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -38,6 +44,10 @@ private const val RECHECK_INTERVAL_MS = 20_000L
 
 /** One calm beat after a parent says yes, so the child sees why the screen closed. */
 private const val APPROVED_DISMISS_DELAY_MS = 1_200L
+
+/** Space reserved for the collapsed break-glass footer so it sits in view on first paint. */
+private val BreakGlassFooterReserve = 96.dp
+private val BlockScreenMinHeight = 120.dp
 
 /**
  * The block screen.
@@ -184,18 +194,34 @@ class BlockActivity : ComponentActivity() {
                 AppSurface {
                     // The block screen keeps its own column and scrolling; the footer is a
                     // sibling so the four-parameter ceiling on BlockScreen does not move.
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            BlockScreen(
-                                state = state,
-                                onSelectReason = { reason ->
-                                    if (state.request.canSubmit) state = state.withReason(reason)
-                                },
-                                onAsk = { askForMore() },
-                                onClose = { goHome() },
-                            )
+                    // The outer column scrolls so an open break-glass form stays reachable when
+                    // the soft keyboard shrinks the window (AppSurface already applies IME insets).
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val blockMaxHeight =
+                            (maxHeight - BreakGlassFooterReserve).coerceAtLeast(BlockScreenMinHeight)
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = blockMaxHeight),
+                            ) {
+                                BlockScreen(
+                                    state = state,
+                                    onSelectReason = { reason ->
+                                        if (state.request.canSubmit) state = state.withReason(reason)
+                                    },
+                                    onAsk = { askForMore() },
+                                    onClose = { goHome() },
+                                )
+                            }
+                            BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
                         }
-                        BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
                     }
                 }
             }
