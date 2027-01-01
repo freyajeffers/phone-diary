@@ -207,8 +207,51 @@ test("the custody page offers both keys, and the card form works without JavaScr
   // External script, never inline: the CSP is `script-src 'self'`.
   assert.match(html, /<script src="\/assets\/portal-cosign\.js"><\/script>/);
   assert.doesNotMatch(html, /onclick=|onload=|style="/);
-  // The retire control is a POST form with the key named in the path.
+  // The retire control is wrapped in a native confirmation disclosure with key-specific labels.
+  assert.match(html, /<details class="confirm">[\s\S]*?<summary aria-label="Retire this key: Hardware key">Retire this key<\/summary>/);
+  assert.match(html, /<details class="confirm">[\s\S]*?<p class="meta">[^<]*permanent[^<]*<\/p>[\s\S]*?<form method="post" action="\/f\/fam1\/custody\/keys\/[^"]+\/retire"/);
   assert.match(html, new RegExp(`action="/f/fam1/custody/keys/${KEY_A}/retire"`));
+  assert.match(html, /<button type="submit" class="secondary" aria-label="Confirm retiring key: Hardware key">Confirm retiring key<\/button>/);
+});
+
+test("custody key retirement disclosures give every key a distinct, escaped accessible name", () => {
+  const html = frame(custodyPage({
+    family,
+    csrf,
+    rpId: "portal.example.test",
+    listing: {
+      split_custody_latched: true,
+      isOwner: true,
+      keys: [
+        { parent_key_id: KEY_A, scheme: "webauthn_es256", label: "Ada's \"Primary\" <Key>", status: "active", user_id: "u1", mine: true, created_at: "2026-12-06T18:00:00Z" },
+        { parent_key_id: KEY_B, scheme: "ed25519", label: null, status: "active", user_id: "u2", mine: false, created_at: "2026-12-01T10:00:00Z" },
+        { parent_key_id: "c".repeat(64), scheme: "ed25519", label: null, status: "active", user_id: "u2", mine: false, created_at: "2026-12-07T10:00:00Z" },
+        { parent_key_id: "d".repeat(64), scheme: "ed25519", label: null, status: "active", user_id: "u2", mine: false, created_at: "2026-12-07T14:00:00Z" },
+      ],
+    },
+    standing: custodyStanding({
+      split_custody_latched: true,
+      keys: [
+        { status: "active", user_id: "u1", mine: true },
+        { status: "active", user_id: "u2", mine: false },
+      ],
+    }),
+  }));
+
+  // Special characters in custom labels are escaped in both summary and button aria-labels.
+  assert.match(html, /<summary aria-label="Retire this key: Ada&#39;s &quot;Primary&quot; &lt;Key&gt;">Retire this key<\/summary>/);
+  assert.match(html, /<button type="submit" class="secondary" aria-label="Confirm retiring key: Ada&#39;s &quot;Primary&quot; &lt;Key&gt;">Confirm retiring key<\/button>/);
+  // Duplicate fallback descriptions get date (and short id if created on the same day).
+  assert.match(html, /<summary aria-label="Retire this key: Offline key card \(2026-12-01\)">Retire this key<\/summary>/);
+  assert.match(html, /<summary aria-label="Retire this key: Offline key card \(2026-12-07\) · cccccccc">Retire this key<\/summary>/);
+  assert.match(html, /<summary aria-label="Retire this key: Offline key card \(2026-12-07\) · dddddddd">Retire this key<\/summary>/);
+  // Every retire form keeps its CSRF token and avoids inline handlers or styles.
+  const retireForms = html.match(/<form method="post" action="\/f\/fam1\/custody\/keys\/[^"]+\/retire"[\s\S]*?<\/form>/g) ?? [];
+  assert.equal(retireForms.length, 4);
+  for (const form of retireForms) {
+    assert.match(form, /name="csrf" value="csrf-token"/);
+  }
+  assert.doesNotMatch(html, /onclick=|onload=|style="/);
 });
 
 test("the co-sign page shows the exact bytes and posts them back to the page that owns them", () => {

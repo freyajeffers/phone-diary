@@ -211,9 +211,11 @@ export const COMPONENTS_B_CSS = `
      closed until asked, and separated from the sentence above it by the same rule. A
      button reading "forget" under a paragraph is a button pressed while scrolling. */
   .confirm { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .55rem; }
+  .confirm:not(:last-child) { margin-bottom: 1rem; }
   .confirm > summary { font-weight: 600; cursor: pointer; }
   .confirm > p { margin: .5rem 0 0; }
   .confirm > form { margin: .6rem 0 0; }
+  td .confirm { border-top: 0; margin: 0; padding-top: 0; }
   .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem;
           letter-spacing: .12em; }
   /* Sized by the stylesheet, not by width/height attributes, so the code stays sharp at

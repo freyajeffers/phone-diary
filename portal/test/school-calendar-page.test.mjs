@@ -67,6 +67,12 @@ test("an imported calendar lists every exception with its kind and dismissal", (
   assert.match(html, /Early release/);
   assert.match(html, /Ends 12:30/);
   assert.match(html, /Remove the imported calendar/);
+  assert.match(
+    html,
+    /<details class="confirm">[\s\S]*?<summary>Remove the imported calendar<\/summary>[\s\S]*?<p class="meta">[\s\S]*?removing the calendar publishes one\.[\s\S]*?<\/p>[\s\S]*?<form method="post" action="\/f\/fam1\/devices\/dev1\/calendar"[\s\S]*?<input type="hidden" name="csrf" value="csrf-token">[\s\S]*?<input type="hidden" name="action" value="clear">[\s\S]*?<button type="submit" class="secondary">Confirm removing the imported calendar<\/button>[\s\S]*?<\/form>[\s\S]*?<\/details>/,
+  );
+  assert.doesNotMatch(html, /\son[a-z]+=/i);
+  assert.doesNotMatch(html, /\sstyle=/i);
 });
 
 test("a refused import keeps the parent's text and names each problem", () => {
