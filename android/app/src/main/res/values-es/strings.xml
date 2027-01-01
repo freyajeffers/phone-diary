@@ -74,4 +74,18 @@
     <string name="screen_preview_raw_description">Datos sin procesar de la previsualización de pantalla</string>
     <string name="consent_call_log_label">Historial de llamadas</string>
     <string name="consent_call_log_description">Historial completo de llamadas, incluidos números de teléfono, nombres de contacto, tipos de llamada y duración. Nunca se recopilan números de crisis.</string>
+
+    <string name="appearance_title">Apariencia</string>
+    <string name="appearance_sentence">Elige cómo se ve Phone Diary en este teléfono.</string>
+    <string name="appearance_option_system">Sistema</string>
+    <string name="appearance_option_system_desc">Sigue los ajustes de tema claro, oscuro y contraste del teléfono.</string>
+    <string name="appearance_option_high_contrast">Alto contraste</string>
+    <string name="appearance_option_high_contrast_desc">Mayor contraste para el texto y los bordes.</string>
+    <string name="appearance_option_oled">OLED</string>
+    <string name="appearance_option_oled_desc">Fondo negro puro para entornos oscuros.</string>
+
+    <string name="capture_log_title">Qué ha registrado este teléfono</string>
+    <string name="capture_log_subtitle">Esta lista solo muestra categorías y horas. Nunca muestra palabras de mensajes, llamadas ni números.</string>
+    <string name="capture_log_empty_title">Todavía no hay registros</string>
+    <string name="capture_log_empty_body">Las categorías y las horas aparecerán aquí cuando este teléfono registre actividad.</string>
 </resources>

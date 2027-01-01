@@ -327,6 +327,105 @@ class PhoneDiaryThemeTest {
         )
     }
 
+    @Test
+    fun `forSystem resolves high contrast modes when system contrast is active`() {
+        assertEquals(PhoneDiaryThemeMode.Light, PhoneDiaryThemeMode.forSystem(dark = false, highContrast = false))
+        assertEquals(PhoneDiaryThemeMode.Dark, PhoneDiaryThemeMode.forSystem(dark = true, highContrast = false))
+        assertEquals(PhoneDiaryThemeMode.HcLight, PhoneDiaryThemeMode.forSystem(dark = false, highContrast = true))
+        assertEquals(PhoneDiaryThemeMode.HcDark, PhoneDiaryThemeMode.forSystem(dark = true, highContrast = true))
+
+        assertFalse(PhoneDiaryThemeMode.isHighContrast(0f))
+        assertFalse(PhoneDiaryThemeMode.isHighContrast(0.49f))
+        assertTrue(PhoneDiaryThemeMode.isHighContrast(0.5f))
+        assertTrue(PhoneDiaryThemeMode.isHighContrast(1.0f))
+
+        assertEquals(PhoneDiaryThemeMode.Light, PhoneDiaryThemeMode.forSystemContrast(dark = false, contrast = 0f))
+        assertEquals(PhoneDiaryThemeMode.Dark, PhoneDiaryThemeMode.forSystemContrast(dark = true, contrast = 0.49f))
+        assertEquals(PhoneDiaryThemeMode.HcLight, PhoneDiaryThemeMode.forSystemContrast(dark = false, contrast = 0.5f))
+        assertEquals(PhoneDiaryThemeMode.HcDark, PhoneDiaryThemeMode.forSystemContrast(dark = true, contrast = 0.5f))
+        assertEquals(PhoneDiaryThemeMode.HcDark, PhoneDiaryThemeMode.forSystemContrast(dark = true, contrast = 1.0f))
+    }
+
+    @Test
+    fun `appearance preference tokens round-trip and resolve across system contrast and explicit modes`() {
+        assertEquals(AppearancePreferences.SYSTEM_ID, AppearancePreferences.serializeMode(null))
+        assertNull(AppearancePreferences.parseMode(null))
+        assertNull(AppearancePreferences.parseMode(AppearancePreferences.SYSTEM_ID))
+        assertNull(AppearancePreferences.parseMode("unknown-mode"))
+
+        PhoneDiaryThemeMode.entries.forEach { mode ->
+            val serialized = AppearancePreferences.serializeMode(mode)
+            assertEquals(mode.id, serialized)
+            assertEquals("stored ${mode.id} round-trips", mode, AppearancePreferences.parseMode(serialized))
+        }
+
+        // System preference follows dark mode and API 34+ contrast threshold.
+        assertEquals(
+            PhoneDiaryThemeMode.Light,
+            AppearancePreferences.resolveMode(AppearancePreferences.SYSTEM_ID, dark = false, systemContrast = 0f),
+        )
+        assertEquals(
+            PhoneDiaryThemeMode.Dark,
+            AppearancePreferences.resolveMode(AppearancePreferences.SYSTEM_ID, dark = true, systemContrast = 0f),
+        )
+        assertEquals(
+            PhoneDiaryThemeMode.HcLight,
+            AppearancePreferences.resolveMode(AppearancePreferences.SYSTEM_ID, dark = false, systemContrast = 0.5f),
+        )
+        assertEquals(
+            PhoneDiaryThemeMode.HcDark,
+            AppearancePreferences.resolveMode(AppearancePreferences.SYSTEM_ID, dark = true, systemContrast = 1.0f),
+        )
+
+        // Explicit modes override system contrast.
+        assertEquals(
+            PhoneDiaryThemeMode.Oled,
+            AppearancePreferences.resolveMode(PhoneDiaryThemeMode.Oled.id, dark = false, systemContrast = 1.0f),
+        )
+        assertEquals(
+            PhoneDiaryThemeMode.HcLight,
+            AppearancePreferences.resolveMode(PhoneDiaryThemeMode.HcLight.id, dark = true, systemContrast = 0f),
+        )
+        assertEquals(
+            PhoneDiaryThemeMode.HcDark,
+            AppearancePreferences.resolveMode(PhoneDiaryThemeMode.HcDark.id, dark = false, systemContrast = 0f),
+        )
+
+        // Settings option mapping: High Contrast follows system dark mode; OLED selects Oled.
+        assertEquals(AppearanceOption.System, AppearancePreferences.optionFor(AppearancePreferences.SYSTEM_ID))
+        assertEquals(AppearanceOption.HighContrast, AppearancePreferences.optionFor(PhoneDiaryThemeMode.HcLight.id))
+        assertEquals(AppearanceOption.HighContrast, AppearancePreferences.optionFor(PhoneDiaryThemeMode.HcDark.id))
+        assertEquals(AppearanceOption.Oled, AppearancePreferences.optionFor(PhoneDiaryThemeMode.Oled.id))
+
+        assertNull(AppearancePreferences.modeFor(AppearanceOption.System, dark = false))
+        assertNull(AppearancePreferences.modeFor(AppearanceOption.System, dark = true))
+        assertEquals(PhoneDiaryThemeMode.HcLight, AppearancePreferences.modeFor(AppearanceOption.HighContrast, dark = false))
+        assertEquals(PhoneDiaryThemeMode.HcDark, AppearancePreferences.modeFor(AppearanceOption.HighContrast, dark = true))
+        assertEquals(PhoneDiaryThemeMode.Oled, AppearancePreferences.modeFor(AppearanceOption.Oled, dark = false))
+        assertEquals(PhoneDiaryThemeMode.Oled, AppearancePreferences.modeFor(AppearanceOption.Oled, dark = true))
+    }
+
+    @Test
+    fun `compose activities apply PhoneDiaryTheme and CaptureLogActivity exposes heading and empty state`() {
+        val main = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
+        val block = mainSource("java/com/jeffers/phonediary/guard/BlockActivity.kt")
+        val captureLog = mainSource("java/com/jeffers/phonediary/CaptureLogActivity.kt")
+        val settingsTab = mainSource("java/com/jeffers/phonediary/screens/PairedSettingsTab.kt")
+        val appearanceCard = mainSource("java/com/jeffers/phonediary/screens/AppearanceCard.kt")
+
+        listOf("MainActivity" to main, "BlockActivity" to block, "CaptureLogActivity" to captureLog).forEach { (name, src) ->
+            assertTrue("$name must resolve theme mode via rememberPhoneDiaryThemeMode", src.contains("rememberPhoneDiaryThemeMode()"))
+            assertTrue("$name must wrap AppSurface in PhoneDiaryTheme", src.contains("PhoneDiaryTheme("))
+        }
+
+        assertTrue("CaptureLogActivity must enable edge-to-edge", captureLog.contains("enableEdgeToEdge()"))
+        assertTrue("CaptureLogActivity must use SectionHeading for TalkBack", captureLog.contains("SectionHeading("))
+        assertTrue("CaptureLogActivity must render an empty state when records is empty", captureLog.contains("records.isEmpty()"))
+        assertTrue("CaptureLogActivity must draw PdEmptyState", captureLog.contains("PdEmptyState("))
+        assertTrue("PairedSettingsTab must display AppearanceCard", settingsTab.contains("AppearanceCard()"))
+        assertTrue("AppearanceCard controls must enforce minimumTouchTarget()", appearanceCard.contains("minimumTouchTarget()"))
+    }
+
     /** One pair the app can draw, with the floor WCAG 2.2 asks of it. */
     private class Pairing(
         val label: String,
