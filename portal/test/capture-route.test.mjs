@@ -9,6 +9,8 @@ const { config } = await import("../src/env.js");
 const { postDeviceCapture, postCaptureReconcile } = await import("../src/routes/device-data.js");
 const { sha256Hex } = await import("../src/lib/policy-signing.js");
 const { capturePolicyEdit } = await import("../src/lib/capture-policy.js");
+const { devicePage } = await import("../src/views.js");
+const { captureFromSignedRevision } = await import("../src/lib/capture-policy.js");
 
 const FAMILY = "family-1";
 const DEVICE = "device-1";
@@ -586,4 +588,93 @@ test("a second stale publish flashes capture-failed instead of reporting success
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+// The device page is where the two states are visible to a parent: a phone with no signed
+// policy shows the projection and offers the direct-write form (no expected revision, so
+// the route falls back to rpc_block_app_v1); a phone with a signed policy shows the signed
+// list and carries the revision so the route publishes instead of writing the projection.
+function renderDevicePage({ revision = null, capture }) {
+  // The route does this transformation before rendering (device.js); the page itself
+  // only ever sees the resolved capture, so the test applies the same rule.
+  const rendered = captureFromSignedRevision(revision, capture);
+  return devicePage({
+    device: {
+      id: DEVICE,
+      nickname: "Test phone",
+      model: "Pixel 7a",
+      policy_state: "active",
+      last_seen_at: new Date().toISOString(),
+    },
+    policy: { id: "policy-1", current_revision: revision?.revision ?? 0, status: "published" },
+    revision,
+    usageRows: [],
+    commands: [],
+    family: { id: FAMILY, name: "Family" },
+    email: "parent@example.test",
+    csrf: CSRF,
+    capture: rendered,
+    installedApps: [],
+    capabilities: [],
+    required: [],
+  });
+}
+
+const projectionCapture = {
+  retention_days: 7,
+  blocked: ["com.example.game"],
+  policy_revision: null,
+  policy_sha256: null,
+  policy_source: "projection",
+};
+
+test("the device page renders the projection for a no-policy device and the block form stays direct-write", async () => {
+  const html = renderDevicePage({ capture: projectionCapture });
+  // The projection is what the phone has before its first signed publish, and the page
+  // says so rather than dressing it up as a policy.
+  assert.match(html, /com\.example\.game/);
+  assert.match(html, /direct write \(not from policy\)/);
+  assert.match(html, /This list is the server projection until this phone has a signed policy\./);
+  // No expected revision means the route cannot publish; it takes the direct RPC path.
+  assert.doesNotMatch(html, /name="expected_revision"/);
+  assert.match(html, new RegExp(`action="/f/${FAMILY}/devices/${DEVICE}/capture"`));
+
+  // The same state through the route: the direct RPC is still the write path.
+  const client = fakeClient();
+  const response = await postForm(appFor(client), {
+    csrf: CSRF, action: "block", package: "com.example.game",
+  });
+  assert.equal(response.status, 303);
+  assert.deepEqual(client.rpcCalls.map((call) => call.name), ["rpc_block_app_v1"]);
+});
+
+test("the device page renders the signed list for a device with a policy, not the stale projection", () => {
+  const signedRevision = {
+    revision: 2,
+    body: {
+      rules: {
+        capture: { blocked_apps: ["com.example.game", "com.example.video"] },
+      },
+    },
+    body_sha256: "a".repeat(64),
+    signing_key_id: "fixture-key",
+    published_at: new Date().toISOString(),
+  };
+  // The projection still lists an older app; the signed policy must win the render.
+  const html = renderDevicePage({
+    revision: signedRevision,
+    capture: {
+      retention_days: 7,
+      blocked: ["com.example.old"],
+      policy_revision: null,
+      policy_sha256: null,
+      policy_source: "projection",
+    },
+  });
+
+  assert.match(html, /com\.example\.video/);
+  assert.match(html, /from policy rev 2/);
+  assert.match(html, /These blocks come from signed policy revision 2/);
+  assert.doesNotMatch(html, /com\.example\.old/);
+  assert.match(html, /name="expected_revision" value="2"/);
 });
