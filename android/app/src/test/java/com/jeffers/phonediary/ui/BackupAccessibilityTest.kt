@@ -207,6 +207,14 @@ class BackupAccessibilityTest {
         assertTrue(choice.contains("role = Role.Checkbox"))
         assertTrue("the tick is decoration once the row is toggled", choice.contains("onCheckedChange = null"))
         assertTrue("the row carries the 48dp floor", choice.contains("minimumTouchTarget()"))
+        assertTrue("the merged row exposes its checked state to TalkBack", choice.contains("stateDescription"))
+
+        val gate = functionBody(transferFlow(), "fun RestoreGateSection(")
+        assertTrue(
+            "the safe choice is clearly labeled for sighted and screen-reader users",
+            gate.contains("Keep existing data on this phone (recommended)"),
+        )
+        assertTrue("the row remains one merged accessibility target", choice.contains("mergeDescendants = true"))
         assertFalse(
             "a second floor declaration would be a second number to keep in step",
             source.contains("val MinimumTouchTarget"),

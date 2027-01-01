@@ -3,14 +3,34 @@
 ### Added
 
 - The Android Home tab now displays a unified, auto-hiding Setup Checklist card directly below the top status banner whenever any required permission or battery exemption is missing (Notifications, Accessibility, Usage Access, Notification Listener, Device Admin on non-Device-Owner devices, File System when opted in, and OEM battery optimization). Each row launches the matching Android runtime dialog or Settings screen directly, surfaces the Android 13+ restricted settings guide inline when needed, supports pre-sync opt-in for Usage Access and Notification Listener, refreshes live system state on `ON_RESUME`, and hides automatically once every item is granted.
+- The onboarding accessibility primitives ship previews — the card, the summary and a
+  collection row in light, dark and at 200% type — and a summary block can announce
+  itself when its sentence changes. The announcement is opt-in, so standing copy is never
+  read aloud again when it is composed.
+- Compose semantics coverage for the limit row's progress contract: zero, one third,
+  spent and over-limit usage all expose the same `0f..1f` range the bar draws, a zero or
+  negative budget is zero progress instead of a crash, and a removed app keeps its
+  sentence but loses its range and content description. The tests render
+  `PdLimitProgressRow` under Robolectric and also pin `LimitsSection`'s call sites, so a
+  switch to remaining-time or a second computed range fails.
 
 ### Changed
 
 - Reordered the Android Settings tab (`PairedSettingsTab`) so `DeviceOwnerStatusScreen`, `UserSpaceAdminSection`, and `ConsentAccessSection` appear above `BackupSection` and `SneakernetSection`.
-- The onboarding accessibility primitives ship previews — the card and the summary in
-  light, dark and at 200% type — and a summary block can announce itself when its sentence
-  changes. The announcement is opt-in, so standing copy is never read aloud again when it
-  is composed.
+
+### Fixed
+
+- Restoring from a backup now defaults to keeping existing data; a merge preserves
+  preferences and extra files already on the phone rather than overwriting them, and the
+  choice exposes its on/off state to TalkBack. Destructive export and clear actions sit
+  behind an explicit confirmation whose cancel is initially focused.
+- Portal table-to-card transforms keep the semantic header row in the accessibility tree
+  (clipped, not `display: none`), label every mobile cell from its column header, and
+  leave desktop tables unchanged.
+- Verification codes are masked in SMS thread snippets and message views as
+  `[REDACTED_VERIFICATION_CODE]` without changing the raw stored message body; chart and
+  meter accessibility coverage now includes forced-colors, print, empty, single-point,
+  negative and unsafe-label cases.
 
 ## [0.81.0] — 2027-01-01
 
