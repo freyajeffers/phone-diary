@@ -342,6 +342,7 @@ test("a phone turns the tables into cards labelled by their own headers", () => 
   assert.equal(labelled, cellCount, `${cellCount - labelled} cells have no mobile label`);
   for (const label of ["Include", "App", "Minutes per day"]) {
     assert.match(html, new RegExp(`data-label="${label}"`));
+    assert.match(html, new RegExp(`<th scope="col">${label}</th>`));
   }
 
   // The requests table is the other six-column one, and it opts in the same way.
@@ -354,11 +355,19 @@ test("a phone turns the tables into cards labelled by their own headers", () => 
   });
   assert.match(requests, /<table class="table-cards">/);
   assert.equal(count(requests, /<td[ >]/g), count(requests, /<td data-label="/g));
+  for (const label of ["Device", "Command", "State", "Issued"]) {
+    assert.match(requests, new RegExp(`<th scope="col">${label}</th>`));
+  }
 });
 
 test("the card transform is a narrow-screen query, and print keeps the table", () => {
   const narrow = block("@media screen and (max-width: 40rem)");
-  assert.match(narrow.body, /\.table-cards thead \{ display: none/);
+  // Headers stay in the accessibility tree: the card view clips them visually instead of
+  // removing them with display:none, so scope-based relationships remain available.
+  assert.match(narrow.body, /\.table-cards thead \{ position: absolute/);
+  assert.doesNotMatch(narrow.body, /\.table-cards thead \{ display: none/);
+  assert.match(narrow.body, /clip-path: inset\(50%\)/);
+  assert.match(narrow.body, /\.table-cards tbody, \.table-cards tr, \.table-cards th, \.table-cards td \{ display: block/);
   assert.match(narrow.body, /\.table-cards td::before \{ content: attr\(data-label\)/);
   assert.match(narrow.body, /\.table-cards \{ display: block; overflow-x: visible; white-space: normal/);
   // A cell with no label spans the card rather than showing an empty label column.
