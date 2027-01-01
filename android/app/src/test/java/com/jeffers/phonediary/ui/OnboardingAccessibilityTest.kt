@@ -262,15 +262,17 @@ class OnboardingAccessibilityTest {
     // -----------------------------------------------------------------------
 
     @Test
-    fun `the card and the summary are previewed in light, dark and at two hundred percent`() {
-        val previews = mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibilityPreviews.kt")
+    fun `the card, the summary and the consent row are previewed in light, dark and at two hundred percent`() {
+        val previews =
+            codeOnly(mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibilityPreviews.kt")) +
+                codeOnly(mainSource("java/com/jeffers/phonediary/ui/ConsentRowPreviews.kt"))
         val names =
             Regex("@Preview\\(\\s*name\\s*=\\s*\"([^\"]+)\"")
                 .findAll(previews)
                 .map { it.groupValues[1] }
                 .toList()
 
-        listOf("Onboarding card", "Summary block").forEach { primitive ->
+        listOf("Onboarding card", "Summary block", "Consent row").forEach { primitive ->
             listOf("light", "dark", "200% font").forEach { variant ->
                 assertTrue(
                     "$primitive has a $variant preview; found $names",
@@ -295,8 +297,29 @@ class OnboardingAccessibilityTest {
     }
 
     @Test
+    fun `the consent row is previewed as the kit's card, not a hand-rolled one`() {
+        val previews = codeOnly(mainSource("java/com/jeffers/phonediary/ui/ConsentRowPreviews.kt"))
+
+        assertTrue(
+            "the consent row preview must draw the kit's consent card, whose merged " +
+                "sentence and 48dp action the settings screen depends on",
+            previews.contains("PdConsentCard("),
+        )
+        assertFalse(
+            "a preview that hand-rolls the card chrome would drift from the screen it stands for",
+            Regex("(?<![A-Za-z])Surface\\(").containsMatchIn(previews),
+        )
+        assertTrue(
+            "the preview must show the row's forward action, the only control it has",
+            previews.contains("actionLabel ="),
+        )
+    }
+
+    @Test
     fun `previews are drawn in the app theme and name no colour`() {
-        val previews = codeOnly(mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibilityPreviews.kt"))
+        val previews =
+            codeOnly(mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibilityPreviews.kt")) +
+                codeOnly(mainSource("java/com/jeffers/phonediary/ui/ConsentRowPreviews.kt"))
 
         assertFalse(
             "a preview that hardcodes a colour is a screen the theme cannot fix",
