@@ -340,7 +340,7 @@ test("a phone turns the tables into cards labelled by their own headers", () => 
   const cellCount = count(html, /<td[ >]/g);
   const labelled = count(html, /<td data-label="/g);
   assert.equal(labelled, cellCount, `${cellCount - labelled} cells have no mobile label`);
-  for (const label of ["Include", "App", "Minutes per day"]) {
+  for (const label of ["App", "Minutes per day"]) {
     assert.match(html, new RegExp(`data-label="${label}"`));
   }
 

@@ -562,7 +562,7 @@ export default {
   "body.w11b.pages-owner.24": " \u2014 until then the only evidence is the command's own\n  answer.",
   "body.w11b.pages-policy.1": "This phone has not reported its app list yet. It arrives with the next\n  sync, and the list below fills in by itself.",
   "body.w11b.pages-policy.2": "Return to the policy editor and try again",
-  "body.w11b.pages-policy.3": "Tick an app and give it minutes a day. 0 closes it for the day.",
+  "body.w11b.pages-policy.3": "Choose a daily limit for each app, or Unlimited for no limit. Blocked (0) closes it for the day.",
   "body.w11b.pages-policy.4": "Minutes a day for each app, counted across the whole day. Emergency calls are always allowed.",
   "body.w11b.pages-policy.5": "Saving here first; the phone gets these limits the next time it connects.\nEmergency calls are always allowed, whatever you set.",
   "body.w11b.pages-policy.6": "Return to the policy editor and try again",

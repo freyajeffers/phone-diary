@@ -759,7 +759,6 @@ export const RENDERS = [
         problems: [{ field: "minutes_com_android_chrome", code: "range" }],
         draftBody: policyBody,
         draft: new Map([
-          ["pick_com_android_chrome", "on"],
           ["minutes_com_android_chrome", "9999"],
         ]),
       }),

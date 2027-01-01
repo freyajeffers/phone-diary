@@ -539,7 +539,7 @@ export default {
   "body.w11b.pages-owner.24": " — hasta entonces la única evidencia es la propia del comando\n  respuesta.",
   "body.w11b.pages-policy.1": "Este teléfono aún no ha informado su lista de aplicaciones. Llega con el siguiente\n  sync y la siguiente lista se completará sola.",
   "body.w11b.pages-policy.2": "Vuelve al editor de políticas e inténtalo de nuevo.",
-  "body.w11b.pages-policy.3": "Marca una aplicación y dale minutos al día. 0 la cierra por el día.",
+  "body.w11b.pages-policy.3": "Elige un límite diario para cada aplicación, o sin límite para no restringirla. 0 la cierra por el día.",
   "body.w11b.pages-policy.4": "Minutos al día para cada aplicación, contados durante todo el día. Siempre se permiten llamadas de emergencia.",
   "body.w11b.pages-policy.5": "Guardando aquí primero; el teléfono obtiene estos límites la próxima vez que se conecte.\nLas llamadas de emergencia siempre están permitidas, independientemente de lo que establezcas.",
   "body.w11b.pages-policy.6": "Vuelve al editor de políticas e inténtalo de nuevo.",

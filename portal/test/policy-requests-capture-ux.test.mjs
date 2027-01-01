@@ -213,19 +213,19 @@ test("the raw box keeps the text that would not parse", () => {
   assert.match(html, /<textarea name="raw_body"[^>]*>\{&quot;rules&quot;: \{&quot;apps&quot;: \[\}<\/textarea>/);
 });
 
-test("a refused app limit keeps the minutes on the row, ticked", () => {
+test("a refused app limit keeps the minutes on the row", () => {
   const problems = [
     { field: "minutes_com_example_app", message: "minutes for com.example.app must be between 0 and 1440" },
   ];
   const html = limits({
     draftBody: { rules: { apps: [] } },
-    draft: form({ pick_com_example_app: "on", minutes_com_example_app: "9999" }),
+    draft: form({ minutes_com_example_app: "9999" }),
     problems,
     error: policyProblemsSentence(problems),
   });
 
   assert.match(html, /id="app-com_example_app"/);
-  assert.match(html, /name="pick_com_example_app" checked/);
+  assert.doesNotMatch(html, /name="pick_com_example_app"/);
   // 9999 is not one of the presets, so the row reopens on Exact carrying the number she
   // typed. Losing it would re-render the old limit beside a sentence about the new one.
   assert.match(html, /name="minutes_com_example_app" value="exact" checked/);
@@ -238,7 +238,7 @@ test("a page that was not refused renders the stored document and no field error
   const html = limits();
   // 1800 seconds is half an hour, and half an hour is the chip the page opens on.
   assert.match(html, /name="minutes_com_example_app" value="30" checked/);
-  assert.match(html, /name="pick_com_example_app" checked/);
+  assert.doesNotMatch(html, /name="pick_com_example_app"/);
   assert.doesNotMatch(html, /field-error/);
   assert.doesNotMatch(html, /aria-invalid/);
 });
