@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.82.0] — 2027-01-01
+
 ### Added
 
 - The onboarding accessibility primitives ship previews — the card, the summary and a
