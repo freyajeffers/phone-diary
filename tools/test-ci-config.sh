@@ -47,41 +47,58 @@ def steps_for_job(lines: list[str]) -> list[list[str]]:
 
 
 portal_steps = steps_for_job(block_for_job("portal"))
+database_steps = steps_for_job(block_for_job("database"))
 
 
-def step_named(name: str) -> list[str]:
+def step_named(name: str, steps: list[list[str]] | None = None) -> list[str]:
+    steps = portal_steps if steps is None else steps
     prefix = f"      - name: {name}"
-    for step in portal_steps:
+    for step in steps:
         if step[0] == prefix:
             return step
     raise SystemExit(f"missing CI step: {name}")
 
 
-cache_step = next(
-    step for step in portal_steps if step[0].startswith("      - uses: actions/setup-node@")
-)
-if "          cache: npm" not in cache_step:
-    raise SystemExit("setup-node must enable npm caching")
-cache_index = next(i for i, line in enumerate(cache_step) if "cache-dependency-path:" in line)
-if cache_step[cache_index].strip() != "cache-dependency-path: |":
-    raise SystemExit("CI cache dependency path must list both lockfiles")
-cache_paths = {
-    line.strip() for line in cache_step[cache_index + 1 :] if line.startswith("          ")
-}
-if not {"package-lock.json", "portal/package-lock.json"} <= cache_paths:
-    raise SystemExit(f"CI cache must track both lockfiles, got: {sorted(cache_paths)}")
+for job_name, job_steps in (("portal", portal_steps), ("database", database_steps)):
+    cache_step = next(
+        step for step in job_steps if step[0].startswith("      - uses: actions/setup-node@")
+    )
+    if "          cache: npm" not in cache_step:
+        raise SystemExit(f"{job_name}: setup-node must enable npm caching")
+    cache_index = next(i for i, line in enumerate(cache_step) if "cache-dependency-path:" in line)
+    if cache_step[cache_index].strip() != "cache-dependency-path: |":
+        raise SystemExit(f"{job_name}: CI cache dependency path must list both lockfiles")
+    cache_paths = {
+        line.strip() for line in cache_step[cache_index + 1 :] if line.startswith("          ")
+    }
+    if not {"package-lock.json", "portal/package-lock.json"} <= cache_paths:
+        raise SystemExit(f"{job_name}: CI cache must track both lockfiles, got: {sorted(cache_paths)}")
 
-install_step = step_named("Install the locked Supabase CLI")
+install_step = step_named("Install the locked Supabase CLI", database_steps)
 if any(line.strip().startswith("working-directory:") for line in install_step):
     raise SystemExit("locked Supabase CLI must install from the repository root")
 if "npm ci --ignore-scripts" not in "\n".join(install_step):
     raise SystemExit("locked Supabase CLI step must run npm ci --ignore-scripts")
 
-start_step = step_named("Start the local stack")
+supabase_cache_step = step_named("Cache Supabase container images", database_steps)
+supabase_cache_text = "\n".join(supabase_cache_step)
+if "        id: supabase-image-cache" not in supabase_cache_step:
+    raise SystemExit("Cache Supabase container images must declare id: supabase-image-cache")
+if "uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" not in supabase_cache_text:
+    raise SystemExit("Cache Supabase container images must pin actions/cache to a 40-char SHA")
+
+save_supabase_step = step_named("Save Supabase container images", database_steps)
+save_supabase_text = "\n".join(save_supabase_step)
+if "if: steps.supabase-image-cache.outputs.cache-hit != 'true'" not in save_supabase_text:
+    raise SystemExit("Save Supabase container images must only run on cache misses")
+if "if: always()" in save_supabase_text:
+    raise SystemExit("Save Supabase container images must not use if: always()")
+
+start_step = step_named("Start the local stack", database_steps)
 if "        run: npx supabase start" not in start_step:
     raise SystemExit("local stack must use the locked npx Supabase binary")
 
-pgtap_step = step_named("pgTAP")
+pgtap_step = step_named("pgTAP", database_steps)
 if "        run: npx supabase test db" not in pgtap_step:
     raise SystemExit("pgTAP must use the locked npx Supabase binary")
 
@@ -105,17 +122,33 @@ browser_verify_step = step_named("Standalone verifier in Chromium")
 if "npx playwright test --config playwright.verify.config.mjs" not in "\n".join(browser_verify_step):
     raise SystemExit("CI must drive the standalone verifier in Chromium")
 
-redteam_step = step_named("Red team (thirteen attacks, every one able to fail)")
+redteam_step = step_named("Red team (thirteen attacks, every one able to fail)", database_steps)
 redteam_runs = "\n".join(redteam_step)
 for command in ("python3 tools/test_redteam.py", "python3 tools/redteam/redteam.py"):
     if command not in redteam_runs:
         raise SystemExit(f"red-team step must run {command}")
-if "if: always()" not in "\n".join(step_named("Red-team report")):
+if "if: always()" not in "\n".join(step_named("Red-team report", database_steps)):
     raise SystemExit("the red-team report must be kept even when the run fails")
 
-run_values = [line.strip() for line in block_for_job("portal") if line.strip().startswith("run:")]
-if any("supabase@latest" in value or "npm install --global supabase" in value for value in run_values):
-    raise SystemExit("CI must not install a floating or global Supabase CLI")
+bench_step = step_named("Diary search benchmark", database_steps)
+if "node tools/eval/search-bench.mjs --scale 2000" not in "\n".join(bench_step):
+    raise SystemExit("database job must run the diary search benchmark")
+
+db_portal_deps = step_named("Portal dependencies", database_steps)
+db_portal_deps_text = "\n".join(db_portal_deps)
+if "npm ci --ignore-scripts" not in db_portal_deps_text:
+    raise SystemExit("database job portal dependency install must pass --ignore-scripts")
+if "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" not in db_portal_deps_text:
+    raise SystemExit("database job portal dependency install must skip Playwright browser downloads")
+
+first_run_step = step_named("First run", database_steps)
+if "portal/test/first-run.sh" not in "\n".join(first_run_step):
+    raise SystemExit("database job must run portal/test/first-run.sh")
+
+for job_name in ("portal", "database"):
+    run_values = [line.strip() for line in block_for_job(job_name) if line.strip().startswith("run:")]
+    if any("supabase@latest" in value or "npm install --global supabase" in value for value in run_values):
+        raise SystemExit(f"CI {job_name} job must not install a floating or global Supabase CLI")
 
 # The licence audit has to run on every push: a dependency change that breaks the GPL
 # promise is otherwise invisible until someone reads the lockfile. Both commands are
@@ -242,8 +275,23 @@ if "npm ci --ignore-scripts" not in portal_dependencies_text:
 if "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" not in portal_dependencies_text:
     raise SystemExit("the portal dependency install must refuse Playwright's postinstall download")
 
-browser_step = "\n".join(step_named("Install the pinned browser"))
-for token in ("--with-deps", "chromium", "--no-install"):
+playwright_cache_step = step_named("Cache Playwright browsers")
+playwright_cache_text = "\n".join(playwright_cache_step)
+if "        id: playwright-cache" not in playwright_cache_step:
+    raise SystemExit("Cache Playwright browsers must declare id: playwright-cache")
+if "uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" not in playwright_cache_text:
+    raise SystemExit("Cache Playwright browsers must pin actions/cache to a 40-char SHA")
+if "path: ~/.cache/ms-playwright" not in playwright_cache_text:
+    raise SystemExit("Cache Playwright browsers must cache ~/.cache/ms-playwright")
+if "runner.os" not in playwright_cache_text or "hashFiles('portal/package-lock.json')" not in playwright_cache_text:
+    raise SystemExit("Cache Playwright browsers must key on runner.os and hashFiles('portal/package-lock.json')")
+
+browser_step_lines = step_named("Install the pinned browser")
+if portal_steps.index(playwright_cache_step) > portal_steps.index(browser_step_lines):
+    raise SystemExit("Cache Playwright browsers must run before Install the pinned browser")
+
+browser_step = "\n".join(browser_step_lines)
+for token in ("--with-deps", "install-deps chromium", "chromium", "--no-install", "steps.playwright-cache.outputs.cache-hit"):
     if token not in browser_step:
         raise SystemExit(f"the pinned browser step must pass {token}")
 if "--no-shell" in browser_step:
