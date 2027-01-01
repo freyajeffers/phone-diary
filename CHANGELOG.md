@@ -2,6 +2,42 @@
 
 ## [0.81.0] — 2027-01-01
 
+### Added
+
+- A durable boot identity in device-protected storage (`BootCount`, sealed under a new
+  vault domain) with tamper reporting: an edited, restored, deleted or backwards-counted
+  record is flagged tampered and counts forward from the last value the phone can still
+  vouch for instead of resetting to a fresh install. Pauses are filed under that boot, so
+  a deadline from a previous boot can no longer look current.
+- A sealed trusted-time anchor (`TrustedTimeAnchor`/`TrustedClockStore`) pairing the
+  trusted instant with the phone's wall and monotonic readings and boot at that moment,
+  plus a high-water floor of the largest instant ever vouched for. It is learned only
+  from a server time together with the phone's readings — never a wall reading alone —
+  and a server time behind the floor is refused so a rolled-back clock cannot lower the
+  bound it is measured against. Every sync now re-anchors from the server time it
+  already receives.
+- Trusted time is projected from the anchor (wall instant, monotonic reading and boot)
+  and compared with what the phone reads; more than two minutes of disagreement is
+  reported as `WALL_ROLLBACK` or `WALL_FORWARD_JUMP` instead of returning a number, and
+  `trustedNowMillis()` returns null rather than a guess. Same-boot pauses still compare
+  two `elapsedRealtime` readings, so a clock a child can move cannot extend or shorten
+  them.
+- The admin path refuses graduation and unenrolment when the clock cannot be trusted:
+  `GraduationGate` records a `GRADUATION_REFUSED_CLOCK` receipt instead of falling back
+  to `System.currentTimeMillis()`, answers `ClockUntrusted` distinctly from "not yet",
+  and the unenroller reports `TRUSTED_CLOCK_UNAVAILABLE` with a "waiting to sync"
+  status card.
+
+### Fixed
+
+- A pause command's absolute expiry is converted to a window using the clock's trusted
+  instant when the phone has one, and the wall clock only when it does not; against a
+  movable wall clock an hour-ahead expiry no longer reads as already expired and an
+  hour-behind one no longer lasts an hour longer.
+- Graduation and unenrolment no longer fall back to the wall clock when the trusted
+  clock is unavailable, so a forward jump cannot reach the graduation date early and a
+  rollback cannot hide it past the promised day.
+
 ## [0.80.0] — 2027-01-01
 
 ### Added
