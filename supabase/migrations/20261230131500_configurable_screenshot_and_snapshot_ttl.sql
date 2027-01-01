@@ -59,10 +59,23 @@ security definer
 set search_path = pg_catalog, public
 as $$
 declare
+  v_op text := nullif(current_setting('storage.operation', true), '');
   v_uid uuid := auth.uid();
   v_family uuid;
   v_device uuid;
 begin
+  -- Restrict SELECT to authenticated downloads only so short-lived read tickets
+  -- cannot authorize signed-URL creation (which bypasses RLS on download) or listing.
+  if v_op is null
+     or v_op not in (
+       'storage.object.get_authenticated',
+       'storage.object.get_authenticated_info',
+       'object.get_authenticated',
+       'object.get_authenticated_info'
+     ) then
+    return false;
+  end if;
+
   if v_uid is null
      or p_object_name is null
      or p_object_name !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}\.webp$' then
