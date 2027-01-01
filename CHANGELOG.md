@@ -1,11 +1,5 @@
 ## [Unreleased]
 
-## [0.84.0] — 2027-01-01
-
-## [0.83.0] — 2027-01-01
-
-## [0.82.0] — 2027-01-01
-
 ### Added
 
 - Plain-language local protection summaries on onboarding and paired Settings explain how
@@ -16,6 +10,28 @@
   via `LocalSecurityStatus`, and points families to manual `.pdb` export beside the backup
   card. `PRIVACY.md` and `docs/SECURITY_MODEL.md` document the Android local protection
   stack in dedicated sections.
+
+### Changed
+
+- Screenshot blocking is now scoped to sensitive surfaces instead of blanketing the entire
+  paired app. `SecureWindow.setScreenshotProtection` toggles `FLAG_SECURE` and
+  `setRecentsScreenshotEnabled` while always preserving overlay hiding
+  (`setHideOverlayWindows(true)`) and tapjacking protection
+  (`filterTouchesWhenObscured`). Onboarding/pairing, transfer backup, secure dialogs, and
+  dedicated sensitive activities remain blocked with a brief plain-language notice, while
+  normal paired tabs allow screenshots.
+- The `StorageState.CORRUPTED_OR_WIPED` storage health card now explains in plain language
+  that the encrypted local diary failed closed because the hardware key is missing or
+  reset, while `StorageState.READY` remains silent.
+
+## [0.84.0] — 2027-01-01
+
+## [0.83.0] — 2027-01-01
+
+## [0.82.0] — 2027-01-01
+
+### Added
+
 - The onboarding accessibility primitives ship previews — the card, the summary and a
   collection row in light, dark and at 200% type — and a summary block can announce
   itself when its sentence changes. The announcement is opt-in, so standing copy is never
@@ -40,19 +56,6 @@
   `[REDACTED_VERIFICATION_CODE]` without changing the raw stored message body; chart and
   meter accessibility coverage now includes forced-colors, print, empty, single-point,
   negative and unsafe-label cases.
-
-### Changed
-
-- Screenshot blocking is now scoped to sensitive surfaces instead of blanketing the entire
-  paired app. `SecureWindow.setScreenshotProtection` toggles `FLAG_SECURE` and
-  `setRecentsScreenshotEnabled` while always preserving overlay hiding
-  (`setHideOverlayWindows(true)`) and tapjacking protection
-  (`filterTouchesWhenObscured`). Onboarding/pairing, transfer backup, secure dialogs, and
-  dedicated sensitive activities remain blocked with a brief plain-language notice, while
-  normal paired tabs allow screenshots.
-- The `StorageState.CORRUPTED_OR_WIPED` storage health card now explains in plain language
-  that the encrypted local diary failed closed because the hardware key is missing or
-  reset, while `StorageState.READY` remains silent.
 
 ## [0.81.0] — 2027-01-01
 
