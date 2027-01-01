@@ -20,6 +20,7 @@ export const COMPONENTS_B_CSS = `
     width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--muted); }
   .switch:has(> input:checked) .switch-track { background: var(--accent); border-color: var(--accent); }
   .switch:has(> input:checked) .switch-track::after { transform: translateX(1.25rem); background: var(--on-accent); }
+  .switch:has(> input:disabled) { cursor: not-allowed; opacity: .6; }
   /* The knob travels toward the reading end of the track. translateX is a physical
      transform, so the mirrored page needs the mirrored distance rather than a logical
      property the engine would flip on its own. */
