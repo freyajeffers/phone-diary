@@ -1636,4 +1636,102 @@ export const RENDERS = [
       { current: "diary" },
     ),
   },
+  {
+    name: "docs-index",
+    source: "docsIndexPage",
+    html: views.layout({
+      title: "Phone Diary user guides",
+      current: "docs",
+      body: views.docsIndexPage({ signedIn: false }),
+    }),
+  },
+  {
+    name: "docs-getting-started",
+    source: "docsGettingStartedPage",
+    html: views.layout({
+      title: "Getting started",
+      current: "docs",
+      body: views.docsGettingStartedPage({ signedIn: false }),
+    }),
+  },
+  {
+    name: "docs-provisioning-guest",
+    source: "docsProvisioningPage",
+    html: views.layout({
+      title: "Device Owner provisioning",
+      current: "docs",
+      body: views.docsProvisioningPage({ signedIn: false }),
+    }),
+  },
+  {
+    name: "docs-provisioning-signed-in",
+    source: "docsProvisioningPage",
+    html: views.layout({
+      title: "Device Owner provisioning",
+      email,
+      current: "docs",
+      body: views.docsProvisioningPage({
+        signedIn: true,
+        csrf,
+        families: [family],
+        form: {
+          downloadUrl: "https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_1.apk",
+          signatureChecksum: "T3vcIJLEhW_sRl-XOv5wP76kdzYojgiH5QpAuNdyIxA",
+          nickname: "Pixel 7a",
+          portalUrl: "https://portal.example.test",
+          supabaseUrl: "https://supabase.example.test",
+        },
+        qrSvg: provisioningQrSvg(
+          zeroTouchPayload({
+            portalUrl: "https://portal.example.test",
+            supabaseUrl: "https://supabase.example.test",
+            token: "A".repeat(43),
+            nickname: "Pixel 7a",
+            downloadUrl: "https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_1.apk",
+            signerChecksum: "T3vcIJLEhW_sRl-XOv5wP76kdzYojgiH5QpAuNdyIxA",
+          }),
+        ),
+        payloadJson: "{}",
+        byteLength: 2,
+      }),
+    }),
+  },
+  {
+    name: "docs-privacy",
+    source: "docsPrivacyPage",
+    html: views.layout({
+      title: "Privacy, transparency & retention",
+      current: "docs",
+      body: views.docsPrivacyPage({ signedIn: false }),
+    }),
+  },
+  {
+    name: "docs-changelogs",
+    source: "docsChangelogsPage",
+    html: views.layout({
+      title: "Release changelogs",
+      current: "docs",
+      body: views.docsChangelogsPage({
+        githubEntries: [
+          {
+            tag: "v0.64.0",
+            name: "v0.64.0",
+            publishedAt: "2026-12-30",
+            url: "https://github.com/freyajeffers/phone-diary/releases/tag/v0.64.0",
+            body: "Initial release notes.",
+          },
+        ],
+        fdroidEntries: [
+          {
+            versionName: "0.64.0",
+            versionCode: 2026123001,
+            addedAt: "2026-12-30",
+            whatsNew: "F-Droid build release notes.",
+            downloadUrl: "https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_2026123001.apk",
+            sha256: "a".repeat(64),
+          },
+        ],
+      }),
+    }),
+  },
 ];
