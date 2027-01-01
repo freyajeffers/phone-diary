@@ -196,6 +196,16 @@ test("the chip's chosen state is drawn by :has(:checked), and its input is still
   assert.match(declarations(".chip-exact {"), /display:\s*none/);
 });
 
+test("disabled chips and switches keep their native state visible", () => {
+  // A disabled native input is still the source of truth. The label/track must make that
+  // state legible without replacing the input or hiding a checked state behind a script.
+  for (const selector of [".chip:has(> input:disabled) {", ".switch:has(> input:disabled) {"]) {
+    const disabled = declarations(selector);
+    assert.match(disabled, /cursor:\s*not-allowed/);
+    assert.match(disabled, /opacity:\s*\.6/);
+  }
+});
+
 test("the pause control is the same chips, and still posts one pause_minutes", () => {
   const html = devicePageOf();
   // A fieldset keeps the id the e2e locates the control by, and the radio keeps the name
@@ -270,7 +280,7 @@ test("the mirror is the phone's side of the same facts, not a second copy", () =
 
 /** The night cells of the first bedtime bar on a page. @param {string} html */
 function nightCells(html) {
-  const figure = html.match(/<div class="bedtime-bar">([\s\S]*?)<\/div>/)?.[1] ?? "";
+  const figure = html.match(/<div class="bedtime-bar"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
   return count(figure, /class="night"/g);
 }
 
@@ -278,8 +288,8 @@ test("the bedtime bar is a day, and the night is the hours inside the window", (
   // 21:00 to 07:00 is ten hours and crosses midnight: the case the old two-number form
   // made a reader work out for herself.
   const overnight = advanced({ device_owner: { bedtime: { start: "21:00", end: "07:00" } } });
-  assert.match(overnight, /<div class="bedtime-bar">/);
-  assert.equal(count(overnight.match(/<div class="bedtime-bar">([\s\S]*?)<\/div>/)?.[1] ?? "", /<span/g), 24);
+  assert.match(overnight, /<div class="bedtime-bar" aria-hidden="true">/);
+  assert.equal(count(overnight.match(/<div class="bedtime-bar"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "", /<span/g), 24);
   assert.equal(nightCells(overnight), 10, "21:00 to 07:00 shades ten hours");
 
   // Half past nine to half past six is nine hours, and the bar shades the hours whose own
@@ -292,9 +302,9 @@ test("the bedtime bar is a day, and the night is the hours inside the window", (
   const none = advanced({ device_owner: {} });
   assert.doesNotMatch(none, /bedtime-bar/);
 
-  // The picture repeats the sentence beside it, so it is hidden from a screen reader
-  // rather than read out as twenty-four unlabelled cells.
-  assert.match(overnight, /<div class="bedtime-figure" aria-hidden="true">/);
+  // The coloured cells repeat the sentence beside them, so only the decorative bar is
+  // hidden; the semantic hour list supplies an accessible equivalent for every segment.
+  assert.match(overnight, /<figure class="bedtime-figure" aria-describedby="bedtime-window">/);
   assert.match(overnight, /Bedtime runs from 21:00 to 07:00, crossing midnight — 10 hours\./);
 });
 
@@ -303,6 +313,18 @@ test("the bar is painted by the stylesheet, one cell per hour", () => {
   assert.match(declarations(".bedtime-bar > span.night {"), /background:\s*var\(--accent\)/);
   // The bar is a ruler of the theme's own hairline, not a shadowed widget.
   assert.match(declarations(".bedtime-bar {"), /background:\s*var\(--line\)/);
+});
+
+test("the bedtime figure gives each visual hour a semantic text equivalent", () => {
+  const html = advanced({ device_owner: { bedtime: { start: "21:00", end: "07:00" } } });
+  assert.match(html, /<figure class="bedtime-figure" aria-describedby="bedtime-window">/);
+  assert.match(html, /<div class="bedtime-bar" aria-hidden="true">/);
+  const schedule = html.match(/<ol class="sr-only" aria-label="Bedtime hours">([\s\S]*?)<\/ol>/)?.[1] ?? "";
+  assert.equal(count(schedule, /<li>/g), 24, "the text schedule covers the full day");
+  assert.match(schedule, /00:00–01:00: bedtime/);
+  assert.match(schedule, /06:00–07:00: bedtime/);
+  assert.match(schedule, /07:00–08:00: daytime/);
+  assert.match(schedule, /21:00–22:00: bedtime/);
 });
 
 // ---------------------------------------------------------------------------
@@ -327,6 +349,15 @@ test("publish follows the parent down the page, inside the form it publishes", (
   // Opaque, because it scrolls over rows of numbers.
   assert.match(sticky, /background:\s*var\(--bg\)/);
   assert.match(sticky, /border-top:\s*1px solid var\(--card-edge\)/);
+  assert.match(sticky, /padding-bottom:\s*calc\(\.6rem \+ env\(safe-area-inset-bottom, 0px\)\)/);
+
+  // A browser without sticky positioning must leave the action row in normal flow rather
+  // than making an unsupported overlay that can cover the last field.
+  const fallback = block("@supports not (position: sticky)");
+  assert.match(fallback.body, /\.policy-actions \{ position:\s*static; \}/);
+
+  // Focused controls also need the phone's bottom inset included in the landing reserve.
+  assert.match(declarations("html {"), /scroll-padding-bottom:\s*calc\(5\.5rem \+ env\(safe-area-inset-bottom, 0px\)\)/);
 });
 
 // ---------------------------------------------------------------------------
