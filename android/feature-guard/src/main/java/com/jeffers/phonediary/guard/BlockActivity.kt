@@ -294,6 +294,9 @@ class BlockActivity : ComponentActivity() {
         askJob?.cancel()
         askJob = null
         requestGeneration++
+        // The recheck throttle belongs to the block that just ended; a new intent must be
+        // checked immediately instead of inheriting its timer window.
+        lastCheckAt = 0L
         showBlock(readBlock(intent))
     }
 
