@@ -79,3 +79,11 @@ portal/node_modules
 
 # Release evidence written by tools/release-gate.sh (commit a chosen bundle explicitly)
 release-evidence/
+
+# Stitch Loop integration: all local setup, state, snapshots, skill files, and workflow files stay out of Git
+.stitch/
+.stitch.json
+.agents/
+tools/stitch/
+deploy/systemd/phone-diary-stitch-sync.service
+deploy/systemd/phone-diary-stitch-sync.timer
