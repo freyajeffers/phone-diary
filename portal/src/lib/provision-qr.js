@@ -210,3 +210,224 @@ export function provisioningQrSvg(payload, options = {}) {
     throw error;
   }
 }
+
+/**
+ * Complete catalog of Android `DevicePolicyManager.EXTRA_PROVISIONING_*` keys supported
+ * by the exhaustive Zero-Touch / Device Owner QR generator on `/docs/provisioning`.
+ */
+export const EXHAUSTIVE_PROVISIONING_KEYS = Object.freeze({
+  component: "android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME",
+  download: "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION",
+  signatureChecksum: "android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM",
+  packageChecksum: "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_CHECKSUM",
+  minVersionCode: "android.app.extra.PROVISIONING_DEVICE_ADMIN_MINIMUM_VERSION_CODE",
+  downloadCookieHeader: "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_COOKIE_HEADER",
+  leaveAllSystemAppsEnabled: "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED",
+  skipEncryption: "android.app.extra.PROVISIONING_SKIP_ENCRYPTION",
+  skipEducationScreens: "android.app.extra.PROVISIONING_SKIP_EDUCATION_SCREENS",
+  keepScreenOn: "android.app.extra.PROVISIONING_KEEP_SCREEN_ON",
+  useMobileData: "android.app.extra.PROVISIONING_USE_MOBILE_DATA",
+  allowOffline: "android.app.extra.PROVISIONING_ALLOW_OFFLINE",
+  locale: "android.app.extra.PROVISIONING_LOCALE",
+  timeZone: "android.app.extra.PROVISIONING_TIME_ZONE",
+  localTime: "android.app.extra.PROVISIONING_LOCAL_TIME",
+  wifiSsid: "android.app.extra.PROVISIONING_WIFI_SSID",
+  wifiSecurityType: "android.app.extra.PROVISIONING_WIFI_SECURITY_TYPE",
+  wifiPassword: "android.app.extra.PROVISIONING_WIFI_PASSWORD",
+  wifiHidden: "android.app.extra.PROVISIONING_WIFI_HIDDEN",
+  wifiPacUrl: "android.app.extra.PROVISIONING_WIFI_PAC_URL",
+  wifiProxyHost: "android.app.extra.PROVISIONING_WIFI_PROXY_HOST",
+  wifiProxyPort: "android.app.extra.PROVISIONING_WIFI_PROXY_PORT",
+  wifiProxyBypass: "android.app.extra.PROVISIONING_WIFI_PROXY_BYPASS",
+  adminExtras: "android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE",
+});
+
+export const WIFI_SECURITY_TYPES = Object.freeze(["", "NONE", "WPA", "WEP", "EAP"]);
+const COMPONENT_RE = /^[a-zA-Z0-9_.]+\/[a-zA-Z0-9_.$]+$/;
+const LOCALE_RE = /^[a-z]{2,3}(_[A-Z]{2})?$/;
+const TIMEZONE_RE = /^[A-Za-z0-9_+\-/]{2,64}$/;
+
+/**
+ * Build a complete Android Device Owner provisioning JSON payload with all optional
+ * `EXTRA_PROVISIONING_*` fields and Phone Diary `admin_extras_bundle` settings.
+ * Default / empty keys are omitted to keep the QR symbol compact and scannable.
+ *
+ * @param {Record<string, any>} opts
+ * @returns {{ok: true, payload: string, object: Record<string, any>, byteLength: number} | {ok: false, error: string}}
+ */
+export function buildExhaustiveZeroTouchPayload(opts = {}) {
+  const component = String(opts.componentName || ADMIN_COMPONENT).trim();
+  if (!COMPONENT_RE.test(component)) {
+    return { ok: false, error: "Invalid device admin component name (expected package/.ClassName)." };
+  }
+  const downloadUrl = String(opts.downloadUrl || "").trim();
+  if (!provisioningUrl(downloadUrl)) {
+    return { ok: false, error: "APK download URL must be a valid HTTPS URL." };
+  }
+  const signatureChecksum = String(opts.signatureChecksum || "").trim();
+  const packageChecksum = String(opts.packageChecksum || "").trim();
+  if (!signatureChecksum && !packageChecksum) {
+    return { ok: false, error: "Provide at least a signature checksum or package checksum (base64url SHA-256)." };
+  }
+  if (signatureChecksum && !SIGNER_CHECKSUM.test(signatureChecksum)) {
+    return { ok: false, error: "Signature checksum must be an unpadded base64url SHA-256 digest." };
+  }
+  if (packageChecksum && !SIGNER_CHECKSUM.test(packageChecksum)) {
+    return { ok: false, error: "Package checksum must be an unpadded base64url SHA-256 digest." };
+  }
+
+  /** @type {Record<string, any>} */
+  const doc = {
+    [EXHAUSTIVE_PROVISIONING_KEYS.component]: component,
+    [EXHAUSTIVE_PROVISIONING_KEYS.download]: downloadUrl,
+  };
+  if (signatureChecksum) {
+    doc[EXHAUSTIVE_PROVISIONING_KEYS.signatureChecksum] = signatureChecksum;
+  }
+  if (packageChecksum) {
+    doc[EXHAUSTIVE_PROVISIONING_KEYS.packageChecksum] = packageChecksum;
+  }
+
+  const minVersionRaw = String(opts.minVersionCode ?? "").trim();
+  if (minVersionRaw) {
+    const minVc = Number(minVersionRaw);
+    if (!Number.isInteger(minVc) || minVc < 1) {
+      return { ok: false, error: "Minimum version code must be a positive integer." };
+    }
+    doc[EXHAUSTIVE_PROVISIONING_KEYS.minVersionCode] = minVc;
+  }
+
+  const cookieHeader = String(opts.downloadCookieHeader ?? "").trim();
+  if (cookieHeader) {
+    doc[EXHAUSTIVE_PROVISIONING_KEYS.downloadCookieHeader] = cookieHeader;
+  }
+
+  if (opts.leaveAllSystemAppsEnabled) doc[EXHAUSTIVE_PROVISIONING_KEYS.leaveAllSystemAppsEnabled] = true;
+  if (opts.skipEncryption) doc[EXHAUSTIVE_PROVISIONING_KEYS.skipEncryption] = true;
+  if (opts.skipEducationScreens) doc[EXHAUSTIVE_PROVISIONING_KEYS.skipEducationScreens] = true;
+  if (opts.keepScreenOn) doc[EXHAUSTIVE_PROVISIONING_KEYS.keepScreenOn] = true;
+  if (opts.useMobileData) doc[EXHAUSTIVE_PROVISIONING_KEYS.useMobileData] = true;
+  if (opts.allowOffline) doc[EXHAUSTIVE_PROVISIONING_KEYS.allowOffline] = true;
+
+  const locale = String(opts.locale ?? "").trim();
+  if (locale) {
+    if (!LOCALE_RE.test(locale)) {
+      return { ok: false, error: "Locale must look like en_US or es_ES." };
+    }
+    doc[EXHAUSTIVE_PROVISIONING_KEYS.locale] = locale;
+  }
+
+  const timeZone = String(opts.timeZone ?? "").trim();
+  if (timeZone) {
+    if (!TIMEZONE_RE.test(timeZone)) {
+      return { ok: false, error: "Time zone must be a valid IANA name such as America/Los_Angeles." };
+    }
+    doc[EXHAUSTIVE_PROVISIONING_KEYS.timeZone] = timeZone;
+  }
+
+  const localTimeRaw = String(opts.localTime ?? "").trim();
+  if (localTimeRaw) {
+    const ms = Number(localTimeRaw);
+    if (!Number.isInteger(ms) || ms <= 0) {
+      return { ok: false, error: "Local time must be a positive Unix epoch millisecond integer." };
+    }
+    doc[EXHAUSTIVE_PROVISIONING_KEYS.localTime] = ms;
+  }
+
+  const wifiSsid = String(opts.wifiSsid ?? "");
+  if (wifiSsid.length > 0) {
+    doc[EXHAUSTIVE_PROVISIONING_KEYS.wifiSsid] = wifiSsid;
+    const sec = String(opts.wifiSecurityType ?? "").trim().toUpperCase();
+    if (sec && !WIFI_SECURITY_TYPES.includes(sec)) {
+      return { ok: false, error: "Unsupported Wi-Fi security type." };
+    }
+    if (sec) doc[EXHAUSTIVE_PROVISIONING_KEYS.wifiSecurityType] = sec;
+    const wifiPassword = String(opts.wifiPassword ?? "");
+    if (wifiPassword) doc[EXHAUSTIVE_PROVISIONING_KEYS.wifiPassword] = wifiPassword;
+    if (opts.wifiHidden) doc[EXHAUSTIVE_PROVISIONING_KEYS.wifiHidden] = true;
+    const pacUrl = String(opts.wifiPacUrl ?? "").trim();
+    if (pacUrl) {
+      if (!provisioningUrl(pacUrl)) {
+        return { ok: false, error: "Wi-Fi PAC URL must be a valid HTTPS URL." };
+      }
+      doc[EXHAUSTIVE_PROVISIONING_KEYS.wifiPacUrl] = pacUrl;
+    }
+    const proxyHost = String(opts.wifiProxyHost ?? "").trim();
+    if (proxyHost) {
+      doc[EXHAUSTIVE_PROVISIONING_KEYS.wifiProxyHost] = proxyHost;
+      const portRaw = String(opts.wifiProxyPort ?? "").trim();
+      if (portRaw) {
+        const port = Number(portRaw);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) {
+          return { ok: false, error: "Wi-Fi proxy port must be between 1 and 65535." };
+        }
+        doc[EXHAUSTIVE_PROVISIONING_KEYS.wifiProxyPort] = port;
+      }
+      const bypass = String(opts.wifiProxyBypass ?? "").trim();
+      if (bypass) doc[EXHAUSTIVE_PROVISIONING_KEYS.wifiProxyBypass] = bypass;
+    }
+  }
+
+  /** @type {Record<string, any>} */
+  const extras = {};
+  const customExtrasRaw = String(opts.customExtrasJson ?? "").trim();
+  if (customExtrasRaw) {
+    let parsed;
+    try {
+      parsed = JSON.parse(customExtrasRaw);
+    } catch {
+      return { ok: false, error: "Custom extras must be valid JSON." };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: "Custom extras must be a JSON object." };
+    }
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+        extras[k] = v;
+      }
+    }
+  }
+
+  const portalUrl = String(opts.portalUrl ?? "").trim();
+  const supabaseUrl = String(opts.supabaseUrl ?? "").trim();
+  const token = String(opts.token ?? "").trim();
+  const nickname = String(opts.nickname ?? "").trim();
+  const profile = String(opts.profile || FULLY_MANAGED).trim();
+
+  if (portalUrl) {
+    if (!provisioningUrl(portalUrl)) return { ok: false, error: "Portal URL must be a valid HTTPS URL." };
+    extras[PROVISION_KEYS.portal_url] = portalUrl;
+  }
+  if (supabaseUrl) {
+    if (!provisioningUrl(supabaseUrl)) return { ok: false, error: "Supabase URL must be a valid HTTPS URL." };
+    extras[PROVISION_KEYS.supabase_url] = supabaseUrl;
+  }
+  if (token) {
+    if (!isProvisioningToken(token)) {
+      return { ok: false, error: "Provisioning token must be 43 url-safe characters." };
+    }
+    if (!portalUrl || !supabaseUrl || !nickname) {
+      return {
+        ok: false,
+        error: "Portal URL, Supabase URL, and device nickname are all required when embedding a provisioning token.",
+      };
+    }
+    extras[PROVISION_KEYS.token] = token;
+  }
+  if (nickname) {
+    const cleanNick = provisioningNickname(nickname);
+    if (!cleanNick) return { ok: false, error: "Device nickname must be 1 to 60 printable characters." };
+    extras[PROVISION_KEYS.nickname] = cleanNick;
+  }
+  if (Object.keys(extras).length > 0) {
+    if (!PROFILES.includes(profile)) {
+      return { ok: false, error: "Unsupported Phone Diary provisioning profile." };
+    }
+    extras[PROVISION_KEYS.profile] = profile;
+    doc[EXHAUSTIVE_PROVISIONING_KEYS.adminExtras] = extras;
+  }
+
+  const payload = JSON.stringify(doc);
+  const byteLength = Buffer.byteLength(payload, "utf8");
+  return { ok: true, payload, object: doc, byteLength };
+}

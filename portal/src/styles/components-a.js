@@ -485,6 +485,9 @@ export const COMPONENTS_A_CSS = `
     position: sticky; top: 0; float: none; display: block; width: fit-content;
     margin-inline-start: auto; margin-block: 0 .5rem; z-index: 2; background: var(--bg);
   }
-  .snapshot-modal-panel .screen-preview-svg { max-height: 55dvh; margin-inline: auto; }
+  .screen-preview-figure { margin: 0; text-align: center; }
+  .screen-preview-screenshot { display: block; max-width: 100%; height: auto; max-height: 70dvh; margin-inline: auto; border: 1px solid var(--rule); border-radius: var(--radius-md); background: var(--sunken); }
+  .snapshot-modal-panel .screen-preview-svg,
+  .snapshot-modal-panel .screen-preview-screenshot { max-height: 55dvh; margin-inline: auto; }
   .snapshot-modal-panel .page-heading { clear: both; padding-block-start: 1rem; }
 `;

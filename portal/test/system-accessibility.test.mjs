@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CSS, layout } from "../src/views.js";
+import { CSS, THEME_TOKENS, layout } from "../src/views.js";
 
 /** One complete rule block, from its at-rule through the matching closing brace. @param {string} query */
 function mediaBlock(query) {
@@ -39,6 +39,13 @@ function luminance(hex) {
 function contrast(a, b) {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (light + 0.05) / (dark + 0.05);
+}
+
+/** Composite a foreground over a surface at `alpha`, as a hex colour. @param {string} foreground @param {string} surface @param {number} alpha */
+function composite(foreground, surface, alpha) {
+  return `#${[1, 3, 5]
+    .map((at) => Math.round(Number.parseInt(foreground.slice(at, at + 2), 16) * alpha + Number.parseInt(surface.slice(at, at + 2), 16) * (1 - alpha)).toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 test("every theme says what sits on its accent, and the pair can be read", () => {
@@ -106,6 +113,27 @@ test("forced colours keep their boundaries and focus, in system keywords", () =>
   assert.match(block, /--on-accent:\s*Canvas\b/);
   assert.match(block, /--accent-fg:\s*var\(--on-accent\)/);
   assert.doesNotMatch(block, /--accent:\s*#/);
+});
+
+test("meters stay fully opaque and meet non-text contrast in normal, forced-colour, and print modes", () => {
+  const normal = CSS.match(/\.meter\s*\{([^}]*)\}/)?.[1] ?? "";
+  const opacity = Number(normal.match(/opacity:\s*([\d.]+)/)?.[1]);
+  assert.equal(opacity, 1, "normal meters are not faded");
+  assert.match(normal, /background:\s*currentColor/, "the meter uses the row's readable ink");
+
+  for (const [name, tokens] of Object.entries(THEME_TOKENS)) {
+    const visible = composite(tokens.fg, tokens.card, opacity);
+    const ratio = contrast(visible, tokens.card);
+    assert.ok(ratio >= 3, `${name}: a normal meter measures ${ratio.toFixed(2)}:1 against its card`);
+  }
+
+  const forced = mediaBlock("@media (forced-colors: active)");
+  assert.match(forced, /--fg:\s*CanvasText/);
+  assert.match(forced, /--card:\s*Canvas/);
+  assert.doesNotMatch(forced, /\.meter\s*\{[^}]*opacity:\s*(?!1(?:\.0+)?\b)[\d.]+/);
+
+  const print = mediaBlock("@media print");
+  assert.match(print, /\.meter\s*\{[^}]*background:\s*#000[^}]*opacity:\s*1/);
 });
 
 test("reduced motion leaves nothing to wait for", () => {

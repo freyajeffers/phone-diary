@@ -7,7 +7,7 @@ process.env.PORTAL_SUPABASE_ANON_KEY = process.env.PORTAL_SUPABASE_ANON_KEY || "
 const { Hono } = await import("hono");
 const { runWithLocale } = await import("../src/i18n/index.js");
 const { PORTAL_REFRESH_JS } = await import("../src/assets.js");
-const { getDeviceScreenSnapshot } = await import("../src/routes/device-data.js");
+const { getDeviceScreenSnapshot, getDeviceScreenSnapshotImage } = await import("../src/routes/device-data.js");
 
 const FAMILY = "11111111-1111-4111-8111-111111111111";
 const DEVICE = "22222222-2222-4222-8222-222222222222";
@@ -73,6 +73,9 @@ function appFor(client, { locale = "en" } = {}) {
   });
   app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot", (c) =>
     runWithLocale(locale, () => getDeviceScreenSnapshot(c)),
+  );
+  app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot/image", (c) =>
+    runWithLocale(locale, () => getDeviceScreenSnapshotImage(c)),
   );
   return app;
 }
@@ -260,4 +263,60 @@ test("the refresh asset and selector contract remain unchanged by the snapshot r
   assert.match(PORTAL_REFRESH_JS, /querySelectorAll\("\[data-refresh-target\]"\)/);
   assert.match(PORTAL_REFRESH_JS, /getAttribute\("data-refresh-target"\)/);
   assert.match(PORTAL_REFRESH_JS, /replaceWith\(next\)/);
+});
+
+test("snapshot with screenshot_path renders WebP image by default and supports schematic fallback", async () => {
+  const shotPath = `${FAMILY}/${DEVICE}/${EVENT}.webp`;
+  const payload = {
+    ...snapshot,
+    screenshot_path: shotPath,
+    screenshot_width: 480,
+    screenshot_height: 1066,
+  };
+  const client = clientFor({ payload });
+  const defaultBody = await (await getSnapshot(client)).text();
+  assert.match(defaultBody, /<img class="screen-preview-screenshot"/);
+  assert.match(defaultBody, new RegExp(`src="/f/${FAMILY}/devices/${DEVICE}/diary/${EVENT}/snapshot/image"`));
+  assert.match(defaultBody, /width="480" height="1066"/);
+  assert.match(defaultBody, /mode=screenshot/);
+  assert.match(defaultBody, /mode=schematic/);
+  assert.match(defaultBody, /mode=bounds/);
+  assert.doesNotMatch(defaultBody, /<svg[^>]*class="screen-preview-svg/);
+
+  const schematicBody = await (await getSnapshot(client, { mode: "schematic" })).text();
+  assert.match(schematicBody, /<svg[^>]*class="screen-preview-svg screen-preview-schematic/);
+});
+
+test("snapshot image route streams WebP bytes with private no-store headers and rejects foreign paths", async () => {
+  const shotPath = `${FAMILY}/${DEVICE}/${EVENT}.webp`;
+  const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+  const client = clientFor({
+    payload: { ...snapshot, screenshot_path: shotPath, screenshot_width: 480, screenshot_height: 960 },
+  });
+  client.storage = {
+    from(bucket) {
+      assert.equal(bucket, "screen-screenshots");
+      return {
+        async download(path) {
+          assert.equal(path, shotPath);
+          return { data: webpBytes, error: null };
+        },
+      };
+    },
+  };
+  const app = appFor(client);
+  const res = await app.request(`http://127.0.0.1/f/${FAMILY}/devices/${DEVICE}/diary/${EVENT}/snapshot/image`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/webp");
+  assert.equal(res.headers.get("cache-control"), "private, no-store");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), webpBytes);
+
+  // Foreign path is rejected with 404 before storage download.
+  const badClient = clientFor({
+    payload: { ...snapshot, screenshot_path: `99999999-9999-4999-8999-999999999999/${DEVICE}/${EVENT}.webp` },
+  });
+  const badApp = appFor(badClient);
+  const badRes = await badApp.request(`http://127.0.0.1/f/${FAMILY}/devices/${DEVICE}/diary/${EVENT}/snapshot/image`);
+  assert.equal(badRes.status, 404);
 });

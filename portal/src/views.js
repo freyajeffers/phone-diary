@@ -61,3 +61,4 @@ export { reportsPage, requestsPage } from "./views/pages-reports.js";
 export { diaryPage, statsPage } from "./views/pages-stats.js";
 export { homeAnswer, homePanel, invitePanel, pairingPanel } from "./views/pairing.js";
 export { provisionPage } from "./views/provisioning.js";
+export { docsChangelogsPage, docsGettingStartedPage, docsIndexPage, docsPrivacyPage, docsProvisioningPage } from "./views/pages-docs.js";
