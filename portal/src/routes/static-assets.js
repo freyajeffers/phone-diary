@@ -5,6 +5,7 @@ import { PORTAL_AUTH_JS, PORTAL_COSIGN_JS, PORTAL_COUNTDOWN_JS, PORTAL_REFRESH_J
 import { DANGER_CONFIRM_JS } from "../assets/danger-confirm.js";
 import { SESSION_CONFIRM_JS } from "../assets/session-confirm.js";
 import { SNAPSHOT_MODAL_JS } from "../assets/snapshot-modal.js";
+import { PORTAL_CONTROLS_JS } from "../assets/portal-controls.js";
 import { CSS } from "../views.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -57,6 +58,7 @@ const PORTAL_COSIGN_JS_ETAG = computeEtag(PORTAL_COSIGN_JS);
 const PORTAL_REFRESH_JS_ETAG = computeEtag(PORTAL_REFRESH_JS);
 const PORTAL_COUNTDOWN_JS_ETAG = computeEtag(PORTAL_COUNTDOWN_JS);
 const SNAPSHOT_MODAL_JS_ETAG = computeEtag(SNAPSHOT_MODAL_JS);
+const PORTAL_CONTROLS_JS_ETAG = computeEtag(PORTAL_CONTROLS_JS);
 const SUPABASE_UMD_ETAG = computeEtag(SUPABASE_UMD);
 
 /** @param {string | undefined} header @param {string} etag */
@@ -168,6 +170,14 @@ export function getSnapshotModalJs(c) {
     contentType: "text/javascript; charset=utf-8",
     cacheControl: "no-cache",
     etag: SNAPSHOT_MODAL_JS_ETAG,
+  });
+}
+
+export function getPortalControlsJs(c) {
+  return sendCachedAsset(c, PORTAL_CONTROLS_JS, {
+    contentType: "text/javascript; charset=utf-8",
+    cacheControl: "no-cache",
+    etag: PORTAL_CONTROLS_JS_ETAG,
   });
 }
 
