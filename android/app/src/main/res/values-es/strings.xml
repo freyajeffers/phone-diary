@@ -55,6 +55,7 @@
     <string name="screen_previews_empty">No hay previsualizaciones de pantalla disponibles.</string>
     <string name="screen_previews_error">Las previsualizaciones de pantalla no están disponibles ahora.</string>
     <string name="screen_preview_title">Previsualización de pantalla</string>
+    <string name="screen_preview_close">Cerrar previsualización de pantalla</string>
     <string name="screen_preview_loading">Cargando la previsualización de pantalla…</string>
     <string name="screen_preview_error">No se pudo cargar esta previsualización de pantalla.</string>
     <string name="screen_preview_unavailable">Esta previsualización de pantalla ya no está disponible.</string>

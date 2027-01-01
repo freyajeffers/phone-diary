@@ -254,7 +254,7 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TextAction(
-                        label = stringResource(R.string.screen_previews_heading),
+                        label = stringResource(R.string.screen_preview_close),
                         onClick = { selectedPreview = null },
                     )
                     Box(

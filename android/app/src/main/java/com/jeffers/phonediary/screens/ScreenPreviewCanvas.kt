@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextMeasurer
@@ -184,26 +185,27 @@ private fun ScreenPreviewCanvasContent(
         val canvasWidth = with(density) { maxWidth.toPx() }
         val canvasHeight = with(density) { maxHeight.toPx() }
         val layout = screenPreviewLayout(document, canvasWidth, canvasHeight)
-        Box {
+        Box(modifier = Modifier.semantics { isTraversalGroup = true }) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawPreview(layout, colors, background, textMeasurer, labelStyle)
             }
             val descriptions = screenPreviewBoundaryDescriptions(document)
-            layout.elements.forEachIndexed { index, placement ->
-                if (placement.role !in bandRoles) {
-                    ScreenPreviewSemanticsNode(
-                        geometry = placement.canvas,
-                        description = descriptions[index],
-                        traversalOrder = index.toFloat(),
-                        density = density,
-                    )
-                }
+            val contentElements = layout.elements.filter { it.role !in bandRoles }
+            contentElements.forEachIndexed { index, placement ->
+                val description = descriptions.getOrNull(index) ?: return@forEachIndexed
+                ScreenPreviewSemanticsNode(
+                    geometry = placement.canvas,
+                    description = description,
+                    traversalOrder = index.toFloat(),
+                    density = density,
+                )
             }
             layout.gaps.forEachIndexed { index, gap ->
+                val description = descriptions.getOrNull(contentElements.size + index) ?: return@forEachIndexed
                 ScreenPreviewSemanticsNode(
                     geometry = gap,
-                    description = descriptions[document.elements.size + index],
-                    traversalOrder = (document.elements.size + index).toFloat(),
+                    description = description,
+                    traversalOrder = (contentElements.size + index).toFloat(),
                     density = density,
                 )
             }
