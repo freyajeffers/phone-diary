@@ -3,12 +3,12 @@ package com.jeffers.phonediary.update
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import com.jeffers.phonediary.BuildConfig
 import java.io.File
 
 /** Publicly named boundary for the only code path allowed to commit an APK install. */
 internal object PackageInstallerBridge {
-    @Suppress("DEPRECATION")
     fun installVerified(
         context: Context,
         release: FdroidRelease,
@@ -17,8 +17,10 @@ internal object PackageInstallerBridge {
         val packageName = BuildConfig.APPLICATION_ID
         val installedVersionCode =
             context.packageManager
-                .getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-                .longVersionCode
+                .getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                ).longVersionCode
         UpdateInstallPolicy.requireAllowed(context, packageName, release, installedVersionCode)
         check(FdroidIndexVerifier.verifyIndexEntry(release, packageName, installedVersionCode)) {
             "F-Droid release metadata is not trusted"

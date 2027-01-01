@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.update
 
 import android.content.Context
+import android.content.pm.PackageManager
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CustodyLatch
 import com.jeffers.phonediary.data.ManagedDevicePolicy
@@ -95,8 +96,9 @@ object InstalledBinaryReport {
 
     private fun runningVersionCode(context: Context): Long =
         runCatching {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+            context.packageManager
+                .getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
+                .longVersionCode
         }.getOrDefault(0L)
 
     /** The installed APK's own bytes, or null when the platform will not let us read them. */
