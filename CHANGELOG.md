@@ -10,10 +10,10 @@
   via `LocalSecurityStatus`, and points families to manual `.pdb` export beside the backup
   card. `PRIVACY.md` and `docs/SECURITY_MODEL.md` document the Android local protection
   stack in dedicated sections.
-- The onboarding accessibility primitives ship previews — the card and the summary in
-  light, dark and at 200% type — and a summary block can announce itself when its sentence
-  changes. The announcement is opt-in, so standing copy is never read aloud again when it
-  is composed.
+- The onboarding accessibility primitives ship previews — the card, the summary and a
+  collection row in light, dark and at 200% type — and a summary block can announce
+  itself when its sentence changes. The announcement is opt-in, so standing copy is never
+  read aloud again when it is composed.
 
 ### Changed
 
