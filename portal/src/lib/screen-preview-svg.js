@@ -168,6 +168,82 @@ function firstText(node) {
   return "";
 }
 
+/** Normalize text for parent/child deduplication inside WebViews. */
+function normText(value) {
+  return String(value ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** Collect non-empty text strings from visible, in-clip descendants (excluding the node itself). */
+function descendantTexts(node, clipRect, rootX, rootY, scale, out = []) {
+  for (const child of Array.isArray(node?.children) ? node.children : []) {
+    const raw = geometry(child, null);
+    const cw = raw ? raw.w * scale : 0;
+    const ch = raw ? raw.h * scale : 0;
+    const cx = raw ? (raw.x - rootX) * scale : 0;
+    const cy = raw ? (raw.y - rootY) * scale : 0;
+    const visible =
+      cw > 0 &&
+      ch > 0 &&
+      (!clipRect ||
+        (cx < clipRect.x + clipRect.w &&
+          cx + cw > clipRect.x &&
+          cy < clipRect.y + clipRect.h &&
+          cy + ch > clipRect.y));
+    if (visible) {
+      const t = textOf(child);
+      if (t) out.push(t);
+    }
+    descendantTexts(child, clipRect, rootX, rootY, scale, out);
+  }
+  return out;
+}
+
+/**
+ * True when a WebView container's own label/contentDescription merely repeats
+ * text already rendered by its visible, in-clip descendant nodes.
+ */
+function isRedundantWebParentText(node, label, clipRect, rootX, rootY, scale) {
+  if (!label || !Array.isArray(node?.children) || node.children.length === 0) return false;
+  const normLabel = normText(label);
+  if (!normLabel) return false;
+  const kids = descendantTexts(node, clipRect, rootX, rootY, scale);
+  if (kids.length === 0) return false;
+  if (kids.some((k) => normText(k) === normLabel)) return true;
+  const joined = normText(kids.join(" "));
+  return containsCompletePhrase(joined, normLabel);
+}
+
+/**
+ * Match `needle` inside `haystack` only on non-word boundaries so short parent labels
+ * (e.g. "Off") are not suppressed by unrelated longer descendant words (e.g. "Office").
+ */
+function containsCompletePhrase(haystack, needle) {
+  if (haystack === needle) return true;
+  if (haystack.length < needle.length) return false;
+  let from = 0;
+  while (from <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, from);
+    if (idx === -1) return false;
+    const before = idx === 0 ? "" : haystack[idx - 1];
+    const after = idx + needle.length === haystack.length ? "" : haystack[idx + needle.length];
+    const leftOk = !before || !/[\p{L}\p{N}_]/u.test(before);
+    const rightOk = !after || !/[\p{L}\p{N}_]/u.test(after);
+    if (leftOk && rightOk) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
+/**
+ * Compute a viewBox-proportional font size (SVG presentation attribute, never inline CSS)
+ * so physical-pixel snapshots (e.g. 1080x2400) remain legible when scaled down in the portal.
+ */
+function scaledFontAttrs(viewScale, nodeHeight, base = 11) {
+  if (viewScale <= 1) return { size: base, attr: "" };
+  const clamped = Math.round(Math.max(9 * viewScale, Math.min(18 * viewScale, nodeHeight * 0.58)) * 100) / 100;
+  return { size: clamped, attr: ` font-size="${safe(clamped)}"` };
+}
+
 function isWeb(node) {
   const k = kind(node);
   return k.includes("webview") || k.trim() === "web" || attr(attrsOf(node.attrs ?? node), "web", "inWeb") === "true";
@@ -234,6 +310,7 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
   const round2 = (v) => Math.round(v * 100) / 100;
   const width = round2(rawWidth);
   const height = round2(rawHeight);
+  const viewScale = Math.max(1, round2(width / 360));
   const theme = String(attr(rootAttrs, "theme", "appearance", "palette") || snapshot?.theme || "light").toLowerCase();
   const rtl = String(attr(rootAttrs, "direction", "dir", "localeDirection") || snapshot?.direction || "").toLowerCase() === "rtl";
   const nodes = allNodes(root).filter((node) => node !== root);
@@ -256,6 +333,14 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
   let webNo = 0;
   let textNo = 0;
   const webClipByNode = new WeakMap();
+  const webBoundsByNode = new WeakMap();
+  const webTextNodes = [];
+  const flushWebText = () => {
+    if (webTextNodes.length > 0) {
+      body.push(...webTextNodes);
+      webTextNodes.length = 0;
+    }
+  };
 
   for (const node of nodes) {
     const a = attrsOf(node.attrs ?? node);
@@ -281,6 +366,7 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
       // element with no role, and axe reports aria-label there as prohibited. The root
       // is a single image, but each labelled band is still a named region for callers
       // that walk the tree, so it says what it is.
+      flushWebText();
       body.push(`<rect class="screen-preview-band ${bandClass}" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" role="img" aria-label="${safe(bandLabel)}"/>`);
       if (g.h >= 12) body.push(svgText(bandLabel, round2(g.x + 6), round2(g.y + Math.min(g.h - 3, 13)), "screen-preview-band-label"));
       continue;
@@ -289,18 +375,40 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
     const inWeb = isInsideWeb(node);
     const label = textOf(node);
     if (inWeb && !web) {
-      // Web content is represented by its WebView: no nested borders and no gap marks,
-      // clipped to its ancestor WebView bounds.
-      if (label) {
-        let ancestorClip = "";
-        for (let p = node.parent; p; p = p.parent) {
-          if (webClipByNode.has(p)) { ancestorClip = webClipByNode.get(p); break; }
+      // Web content is clipped to its ancestor WebView: draw subtle card containers for
+      // bounded multi-child blocks, and deduplicate container text already shown by children.
+      let ancestorClip = "";
+      let webBounds = null;
+      for (let p = node.parent; p; p = p.parent) {
+        if (webClipByNode.has(p)) {
+          ancestorClip = webClipByNode.get(p);
+          webBounds = webBoundsByNode.get(p) ?? null;
+          break;
         }
-        const extra = ancestorClip ? ` clip-path="url(#${safe(ancestorClip)})"` : "";
-        body.push(svgText(label, round2(g.x + 4), round2(g.y + Math.min(g.h - 2, 16)), "screen-preview-web-text", extra));
+      }
+      const clipExtra = ancestorClip ? ` clip-path="url(#${safe(ancestorClip)})"` : "";
+      const hasKids = Array.isArray(node.children) && node.children.length > 0;
+      const isWebCard =
+        hasKids &&
+        webBounds &&
+        g.w >= 48 * viewScale &&
+        g.h >= 24 * viewScale &&
+        g.w <= webBounds.w * 0.96 &&
+        g.h <= webBounds.h * 0.85 &&
+        (node.children.length >= 2 || /card|article|section|item|row|list/.test(k) || attr(a, "isClk", "clickable") === "true");
+      if (isWebCard) {
+        const cardRx = round2(Math.min(8 * viewScale, g.h / 4));
+        body.push(`<rect class="screen-preview-web-card" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" rx="${safe(cardRx)}"${clipExtra} aria-hidden="true"/>`);
+      }
+      if (label && !isRedundantWebParentText(node, label, webBounds, rootX, rootY, scale)) {
+        const { size: fs, attr: fsAttr } = scaledFontAttrs(viewScale, g.h, 11);
+        const padX = round2(4 * viewScale);
+        const baseY = round2(g.y + Math.min(g.h - 2 * viewScale, Math.max(fs, Math.round(fs * 1.15))));
+        webTextNodes.push(svgText(label, round2(g.x + padX), baseY, "screen-preview-web-text", `${clipExtra}${fsAttr}`));
       }
       continue;
     }
+    flushWebText();
     const clipped = /(^|[ ,])(?:scr|list)(?:$|[ ,])/.test(`${attr(a, "cl", "container", "scrollClass")} ${k}`) || attr(a, "subClip", "clip") === "true";
     const clipId = `sp-clip-${clipNo++}`;
     const clickablePaint = /btn|fab|click/.test(k) || attr(a, "isClk", "clickable") === "true";
@@ -316,6 +424,7 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
     if (web) {
       const id = `sp-web-clip-${webNo++}`;
       webClipByNode.set(node, id);
+      webBoundsByNode.set(node, { x: g.x, y: g.y, w: g.w, h: g.h });
       clipDefs.push(`<clipPath id="${safe(id)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
       body.push(`<g class="screen-preview-webview" clip-path="url(#${safe(id)})">`);
       const hasChildText = Array.isArray(node.children) && node.children.some((child) => Boolean(firstText(child)));
@@ -324,11 +433,19 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
         body.push(`<rect class="screen-preview-webview-surface" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/>`);
         // An explicit label is the WebView's own; suppress only a fallback that a child
         // already renders, so "Unique page title" is not lost to "Distinct page body".
-        if (!hasChildText || label) body.push(svgText(webLabel, round2(g.x + 6), round2(g.y + 28), "screen-preview-web-text"));
+        if (!hasChildText || label) {
+          const webLabelFs = scaledFontAttrs(viewScale, g.h, 11);
+          const webLabelX = round2(g.x + 6 * viewScale);
+          const webLabelY = viewScale > 1
+            ? round2(g.y + 13 * viewScale + Math.round(webLabelFs.size * 1.25))
+            : round2(g.y + 28);
+          body.push(svgText(webLabel, webLabelX, webLabelY, "screen-preview-web-text", webLabelFs.attr));
+        }
       } else {
         body.push(`<rect class="screen-preview-webview-placeholder" fill="url(#sp-webview-hatch)" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/>`);
       }
-      body.push(svgText(labels.web ?? "WEB", round2(g.x + 6), round2(g.y + 13), "screen-preview-web-tag"));
+      const webTagFs = scaledFontAttrs(viewScale, 14 * viewScale, 10);
+      body.push(svgText(labels.web ?? "WEB", round2(g.x + 6 * viewScale), round2(g.y + 13 * viewScale), "screen-preview-web-tag", webTagFs.attr));
       body.push("</g>");
       continue;
     }
@@ -354,11 +471,17 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
       body.push(`<path class="screen-preview-truncation-footer" d="M${safe(g.x)} ${safe(g.y + g.h - 1)}h${safe(g.w)}" role="img" aria-label="${safe(labels.truncated ?? "Truncated")}"/>`);
     } else if (label) {
       const txtClip = `sp-txt-clip-${clipNo++}`;
+      const { size: fs, attr: fsAttr } = scaledFontAttrs(viewScale, g.h, 11);
+      const padX = round2(4 * viewScale);
+      const baseY = viewScale > 1
+        ? round2(g.y + Math.min(g.h - 2 * viewScale, Math.max(fs, Math.round(fs * 1.15))))
+        : round2(g.y + Math.min(g.h - 2, 14));
       clipDefs.push(`<clipPath id="${safe(txtClip)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
-      body.push(svgText(label, round2(g.x + 4), round2(g.y + Math.min(g.h - 2, 14)), "screen-preview-text", ` clip-path="url(#${safe(txtClip)})"`));
+      body.push(svgText(label, round2(g.x + padX), baseY, "screen-preview-text", ` clip-path="url(#${safe(txtClip)})"${fsAttr}`));
     }
     textNo += label.length;
   }
+  flushWebText();
 
   const title = labels.title ?? snapshot?.title ?? "Screen preview";
   const desc = labels.description ?? snapshot?.description ?? "Monochrome structural screen preview";

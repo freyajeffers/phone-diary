@@ -151,6 +151,7 @@ class AppGuardService : AccessibilityService() {
 
     private val lastCaptureAt = mutableMapOf<String, Long>()
     private val lastCaptureHash = mutableMapOf<String, String>()
+    private var lastPersistedScreenHash: String? = null
     private val captureExecutor: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "pd-screen-capture").apply { isDaemon = true }
@@ -480,9 +481,9 @@ class AppGuardService : AccessibilityService() {
                 bundle
                     ?.snapshotJson
                     ?.takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES }
-            persistScreenSchematic(packageName, snapshotJson)
             val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
             lastCaptureAt[packageName] = now
+            persistScreenSchematicIfStale(packageName, hash, snapshotJson)
             if (lastCaptureHash[packageName] == hash) return@execute
             lastCaptureHash[packageName] = hash
             val stamp = Instant.now().toString()
@@ -503,7 +504,6 @@ class AppGuardService : AccessibilityService() {
                                 put("content_hash", hash)
                                 snapshotJson?.let {
                                     val snapshot = Json.parseToJsonElement(it)
-                                    put("snapshot", snapshot)
                                     put("screen_snapshot", snapshot)
                                 }
                             },
@@ -513,21 +513,31 @@ class AppGuardService : AccessibilityService() {
         }
     }
 
+    private fun persistScreenSchematicIfStale(
+        packageName: String,
+        hash: String,
+        snapshotJson: String?,
+    ) {
+        if (lastPersistedScreenHash == hash) return
+        if (persistScreenSchematic(packageName, snapshotJson)) {
+            lastPersistedScreenHash = hash
+        }
+    }
+
     private fun persistScreenSchematic(
         packageName: String,
         snapshotJson: String?,
-    ) {
-        snapshotJson?.let { encoded ->
-            runCatching {
-                ScreenSchematicStore(applicationContext).save(
-                    eventId = UUID.randomUUID().toString(),
-                    observedAt = Instant.now().toString(),
-                    packageName = packageName,
-                    label = resolvePackageLabel(applicationContext, packageName),
-                    schematic = Json.parseToJsonElement(encoded).jsonObject,
-                )
-            }
-        }
+    ): Boolean {
+        val encoded = snapshotJson ?: return true
+        return runCatching {
+            ScreenSchematicStore(applicationContext).save(
+                eventId = UUID.randomUUID().toString(),
+                observedAt = Instant.now().toString(),
+                packageName = packageName,
+                label = resolvePackageLabel(applicationContext, packageName),
+                schematic = Json.parseToJsonElement(encoded).jsonObject,
+            )
+        }.isSuccess
     }
 
     /**
