@@ -78,7 +78,11 @@ class BackupExportPayloadTest {
         val noBackup = context.noBackupFilesDir
 
         val prefs = context.getSharedPreferences("export_test", Context.MODE_PRIVATE)
-        prefs.edit().putString("k", "from-backup").commit()
+        prefs
+            .edit()
+            .putString("k", "from-backup")
+            .putString("backup-only", "from-backup-only")
+            .commit()
         File(noBackup, "device.json").writeText(
             """
             {"deviceId":"device-1","familyId":"family-1","keyFingerprint":"fp","publicKeyPem":"pem"}
@@ -100,8 +104,12 @@ class BackupExportPayloadTest {
         // restore's own write is visible.
         File(noBackup, "device.json").delete()
         File(noBackup, "device.json.bak").delete()
-        File(noBackup, "push-endpoint.json").delete()
-        prefs.edit().putString("k", "in-memory").commit()
+        File(noBackup, "push-endpoint.json").writeText("""{"endpoint":"https://push.example.test/existing"}""")
+        prefs
+            .edit()
+            .putString("k", "in-memory")
+            .putString("existing-only", "keep-me")
+            .commit()
 
         val device = checkNotNull(payload.device) { "the export names a device" }
         val verified =
@@ -119,11 +127,26 @@ class BackupExportPayloadTest {
         assertFalse("a restore does not reinstate the enrollment", result.deviceRestored)
         assertEquals("the extra file is restored", 1, result.extras)
         assertEquals(
-            "the preference value from the backup came back",
-            "from-backup",
+            "keepExisting preserves an existing preference value",
+            "in-memory",
             context.getSharedPreferences("export_test", Context.MODE_PRIVATE).getString("k", ""),
         )
-        assertTrue("the extra file was written", File(noBackup, "push-endpoint.json").exists())
+        assertEquals(
+            "keepExisting preserves a preference absent from the backup",
+            "keep-me",
+            context.getSharedPreferences("export_test", Context.MODE_PRIVATE).getString("existing-only", ""),
+        )
+        assertEquals(
+            "keepExisting still imports a new preference",
+            "from-backup-only",
+            context.getSharedPreferences("export_test", Context.MODE_PRIVATE).getString("backup-only", ""),
+        )
+        assertTrue("the existing extra file remains", File(noBackup, "push-endpoint.json").exists())
+        assertEquals(
+            "keepExisting does not overwrite an existing extra",
+            "{\"endpoint\":\"https://push.example.test/existing\"}",
+            File(noBackup, "push-endpoint.json").readText(),
+        )
         assertFalse("no enrollment was reinstated", File(noBackup, "device.json").exists())
         assertFalse("no stale enrollment copy was reinstated", File(noBackup, "device.json.bak").exists())
     }
