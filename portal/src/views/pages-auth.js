@@ -5,7 +5,7 @@ import { t } from "../i18n/index.js";
 import { passkeyConfig } from "../auth.js";
 import { escapeHtml } from "../lib/format.js";
 import { deviceNavigation } from "./frame.js";
-import { jsonBlock } from "./primitives.js";
+import { jsonBlock, securityBoundaryNote } from "./primitives.js";
 
 /** @param {{csrf: string, error?: string, notice?: string, passkeysAvailable?: boolean, passwordLogin?: boolean, emailSignIn?: boolean}} opts */
 export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = true, passwordLogin = false, emailSignIn = true }) {
@@ -52,14 +52,13 @@ ${emailSignIn
   <label for="email">Email</label>
   <input id="email" name="email" type="email" autocomplete="email" required>
   <button type="submit">Send the link</button>
-  <p class="meta">Already signed in with Google? Use Google again. Supabase sends no link
-  for an account created that way, so an email that never arrives is not a fault.</p>
 </form>`
     : `<div class="notice warn" role="status">
   <p><strong>Email sign-in is not available on this portal yet.</strong></p>
   <p class="meta">It cannot send mail until the owner finishes the email setup. Use
   <strong>Continue with Google</strong> below — it signs you in without sending anything.</p>
 </div>`}
+${securityBoundaryNote("auth-email-link")}
 
 <h2>Continue with Google</h2>
 <p class="meta">${t("body.w11b.pages-auth.2")}</p>

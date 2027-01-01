@@ -7,7 +7,7 @@ import { absoluteTime, escapeHtml, relativeTime } from "../lib/format.js";
 import { statusBadge } from "./badges.js";
 import { badNotice, noticeSentence } from "./copy.js";
 import { accountSubNav } from "./frame.js";
-import { jsonBlock, timeElement } from "./primitives.js";
+import { jsonBlock, securityBoundaryNote, timeElement } from "./primitives.js";
 
 /**
  * The account page: which ways in this person has, and the one fact about the browser she
@@ -59,11 +59,8 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
   ${method(`Passkey${passkeys === 1 ? "" : "s"}`, passkeys > 0 ? "connected" : "none yet")}
 </ul>
 
-<p class="meta">${hasEmailIdentity
-    ? `A link sent to ${escapeHtml(email)} signs you in.`
-    : `A link sent to ${escapeHtml(email)} also signs you in, to this same account — GoTrue
-       matches on the address, so there is nothing to set up. It needs the portal's mail
-       service; the sign-in page says whether that is working.`}</p>
+${hasEmailIdentity ? `<p class="meta">A link sent to ${escapeHtml(email)} signs you in.</p>` : ""}
+${securityBoundaryNote("auth-email-link")}
 
 <h2>Passkeys</h2>
 <p><a href="/account/passkeys">Manage passkeys</a></p>
@@ -242,6 +239,7 @@ export function sessionsPage({
   return `<h1>${t("body.w11b.pages-account.13")}</h1>
 ${accountSubNav("sessions")}
 <p class="lede">${t("body.w11b.pages-account.14")}</p>
+${securityBoundaryNote("sessions")}
 <div id="sessions-feedback" aria-live="polite" aria-atomic="true">${noticeSentence(notice)}</div>
 ${error ? `<div id="sessions-error" aria-live="assertive" aria-atomic="true">${badNotice(error)}</div>` : ""}
 ${

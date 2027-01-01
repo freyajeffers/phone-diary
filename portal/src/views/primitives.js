@@ -1,7 +1,9 @@
 // @ts-check
 // Small pieces every page shares: JSON blocks, times, labels, distances.
 
+import { currentLocale, translateFor } from "../i18n/index.js";
 import { absoluteTime, escapeHtml, isoDateTime, relativeTime } from "../lib/format.js";
+import { getTrustDisclosure } from "../lib/trust-disclosures.js";
 
 /**
  * JSON for a <script type="application/json"> block.
@@ -81,4 +83,26 @@ export function distanceWords(metres) {
   if (!Number.isFinite(m)) return "";
   if (m < 1000) return `${Math.round(m / 10) * 10} m`;
   return `${(m / 1000).toFixed(1)} km`;
+}
+
+/**
+ * Renders a collapsed-by-default accessible `<details>` trust disclosure for a registered
+ * topic. Purely synchronous, zero client JavaScript, zero database queries.
+ *
+ * Uses the request's `AsyncLocalStorage` locale when `locale` is omitted, and accepts an
+ * explicit `locale` argument for callers and unit tests.
+ *
+ * @param {string} topic
+ * @param {string} [locale]
+ * @returns {string}
+ */
+export function securityBoundaryNote(topic, locale) {
+  const entry = getTrustDisclosure(topic);
+  const resolvedLocale = locale ?? currentLocale();
+  const params = entry.params();
+  const summary = translateFor(resolvedLocale, entry.summaryKey, params);
+  const items = entry.itemKeys
+    .map((key) => `<li>${escapeHtml(translateFor(resolvedLocale, key, params))}</li>`)
+    .join("");
+  return `<details class="trust-disclosure" data-trust-topic="${escapeHtml(entry.topic)}"><summary>${escapeHtml(summary)}</summary><ul>${items}</ul></details>`;
 }

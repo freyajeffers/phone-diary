@@ -174,8 +174,18 @@ export function cookieKey(purpose) {
 
 const startedAt = new Date();
 
+/**
+ * Canonical server-side portal session limits, matching `rpc_portal_session_start_v1`
+ * and `rpc_portal_session_touch_v1` in `supabase/migrations/20261123190000_portal_sessions.sql`.
+ * Exported here so cookie attributes and trust disclosures share one source of truth.
+ */
+export const SESSION_IDLE_TIMEOUT_SECONDS = 1800;
+export const SESSION_ABSOLUTE_TIMEOUT_SECONDS = 43200;
+
 export const config = {
   port,
+  sessionIdleTimeoutSeconds: SESSION_IDLE_TIMEOUT_SECONDS,
+  sessionAbsoluteTimeoutSeconds: SESSION_ABSOLUTE_TIMEOUT_SECONDS,
   supabaseUrl: process.env.SUPABASE_URL ?? "http://127.0.0.1:54321",
   anonKey: process.env.SUPABASE_ANON_KEY ?? "",
   functionsUrl:

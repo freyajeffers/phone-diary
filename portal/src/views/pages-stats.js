@@ -20,6 +20,7 @@ import { escapeHtml, relativeTime } from "../lib/format.js";
 import { packageDisplayLabel } from "../lib/usage.js";
 import { demoNavigation, deviceNavigation } from "./frame.js";
 import { appBudgets } from "./policy-fields.js";
+import { securityBoundaryNote } from "./primitives.js";
 
 /**
  * One phone's figures, in the order a parent asks the questions: is it working, how much
@@ -242,6 +243,7 @@ ${searchHtml}
 ${chips}
 ${notice}
 ${entriesPager}
+${securityBoundaryNote("diary")}
 ${snapshotModal()}`;
   }
 
@@ -296,5 +298,6 @@ ${chips}
 <p class="lede">${t("body.w11b.pages-stats.13")}</p>
 <div class="cards">${rows}</div>
 ${entriesPager}
+${securityBoundaryNote("diary")}
 ${snapshotModal()}`;
 }

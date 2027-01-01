@@ -1000,4 +1000,35 @@ export default {
   "docs.clFdroidEmpty": "No F-Droid release entries were found for this repository.",
   "docs.clNoNotes": "No release notes provided for this build.",
   "docs.clVersionCode": "Version code {code}",
+
+  "trust.sessions.summary": "How this session is protected",
+  "trust.sessions.cookieSealing": "Session cookies are sealed with AES-256-GCM and bound to the __Host- cookie name on HTTPS deployments.",
+  "trust.sessions.timeouts": "Server-side sessions expire after {idleMinutes} minutes of inactivity or {absoluteHours} hours total.",
+  "trust.sessions.rlsIsolation": "Portal queries run with only the anon key and your signed-in JWT under per-user Postgres row-level security (RLS) — the portal holds no service-role key.",
+
+  "trust.diary.summary": "How diary entries are stored and audited",
+  "trust.diary.storage": "Captured diary text and notifications are stored in plaintext in Postgres (not end-to-end encrypted), with database-enforced consent redaction.",
+  "trust.diary.audit": "Viewing diary entries writes a child-visible READ_SENSITIVE_DATA entry to the family audit log.",
+
+  "trust.calls.summary": "How call logs are stored and audited",
+  "trust.calls.storage": "Call log records are stored in plaintext in Postgres (not end-to-end encrypted) under your household's row-level security scope.",
+  "trust.calls.audit": "Viewing call logs writes a child-visible READ_SENSITIVE_DATA entry to the family audit log.",
+
+  "trust.sms.summary": "How SMS and MMS messages are stored and audited",
+  "trust.sms.storage": "SMS and MMS messages and metadata are stored in plaintext in Postgres (not end-to-end encrypted) under your household's row-level security scope.",
+  "trust.sms.audit": "Viewing SMS or MMS threads and messages writes a child-visible READ_SENSITIVE_DATA entry to the family audit log.",
+
+  "trust.snapshots.summary": "How screen snapshots are stored, expired, and audited",
+  "trust.snapshots.storage": "Screen snapshots are stored as plaintext JSONB in Postgres (not end-to-end encrypted) with database-enforced consent redaction.",
+  "trust.snapshots.expiry": "Snapshots expire after 72 hours by default (capped at 7 days or the device's retention window) and are removed automatically.",
+  "trust.snapshots.audit": "Viewing a screen snapshot writes a child-visible READ_SENSITIVE_DATA entry to the family audit log.",
+
+  "trust.retention.summary": "How captured data is stored and expired",
+  "trust.retention.storage": "Captured device events and screen snapshots are stored in plaintext in Postgres (not end-to-end encrypted), scoped to your household by Postgres RLS.",
+  "trust.retention.expiry": "Screen snapshots expire after 72 hours by default (capped at 7 days or the device's retention window), and screenshots are capped at 72 hours.",
+  "trust.retention.audit": "Reading captured diary, call, SMS, or snapshot data writes a child-visible READ_SENSITIVE_DATA entry to the family audit log.",
+
+  "trust.authEmailLink.summary": "How Google accounts and email links work",
+  "trust.authEmailLink.googleMatch": "A link sent to your email address also signs you in, to this same account — GoTrue matches on the email address, so there is nothing to set up.",
+  "trust.authEmailLink.mailService": "Email links require the portal's mail service to be configured; the sign-in page shows whether email sign-in is currently available.",
 };
