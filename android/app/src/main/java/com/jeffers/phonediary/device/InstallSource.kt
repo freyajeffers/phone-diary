@@ -20,6 +20,9 @@ object InstallSource {
     /** The one installer Android exempts from restricted settings. */
     const val PLAY_STORE = "com.android.vending"
 
+    /** The F-Droid client, the only installer this app's updater is built for. */
+    const val FDROID = "org.fdroid.fdroid"
+
     /** Restricted settings arrived with Android 13 (API 33). */
     private const val RESTRICTED_SETTINGS_SDK = 33
 
@@ -51,4 +54,18 @@ object InstallSource {
         val restricted = restrictedSettingsMayApply(Build.VERSION.SDK_INT, installingPackage(context))
         return restricted
     }
+
+    /**
+     * True only when the F-Droid client put this app on the phone.
+     *
+     * The update card is an F-Droid card: it reads F-Droid's signed index and offers a build
+     * from that repository. On a Play install the Play Store owns updates, and on `adb install`
+     * or a file-manager install there is no F-Droid client to have installed the app, so there
+     * is no such channel to show. An unknown installer is not F-Droid and shows nothing rather
+     * than a card for a repository the phone is not using.
+     */
+    fun isFdroidInstall(installerPackage: String?): Boolean = installerPackage == FDROID
+
+    /** The installer of record, read as the distribution decision for the update card. */
+    fun isFdroidInstallNow(context: Context): Boolean = isFdroidInstall(installingPackage(context))
 }

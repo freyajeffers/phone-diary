@@ -248,52 +248,98 @@ internal object UnenrollGuard {
 /**
  * The unenrolment control: the question answered where it is asked.
  *
- * The button is drawn even when the answer is no, because a person looking for "how do I stop
- * this" needs to see that the question exists and where the answer lives; a hidden control
- * reads as a feature that was forgotten. Its enabled state comes from
- * [UnenrollGuard.availableLocally], so the only thing that turns it on is the graduation date
- * written when this phone was paired (R10-ADV8-05) — not a policy revision, and not a switch a
- * later screen could flip.
+ * The button is drawn for an owner even when the answer is no, because a person looking for
+ * "how do I stop this" needs to see that the question exists and where the answer lives; a
+ * hidden control reads as a feature that was forgotten. Its enabled state comes from the
+ * calendar decision *and* from the app actually holding the Device Owner role: a device admin
+ * that is not the owner can see the question, but `clearDeviceOwnerApp` — the only operation
+ * that ends management — needs the owner role, so the local action stays off there and the
+ * card says so instead of offering a button that would fail.
  *
  * Before that day the card is not a dead end: it asks the phone whether the parent portal can
  * issue a bound, signed offboarding command at all ([DeviceOwnerUnenroller.hasRemoteOffboardingBinding]),
  * and when it can it says so and offers to sync now, so the command a parent already sent is
  * applied on this launch rather than on the next fifteen-minute cycle.
+ *
+ * Pressing the control asks a second question ([UnenrollConfirmationDialog]) before
+ * [onGraduate] runs: the action releases the phone and cannot be undone from this phone, so
+ * it never fires from a single tap on a card that is also used to explain the portal path.
  */
 @Composable
 private fun GuardedUnenrollCard(
     decision: GraduationGate.Decision,
+    status: DeviceOwnerStatus,
     portalReady: Boolean,
     busy: Boolean,
     notice: String?,
+    noticeIsError: Boolean,
     onGraduate: () -> Unit,
     onSyncNow: () -> Unit,
 ) {
-    val available = UnenrollGuard.availableLocally(decision)
+    val available = canReleaseLocally(status, decision, busy)
+    var confirming by remember { mutableStateOf(false) }
     PdCard(title = "Stopping management") {
         Text(UnenrollGuard.explanation(decision), style = MaterialTheme.typography.bodySmall)
-        PdDangerButton(
-            label = if (available) UnenrollGuard.GRADUATION_ACTION else "Stop managing this phone",
-            enabled = available && !busy,
-            onClick = onGraduate,
-        )
+        when {
+            status.isConfirmedOwner ->
+                PdDangerButton(
+                    label = if (available) UnenrollGuard.GRADUATION_ACTION else "Stop managing this phone",
+                    enabled = available && !busy,
+                    // The question is asked here, not by the card's caller: the control is a
+                    // single tap, and what it ends cannot be undone from this phone.
+                    onClick = { confirming = true },
+                )
+            status.isOwner ->
+                // The owner role is present but the read is partial: the phone is managed,
+                // so the card must not call it a non-owner, and the action must not claim
+                // to work while the state it depends on is still unknown.
+                Text(
+                    "Management is present, but it could not be read completely, so this " +
+                        "phone cannot release itself yet. Check again shortly.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            else ->
+                Text(
+                    "This phone is managed as a device administrator, not as Device Owner. " +
+                        "This phone cannot release it from here; only the person or portal that " +
+                        "manages it can remove that role.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+        }
         Text(
-            if (available) {
-                "The rules, the app blocks and the hidden apps come off in the same order a " +
-                    "parent's signed offboarding uses, and this phone records that it happened."
-            } else {
-                "Ask your parent to remove this phone from the family in the portal. The " +
-                    "command is checked against this phone's own key, and this phone reports " +
-                    "the result."
+            when {
+                status.isConfirmedOwner && available ->
+                    "The rules, the app blocks and the hidden apps come off in the same order a " +
+                        "parent's signed offboarding uses, and this phone records that it happened."
+                status.isOwner ->
+                    "Management is present but not fully verified; the local release is " +
+                        "unavailable until the read completes."
+                else ->
+                    "Ask your parent to remove this phone from the family in the portal. The " +
+                        "command is checked against this phone's own key, and this phone reports " +
+                        "the result."
             },
             style = MaterialTheme.typography.bodySmall,
         )
-        if (!available && portalReady && !busy) {
+        if (!available && status.isOwner && portalReady && !busy) {
             PdSecondaryButton(label = "Check for the portal's removal now", onClick = onSyncNow)
         }
         if (notice != null) {
-            PdCalloutBox(sentence = notice, tone = PdBadgeTone.Ok, announce = true)
+            PdCalloutBox(
+                sentence = notice,
+                tone = if (noticeIsError) PdBadgeTone.Warn else PdBadgeTone.Ok,
+                announce = true,
+            )
         }
+    }
+    if (confirming) {
+        UnenrollConfirmationDialog(
+            onConfirm = {
+                confirming = false
+                onGraduate()
+            },
+            onDismiss = { confirming = false },
+        )
     }
 }
 
@@ -302,24 +348,56 @@ private fun GuardedUnenrollCard(
  *
  * Kept out of the composable so the three answers are one decision each rather than a nested
  * ternary inside a card, and so a JVM test can read them.
+ *
+ * The distinction that matters is `ownerCleared`, not `authorized`: a report can be authorized
+ * (the date arrived, the signature was valid) and still fail the teardown. Calling that a
+ * release would tell a family their phone was unenrolled while the system still owns it, which
+ * is worse than no answer at all.
  */
 internal fun graduationReportSentence(report: UnenrollReport): String =
     when {
-        report.authorized && report.ownerCleared ->
-            "This phone is no longer managed. Its rules, its app blocks and its hidden apps " +
-                "were released, and the phone recorded that it happened."
-        report.authorized ->
-            "Management was released, but ${report.errors.size} step(s) could not be read " +
-                "back: " + report.errors.joinToString(", ") + "."
+        report.ownerCleared ->
+            if (report.authorized) {
+                "This phone is no longer managed. Its rules, its app blocks and its hidden apps " +
+                    "were released, and the phone recorded that it happened."
+            } else {
+                "Management was released, but the phone could not erase its own enrollment: " +
+                    report.errors.joinToString(", ") + "."
+            }
         report.errors.any { it.startsWith("graduation_date_not_reached") } ->
             "The day this phone was promised has not arrived yet. Nothing changed."
         report.errors.contains("graduation_date_not_set") ->
             "No graduation date was written when this phone was paired, so only a parent can " +
                 "stop managing it."
+        report.errors.contains("clear_device_owner_rejected") ->
+            "Android refused the final removal, so this phone is still managed. It was not " +
+                "released and keeps its rules and blocks. Try again, or ask your parent to " +
+                "remove this phone from the family in the portal."
+        report.authorized ->
+            "This phone is still managed. " +
+                report.errors.joinToString(", ") +
+                " could not be completed, so the phone was not released. " +
+                "Try again, or ask your parent to remove this phone from the family in the portal."
         else ->
             "This phone could not finish managing itself just now: " +
                 report.errors.joinToString(", ") + "."
     }
+
+/**
+ * Whether this phone may release its own management right now.
+ *
+ * Three things must hold together, and they must not be able to disagree: the app holds the
+ * Device Owner role (`isConfirmedOwner`, not merely device-admin), the calendar has arrived
+ * ([UnenrollGuard.availableLocally], which reads the graduation date written at pairing and
+ * nothing else), and no attempt is in flight. The card's enabled state and the dialog's
+ * confirm action both come from here, so the control cannot be enabled by a stale screen or
+ * by a policy revision.
+ */
+internal fun canReleaseLocally(
+    status: DeviceOwnerStatus,
+    decision: GraduationGate.Decision,
+    busy: Boolean,
+): Boolean = status.isConfirmedOwner && UnenrollGuard.availableLocally(decision) && !busy
 
 @Composable
 fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
@@ -330,6 +408,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
     var graduation by remember { mutableStateOf<GraduationGate.Decision>(GraduationGate.Decision.NotSet) }
     var graduateBusy by remember { mutableStateOf(false) }
     var graduateNotice by remember { mutableStateOf<String?>(null) }
+    var graduateNoticeError by remember { mutableStateOf(false) }
     // Whether the portal can issue a signed offboarding command for this phone at all. Read
     // once per refresh: it depends on the enrollment and the pinned policy key, not on a clock.
     var portalReady by remember { mutableStateOf(false) }
@@ -357,6 +436,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         if (graduateBusy) return
         graduateBusy = true
         graduateNotice = null
+        graduateNoticeError = false
         scope.launch {
             withContext(Dispatchers.IO) { SyncWorker.runNow(context) }
             graduateBusy = false
@@ -384,6 +464,10 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                 }
             graduateBusy = false
             graduateNotice = graduationReportSentence(report)
+            graduateNoticeError =
+                !report.ownerCleared &&
+                !report.errors.any { it.startsWith("graduation_date_not_reached") } &&
+                !report.errors.contains("graduation_date_not_set")
             refreshStatus()
         }
     }
@@ -411,13 +495,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
     ) {
         PdCard(title = "Device management") {
             val loading = status.readErrors.contains("status_loading")
-            val (managementLabel, managementTone) =
-                when (status.readState) {
-                    DeviceOwnerStatusReadState.CONFIRMED_OWNER -> "managed" to PdBadgeTone.Ok
-                    DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED -> "not managed" to PdBadgeTone.Neutral
-                    DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE -> "could not verify" to PdBadgeTone.Warn
-                    DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL -> "partly verified" to PdBadgeTone.Warn
-                }
+            val (managementLabel, managementTone) = managementBadge(status)
             // A read that is still running is not a failure to verify. The card used to wear
             // a warning badge and say "could not verify" from the first frame, which told a
             // parent something was wrong before anything had been looked at; the placeholder
@@ -431,19 +509,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                 )
             } else {
                 PdStatusBadge(label = managementLabel, tone = managementTone)
-                Text(
-                    when (status.readState) {
-                        DeviceOwnerStatusReadState.CONFIRMED_OWNER ->
-                            "This phone is managed by Phone Diary. The controls below are visible to you and are recorded in the phone's receipt."
-                        DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED ->
-                            "This phone is not managed by Phone Diary. No Device Owner controls are active."
-                        DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE ->
-                            "Phone management could not be verified because the Android Device Policy service is unavailable."
-                        DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL ->
-                            "Phone management is present, but some Android policy state could not be verified. Controls remain closed until the state can be read completely."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Text(managementText(status), style = MaterialTheme.typography.bodySmall)
             }
             if (status.isConfirmedOwner) {
                 OwnerStatusDetails(status)
@@ -456,12 +522,16 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         }
         // The unenrolment question only exists on a phone that is managed, and it is answered
         // by the portal rather than here — the card says so where a person would look for it.
-        if (status.isConfirmedOwner) {
+        // It is drawn for a device-owner install and for a device-admin install; the local
+        // action itself is gated on the owner role inside the card.
+        if (status.isConfirmedOwner || status.isDeviceAdmin) {
             GuardedUnenrollCard(
                 decision = graduation,
+                status = status,
                 portalReady = portalReady,
                 busy = graduateBusy,
                 notice = graduateNotice,
+                noticeIsError = graduateNoticeError,
                 onGraduate = ::graduate,
                 onSyncNow = ::checkForPortalRemoval,
             )
