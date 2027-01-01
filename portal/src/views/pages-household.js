@@ -15,12 +15,13 @@ import { t } from "../i18n/index.js";
 import { duration, escapeHtml } from "../lib/format.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { badNotice, noticeSentence } from "./copy.js";
+import { invitePanel } from "./pairing.js";
 import { timeElement } from "./primitives.js";
 
 /** @typedef {"owner" | "parent" | "viewer"} HouseholdRole */
 
 /**
- * @param {{family: any, role: HouseholdRole, members?: any[], children?: any[], devices?: any[], csrf: string, notice?: string, error?: string, flash?: string}} opts
+ * @param {{family: any, role: HouseholdRole, members?: any[], children?: any[], devices?: any[], csrf: string, notice?: string, error?: string, flash?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string}} opts
  */
 export function householdPage({
   family,
@@ -32,6 +33,9 @@ export function householdPage({
   notice = "",
   error = "",
   flash = "",
+  inviteLink = "",
+  inviteExpiresAt = "",
+  inviteError = "",
 }) {
   const canManageAdults = role === "owner";
   const canManageChildren = role === "owner" || role === "parent";
@@ -58,6 +62,7 @@ ${
   }
 
 ${membersSection({ family, members, csrf, canManageAdults, activeOwners })}
+${canManageChildren ? invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteExpiresAt, error: inviteError }) : ""}
 ${childrenSection({ family, children, devices, csrf, canManageChildren })}
 `;
 }
@@ -90,7 +95,7 @@ function membersSection({ family, members, csrf, canManageAdults, activeOwners }
     </form>
     ${
       member.is_self
-        ? `<p class="meta">That is you. Leaving is on the <a href="/sign-out">account page</a>.</p>`
+        ? `<p class="meta">That is you. Leaving is on the <a href="/account">account page</a>.</p>`
         : `<form method="post" action="/f/${family.id}/household/members/${member.user_id}/remove" class="row">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
       <button type="submit"${onlyOwner ? ' disabled aria-describedby="last-owner-hint"' : ""}>Remove ${escapeHtml(member.display_name)}</button>

@@ -202,6 +202,7 @@ ${appSearch}
   <div class="row policy-actions">
     <button type="submit">Publish these limits</button>
     <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced settings</a>
+    <a href="/f/${family.id}/devices/${device.id}/policy/export" download>Export policy JSON</a>
     <a href="/f/${family.id}/devices/${device.id}">Cancel</a>
   </div>
 </form>
@@ -283,6 +284,10 @@ ${policyLintSection(lint)}
   <details>
     <summary class="meta">${t("body.w11b.pages-policy.13")}</summary>
     <p class="meta" id="raw-body-hint">${t("body.w11b.pages-policy.14")}</p>
+    <label class="block"><span class="meta">Import policy JSON</span>
+      <input type="file" id="policy-import-file" accept=".json,application/json" data-policy-import-file>
+    </label>
+    <p class="meta" data-policy-import-status data-enhance-only role="status" aria-live="polite" hidden></p>
     <label class="block"><span class="meta">Policy document</span>
       <textarea name="raw_body" spellcheck="false" aria-describedby="raw-body-hint" placeholder="Leave blank to use the fields above">${escapeHtml(draftValue(draft, "raw_body") ?? "")}</textarea>
     </label>
@@ -292,6 +297,7 @@ ${policyLintSection(lint)}
 
   <div class="row policy-actions">
     <button type="submit">Publish</button>
+    <a href="/f/${family.id}/devices/${device.id}/policy/export" download>Export policy JSON</a>
     <a href="/f/${family.id}/devices/${device.id}/policy">Back to limits</a>
   </div>
 </form>`;

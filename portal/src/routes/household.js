@@ -5,6 +5,13 @@
 // is a page a reload repeats, and a role change repeated is a second audit entry that
 // says somebody did something twice.
 
+import { publicBaseUrl } from "../auth.js";
+import {
+  INVITE_CREATED_COOKIE,
+  decodeInviteCreated,
+  inviteCreatedPath,
+  inviteLink,
+} from "../lib/portal-controls.js";
 import {
   assignDeviceProfile,
   createChildProfile,
@@ -14,10 +21,11 @@ import {
   setMemberRole,
   updateChildProfile,
 } from "../lib/queries.js";
-import { householdPage } from "../views.js";
+import { householdPage, inviteCopyScript } from "../views.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
+import { deleteCookie, getCookie } from "hono/cookie";
 
 /**
  * @param {any} c
@@ -57,6 +65,22 @@ export async function getHousehold(c) {
     listDevices(client, family.id),
   ]);
 
+  // An invite link is a bearer credential: the POST parks the token in a one-time
+  // cookie scoped to this household page, this page reads it once and expires it, and
+  // the address bar never sees it.
+  const invite = (() => {
+    const raw = getCookie(c, INVITE_CREATED_COOKIE);
+    if (!raw) return { inviteLink: "", inviteExpiresAt: "" };
+    const path = inviteCreatedPath(family.id);
+    if (path) deleteCookie(c, INVITE_CREATED_COOKIE, { path });
+    const issued = decodeInviteCreated(raw);
+    if (!issued) return { inviteLink: "", inviteExpiresAt: "" };
+    return {
+      inviteLink: inviteLink(publicBaseUrl(c.req.raw), issued.token),
+      inviteExpiresAt: issued.expiresAt,
+    };
+  })();
+
   return html(
     c,
     familyLayout(c, {
@@ -64,6 +88,7 @@ export async function getHousehold(c) {
       email: session.email,
       familyId: family.id,
       current: "household",
+      scripts: inviteCopyScript(invite.inviteLink),
       body: householdPage({
         family,
         role: /** @type {any} */ (overview.role),
@@ -71,6 +96,7 @@ export async function getHousehold(c) {
         children: overview.children,
         devices,
         csrf: ensureCsrf(c),
+        ...invite,
         notice: c.req.query("notice") ?? "",
         error:
           c.req.query("error") === "session"

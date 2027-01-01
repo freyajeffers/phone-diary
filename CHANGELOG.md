@@ -2,10 +2,22 @@
 
 ### Added
 
+- Household invitations now live on the Household page (for owners and parents) with role
+  selection (`parent` or `viewer`), an optional invitee email, and a CSP-compliant Copy
+  button for the one-time invite link (`PORTAL_INVITE_COPY_JS`).
+- Parents can export a device's current policy as JSON (`GET /f/:familyId/devices/:deviceId/policy/export`)
+  from the Policy and Advanced collection pages, and load a `.json` file into the Advanced
+  raw policy editor (`PORTAL_POLICY_IMPORT_JS`) so imports flow through the existing
+  validation, safety linter, signing, optimistic lock, and split-custody co-sign flow.
 - The onboarding accessibility primitives ship previews — the card and the summary in
   light, dark and at 200% type — and a summary block can announce itself when its sentence
   changes. The announcement is opt-in, so standing copy is never read aloud again when it
   is composed.
+
+### Fixed
+
+- The self-row link on the Household page (`member.is_self`) now points to `/account`
+  instead of `/sign-out`.
 
 ## [0.81.0] — 2027-01-01
 

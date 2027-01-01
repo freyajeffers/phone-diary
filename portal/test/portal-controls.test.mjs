@@ -38,7 +38,7 @@ import {
   typedConfirmationMatches,
   UNENROLL_CONFIRMATION,
 } from "../src/lib/portal-controls.js";
-import { devicePage, joinPage, overviewPage } from "../src/views.js";
+import { devicePage, householdPage, joinPage, overviewPage } from "../src/views.js";
 import { bundle, route as routeSource } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -117,7 +117,7 @@ test("the join form accepts a whole link, a link with a query, or the code alone
 
 test("a cookie path is one page, never a route param that escaped", () => {
   assert.equal(restoreCodePath("family-1", "device-1"), "/f/family-1/devices/device-1");
-  assert.equal(inviteCreatedPath("family-1"), "/f/family-1");
+  assert.equal(inviteCreatedPath("family-1"), "/f/family-1/household");
   for (const bad of ["../etc", "a/b", "a;b", "a b", "%2F", ""]) {
     assert.equal(restoreCodePath(bad, "device-1"), "", `family id ${JSON.stringify(bad)} should be refused`);
     assert.equal(restoreCodePath("family-1", bad), "", `device id ${JSON.stringify(bad)} should be refused`);
@@ -174,7 +174,7 @@ test("a restore code is issued into an HttpOnly cookie and never into the Locati
   assert.match(get, /restoreCodeIsFresh\(issued\)/);
 });
 
-test("the invite form redirects, and the overview reads the token once", () => {
+test("the invite form redirects, and the household page reads the token once", () => {
   const post = route('app.post("/f/:familyId/invite"');
   assert.match(post, /setCookie\(c, INVITE_CREATED_COOKIE/);
   assert.match(post, /httpOnly: true/);
@@ -191,7 +191,7 @@ test("the invite form redirects, and the overview reads the token once", () => {
   assert.doesNotMatch(post, /formErrorPath\(/, "the refusal destination lives in lib/csrf.js");
   assert.match(post, /\?notice=invite-failed/);
 
-  const get = route('app.get("/f/:familyId"');
+  const get = route('app.get("/f/:familyId/household"');
   assert.match(get, /getCookie\(c, INVITE_CREATED_COOKIE\)/);
   assert.match(get, /deleteCookie\(c, INVITE_CREATED_COOKIE, \{ path \}\)/);
   assert.match(get, /inviteLink\(publicBaseUrl\(c\.req\.raw\), issued\.token\)/);
@@ -272,7 +272,7 @@ test("the one-time cookie names and lifetime are the documented ones", () => {
   assert.ok(CONTROL_COOKIE_TTL_SECONDS <= 300);
 });
 
-test("an overview notice can be an error, and the invite panel carries its own CSRF", () => {
+test("an overview notice can be an error, and the household invite panel carries its own CSRF", () => {
   const page = overviewPage({
     devices: [],
     usage: {},
@@ -282,8 +282,18 @@ test("an overview notice can be an error, and the invite panel carries its own C
     notice: "form-expired",
   });
   assert.match(page, /role="alert"[^>]*>That form expired/, "an expired form is an error, not a confirmation");
-  assert.match(page, /<form method="post" action="\/f\/family-1\/invite">/);
-  assert.match(page, /<input type="hidden" name="csrf" value="csrf-1">/);
+  assert.doesNotMatch(page, /action="\/f\/family-1\/invite"/, "invite panel moved from overview to household");
+
+  const household = householdPage({
+    family,
+    role: "owner",
+    members: [],
+    children: [],
+    devices: [],
+    csrf: "csrf-1",
+  });
+  assert.match(household, /<form method="post" action="\/f\/family-1\/invite"/);
+  assert.match(household, /<input type="hidden" name="csrf" value="csrf-1">/);
 });
 
 // ---------------------------------------------------------------------------

@@ -83,7 +83,7 @@ import {
   resolveTheme,
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
-import { getPolicyAdvanced, getPolicyPage, postPolicy, postPolicyPreset } from "./routes/policy.js";
+import { getPolicyAdvanced, getPolicyExport, getPolicyPage, postPolicy, postPolicyPreset } from "./routes/policy.js";
 import { getDeviceUpdates, postDeviceUpdates } from "./routes/updates.js";
 import {
   getGraduationManifest,
@@ -128,6 +128,8 @@ import {
   STATIC_ICONS,
   getDangerConfirmJs,
   getDeviceRefreshJs,
+  getInviteCopyJs,
+  getPolicyImportJs,
   getRecoveryCountdownJs,
   getSessionConfirmJs,
   getPortalControlsJs,
@@ -240,6 +242,8 @@ app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/portal-cosign.js", getPortalCosignJs);
 app.get("/assets/danger-confirm.js", getDangerConfirmJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
+app.get("/assets/invite-copy.js", getInviteCopyJs);
+app.get("/assets/policy-import.js", getPolicyImportJs);
 app.get("/assets/recovery-countdown.js", getRecoveryCountdownJs);
 app.get("/assets/session-confirm.js", getSessionConfirmJs);
 app.get("/assets/snapshot-modal.js", getSnapshotModalJs);
@@ -360,6 +364,7 @@ app.post("/f/:familyId/time-requests/:requestId", postTimeRequest);
 // ---------------------------------------------------------------------------
 app.get("/f/:familyId/devices/:deviceId/policy", getPolicyPage);
 app.get("/f/:familyId/devices/:deviceId/policy/advanced", getPolicyAdvanced);
+app.get("/f/:familyId/devices/:deviceId/policy/export", getPolicyExport);
 app.post("/f/:familyId/devices/:deviceId/policy", postPolicy);
 app.post("/f/:familyId/devices/:deviceId/policy/preset", postPolicyPreset);
 // Approving the phone's own next build: one pinned archive in the signed policy, with the

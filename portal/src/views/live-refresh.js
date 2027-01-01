@@ -51,3 +51,19 @@ export const COUNTDOWN_SCRIPT_URL = "/assets/recovery-countdown.js";
 export function countdownScript(code) {
   return code ? `<script src="${COUNTDOWN_SCRIPT_URL}" defer></script>` : "";
 }
+
+/** The one-click invite copy script, loaded only when an invite link is rendered. */
+export const INVITE_COPY_SCRIPT_URL = "/assets/invite-copy.js";
+
+/** @param {string} link */
+export function inviteCopyScript(link) {
+  return link ? `<script src="${INVITE_COPY_SCRIPT_URL}" defer></script>` : "";
+}
+
+/** The JSON policy import and raw-mode helper for `/policy/advanced`. */
+export const POLICY_IMPORT_SCRIPT_URL = "/assets/policy-import.js";
+
+/** @returns {string} */
+export function policyImportScript() {
+  return `<script src="${POLICY_IMPORT_SCRIPT_URL}" defer></script>`;
+}

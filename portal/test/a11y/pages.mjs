@@ -1217,6 +1217,8 @@ export const RENDERS = [
         family,
         role: "owner",
         csrf,
+        inviteLink: "https://portal.example.test/join/invite-token-value",
+        inviteExpiresAt: NOW,
         members: [
           { user_id: "u1", display_name: "Ada Owner", role: "owner", status: "active", is_self: true, expires_at: null },
           { user_id: "u2", display_name: "Pat Parent", role: "parent", status: "active", is_self: false, expires_at: NOW },
