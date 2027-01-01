@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.79.0] — 2027-01-01
+
 ### Fixed
 
 - `sign-policy` returns the exact prepared canonical (`prepared_canonical`) that the parent
