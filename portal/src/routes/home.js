@@ -10,17 +10,8 @@ import {
   inviteLink,
 } from "../lib/portal-controls.js";
 import {
-  deviceApps,
-  deviceCapabilities,
-  deviceUsage,
-  familyDeletionStatus,
-  familyRole,
-  latestGuardEvent,
-  listDevices,
+  familyOverview,
   listFamilies,
-  pendingTimeRequests,
-  releaseOverview,
-  usageForDate,
 } from "../lib/queries.js";
 import { topApps } from "../lib/usage.js";
 import { clientFor } from "../session.js";
@@ -70,89 +61,111 @@ export async function getFamilyPage(c) {
   // Only an owner is offered the way to end the family, and only an owner may read the
   // status RPC. A parent's page changes in one way while a deletion is in flight: the
   // banner the middleware already draws says the family is closing.
-  const role = await familyRole(client, family.id, session.user_id);
+  // Reuse the membership role that `familyGuard` already fetched and attached to `family`.
+  const role = family.role ?? "";
   const isOwner = role === "owner";
   // A parent who is not the owner sees the notice while a deletion is pending — they are
   // the second signature it may be waiting for — and never the form that starts one.
   const isParent = isOwner || role === "parent";
-  // Every member can read the notice (W12-02G): a child whose family is scheduled for
-  // deletion sees the same 72-hour cooling-off banner, without the receipt code.
-  const deletion = await familyDeletionStatus(client, family.id).catch(() => null);
 
+  // Collapse all non-location household and per-device reads into one composite RPC,
+  // while keeping Class D location reads (`homePicture`) isolated and running in parallel
+  // for owner/parent roles so a failed location audit write never breaks the overview.
+  let overview;
+  let picture;
+  try {
+    [overview, picture] = await Promise.all([
+      familyOverview(client, family.id),
+      isParent
+        ? homePicture(client, family.id)
+        : Promise.resolve({ home: null, homeStatus: { devices: [] }, newestFix: null }),
+    ]);
+  } catch (error) {
+    // A viewer's usage read is refused by the database with FORBIDDEN when devices exist.
+    // The page is about these phones' usage, so the answer is a 403 that says so — not a
+    // 500 with the database's word in it, and not an overview full of zeros that reads as
+    // "no usage".
+    if (isForbidden(error)) {
+      return denialPage(c, {
+        reason: "overview",
+        family,
+        device: null,
+        current: "overview",
+        backHref: `/f/${family.id}`,
+      });
+    }
+    if (isNotFound(error)) {
+      return html(
+        c,
+        familyLayout(c, {
+          title: "Not found",
+          email: session.email,
+          body: errorPage({ message: "That device is not part of this family." }),
+        }),
+        404,
+      );
+    }
+    throw error;
+  }
+
+  const deletion = overview.deletion ?? null;
+  const release = overview.release ?? null;
   /** @type {any[]} */
-  const devices = await listDevices(client, family.id);
+  const devices = overview.devices ?? [];
 
   // A child who asked for more time is waiting on this page too: the same pending rows
-  // the Requests page lists, collected per device because the query is device-scoped.
-  // The overview is where a parent looks first, so the ask cannot be one click away.
-  const askGroups = await Promise.all(
-    devices.map(async (d) => (await pendingTimeRequests(client, d.id)).map((a) => ({ ...a, device_id: d.id }))),
+  // the Requests page lists, collected per device in the composite overview.
+  const asks = devices.flatMap((d) =>
+    (d.pending_time_requests ?? []).map((a) => ({ ...a, device_id: d.id })),
   );
-  const asks = askGroups.flat();
 
   // When each phone last said its limit switch was turned off. The banner can then give a
   // time instead of only a state — "not enforced" is today, "switched off 2h ago" is a fact.
-  const guardEntries = await Promise.all(
-    devices.map(async (d) => [d.id, await latestGuardEvent(client, d.id)]),
+  const guardByDevice = Object.fromEntries(
+    devices.map((d) => [d.id, d.latest_guard_event ?? null]),
   );
-  const guardByDevice = Object.fromEntries(guardEntries);
 
   /** @type {Map<string, string>} */
   const appLabels = new Map();
 
-  // One RPC per device, each carrying its own basis. Summing buckets here would let the
-  // page print a figure it cannot justify — the defect this replaced.
+  // Each device carries its own usage basis computed by rpc_device_usage_v1 inside
+  // rpc_family_overview_v1, alongside usage_rows for that same local_day and apps with
+  // KNOWN_PACKAGES overrides applied by familyOverview.
   /** @type {Record<string, any>} */
   const usage = {};
   /** @type {Record<string, Array<{package: string, label: string, seconds: number}>>} */
   const topByDevice = {};
   for (const device of devices) {
-    let forDevice;
-    try {
-      forDevice = await deviceUsage(client, device.id);
-    } catch (error) {
-      // A viewer's usage read is refused by the database with FORBIDDEN. The page is
-      // about these phones' usage, so the answer is a 403 that says so — not a 500 with
-      // the database's word in it, and not an overview full of zeros that reads as "no
-      // usage". A missing device would be a 404; the family guard already opened this
-      // household, so a refusal is the only thing that can come back here.
-      if (isForbidden(error)) {
-        return denialPage(c, {
-          reason: "overview",
-          family,
-          device,
-          current: "overview",
-          backHref: `/f/${family.id}`,
-        });
-      }
-      if (isNotFound(error)) {
-        return html(
-          c,
-          familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
-          404,
-        );
-      }
-      throw error;
-    }
+    const forDevice = device.usage ?? { seconds: 0, basis: "today" };
     usage[device.id] = forDevice;
 
-    // Asked for the same day the headline figure is about, so the two lines cannot
-    // disagree; summed buckets here would be the defect that figure replaced.
-    let labels = {};
-    try {
-      labels = Object.fromEntries(
-        (await deviceApps(client, device.id)).map((a) => [a.package_name, a.label]),
-      );
-    } catch {
-      labels = {};
-    }
+    const labels = Object.fromEntries(
+      (device.apps ?? [])
+        .filter((a) => a.package ?? a.package_name)
+        .map((a) => [a.package ?? a.package_name, a.label]),
+    );
     // "org.lineageos.jelly" is not an app name a parent can recognise, and the ask list
     // needs the same labels the "most used" line just resolved.
     for (const [pkg, label] of Object.entries(labels)) appLabels.set(pkg, label);
-    const rows = forDevice.local_day
-      ? await usageForDate(client, device.id, forDevice.local_day)
-      : [];
+    const rows = forDevice.local_day ? (device.usage_rows ?? []) : [];
     topByDevice[device.id] = topApps(rows, { labels });
+  }
+
+  // "Alert the parent" means the overview, not one page deeper: a limit that is not
+  // being enforced is the one thing a parent must not have to go looking for.
+  const guardOff = [];
+  for (const d of devices) {
+    const caps = d.capabilities ?? [];
+    const accessibility = caps.find((cap) => cap.capability === "accessibility");
+    // Two sources, because either can lag. The capability row is written on sync and
+    // said "granted" for minutes after the service was disabled; the transition event
+    // is written the moment the watchdog notices. A parent should learn about a
+    // switch that is off from whichever noticed first.
+    const reportedOff = accessibility && accessibility.state !== "granted";
+    const eventOff = guardByDevice[d.id]?.event_type === "GUARD_DISABLED";
+    if (reportedOff || eventOff) {
+      guardOff.push({ id: d.id, nickname: d.nickname, checkedAt: accessibility?.checked_at });
+    }
   }
 
   return html(
@@ -171,29 +184,10 @@ export async function getFamilyPage(c) {
         deletion,
         // The pause bar is drawn from the same RPC the autonomy page reads, so the two
         // surfaces can never disagree about whether the family is paused or whether
-        // Release 0.3 is switched on. A failure here is not fatal: the overview keeps
-        // working without the bar rather than losing the page to one optional card.
-        release: await releaseOverview(client, family.id).catch(() => null),
+        // Release 0.3 is switched on.
+        release,
         guardByDevice,
-        // "Alert the parent" means the overview, not one page deeper: a limit that is not
-        // being enforced is the one thing a parent must not have to go looking for.
-        guardOff: await (async () => {
-          const off = [];
-          for (const d of devices) {
-            const caps = await deviceCapabilities(client, d.id);
-            const accessibility = caps.find((cap) => cap.capability === "accessibility");
-            // Two sources, because either can lag. The capability row is written on sync and
-            // said "granted" for minutes after the service was disabled; the transition event
-            // is written the moment the watchdog notices. A parent should learn about a
-            // switch that is off from whichever noticed first.
-            const reportedOff = accessibility && accessibility.state !== "granted";
-            const eventOff = guardByDevice[d.id]?.event_type === "GUARD_DISABLED";
-            if (reportedOff || eventOff) {
-              off.push({ id: d.id, nickname: d.nickname, checkedAt: accessibility?.checked_at });
-            }
-          }
-          return off;
-        })(),
+        guardOff,
         // A code issued by the POST arrives once, via a cookie, and is cleared as it is read.
         ...(() => {
           const issued = getCookie(c, "pd_pair_code");
@@ -220,7 +214,7 @@ export async function getFamilyPage(c) {
         })(),
         notice: c.req.query("notice") ?? "",
         error: formErrorSentence(c.req.query("error")),
-        ...(await homePicture(client, family.id, devices)),
+        ...picture,
       }),
     }),
   );
