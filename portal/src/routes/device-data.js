@@ -25,6 +25,7 @@ import {
   deviceStats,
   latestRevision,
   readDiary,
+  readDiaryWindow,
   readExport,
   readScreenSnapshot,
   revokeDeviceRecoveryCode,
@@ -181,6 +182,58 @@ function snapshotNotFound(c, family, session, backHref) {
 function isUuid(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value ?? ""));
 }
+/**
+ * Compute UTC ISO [from, to) bounds for a `YYYY-MM-DD` calendar day in `timeZone`.
+ * Returns `null` when `day` is empty or invalid.
+ * @param {string} day
+ * @param {string} timeZone
+ */
+function localMidnightUtcMs(year, month, day, timeZone) {
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  const targetUtc = Date.UTC(year, month - 1, day, 0, 0, 0);
+  let guess = targetUtc;
+  for (let i = 0; i < 3; i += 1) {
+    const parts = fmt.formatToParts(new Date(guess));
+    const map = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    const observedAsUtc = Date.UTC(
+      Number(map.year),
+      Number(map.month) - 1,
+      Number(map.day),
+      Number(map.hour) % 24,
+      Number(map.minute),
+      Number(map.second),
+    );
+    const diff = observedAsUtc - targetUtc;
+    if (diff === 0) break;
+    guess -= diff;
+  }
+  return guess;
+}
+
+function localDayBounds(dayKey, timeZone) {
+  const [y, m, d] = dayKey.split("-").map(Number);
+  const zone = String(timeZone || "UTC").trim() || "UTC";
+  try {
+    const startMs = localMidnightUtcMs(y, m, d, zone);
+    const endMs = localMidnightUtcMs(y, m, d + 1, zone);
+    return { from: new Date(startMs).toISOString(), to: new Date(endMs).toISOString() };
+  } catch {
+    return {
+      from: new Date(Date.UTC(y, m - 1, d, 0, 0, 0)).toISOString(),
+      to: new Date(Date.UTC(y, m - 1, d + 1, 0, 0, 0)).toISOString(),
+    };
+  }
+}
+
 export async function getDeviceDiary(c) {
   const client = c.get("client");
   const session = c.get("session");
@@ -214,7 +267,15 @@ export async function getDeviceDiary(c) {
   // then the first window and grow no pager of their own, rather than answering a
   // page number nobody aimed at them.
   const entriesPage = searching ? 1 : page;
-  const digestLimit = Math.min(entriesPage * DIARY_PAGE_SIZE + 1, DIARY_PAGE_MAX_ROWS);
+  const rawDay = String(c.req.query("day") ?? "").trim();
+  const validDay = /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : "";
+  const dayBounds = validDay ? localDayBounds(validDay, deviceTimezone(device)) : null;
+  const diaryOffset = (entriesPage - 1) * DIARY_PAGE_SIZE;
+  const digestLimit = Math.min(DIARY_PAGE_SIZE + 1, DIARY_PAGE_MAX_ROWS);
+  const windowOpts = {
+    ...(dayBounds ?? {}),
+    ...(diaryOffset > 0 ? { offset: diaryOffset } : {}),
+  };
 
   // The diary first, and on its own. It is the Class D read and it records itself inside
   // `rpc_read_diary_v1` (KB-S0-1A3), so a page whose content could not be recorded must not
@@ -222,17 +283,23 @@ export async function getDeviceDiary(c) {
   // nothing in it. Everything below is ordinary household data and is read afterwards.
   let digest;
   try {
-    digest = await readDiary(client, device.id, digestLimit, typeFilter);
+    digest = windowOpts.from || windowOpts.to || windowOpts.offset
+      ? await readDiaryWindow(client, device.id, digestLimit, typeFilter, windowOpts)
+      : await readDiary(client, device.id, digestLimit, typeFilter);
   } catch (error) {
     return diaryFailure(c, family, device, error, session);
   }
 
   // The seven-day shape above the list. It is a separate read because the activity feed is
-  // the last hundred events, not a week: grouping those by day would show a quiet Tuesday
-  // whenever Monday was busy enough to fill the window. A failing stats RPC costs the strip
-  // and not the diary, which is the record — so the page still renders.
+  // paginated across live + archived records. A failing stats RPC costs the strip and not
+  // the diary, which is the record — so the page still renders.
+  const activityOffset = (entriesPage - 1) * 100;
+  const activityOpts = {
+    ...(dayBounds ?? {}),
+    ...(activityOffset > 0 ? { offset: activityOffset } : {}),
+  };
   const [activity, installed, weekStats] = await Promise.all([
-    activityFeed(client, device.id, 100, typeFilter),
+    activityFeed(client, device.id, 100, typeFilter, activityOpts),
     deviceApps(client, device.id),
     deviceStats(client, device.id, 7).catch(() => null),
   ]);
@@ -244,7 +311,7 @@ export async function getDeviceDiary(c) {
         return { date, events: Number(row?.events ?? 0) };
       })
     : [];
-  const entries = digest.slice((entriesPage - 1) * DIARY_PAGE_SIZE, entriesPage * DIARY_PAGE_SIZE);
+  const entries = digest.slice(0, DIARY_PAGE_SIZE);
 
   const parsed = parseQuery(rawQuery, installed.filter((a) => !a.removed), deviceTimezone(device));
 
@@ -253,7 +320,7 @@ export async function getDeviceDiary(c) {
   let search = null;
   if (searching) {
     try {
-      search = await searchDiary(client, device, { parsed, rawQuery, page, typeFilter });
+      search = await searchDiary(client, device, { parsed, rawQuery, page, typeFilter, dayBounds });
     } catch (error) {
       return diaryFailure(c, family, device, error, session);
     }
@@ -276,7 +343,7 @@ export async function getDeviceDiary(c) {
         // The same zone the query was parsed in, so the badge cannot claim a different
         // clock from the one "yesterday" was measured against.
         timeZone: deviceTimezone(device),
-        entriesHasNext: !searching && digest.length > entriesPage * DIARY_PAGE_SIZE,
+        entriesHasNext: !searching && (digest.length > DIARY_PAGE_SIZE || activity.length >= 100),
         family,
         email: session.email,
         csrf,
@@ -287,6 +354,7 @@ export async function getDeviceDiary(c) {
         // page's own links, and passing the resolved spec instead would lose the
         // spelling the chips need to agree with the URL.
         type: String(c.req.query("type") ?? ""),
+        day: validDay,
       }),
     }),
   );
@@ -360,7 +428,7 @@ function diaryFailure(c, family, device, error, session) {
  * @param {any} device
  * @param {{parsed: any, rawQuery: string, page: number, typeFilter?: TypeFilterSpec|null}} opts
  */
-async function searchDiary(client, device, { parsed, rawQuery, page, typeFilter = null }) {
+async function searchDiary(client, device, { parsed, rawQuery, page, typeFilter = null, dayBounds = null }) {
   // R7-05: search runs lexical and semantic together rather than asking the parent to pick
   // one. Semantic needs the query embedded locally; if the model is not answering, fall
   // back to keywords and say so — a dead embedder must not look like "nothing matched",
@@ -386,13 +454,25 @@ async function searchDiary(client, device, { parsed, rawQuery, page, typeFilter 
     query: parsed.terms.join(" ").trim() || null,
     package: parsed.package,
     type: parsed.type,
+    types: parsed.types,
+    hasSnapshot: parsed.hasSnapshot,
     channel: parsed.channel,
     hasText: parsed.hasText,
     negate: parsed.negate,
     mode,
     embedding,
-    from: parsed.from,
-    to: parsed.to,
+    from: (() => {
+      const a = parsed.from;
+      const b = dayBounds?.from ? new Date(dayBounds.from) : null;
+      if (a && b) return a.getTime() >= b.getTime() ? a : b;
+      return a ?? b;
+    })(),
+    to: (() => {
+      const a = parsed.to;
+      const b = dayBounds?.to ? new Date(dayBounds.to) : null;
+      if (a && b) return a.getTime() <= b.getTime() ? a : b;
+      return a ?? b;
+    })(),
     // The `?type=` parameter narrows the search the same way it narrows the lists
     // around it, so a filtered page never widens its own results.
     typeFilter,

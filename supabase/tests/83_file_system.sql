@@ -16,7 +16,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(53);
+select extensions.plan(55);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: two households, one phone for the inventory and one for ingest,
@@ -418,6 +418,16 @@ select extensions.throws_ok(
   $$select public.rpc_file_inventory_v1('f9200000-0000-0000-0000-000000000001', null, 50, null)$$,
   'PT400', 'VALIDATION_FAILED', 'a null offset is refused');
 
+select extensions.is(
+  public.rpc_file_inventory_v1('f9200000-0000-0000-0000-000000000001', 'Down_oad')
+    -> 'results',
+  '[]'::jsonb, 'underscores in p_path are treated literally, not as LIKE wildcards');
+
+select extensions.is(
+  public.rpc_file_inventory_v1('f9200000-0000-0000-0000-000000000001', 'Down%')
+    -> 'results',
+  '[]'::jsonb, 'percent signs in p_path are treated literally, not as LIKE wildcards');
+
 select extensions.throws_ok(
   $$select public.rpc_file_inventory_v1('f9200000-0000-0000-0000-000000000001', null, 50, 1000001)$$,
   'PT400', 'VALIDATION_FAILED', 'a deep offset is bounded');
@@ -433,9 +443,9 @@ select extensions.is(
     where family_id = 'f9100000-0000-0000-0000-000000000001'
       and action = 'READ_SENSITIVE_DATA'
       and detail ->> 'category' = 'files'),
-  -- 17 successful reads above (the whitespace-path assertion is itself two calls),
+  -- 19 successful reads above (the whitespace-path assertion is itself two calls),
   -- and the refused calls before this point wrote nothing.
-  17, 'one entry per successful read, and none for the refused calls');
+  19, 'one entry per successful read, and none for the refused calls');
 
 select extensions.is(
   (select detail from public.audit_log

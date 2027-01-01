@@ -50,13 +50,148 @@ export function highlight(snippet) {
  * @param {string} action the diary path, unescaped
  * @param {{q?: string, page?: number, type?: string}} [state]
  */
-export function pageHref(action, { q = "", page = 1, type = "" } = {}) {
+export function pageHref(action, { q = "", page = 1, type = "", day = "" } = {}) {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (page > 1) params.set("page", String(page));
   if (type) params.set("type", type);
+  if (day) params.set("day", day);
   const query = params.toString();
   return query ? `${action}?${query}` : action;
+}
+
+/**
+ * Local calendar day (`YYYY-MM-DD`) for an ISO timestamp in `timeZone`.
+ * Falls back to UTC if the zone is invalid, or `"unknown"` for unparseable dates.
+ *
+ * @param {string|null|undefined} iso
+ * @param {string} [timeZone]
+ * @returns {string}
+ */
+export function localDayKey(iso, timeZone = "UTC") {
+  if (!iso) return "unknown";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "unknown";
+  const zone = String(timeZone || "UTC").trim() || "UTC";
+  const formatParts = (tz) => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+    const map = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return `${map.year}-${map.month}-${map.day}`;
+  };
+  try {
+    return formatParts(zone);
+  } catch {
+    return formatParts("UTC");
+  }
+}
+
+/**
+ * Human-readable heading for a `YYYY-MM-DD` local calendar day.
+ *
+ * @param {string} dayKey
+ * @param {string} [timeZone]
+ * @returns {string}
+ */
+export function formatDayHeading(dayKey, _timeZone = "UTC") {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return dayKey;
+  const [y, m, d] = dayKey.split("-").map(Number);
+  const utcNoon = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "UTC",
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    }).format(utcNoon);
+  } catch {
+    return dayKey;
+  }
+}
+
+/**
+ * Group an ordered array of records into consecutive local-day buckets, preserving
+ * the caller's ordering inside each bucket.
+ *
+ * @template T
+ * @param {T[]} items
+ * @param {(item: T) => string|null|undefined} getTimestamp
+ * @param {string} [timeZone]
+ * @returns {{day: string, label: string, items: T[]}[]}
+ */
+export function groupByDay(items, getTimestamp, timeZone = "UTC") {
+  /** @type {{day: string, label: string, items: T[]}[]} */
+  const groups = [];
+  for (const item of items) {
+    const day = localDayKey(getTimestamp(item), timeZone);
+    const prev = groups[groups.length - 1];
+    if (prev && prev.day === day) {
+      prev.items.push(item);
+    } else {
+      groups.push({ day, label: formatDayHeading(day, timeZone), items: [item] });
+    }
+  }
+  return groups;
+}
+
+/**
+ * Shift a `YYYY-MM-DD` calendar date by `deltaDays` days.
+ *
+ * @param {string} dayKey
+ * @param {number} deltaDays
+ * @returns {string}
+ */
+export function shiftDayKey(dayKey, deltaDays) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return "";
+  const [y, m, d] = dayKey.split("-").map(Number);
+  const shifted = new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
+  return shifted.toISOString().slice(0, 10);
+}
+
+/**
+ * Day-by-day history selector for the diary. Pure GET form + links so every day
+ * is a bookmarkable URL and works with zero JavaScript.
+ *
+ * @param {{action: string, day?: string, type?: string, q?: string, timeZone?: string}} opts
+ */
+export function dayNavigation({ action, day = "", type = "", q = "", timeZone = "UTC" }) {
+  const validDay = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : "";
+  const todayKey = localDayKey(new Date().toISOString(), timeZone);
+  const anchor = validDay || todayKey;
+  const prevDay = shiftDayKey(anchor, -1);
+  const nextDay = validDay && validDay < todayKey ? shiftDayKey(validDay, 1) : "";
+  const safeType = typeof type === "string" && type.trim() && resolveEventType(type) ? type.trim() : "";
+  const hiddenType = safeType ? `<input type="hidden" name="type" value="${escapeHtml(safeType)}">` : "";
+  const hiddenQ = q ? `<input type="hidden" name="q" value="${escapeHtml(q)}">` : "";
+  const allDaysLink = validDay
+    ? `<a class="button secondary" href="${escapeHtml(pageHref(action, { q, type: safeType }))}">All days</a>`
+    : "";
+  const prevLink = prevDay
+    ? `<a class="button secondary" href="${escapeHtml(pageHref(action, { q, type: safeType, day: prevDay }))}">Previous day</a>`
+    : "";
+  const nextLink = nextDay
+    ? `<a class="button secondary" href="${escapeHtml(pageHref(action, { q, type: safeType, day: nextDay }))}">Next day</a>`
+    : "";
+  return `<nav class="diary-day-nav" aria-label="Browse diary by day">
+  <form method="get" action="${escapeHtml(action)}" class="row diary-day-form">
+    ${hiddenType}${hiddenQ}
+    <label>
+      <span class="meta">Jump to day</span>
+      <input type="date" name="day" value="${escapeHtml(validDay)}" max="${escapeHtml(todayKey)}">
+    </label>
+    <button type="submit" class="secondary">Show day</button>
+  </form>
+  <div class="row diary-day-links">
+    ${prevLink}
+    ${nextLink}
+    ${allDaysLink}
+  </div>
+</nav>`;
 }
 
 /**
@@ -96,10 +231,10 @@ function orList(items) {
  *
  * @param {{action: string, filters: {token: string, label: string, q: string}[]}} opts
  */
-export function filterChips({ action, filters }) {
+export function filterChips({ action, filters, type = "", day = "" }) {
   if (!filters.length) return "";
   const items = filters.map((filter) => {
-    const href = pageHref(action, { q: filter.q });
+    const href = pageHref(action, { q: filter.q, type, day });
     const remove = `Remove filter: ${filter.label}`;
     return `<li><a class="filter-chip" href="${escapeHtml(href)}" aria-label="${escapeHtml(remove)}">${escapeHtml(filter.label)}<span class="filter-chip-x" aria-hidden="true">×</span></a></li>`;
   });
@@ -147,7 +282,7 @@ const TYPE_CHIP_WORDS = [
  *   raw `?type=` value the route accepted (an unknown token still renders,
  *   escaped, but marks no chip).
  */
-export function typeChips({ action, q = "", type = null }) {
+export function typeChips({ action, q = "", type = null, day = "" }) {
   const activeSpec = typeof type === "string" && type.trim() ? resolveEventType(type) : null;
   const sameFilter = /** @param {string} token @return {boolean} */ (token) => {
     const spec = resolveEventType(token);
@@ -160,13 +295,13 @@ export function typeChips({ action, q = "", type = null }) {
     );
   };
   const chip = /** @param {TypeChip} word */ ({ label, token }) => {
-    const href = pageHref(action, { q, type: token });
+    const href = pageHref(action, { q, type: token, day });
     const current = token && sameFilter(token) ? ' aria-current="true"' : "";
     const cls = current ? ' class="type-chip active"' : ' class="type-chip"';
     return `<li><a${cls}${current} href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`;
   };
   const clear = activeSpec
-    ? `<li class="type-chip-clear"><a class="type-chip" href="${escapeHtml(pageHref(action, { q }))}">Clear filter<span class="filter-chip-x" aria-hidden="true">×</span></a></li>`
+    ? `<li class="type-chip-clear"><a class="type-chip" href="${escapeHtml(pageHref(action, { q, day }))}">Clear filter<span class="filter-chip-x" aria-hidden="true">×</span></a></li>`
     : "";
   return `<ul class="type-chips" aria-label="Filter by event type">${TYPE_CHIP_WORDS.map(chip).join("")}${clear}</ul>`;
 }
@@ -258,6 +393,7 @@ export function searchSection({
   recovery = [],
   filters = [],
   type = "",
+  day = "",
   familyId = "",
   deviceId = "",
 }) {
@@ -310,7 +446,7 @@ export function searchSection({
           : `${total} match${total === 1 ? "" : "es"}${range}${described ? ` · ${escapeHtml(described)}` : ""}`}</p>`
     : "";
   const pastEndNote = pastEnd
-    ? `<div class="notice" role="status"><strong>No results on page ${page}.</strong> <a href="${escapeHtml(pageHref(action, { q, page: lastPage, type }))}">Go to the last page</a>.</div>`
+    ? `<div class="notice" role="status"><strong>No results on page ${page}.</strong> <a href="${escapeHtml(pageHref(action, { q, page: lastPage, type, day }))}">Go to the last page</a>.</div>`
     : "";
 
   // "No matches" is a dead end unless it offers the next question. The offers come from
@@ -318,7 +454,7 @@ export function searchSection({
   // only turns its {label, q} pairs into links built by the same pageHref() the pager
   // uses, so a recovery link and a page link cannot encode a query two different ways.
   const recoveryLinks = q && total === 0 && !pastEnd
-    ? safeRecovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q, type }))}">${escapeHtml(offer.label)}</a>`)
+    ? safeRecovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q, type, day }))}">${escapeHtml(offer.label)}</a>`)
     : [];
   const recoveryNote = recoveryLinks.length
     ? `<div class="notice"><strong>Try a smaller search.</strong> ${orList(recoveryLinks)}.</div>`
@@ -343,8 +479,8 @@ export function searchSection({
         page,
         hasPrev: page > 1,
         hasNext: page * pageSize < total,
-        prevHref: pageHref(action, { q, page: page - 1, type }),
-        nextHref: pageHref(action, { q, page: page + 1, type }),
+        prevHref: pageHref(action, { q, page: page - 1, type, day }),
+        nextHref: pageHref(action, { q, page: page + 1, type, day }),
       })
     : "";
 
@@ -354,13 +490,14 @@ export function searchSection({
   return `<section class="diary-search" role="search" aria-label="Search this diary">
 <h2>Search</h2>
 <form method="get" action="${escapeHtml(action)}" class="row row-search">
+  ${/^\d{4}-\d{2}-\d{2}$/.test(day) ? `<input type="hidden" name="day" value="${escapeHtml(day)}">` : ""}
   <label class="grow">
     <span class="meta">Words, or <code>in:signal</code>, <code>type:notification</code>, <code>yesterday</code>, <code>-word</code>, <code>channel:messages</code>, <code>mode:semantic</code>, <code>"two words"</code></span>
     <input name="q" value="${escapeHtml(q)}" placeholder="tracking number yesterday" class="wide">
   </label>
   <button type="submit">Search</button>
 </form>
-${safeFilters.length ? filterChips({ action, filters: safeFilters }) : ""}
+${safeFilters.length ? filterChips({ action, filters: safeFilters, type, day }) : ""}
 ${unknownNote}
 ${degradedNote}
 ${modeNote}
@@ -430,7 +567,7 @@ export function durationSpan(seconds) {
  * @param {any[]|null|undefined} activity
  * @param {{familyId?: string, deviceId?: string}} [opts]
  */
-export function activityTimeline(activity, { familyId = "", deviceId = "" } = {}) {
+export function activityTimeline(activity, { familyId = "", deviceId = "", timeZone = "UTC" } = {}) {
   if (!activity || activity.length === 0) {
     return emptyState({
       illustration: "waiting_sync",
@@ -438,36 +575,42 @@ export function activityTimeline(activity, { familyId = "", deviceId = "" } = {}
     });
   }
 
-  const rows = activity
-    .map((e) => {
-      const what = eventLabels[e.event_type] ?? e.event_type;
-      const app = e.label || e.package || e.title || (e.event_type?.startsWith("SCREEN") || e.event_type === "UNLOCK" || e.event_type === "LOCK" || e.event_type === "BOOT" ? "Phone" : "—");
-      const length = durationSpan(e.duration_seconds);
-      // Screen text is captured only with the child's consent, capped at 2 KB, and never
-      // includes a password field. Showing it verbatim is the point: the parent sees
-      // exactly what was recorded, not a summary of it.
-      const quote =
-        e.event_type === "SCREEN_TEXT" && e.text
-          ? `<blockquote class="screen-text">${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
-          : "";
-      const snapshot = (() => {
-        if (e.event_type !== "SCREEN_TEXT" || !e.event_id) return "";
-        const snapshotPath = `/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot`;
-        if (e.has_snapshot) {
-          // An anchor, not a button: the full page is the no-JS target and the href works
-          // before any script runs. The overlay intercepts the click and swaps the fragment
-          // into its dialog, so the same control is a modal with scripts and a page without.
-          return ` <a class="link-button" href="${escapeHtml(snapshotPath)}" data-snapshot-open data-snapshot-url="${escapeHtml(`${snapshotPath}?fragment=1`)}" aria-haspopup="dialog">${escapeHtml(t("diary.snapshot.viewPreview"))}</a><details class="snapshot-fallback"><summary>${escapeHtml(t("diary.snapshot.noScript"))}</summary><a href="${escapeHtml(snapshotPath)}">${escapeHtml(t("diary.snapshot.openPage"))}</a></details>`;
-        }
-        if (e.had_snapshot) return ` <span class="meta">${escapeHtml(t("diary.snapshot.expired"))}</span>`;
-        return "";
-      })();
-      return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
+  const renderRow = (e) => {
+    const what = eventLabels[e.event_type] ?? e.event_type;
+    const app = e.label || e.package || e.title || (e.event_type?.startsWith("SCREEN") || e.event_type === "UNLOCK" || e.event_type === "LOCK" || e.event_type === "BOOT" ? "Phone" : "—");
+    const length = durationSpan(e.duration_seconds);
+    // Screen text is captured only with the child's consent, capped at 2 KB, and never
+    // includes a password field. Showing it verbatim is the point: the parent sees
+    // exactly what was recorded, not a summary of it.
+    const quote =
+      e.event_type === "SCREEN_TEXT" && e.text
+        ? `<blockquote class="screen-text">${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
+        : "";
+    const snapshot = (() => {
+      if (e.event_type !== "SCREEN_TEXT" || !e.event_id) return "";
+      const snapshotPath = `/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot`;
+      if (e.has_snapshot) {
+        // An anchor, not a button: the full page is the no-JS target and the href works
+        // before any script runs. The overlay intercepts the click and swaps the fragment
+        // into its dialog, so the same control is a modal with scripts and a page without.
+        return ` <a class="link-button" href="${escapeHtml(snapshotPath)}" data-snapshot-open data-snapshot-url="${escapeHtml(`${snapshotPath}?fragment=1`)}" aria-haspopup="dialog">${escapeHtml(t("diary.snapshot.viewPreview"))}</a><details class="snapshot-fallback"><summary>${escapeHtml(t("diary.snapshot.noScript"))}</summary><a href="${escapeHtml(snapshotPath)}">${escapeHtml(t("diary.snapshot.openPage"))}</a></details>`;
+      }
+      if (e.had_snapshot) return ` <span class="meta">${escapeHtml(t("diary.snapshot.expired"))}</span>`;
+      return "";
+    })();
+    return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
         · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}${snapshot}</li>`;
+  };
+
+  const groups = groupByDay(activity, (e) => e.observed_at, timeZone);
+  return groups
+    .map((group) => {
+      const heading = group.day !== "unknown"
+        ? `<h3 class="diary-day-heading">${escapeHtml(group.label)}</h3>`
+        : "";
+      return `${heading}<ul class="timeline">${group.items.map(renderRow).join("")}</ul>`;
     })
     .join("");
-
-  return `<ul class="timeline">${rows}</ul>`;
 }
 
 /**

@@ -6,6 +6,8 @@ import { dailyScreenTimeChart, rhythmChart, topAppsChart } from "../lib/charts.j
 import { intensityStrip } from "../lib/intensity-strip.js";
 import {
   activityTimeline,
+  dayNavigation,
+  groupByDay,
   pageHref,
   pager,
   searchSection,
@@ -177,12 +179,14 @@ export function diaryPage({
   timeZone = "UTC",
   week = [],
   type = "",
+  day = "",
 }) {
   const currentPage = Number.isSafeInteger(Number(page)) && Number(page) >= 1 ? Number(page) : 1;
   const diaryPath = `/f/${family.id}/devices/${device.id}/diary`;
   const heading = `<h1>Diary · ${escapeHtml(device.nickname)}</h1>
 ${deviceNavigation(family, device, "diary")}
-${timeZoneBadge(timeZone)}`;
+${timeZoneBadge(timeZone)}
+${dayNavigation({ action: diaryPath, day, type, q: search?.q ?? "", timeZone })}`;
 
   // The week above the list: seven bars, so the page a parent scrolls has a shape before
   // it has a first sentence. It is drawn only when the route could count the days — a
@@ -196,12 +200,13 @@ ${timeZoneBadge(timeZone)}`;
       })}`
     : "";
 
-  const timeline = `<h2>What happened</h2>${activityTimeline(activity, { familyId: family.id, deviceId: device.id })}`;
-  const chips = typeChips({ action: diaryPath, q: search?.q ?? "", type });
+  const timeline = `<h2>What happened</h2>${activityTimeline(activity, { familyId: family.id, deviceId: device.id, timeZone })}`;
+  const chips = typeChips({ action: diaryPath, q: search?.q ?? "", type, day });
   const searchHtml = searchSection({
     ...(search ?? {}),
     action: diaryPath,
     type,
+    day,
     familyId: family.id,
     deviceId: device.id,
   });
@@ -213,8 +218,8 @@ ${timeZoneBadge(timeZone)}`;
         page: currentPage,
         hasPrev: currentPage > 1,
         hasNext: Boolean(entriesHasNext),
-        prevHref: pageHref(diaryPath, { page: currentPage - 1, type }),
-        nextHref: pageHref(diaryPath, { page: currentPage + 1, type }),
+        prevHref: pageHref(diaryPath, { page: currentPage - 1, type, day }),
+        nextHref: pageHref(diaryPath, { page: currentPage + 1, type, day }),
         prevLabel: "Newer entries",
         nextLabel: "Older entries",
       });
@@ -236,34 +241,34 @@ ${timeline}
 ${searchHtml}
 ${chips}
 ${notice}
+${entriesPager}
 ${snapshotModal()}`;
   }
 
-  const rows = entries
-    .map((entry) => {
-      const latest = entry.latest ?? {};
-      const title = latest.title ? escapeHtml(latest.title) : escapeHtml(entry.package ?? "");
-      const body = latest.text ?? latest.big_text ?? null;
-      const meta = [
-        entry.package,
-        entry.group_key ? `group ${entry.group_key}` : null,
-        entry.category,
-        latest.channel_id,
-        entry.updates > 1 ? `${entry.updates} updates` : null,
-      ]
-        .filter(Boolean)
-        .map((part) => escapeHtml(String(part)))
-        .join(" · ");
+  const renderEntryCard = (entry) => {
+    const latest = entry.latest ?? {};
+    const title = latest.title ? escapeHtml(latest.title) : escapeHtml(entry.package ?? "");
+    const body = latest.text ?? latest.big_text ?? null;
+    const meta = [
+      entry.package,
+      entry.group_key ? `group ${entry.group_key}` : null,
+      entry.category,
+      latest.channel_id,
+      entry.updates > 1 ? `${entry.updates} updates` : null,
+    ]
+      .filter(Boolean)
+      .map((part) => escapeHtml(String(part)))
+      .join(" · ");
 
-      const details = Object.entries(latest)
-        .filter(([key]) => !["title", "text", "big_text", "sub_text"].includes(key))
-        .map(
-          ([key, value]) =>
-            `<tr><th>${escapeHtml(key)}</th><td>${escapeHtml(String(value ?? ""))}</td></tr>`,
-        )
-        .join("");
+    const details = Object.entries(latest)
+      .filter(([key]) => !["title", "text", "big_text", "sub_text"].includes(key))
+      .map(
+        ([key, value]) =>
+          `<tr><th>${escapeHtml(key)}</th><td>${escapeHtml(String(value ?? ""))}</td></tr>`,
+      )
+      .join("");
 
-      return `<article class="card">
+    return `<article class="card">
   <h2>${title}</h2>
   ${body ? `<p>${escapeHtml(body)}</p>` : `<p class="meta">No text recorded (consent not granted).</p>`}
   ${latest.big_text && latest.big_text !== latest.text ? `<p class="meta">${escapeHtml(latest.big_text)}</p>` : ""}
@@ -271,6 +276,14 @@ ${snapshotModal()}`;
   <p class="meta"><time datetime="${escapeHtml(entry.latest_at ?? "")}">${escapeHtml(relativeTime(entry.latest_at))}</time></p>
   <details><summary class="meta">All captured fields</summary><table><tbody>${details}</tbody></table></details>
 </article>`;
+  };
+
+  const rows = groupByDay(entries, (entry) => entry.latest_at, timeZone)
+    .map((group) => {
+      const dayHeader = group.day !== "unknown"
+        ? `<h3 class="diary-day-heading">${escapeHtml(group.label)}</h3>`
+        : "";
+      return `${dayHeader}${group.items.map(renderEntryCard).join("")}`;
     })
     .join("");
 

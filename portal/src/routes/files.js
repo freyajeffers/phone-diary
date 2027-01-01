@@ -12,7 +12,10 @@
 import { denialJson, isForbidden, isNotFound } from "../lib/access.js";
 import { fileInventory } from "../lib/queries.js";
 import { parsePageParam } from "../lib/format.js";
+import { errorPage, filesPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
+import { denialPage } from "../lib/access.js";
+import { familyLayout, html } from "./page-frame.js";
 
 /** Rows one page holds when the caller does not ask. */
 export const FILES_PAGE_SIZE = 50;
@@ -102,9 +105,31 @@ export function toFileRecord(row) {
   };
 }
 
-/** @param {any} c */
-function notFound(c) {
-  return c.json({ error: "NOT_FOUND" }, 404);
+/**
+ * True when the caller is a browser asking for the HTML File Explorer rather than
+ * the JSON API. `?format=json` always forces JSON; requests without `Accept: text/html`
+ * (including curl and automated API clients) stay on the JSON contract.
+ * @param {any} c
+ */
+function wantsHtml(c) {
+  if (String(c.req.query("format") ?? "").toLowerCase() === "json") return false;
+  const accept = String(c.req.header("accept") ?? "");
+  return accept.includes("text/html");
+}
+
+/** @param {any} c @param {boolean} asHtml */
+function notFound(c, asHtml = false) {
+  if (!asHtml) return c.json({ error: "NOT_FOUND" }, 404);
+  const session = c.get("session");
+  return html(
+    c,
+    familyLayout(c, {
+      title: "Not found",
+      email: session?.email ?? "",
+      body: errorPage({ message: "That device is not part of this family." }),
+    }),
+    404,
+  );
 }
 
 /**
@@ -148,15 +173,17 @@ function notFound(c) {
  */
 export async function getDeviceFiles(c) {
   const client = c.get("client");
+  const session = c.get("session");
   const family = c.get("family");
   const deviceId = String(c.req.param("deviceId") ?? "");
+  const asHtml = wantsHtml(c);
 
   // Before any round trip: a non-uuid id is not a device, and asking PostgREST
   // would turn a typo into a cast error and a 500.
-  if (!UUID.test(deviceId)) return notFound(c);
+  if (!UUID.test(deviceId)) return notFound(c, asHtml);
 
   const device = await deviceInFamily(client, family, deviceId);
-  if (!device) return notFound(c);
+  if (!device) return notFound(c, asHtml);
 
   const query = parseInventoryQuery(c.req);
   /** @type {any[]} */
@@ -172,9 +199,31 @@ export async function getDeviceFiles(c) {
     // The RPC is owner/parent-only and audited, so a viewer gets a 403 that says
     // so rather than a 502 that looks like an outage; a device the database no
     // longer has is a 404; and the database's FORBIDDEN never becomes the body.
-    if (isForbidden(error)) return denialJson(c, "files");
-    if (isNotFound(error)) return notFound(c);
+    if (isForbidden(error)) {
+      return asHtml
+        ? denialPage(c, { reason: "files", family, device, current: "files" })
+        : denialJson(c, "files");
+    }
+    if (isNotFound(error)) return notFound(c, asHtml);
     console.error("portal: file inventory unavailable:", String(error));
+    if (asHtml) {
+      return html(
+        c,
+        familyLayout(c, {
+          title: "Files unavailable",
+          email: session?.email ?? "",
+          familyId: family.id,
+          current: "files",
+          body: errorPage({
+            heading: "This page cannot be shown right now",
+            message: "The file inventory could not be read. Try again in a moment.",
+            actionHref: `/f/${family.id}/devices/${device.id}`,
+            actionLabel: "Back to this phone",
+          }),
+        }),
+        502,
+      );
+    }
     return c.json(
       {
         error: "UPSTREAM_FAILED",
@@ -190,6 +239,18 @@ export async function getDeviceFiles(c) {
   // should keep; the frame's middleware already sets no-store, this repeats it
   // for a route that can be reached as a bare JSON endpoint.
   c.header("Cache-Control", "no-store");
+  if (asHtml) {
+    return html(
+      c,
+      familyLayout(c, {
+        title: `Files · ${device.nickname ?? ""}`,
+        email: session?.email ?? "",
+        familyId: family.id,
+        current: "files",
+        body: filesPage({ device, family, results, query, hasMore }),
+      }),
+    );
+  }
   return c.json({
     device: { id: device.id, nickname: device.nickname ?? "", timezone: device.timezone ?? null },
     query,

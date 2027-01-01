@@ -233,7 +233,7 @@ test("the diary route pages on the server, with a bounded fetch", () => {
   const handler = routeHandler("/f/:familyId/devices/:deviceId/diary");
   assert.match(handler, /const page = parsePageParam\(c\.req\.query\("page"\)\);/);
   assert.match(handler, /offset: \(page - 1\) \* DIARY_PAGE_SIZE/);
-  assert.match(handler, /Math\.min\(entriesPage \* DIARY_PAGE_SIZE \+ 1, DIARY_PAGE_MAX_ROWS\)/);
+  assert.match(handler, /Math\.min\(DIARY_PAGE_SIZE \+ 1, DIARY_PAGE_MAX_ROWS\)/);
   assert.match(handler, /entriesHasNext:/);
   // Paging is a link, not a callback: no client-side fetch or script in the route.
   assert.doesNotMatch(handler, /\bfetch\(/);

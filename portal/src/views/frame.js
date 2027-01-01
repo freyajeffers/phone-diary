@@ -183,6 +183,7 @@ export function deviceNavigation(family, device, current) {
     // a parent reads first.
     [t("shell.nav.calls"), `${base}/calls`, "calls"],
     [t("shell.nav.sms"), `${base}/sms`, "sms"],
+    [t("shell.nav.files"), `${base}/files`, "files"],
   ];
   return `<nav class="subnav" aria-label="${t("shell.nav.phone")}">${links
     .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
