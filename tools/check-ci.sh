@@ -218,6 +218,19 @@ else
   echo "GOVERNANCE DOCUMENTS: FAIL" >&2
   fail=1
 fi
+if python3 tools/test_check_privacy_claims.py >"${TMPDIR:-/tmp}/pd-privacy-claims-tests.log" 2>&1; then
+  echo "PRIVACY CLAIM DRIFT SELF-TESTS: PASS — $(sed -n 's/^Ran \([0-9][0-9]*\) tests.*/\1 tests/p' "${TMPDIR:-/tmp}/pd-privacy-claims-tests.log" 2>/dev/null | tail -1)"
+else
+  echo "PRIVACY CLAIM DRIFT SELF-TESTS: FAIL" >&2
+  python3 tools/test_check_privacy_claims.py || true
+  fail=1
+fi
+if python3 tools/check-privacy-claims.py; then
+  echo "PRIVACY CLAIM DRIFT: PASS"
+else
+  echo "PRIVACY CLAIM DRIFT: FAIL" >&2
+  fail=1
+fi
 if bash tools/test-rpc-catalog.sh; then
   echo "RPC CATALOG: PASS"
 else

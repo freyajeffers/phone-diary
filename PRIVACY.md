@@ -39,14 +39,14 @@ suppresses afterwards, and it keeps no count of what it withheld.
 | App usage | foreground seconds per app, from Android's own usage store | on |
 | Notification **metadata** | app, time, count | on |
 | Notification **text** | title and body as posted | consent |
-| Screen **text** | the visible text of the foreground app | consent |
+| Screen **text** | visible text of the foreground app (recorded unredacted, including visible password fields, excluding blocked apps) | consent |
 | Location | one sample per interval that the policy sets | consent, and coarse by default |
-| Calls and messages | **metadata only**: kind, direction, duration, and the peer as a family-salted hash | policy + consent + permission |
+| Calls and messages | call logs (raw phone numbers, saved contact names, call type, duration, and call details) and SMS messages (raw phone numbers, direction, metadata, and unredacted SMS message bodies and subjects when `sms_text` is consented); crisis hotlines are dropped | policy + consent + permission |
 | File details | **metadata only**: name, path, size, MIME type, modified time and a short hash of the first 64 KiB of each file. Contents are never read past that sample and never sent | policy + consent + permission |
 | Capture requests | a photo, screenshot, or up to 30 seconds of audio or video, **only** when a parent asks and the child answers | per request, off by default |
 | Device facts | model, Android version, capabilities, fold posture, whether it is Device Owner | on |
 
-Three of those deserve their own sentence.
+Four of those deserve their own sentence.
 
 - **Angle and distance, not an address.** A location sample is rounded to two decimal
   places (about 1.1 km) on the *phone*, before upload, unless the family has consented to
@@ -54,15 +54,20 @@ Three of those deserve their own sentence.
   indistinguishable in the database. Background location needs Android's "Allow all the
   time"; until it is granted the phone reports `location_background: denied` and the portal
   names that one setting instead of showing a silent gap.
-- **Communication metadata is not communication content.** No message body, no attachment,
-  no raw phone number and no contact name is written. The peer is hashed with a per-family
-  salt, and the salt label is stored beside the hash so the same peer is recognisable
-  within one family and meaningless outside it.
-- **Screen layout is structural, not an image.** With the child's consent, `screen_text` may
-  also store a monochrome structural box layout of the visible screen. It contains no pixel
-  screenshot, password fields, blocked apps, or keyboard internals. The layout is retained
-  for up to 72 hours and never for more than 7 days; both the parent and the child can see
-  it, and every parent read is logged as `READ_SENSITIVE_DATA`.
+- **Call logs and SMS follow policy and consent.** When enabled by policy, child consent,
+  and Android permission, call log events record raw phone numbers, saved contact names,
+  call type, duration, and related call details (such as location label or forwarding
+  number). SMS events record raw phone numbers and message metadata, and include
+  unredacted message bodies and subjects when `sms_text` is consented. Calls and messages
+  to emergency and crisis hotlines are silently dropped.
+- **Screen text and structural layout.** When enabled by policy and child consent,
+  `screen_text` records bounded excerpts of visible accessibility text unredacted
+  (including visible password fields) and skips apps on the family's block list. It may
+  also store a monochrome structural box layout of the visible screen, which contains no
+  pixel screenshot, redacts password nodes, and excludes blocked apps and keyboard
+  internals. The layout is retained for up to 72 hours and never for more than 7 days;
+  both the parent and the child can see it, and every parent read is logged as
+  `READ_SENSITIVE_DATA`.
 - **A capture is visible and bounded.** The child sees the request and answers it; silence
   never counts as consent, an unanswered request lapses after five minutes, and an expired
   request is recorded as expired rather than accepted late. Android's own camera and
@@ -71,12 +76,16 @@ Three of those deserve their own sentence.
 
 ## 3. What is never recorded
 
-- Keystrokes typed into password fields. Screen text skips them, and skips any app on the
-  parent's block list.
-- The content of messages, emails, or calls. Only the metadata row above.
-- Contact lists, photo libraries, calendars, or browsing history.
-- Audio or video other than a capture request the child answered. There is no always-on
-  microphone or camera path in this app, and no hidden indicator.
+- Any app on the parent's block list, or calls and SMS messages to emergency and crisis
+  hotlines. (When `screen_text` is enabled, visible text on screen — including visible
+  password fields — is captured unredacted, though structural screen layouts redact
+  password nodes.)
+- Call audio, email bodies, or MMS attachments. (SMS text bodies are recorded only when
+  `sms_text` is enabled by policy, consent, and permission.)
+- Full contact lists, photo libraries, calendars, or browsing history.
+- Audio, video, photos, or screenshots outside a capture request the child explicitly
+  accepted. There is no always-on microphone or camera path in this app, and no hidden
+  indicator.
 - Advertising identifiers, and anything at all sent to a third-party analytics, crash, or
   attribution service. The Edge Functions may not import a CDN or a bare module, and the
   licence audit refuses the SDKs by coordinate.
@@ -146,7 +155,7 @@ and the app reports what it actually holds.
 | `QUERY_ALL_PACKAGES` | Device Owner offboarding must find and restore stripped system packages; the manifest comment explains why the narrower `<queries>` scope does not cover it |
 | `RECEIVE_BOOT_COMPLETED` | one `BOOT` event, which is what explains a gap in the diary |
 | `SCHEDULE_EXACT_ALARM` | bedtime and Focus Mode boundaries; falls back to an idle alarm |
-| `READ_CALL_LOG`, `READ_SMS` | the metadata row in §2 — never bodies, never raw peers |
+| `READ_CALL_LOG`, `READ_SMS` | call log details (raw phone numbers, saved contact names, type, and duration) and SMS records (raw phone numbers, metadata, and unredacted message bodies when `sms_text` is consented), excluding emergency and crisis hotlines |
 | `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` (Android 13+), `READ_EXTERNAL_STORAGE` (Android 12 and below only, `maxSdkVersion="32"`), `MANAGE_EXTERNAL_STORAGE` (all-files access, Android 11+) | the `file_system` category: a file's name, path, size, MIME type and modification time, for the files in shared storage, Downloads, Documents and the media collections. File contents are never read and never sent. All-files access is granted only from Android's own "All files access" switch, and it is what makes the whole storage tree visible instead of only the media folders. Opt-in per category, off by default |
 | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | location samples, coarsened unless exact coordinates are consented to |
 | `REQUEST_INSTALL_PACKAGES` | the self-updater; ordinary installs use the visible confirmation flow |

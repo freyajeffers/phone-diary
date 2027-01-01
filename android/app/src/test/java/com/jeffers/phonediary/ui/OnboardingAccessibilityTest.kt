@@ -146,18 +146,33 @@ class OnboardingAccessibilityTest {
     fun `the privacy guarantee is a toned block rather than the last paragraph`() {
         val main = mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt")
         val screen = functionBody(main, "fun OnboardingScreen(")
+        val guaranteeBlock =
+            main
+                .substringAfter("private const val PRIVACY_GUARANTEE")
+                .substringBefore("\n\n")
 
         assertTrue(
-            "the promise a parent is most anxious about should be drawn in the kit's calm tone",
-            screen.contains("PdCalloutBox(") && screen.contains("tone = PdBadgeTone.Ok"),
+            "the media-capture promise should be drawn in the kit's calm tone",
+            screen.contains("PdCalloutBox(sentence = PRIVACY_GUARANTEE, tone = PdBadgeTone.Ok)"),
         )
         assertTrue(
-            "the guarantee is one sentence, held once so the block and its test cannot drift",
+            "the guarantee is held once so the block and its test cannot drift",
             main.contains("private const val PRIVACY_GUARANTEE"),
         )
+        assertTrue(
+            "the guarantee must disclose child-accepted 30-second capture with visible indicators",
+            guaranteeBlock.contains("30 seconds") &&
+                guaranteeBlock.contains("visible system indicators") &&
+                guaranteeBlock.contains("accept"),
+        )
         assertFalse(
-            "the guarantee is not a paragraph of the disclosure any more",
-            screen.contains("You can see everything that is recorded. The app cannot record"),
+            "the guarantee must not claim the app cannot record audio, video, or screenshots",
+            guaranteeBlock.contains("cannot record audio", ignoreCase = true) ||
+                guaranteeBlock.contains("cannot take screenshots", ignoreCase = true),
+        )
+        assertFalse(
+            "the guarantee is not an inline paragraph inside OnboardingScreen",
+            screen.contains("You can see everything that is recorded."),
         )
     }
 
