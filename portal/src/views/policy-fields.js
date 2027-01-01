@@ -177,21 +177,30 @@ export function dayWindowSentence(window, label, id) {
  * length in words. This is the same fact seen at once: a run of night across a day.
  *
  * The hours are written here rather than computed in the stylesheet, because the server
- * already knows both clock times — and the whole figure is hidden from assistive
- * technology, because it says nothing the sentence beside it has not already said.
+ * already knows both clock times. The coloured ruler is decorative; the ordered list beside
+ * it is visually clipped but remains in the accessibility tree, so every one-hour segment
+ * has a spoken equivalent rather than asking a reader to infer a colour.
  *
  * @param {{start?: string, end?: string}} window
+ * @param {string} [describedBy]
  */
-export function bedtimeBar(window) {
+export function bedtimeBar(window, describedBy = "bedtime-window") {
   const minutes = dailyWindowMinutes(window);
   const start = clockMinutes(window?.start);
   if (minutes === null || start === null) return "";
-  const cells = Array.from({ length: 24 }, (_, hour) => {
+  const hours = Array.from({ length: 24 }, (_, hour) => {
     const inside = (hour * 60 - start + DAY_MINUTES) % DAY_MINUTES < minutes;
-    return inside ? `<span class="night"></span>` : `<span></span>`;
-  }).join("");
-  return `<div class="bedtime-figure" aria-hidden="true">
-      <div class="bedtime-bar">${cells}</div>
-      <p class="bedtime-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></p>
-    </div>`;
+    const startLabel = `${String(hour).padStart(2, "0")}:00`;
+    const endLabel = hour === 23 ? "24:00" : `${String(hour + 1).padStart(2, "0")}:00`;
+    return { inside, startLabel, endLabel };
+  });
+  const cells = hours.map(({ inside }) => (inside ? `<span class="night"></span>` : `<span></span>`)).join("");
+  const schedule = hours
+    .map(({ inside, startLabel, endLabel }) => `<li>${startLabel}–${endLabel}: ${inside ? "bedtime" : "daytime"}</li>`)
+    .join("");
+  return `<figure class="bedtime-figure" aria-describedby="${escapeHtml(describedBy)}">
+      <div class="bedtime-bar" aria-hidden="true">${cells}</div>
+      <p class="bedtime-axis" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></p>
+      <ol class="sr-only" aria-label="Bedtime hours">${schedule}</ol>
+    </figure>`;
 }

@@ -167,7 +167,7 @@ export function scheduleFieldsHtml(body, { draft = null, problems = [] } = {}) {
   const bedtimeSummary = sameBedtime
     ? `${bedtimeBar({ start: bedtimeWeekdaysStart, end: bedtimeWeekdaysEnd })}
       ${dayWindowSentence({ start: bedtimeWeekdaysStart, end: bedtimeWeekdaysEnd }, "Bedtime", "bedtime-window")}`
-    : `${bedtimeBar({ start: bedtimeWeekdaysStart, end: bedtimeWeekdaysEnd })}
+    : `${bedtimeBar({ start: bedtimeWeekdaysStart, end: bedtimeWeekdaysEnd }, "bedtime-weekdays-window")}
       ${dayWindowSentence({ start: bedtimeWeekdaysStart, end: bedtimeWeekdaysEnd }, "Weekday bedtime", "bedtime-weekdays-window")}
       ${dayWindowSentence({ start: bedtimeWeekendsStart, end: bedtimeWeekendsEnd }, "Weekend bedtime", "bedtime-weekends-window")}`;
 
