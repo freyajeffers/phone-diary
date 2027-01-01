@@ -419,6 +419,7 @@ if "sudo apt-get install" in reproducible_runs:
 # The release-pipeline gates have to run where a workflow edit cannot drop them.
 for command in (
     "tools/test-ci-config.sh",
+    "tools/check-offline-tools.sh",
     "tools/test-release-guard.sh",
     "tools/test-release-config.sh",
     "tools/release_audit.py",
@@ -447,6 +448,37 @@ for command in (
 ):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
+
+# The shared offline runner keeps CI and tools/check-ci.sh aligned on the 10 fast
+# offline tool scripts; dropping any script from the runner would silently un-wire it
+# from both local runs and pull request CI.
+offline_runner_path = ROOT / "tools" / "check-offline-tools.sh"
+if not offline_runner_path.exists():
+    raise SystemExit("missing shared offline runner: tools/check-offline-tools.sh")
+offline_runner_text = offline_runner_path.read_text(encoding="utf-8")
+for script in (
+    "tools/attest/verify.test.mjs",
+    "tools/backup/test_run_backup.py",
+    "tools/check-version-sync.sh",
+    "tools/test-a11y-config.sh",
+    "tools/test-migrate-run-status.sh",
+    "tools/test-migration-versions.sh",
+    "tools/test-pinned-signing-keys.sh",
+    "tools/test-rpc-catalog.sh",
+    "tools/test_fdroid_next_version_code.py",
+    "tools/test_release_audit.py",
+):
+    if script not in offline_runner_text:
+        raise SystemExit(f"tools/check-offline-tools.sh must run {script}")
+
+# Both Puppeteer accessibility tests must stay wired in the portal job so mobile
+# overflow, tap-target, and zero-JS snapshot modal regressions fail pull requests.
+for suite in (
+    "test/a11y/responsive.test.mjs",
+    "test/a11y/snapshot-modal-nojs.test.mjs",
+):
+    if suite not in portal_runs:
+        raise SystemExit(f"portal job must run {suite}")
 
 # The witness integration run lives in its own workflow so headless Chromium startup
 # flakes stay isolated from Release plumbing while still checking the monitor -> bundle

@@ -232,6 +232,14 @@ jobs:
         working-directory: portal
         run: node --test test/a11y/snapshot-modal.test.mjs
 
+      - name: Snapshot modal without JS (progressive enhancement link navigation)
+        working-directory: portal
+        run: node --test test/a11y/snapshot-modal-nojs.test.mjs
+
+      - name: Responsive layout and tap targets (320px/360px)
+        working-directory: portal
+        run: node --test test/a11y/responsive.test.mjs
+
       - name: Pa11y (layer 3, config-driven WCAG2AA)
         working-directory: portal
         run: npm run a11y:pa11y
@@ -734,6 +742,11 @@ jobs:
       # the file is read back as text and each assertion has a reason (R12-SC-01..03).
       - name: CI configuration
         run: bash tools/test-ci-config.sh
+
+      # Fast offline checks under tools/ shared with tools/check-ci.sh so CI and local
+      # verification run the same list from one source of truth.
+      - name: Offline tool checks (shared runner)
+        run: bash tools/check-offline-tools.sh
 
       # The v1.0.0 launch gate's own definition and negative controls: the checklist must
       # cover every plan bullet, the evidence ledger must parse, and every verdict rule
