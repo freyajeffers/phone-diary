@@ -23,6 +23,9 @@ internal fun PairedDiaryTab(enrollment: Enrollment) {
         // Every row that receipt describes, checked row by row with the arithmetic shown.
         DiaryAuditCard(enrollment)
 
+        // Full synced + archived diary history, grouped day by day.
+        DiaryHistoryCard(enrollment)
+
         // What is recorded, and the child's own copy of it.
         DiaryCopyCard(enrollment)
     }

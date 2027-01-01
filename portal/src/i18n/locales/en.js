@@ -30,6 +30,7 @@ export default {
   "shell.nav.diary": "Diary",
   "shell.nav.sms": "SMS",
   "shell.nav.calls": "Calls",
+  "shell.nav.files": "Files",
   "shell.nav.demo": "Demo sections",
   "shell.nav.thisPhone": "This phone",
   "shell.nav.lastSeven": "Last 7 days",
@@ -841,4 +842,30 @@ export default {
   "body.w11b.pages-sms.hasAttachments": "Includes attachments",
   "body.w11b.pages-sms.attachments": "Attachments: {list}",
   "body.w11b.pages-sms.participants": "Participants: {list}",
+
+  // ---------------------------------------------------------------------------
+  // File Explorer (KB-FS-03)
+  // ---------------------------------------------------------------------------
+  "body.files.title": "Files · {device}",
+  "body.files.lede": "File names, folders, sizes, and modified times reported by this phone. File contents are never read or uploaded.",
+  "body.files.filterLabel": "Filter files by folder path",
+  "body.files.pathLabel": "Folder path",
+  "body.files.pathPlaceholder": "e.g. Download or Documents",
+  "body.files.filterButton": "Filter",
+  "body.files.clearFilter": "Clear",
+  "body.files.jsonLink": "JSON",
+  "body.files.root": "All files",
+  "body.files.breadcrumbsLabel": "Folder path",
+  "body.files.tableLabel": "File inventory",
+  "body.files.colName": "Name",
+  "body.files.colType": "Type",
+  "body.files.colSize": "Size",
+  "body.files.colModified": "Modified",
+  "body.files.folder": "Folder",
+  "body.files.file": "File",
+  "body.files.empty": "No files have been reported by this phone yet. Make sure file-system collection is turned on in Advanced collection and file access is granted on the phone.",
+  "body.files.emptyFiltered": "No files matched that folder path.",
+  "body.files.previous": "Previous",
+  "body.files.next": "Next",
+  "body.files.pageNote": "Page {page}.",
 };

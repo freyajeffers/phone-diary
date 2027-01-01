@@ -320,6 +320,24 @@ export async function readDiary(client, deviceId, limit = 100, typeFilter = null
 }
 
 /**
+ * Windowed/paginated diary reader (including archived records) via `rpc_read_diary_v2`.
+ *
+ * @param {any} client @param {string} deviceId @param {number} limit @param {TypeFilterSpec} [typeFilter] @param {{ from?: string | null, to?: string | null, offset?: number }} [opts]
+ */
+export async function readDiaryWindow(client, deviceId, limit = 100, typeFilter = null, opts = {}) {
+  const { data, error } = await client.rpc("rpc_read_diary_v2", {
+    p_device: deviceId,
+    p_limit: limit,
+    p_types: typeFilter?.types ?? null,
+    p_from: opts?.from ?? null,
+    p_to: opts?.to ?? null,
+    p_offset: opts?.offset ?? 0,
+  });
+  if (error) throw rpcFailure(error);
+  return Array.isArray(data) ? data : [];
+}
+
+/**
  * Read one consented structural screen snapshot for a device event.
  *
  * The RPC performs the family-role check and sensitive-read audit before returning the
@@ -541,8 +559,13 @@ export async function searchEvents(client, deviceId, params) {
     // The route-resolved `?type=` filter, applied alongside (not through) the scalar
     // `p_type` a `type:` search word produces: one is the page's filter, the other is
     // the query's own clause, and both are allowed on the same request.
-    p_types: params.typeFilter?.types ?? null,
-    p_has_snapshot: params.typeFilter?.hasSnapshot ? true : null,
+    p_types: (() => {
+      const a = Array.isArray(params.types) ? params.types : null;
+      const b = Array.isArray(params.typeFilter?.types) ? params.typeFilter.types : null;
+      if (a && b) return a.filter((t) => b.includes(t));
+      return a ?? b ?? null;
+    })(),
+    p_has_snapshot: (params.hasSnapshot || params.typeFilter?.hasSnapshot) ? true : null,
   });
   if (error) throw new Error(error.message);
   return {
@@ -581,13 +604,24 @@ export async function readExport(client, deviceId) {
 
 /** Everything a parent can read as a timeline. */
 /** @param {any} client @param {string} deviceId @param {number} limit @param {TypeFilterSpec} [typeFilter] */
-export async function activityFeed(client, deviceId, limit = 100, typeFilter = null) {
-  const { data, error } = await client.rpc("rpc_activity_v1", {
-    p_device: deviceId,
-    p_limit: limit,
-    p_types: typeFilter?.types ?? null,
-    p_has_snapshot: typeFilter?.hasSnapshot ? true : null,
-  });
+export async function activityFeed(client, deviceId, limit = 100, typeFilter = null, opts = {}) {
+  const windowed = Boolean(opts?.from || opts?.to || opts?.offset);
+  const { data, error } = windowed
+    ? await client.rpc("rpc_activity_v2", {
+        p_device: deviceId,
+        p_limit: limit,
+        p_types: typeFilter?.types ?? null,
+        p_has_snapshot: typeFilter?.hasSnapshot ? true : null,
+        p_from: opts?.from ?? null,
+        p_to: opts?.to ?? null,
+        p_offset: opts?.offset ?? 0,
+      })
+    : await client.rpc("rpc_activity_v1", {
+        p_device: deviceId,
+        p_limit: limit,
+        p_types: typeFilter?.types ?? null,
+        p_has_snapshot: typeFilter?.hasSnapshot ? true : null,
+      });
   if (error) return [];
   return Array.isArray(data) ? data : [];
 }

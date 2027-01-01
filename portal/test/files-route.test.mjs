@@ -253,3 +253,41 @@ test("an unauthenticated JSON caller gets 401 from the family guard, not a redir
   assert.equal(browser.headers.get("location"), "/sign-in");
   assert.match(browser.headers.get("set-cookie") ?? "", /pd_return_to=/);
 });
+
+test("a browser requesting text/html receives the HTML File Explorer page", async () => {
+  const client = fakeClient({
+    rpcResult: {
+      data: {
+        results: [
+          row("Documents", { is_directory: true, size_bytes: null, mime_type: null }),
+          row("Documents/paper.pdf"),
+        ],
+      },
+      error: null,
+    },
+  });
+  const res = await appFor(client).request(`/f/${FAMILY}/devices/${DEVICE}/files`, {
+    headers: { accept: "text/html,application/xhtml+xml" },
+  });
+
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
+  const body = await res.text();
+  assert.match(body, /Files · Child phone/);
+  assert.match(body, /Documents\//);
+  assert.match(body, /paper\.pdf/);
+  assert.match(body, /1\.2 KB/);
+  assert.match(body, /aria-current="page">Files<\/a>/);
+});
+
+test("?format=json returns JSON even when Accept includes text/html", async () => {
+  const client = fakeClient({ rpcResult: { data: { results: [row("Documents/paper.pdf")] }, error: null } });
+  const res = await appFor(client).request(`/f/${FAMILY}/devices/${DEVICE}/files?format=json`, {
+    headers: { accept: "text/html" },
+  });
+
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+  const body = await res.json();
+  assert.equal(body.count, 1);
+});

@@ -33,6 +33,7 @@ import java.util.UUID
  */
 object MmsLogCollector {
     private const val KEY_LAST_MMS_DATE_SEC = "comms.mms.last_date_sec"
+    private const val INITIAL_LOOKBACK_SEC = 7L * 24 * 60 * 60L
     private const val KEY_LAST_MMS_ID = "comms.mms.last_id"
     private const val MAX_BATCH = 100
     private const val ADDR_TYPE_BCC = 129
@@ -126,7 +127,7 @@ object MmsLogCollector {
 
             val watermarks = CommsWatermarkStore.forContext(context)
             val nowSec = System.currentTimeMillis() / 1000L
-            val fallbackSec = nowSec - 15 * 60L
+            val fallbackSec = nowSec - INITIAL_LOOKBACK_SEC
             val lastDateSec = cursorValue(watermarks, KEY_LAST_MMS_DATE_SEC, fallbackSec)
             val lastId = cursorValue(watermarks, KEY_LAST_MMS_ID, -1L)
             var watermark = lastDateSec to lastId

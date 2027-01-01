@@ -1524,6 +1524,41 @@ export const RENDERS = [
       { current: "sms" },
     ),
   },
+    {
+    name: "filesPage (populated)",
+    source: "filesPage",
+    html: frame(
+      views.filesPage({
+        device,
+        family,
+        results: [
+          {
+            path: "Documents",
+            relative_path: "Documents",
+            file_name: "Documents",
+            directory: "",
+            size_bytes: null,
+            mime_type: null,
+            modified_at: "2026-12-19T18:00:00Z",
+            is_directory: true,
+          },
+          {
+            path: "Documents/paper.pdf",
+            relative_path: "Documents/paper.pdf",
+            file_name: "paper.pdf",
+            directory: "Documents",
+            size_bytes: 2048,
+            mime_type: "application/pdf",
+            modified_at: "2026-12-19T18:00:00Z",
+            is_directory: false,
+          },
+        ],
+        query: { path: "Documents", limit: 50, offset: 0, page: 1 },
+        hasMore: false,
+      }),
+      { title: "Files", familyId: family.id, current: "files" },
+    ),
+  },
   {
     source: "smsMessagesPage",
     name: "SMS messages",

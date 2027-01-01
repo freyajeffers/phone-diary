@@ -296,13 +296,13 @@ private suspend fun performSyncOnce(
     runCatching { InstalledBinaryReport.check(context) }
 
     reportCapabilities(api, context)
-    // Communication collectors are invoked only from policy/consent-gated paths; they
-    // advance composite watermarks even when crisis records are silently excluded.
+    uploadInventory(api, context)
+    rememberCapturePolicy(api, context)
+    // Communication collectors run after rememberCapturePolicy so newly enabled SMS, MMS,
+    // or call-log categories collect on the very same sync cycle.
     runCatching { SmsLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
     runCatching { MmsLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
     runCatching { CallLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
-    uploadInventory(api, context)
-    rememberCapturePolicy(api, context)
     reportContextSnapshot(api, context)
     // Once per phone: hand the server a sealed copy of the break-glass seed so a parent can
     // be given an offline code. Best-effort and throttled — a sync must not fail because a
