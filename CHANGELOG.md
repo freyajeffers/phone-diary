@@ -3,6 +3,20 @@
 ### Fixed
 
 - Opening the mobile navigation menu on narrow or zoomed screens no longer covers page links when moving focus with a keyboard. `header.bar .nav-drawer nav` now renders in normal document flow inside `header.bar` (`flex-basis: 100%` on `.nav-drawer[open]`, `width: 100%` on `nav`) instead of `position: absolute` at `z-index: 3`, satisfying WCAG 2.2 SC 2.4.11 (Focus Not Obscured — Minimum) without adding JavaScript.
+- `sign-policy` returns the exact prepared canonical (`prepared_canonical`) that the parent
+  co-signed, beside the v2 envelope that replaces `canonical` for the phone. The envelope
+  renders `expires_at` with milliseconds; `rpc_prepare_unenroll_v1` renders it with
+  microseconds, so the envelope cannot rebuild the signed text. The key is present only
+  where a prepared canonical exists — unenroll, v1 and v2 — and absent for
+  `publish_policy`, which signs the body it was given. A co-signature over the re-rendered
+  envelope is refused, so the returned text is provably the verified one. Covered by
+  `supabase/functions/sign-policy/index_test.mjs`, which drives the real handler under
+  Node with a stubbed Deno and mocked PostgREST.
+
+## [0.78.0] — 2027-01-01
+
+### Fixed
+
 - Capture block/unblock now republishes the signed policy instead of calling the capture-block RPCs once a policy exists. A stale `expected_revision` gets the normal 409 merge page (resolving it still reconciles the projection), a non-conflicting concurrent edit is merged rather than dropped, publish failures flash instead of being swallowed, and a JSON caller receives the new revision number and body digest for its reconcile step.
 - Release builds no longer allocate `versionCode` from ambient counter state.
   `tools/build-release.sh` pins the counter to `~/.config/phone-diary/build-counter.properties`

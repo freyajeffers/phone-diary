@@ -253,6 +253,15 @@ jobs:
             portal/test-results/**
             portal/playwright-report/**
 
+      - name: Upload Playwright visual regression artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-visual-diff
+          path: portal/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
       # The shipped standalone verifier opened over file:// in the pinned Chromium: the
       # valid bundle must verify all six links with zero network requests, and every
       # tampered fixture must be refused with its finding code (KB-W12-02G).

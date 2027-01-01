@@ -14,9 +14,9 @@ const EXPECTED_ALIASES = {
   call: { types: ["CALL_LOG"] },
   calls: { types: ["CALL_LOG"] },
   call_log: { types: ["CALL_LOG"] },
-  sms: { types: ["SMS_TEXT"] },
-  message: { types: ["SMS_TEXT"] },
-  messages: { types: ["SMS_TEXT"] },
+  sms: { types: ["SMS_MESSAGE", "SMS_METADATA", "SMS_TEXT", "MMS_MESSAGE", "MMS_METADATA"] },
+  message: { types: ["SMS_MESSAGE", "SMS_METADATA", "SMS_TEXT", "MMS_MESSAGE", "MMS_METADATA"] },
+  messages: { types: ["SMS_MESSAGE", "SMS_METADATA", "SMS_TEXT", "MMS_MESSAGE", "MMS_METADATA"] },
   sms_text: { types: ["SMS_TEXT"] },
   sms_meta: { types: ["SMS_METADATA"] },
   sms_metadata: { types: ["SMS_METADATA"] },
@@ -76,7 +76,7 @@ test("alias resolution is case-insensitive and forgives surrounding space", () =
 
 test("the words the task names by hand resolve the way the task says", () => {
   assert.deepEqual(resolveEventType("calls"), { types: ["CALL_LOG"] });
-  assert.deepEqual(resolveEventType("sms"), { types: ["SMS_TEXT"] });
+  assert.deepEqual(resolveEventType("sms"), { types: ["SMS_MESSAGE", "SMS_METADATA", "SMS_TEXT", "MMS_MESSAGE", "MMS_METADATA"] });
   assert.deepEqual(resolveEventType("sms_meta"), { types: ["SMS_METADATA"] });
   assert.deepEqual(resolveEventType("snapshot"), {
     types: ["SCREEN_TEXT"],

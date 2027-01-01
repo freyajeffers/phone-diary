@@ -66,6 +66,7 @@ test("phone navigation marks the nested page only, with a named landmark and acc
     diary: `/f/${family.id}/devices/${device.id}/diary`,
     calls: `/f/${family.id}/devices/${device.id}/calls`,
     sms: `/f/${family.id}/devices/${device.id}/sms`,
+    files: `/f/${family.id}/devices/${device.id}/files`,
   };
 
   for (const [key, href] of Object.entries(expected)) {

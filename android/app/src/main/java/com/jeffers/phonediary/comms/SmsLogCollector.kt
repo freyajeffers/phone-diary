@@ -33,6 +33,7 @@ import java.util.UUID
  */
 object SmsLogCollector {
     private const val KEY_LAST_SMS_DATE_MS = "comms.sms.last_date_ms"
+    private const val INITIAL_LOOKBACK_MS = 7L * 24 * 60 * 60 * 1000L
     private const val KEY_LAST_SMS_ID = "comms.sms.last_id"
     private const val MAX_BATCH = 100
     private val lock = Any()
@@ -71,7 +72,7 @@ object SmsLogCollector {
 
             val watermarks = CommsWatermarkStore.forContext(context)
             val lastDateMs =
-                cursorValue(watermarks, KEY_LAST_SMS_DATE_MS, System.currentTimeMillis() - 15 * 60 * 1000L)
+                cursorValue(watermarks, KEY_LAST_SMS_DATE_MS, System.currentTimeMillis() - INITIAL_LOOKBACK_MS)
             val lastId = cursorValue(watermarks, KEY_LAST_SMS_ID, -1L)
             var watermark = lastDateMs to lastId
             var count = 0
