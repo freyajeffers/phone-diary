@@ -710,23 +710,20 @@ create table if not exists public.screen_screenshot_deletions (
 alter table public.screen_screenshot_deletions enable row level security;
 revoke all on table public.screen_screenshot_deletions from public, anon, authenticated;
 
--- Extend job_retention_v1 to queue and delete expired/orphaned Storage screenshot objects
--- before discarding screen_snapshots metadata, and prune expired read tickets.
-create or replace function public.job_drain_screenshot_deletions_v1(
-  p_limit integer default 500
+-- Host-worker RPCs for draining `public.screen_screenshot_deletions` without storing
+-- a service-role key in Postgres Vault (KB-S0-1A3). Called on the 1-minute `pd-flush.timer`
+-- cadence by the `notify-push` Edge Function, which already holds `SUPABASE_SERVICE_ROLE_KEY`.
+create or replace function public.job_claim_screenshot_deletions_v1(
+  p_limit integer default 200
 )
-returns integer
+returns text[]
 language plpgsql
 security definer
 set search_path = pg_catalog, public
 as $$
 declare
-  v_limit integer := least(greatest(coalesce(p_limit, 500), 1), 2000);
-  v_dispatched integer := 0;
-  v_url text;
-  v_key text;
-  v_storage_base text;
-  v_row record;
+  v_limit integer := least(greatest(coalesce(p_limit, 200), 1), 500);
+  v_paths text[];
 begin
   -- Cancel queued orphan deletions if a matching unexpired snapshot has since arrived.
   delete from public.screen_screenshot_deletions d
@@ -738,7 +735,7 @@ begin
       and coalesce(s.screenshot_expires_at, s.expires_at) > now()
   );
 
-  -- Prune rows whose Storage objects are already gone so continuation runs stay fast.
+  -- Prune rows whose Storage objects are already gone so the queue stays compact.
   if to_regclass('storage.objects') is not null then
     begin
       delete from public.screen_screenshot_deletions d
@@ -753,22 +750,7 @@ begin
     end;
   end if;
 
-  if to_regclass('vault.decrypted_secrets') is null
-     or to_regclass('net.http_request_queue') is null then
-    return 0;
-  end if;
-
-  select decrypted_secret into v_url
-  from vault.decrypted_secrets where name = 'pd_functions_url';
-  select decrypted_secret into v_key
-  from vault.decrypted_secrets where name = 'pd_service_role_key';
-
-  if v_url is null or v_key is null then
-    return 0;
-  end if;
-
-  v_storage_base := regexp_replace(rtrim(v_url, '/'), '/functions/v1$', '');
-  for v_row in
+  with due as (
     select d.object_path
     from public.screen_screenshot_deletions d
     where (d.last_attempted_at is null
@@ -782,28 +764,54 @@ begin
       )
     order by d.queued_at asc
     limit v_limit
-  loop
-    perform net.http_delete(
-      url := v_storage_base || '/storage/v1/object/screen-screenshots/' || v_row.object_path,
-      headers := jsonb_build_object(
-        'Authorization', 'Bearer ' || v_key,
-        'apikey', v_key),
-      timeout_milliseconds := 10000
-    );
-    update public.screen_screenshot_deletions
-       set attempts = attempts + 1,
+    for update skip locked
+  ), claimed as (
+    update public.screen_screenshot_deletions d
+       set attempts = d.attempts + 1,
            last_attempted_at = now()
-     where object_path = v_row.object_path;
-    v_dispatched := v_dispatched + 1;
-  end loop;
+      from due
+     where d.object_path = due.object_path
+    returning d.object_path
+  )
+  select coalesce(array_agg(object_path), array[]::text[])
+    into v_paths
+  from claimed;
 
-  return v_dispatched;
+  return coalesce(v_paths, array[]::text[]);
 end;
 $$;
 
-revoke all on function public.job_drain_screenshot_deletions_v1(integer) from public, anon, authenticated;
-grant execute on function public.job_drain_screenshot_deletions_v1(integer) to service_role;
+revoke all on function public.job_claim_screenshot_deletions_v1(integer) from public, anon, authenticated;
+grant execute on function public.job_claim_screenshot_deletions_v1(integer) to service_role;
 
+create or replace function public.job_complete_screenshot_deletions_v1(
+  p_paths text[]
+)
+returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_deleted integer := 0;
+begin
+  if p_paths is null or coalesce(array_length(p_paths, 1), 0) = 0 then
+    return 0;
+  end if;
+
+  delete from public.screen_screenshot_deletions
+   where object_path = any(p_paths);
+  get diagnostics v_deleted = row_count;
+  return v_deleted;
+end;
+$$;
+
+revoke all on function public.job_complete_screenshot_deletions_v1(text[]) from public, anon, authenticated;
+grant execute on function public.job_complete_screenshot_deletions_v1(text[]) to service_role;
+
+-- Extend job_retention_v1 to queue expired/orphaned Storage screenshot objects for the
+-- host-triggered drain worker before discarding screen_snapshots metadata, and prune
+-- expired read tickets.
 create or replace function public.job_retention_v1()
 returns jsonb
 language plpgsql
@@ -825,11 +833,7 @@ declare
   v_screen_snapshots int := 0;
   v_screenshots_queued int := 0;
   v_screenshots_cleared int := 0;
-  v_screenshots_dispatched int := 0;
-  v_url text;
-  v_storage_base text;
-  v_key text;
-  v_row record;
+  v_screenshots_pending int := 0;
 begin
   v_events := coalesce((public.job_offload_expired_v1(50000)) ->> 'offloaded', '0')::int;
   v_trimmed := coalesce((public.job_offload_excess_v1(2000, 50000)) ->> 'offloaded', '0')::int;
@@ -884,8 +888,9 @@ begin
   on conflict (object_path) do nothing;
   get diagnostics v_screenshots_queued = row_count;
 
-  -- Also queue orphaned Storage uploads (past the 1h ingest grace window or 72h hard cap)
-  -- and prune queued paths that have already been removed from storage.objects.
+  -- Also queue orphaned Storage uploads (past the 1h ingest grace window or 72h hard cap),
+  -- cancel any queued orphan deletion whose live snapshot has since arrived, and prune
+  -- queued paths that have already been removed from storage.objects.
   if to_regclass('storage.objects') is not null then
     begin
       insert into public.screen_screenshot_deletions (object_path)
@@ -917,9 +922,17 @@ begin
     end;
   end if;
 
-  -- Drain a bounded batch of pending screenshot deletions; a high-frequency pg_cron
-  -- continuation job drains any remaining backlog between twice-hourly retention sweeps.
-  v_screenshots_dispatched := public.job_drain_screenshot_deletions_v1(500);
+  delete from public.screen_screenshot_deletions d
+  where exists (
+    select 1
+    from public.screen_snapshots s
+    where s.screenshot_path = d.object_path
+      and s.expires_at > now()
+      and coalesce(s.screenshot_expires_at, s.expires_at) > now()
+  );
+
+  select count(*)::int into v_screenshots_pending
+  from public.screen_screenshot_deletions;
 
   -- Clear expired screenshot references on snapshots whose schematic TTL is still live.
   update public.screen_snapshots
@@ -954,25 +967,9 @@ begin
     'screen_snapshots_deleted', v_screen_snapshots,
     'screenshots_cleared', v_screenshots_cleared,
     'screenshots_queued_for_deletion', v_screenshots_queued,
-    'screenshots_delete_requests', v_screenshots_dispatched);
+    'screenshots_pending_deletion', v_screenshots_pending);
 end;
 $$;
 
 revoke all on function public.job_retention_v1() from public, anon, authenticated;
 grant execute on function public.job_retention_v1() to service_role;
-
-do $$
-begin
-  if to_regclass('cron.job') is null then
-    return;
-  end if;
-  perform cron.unschedule(jobid)
-  from cron.job
-  where jobname = 'pd_screenshot_deletion_drain';
-
-  perform cron.schedule(
-    'pd_screenshot_deletion_drain',
-    '*/2 * * * *',
-    'select public.job_drain_screenshot_deletions_v1(500)');
-end;
-$$;
