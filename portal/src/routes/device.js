@@ -2,7 +2,7 @@
 // The phone page, its live fragment, and the Device Owner page.
 
 import { breakGlassErrorKey, breakGlassScope } from "../lib/breakglass.js";
-import { captureFromSignedRevision } from "../lib/capture-policy.js";
+import { captureFromSignedRevision, captureReconciliation } from "../lib/capture-policy.js";
 import { deviceTimezone, todayInLocalZone } from "../lib/format.js";
 import {
   DEVICE_RECOVERY_CODE_COOKIE,
@@ -296,6 +296,9 @@ async function getDevicePageUnsafe(c) {
     throw error;
   }
   const renderedCapture = captureFromSignedRevision(revision, capture);
+  // The facts a reconcile redirect carried, if this page was reached by one. Parsed
+  // strictly: a hand-typed URL cannot invent a count or a revision.
+  const reconcile = captureReconciliation(c.req.query());
 
   // The marker and the script tag come from one value, so a page can never carry the
   // enhancement without opting in, or opt in without the script that honours it.
@@ -335,6 +338,7 @@ async function getDevicePageUnsafe(c) {
         recoveryState,
         familyDevices: mergeTargets,
         capture: renderedCapture,
+        reconcile,
         installedApps,
         capabilities,
         required: collectionGapResult.data?.required ?? [],

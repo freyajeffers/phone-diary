@@ -29,6 +29,11 @@ import { coSignRequired, cosignConsequence, operationSas, readCarriedBody, readC
 import { formErrorPath } from "../lib/portal-controls.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import {
+  applyCaptureBlocks,
+  reconcileFailureRedirect,
+  reconcileSuccessRedirect,
+} from "../lib/capture-reconcile.js";
+import {
   deviceApps,
   getDevice,
   getPolicy,
@@ -769,9 +774,13 @@ export async function postPolicy(c) {
   const latest = await latestRevision(client, deviceId);
   if (latest?.body && stableStringify(latest.body) === stableStringify(parsed)) {
     if (captureAction) {
-      const applied = await client.rpc("rpc_apply_capture_blocks_v1", { p_device: deviceId });
-      if (applied?.error) return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
-      return c.redirect(flashPath(captureBack, { notice: FLASH_KEYS.captureSaved }), 303);
+      const applied = await applyCaptureBlocks(client, deviceId);
+      return c.redirect(
+        applied.ok
+          ? reconcileSuccessRedirect(captureBack, applied.data)
+          : reconcileFailureRedirect(captureBack),
+        303,
+      );
     }
     return c.redirect(`${pagePath}?ok=unchanged`, 303);
   }
@@ -929,12 +938,16 @@ export async function postPolicy(c) {
     if (result.stale) {
       return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
     }
-    const applied = await client.rpc("rpc_apply_capture_blocks_v1", { p_device: deviceId });
-    if (applied?.error) {
-      console.error("portal: capture block projection failed:", applied.error.message);
-      return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
-    }
-    return c.redirect(flashPath(captureBack, { notice: FLASH_KEYS.captureSaved }), 303);
+    // The publish above is authoritative and already landed. Only the projection is
+    // allowed to fail here, and it gets its own outcome: a warning that names the live
+    // policy and a retry, never a sentence that says nothing changed.
+    const applied = await applyCaptureBlocks(client, deviceId);
+    return c.redirect(
+      applied.ok
+        ? reconcileSuccessRedirect(captureBack, applied.data)
+        : reconcileFailureRedirect(captureBack),
+      303,
+    );
   }
   return c.redirect(`${pagePath}?ok=published`, 303);
 }

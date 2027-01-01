@@ -36,6 +36,11 @@ import {
 import { describeQuery, parseQuery, resolveEventType, zeroResultRecovery } from "../lib/search.js";
 import { denialJson, denialKind, denialPage, isForbidden, isNotFound, restoreErrorCode } from "../lib/access.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
+import {
+  applyCaptureBlocks,
+  reconcileFailureRedirect,
+  reconcileSuccessRedirect,
+} from "../lib/capture-reconcile.js";
 import { screenSnapshotFragment, screenSnapshotPage, snapshotModalScript } from "../lib/diary-view.js";
 import { diaryPage, errorPage, statsPage, smsThreadsPage, smsMessagesPage } from "../views.js";
 import { t } from "../i18n/index.js";
@@ -471,6 +476,31 @@ export async function postDeviceCapture(c) {
 // ---------------------------------------------------------------------------
 // Statistics and export
 // ---------------------------------------------------------------------------
+
+/**
+ * Re-run the projection reconcile without republishing.
+ *
+ * The retry a failed reconcile offers. The signed policy is already live; this only
+ * pushes it into `app_capture_blocks`, so a failure here cannot undo a block the phone
+ * is already obeying, and a success cannot change what the phone may record.
+ *
+ * @param {any} c
+ */
+export async function postCaptureReconcile(c) {
+  const client = c.get("client");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const back = `/f/${family.id}/devices/${deviceId}`;
+
+  if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
+
+  const applied = await applyCaptureBlocks(client, deviceId);
+  return c.redirect(
+    applied.ok ? reconcileSuccessRedirect(back, applied.data) : reconcileFailureRedirect(back),
+    303,
+  );
+}
+
 export async function getDeviceStats(c) {
   const client = c.get("client");
   const session = c.get("session");

@@ -35,6 +35,8 @@ export const FLASH_KEYS = Object.freeze({
   timeRequestApproved: "time-request-approved",
   timeRequestDenied: "time-request-denied",
   captureSaved: "capture-saved",
+  captureReconciled: "capture-reconciled",
+  captureReconcileFailed: "capture-reconcile-failed",
   captureFailed: "capture-failed",
   bundleImported: "bundle-imported",
   deletionRequested: "deletion-requested",
@@ -129,10 +131,10 @@ export function timeRequestReturnTarget({ returnTo = "", referer = "", familyId 
  * after the answer comes back.
  *
  * @param {string} path a path on this origin, usually a route's own `back`
- * @param {{notice?: string, error?: string}} [flash]
+ * @param {{notice?: string, error?: string, query?: Record<string, string>}} [flash]
  * @returns {string} the redirect target; `/` when `path` is not one of ours
  */
-export function flashPath(path, { notice = "", error = "" } = {}) {
+export function flashPath(path, { notice = "", error = "", query } = {}) {
   const target = sameSitePath(path);
   if (!target) return "/";
 
@@ -148,6 +150,13 @@ export function flashPath(path, { notice = "", error = "" } = {}) {
   url.searchParams.delete(NOTICE_QUERY_KEY);
   url.searchParams.delete(ERROR_QUERY_KEY);
   if (chosen) url.searchParams.set(chosen[0], chosen[1]);
+  // A redirect can also carry facts for the page it lands on — counts, a revision — that
+  // are not themselves a sentence. They go in as ordinary query params and are parsed
+  // strictly by the page, so an arbitrary `?applied=` from outside is harmless.
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value === undefined || value === null || value === "") continue;
+    url.searchParams.set(key, String(value));
+  }
 
   return `${url.pathname}${url.search}${hash}`;
 }

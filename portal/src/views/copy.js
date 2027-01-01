@@ -41,6 +41,8 @@ const NOTICE_TONES = {
   "time-request-approved": "ok",
   "time-request-denied": "ok",
   "capture-saved": "ok",
+  "capture-reconciled": "ok",
+  "capture-reconcile-failed": "bad",
   "bundle-imported": "ok",
   "deletion-requested": "ok",
   "deletion-cancelled": "ok",

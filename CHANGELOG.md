@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- After a capture block/unblock publishes, the portal now pushes the newest signed policy into `app_capture_blocks` with `rpc_apply_capture_blocks_v1` and shows the apply/added/removed counts on the device page. A failed projection is a distinct warning with a "Reconcile now" retry that re-pushes the policy without publishing, so a failed reconcile can no longer be read as a failed block.
+
+### Changed
+
+- Capture block lists render from the signed policy (`rules.capture.blocked_apps` of the newest signed revision) whenever one exists, with every row labelled by the policy revision and digest. A device with no signed policy still renders the `app_capture_blocks` projection and keeps the direct-write path.
+
 ## [0.77.0] — 2027-01-01
 
 ## [0.76.0] — 2026-12-31
