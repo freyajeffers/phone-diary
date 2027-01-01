@@ -251,8 +251,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPreview(
         )
     }
     layout.bands.forEach { band ->
+        val topLeft = Offset(band.canvas.x, band.canvas.y)
+        val size = Size(band.canvas.width, band.canvas.height)
         val color = if (band.role == "ime") colors.surfaceVariant else colors.outlineVariant
-        drawRect(color, Offset(band.canvas.x, band.canvas.y), Size(band.canvas.width, band.canvas.height))
+        drawRect(color, topLeft, size)
+        if (band.role == "ime") {
+            drawRect(colors.outline, topLeft, size, style = Stroke(1f))
+        }
     }
     layout.elements.filter { it.role !in bandRoles }.forEach { drawRole(it, colors, textMeasurer, labelStyle) }
     layout.gaps.forEach { drawGap(it, colors) }

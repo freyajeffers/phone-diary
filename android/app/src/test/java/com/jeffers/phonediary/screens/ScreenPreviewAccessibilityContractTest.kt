@@ -93,6 +93,7 @@ class ScreenPreviewAccessibilityContractTest {
                 listOf(
                     "canvas outline/background" to (palette.outline to palette.background),
                     "boundary outline/surface" to (palette.outline to palette.surface),
+                    "sys band outlineVariant/background" to (palette.outlineVariant to palette.background),
                     "halo tertiary/background" to (palette.tertiary to palette.background),
                     "gap marker outline/surface" to (palette.outline to palette.surface),
                 )
@@ -104,6 +105,24 @@ class ScreenPreviewAccessibilityContractTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `switches fill with surface and ime bands draw an outline border`() {
+        val swStart = drawing.indexOf("role == \"sw\" ->")
+        val radStart = drawing.indexOf("role == \"rad\" ->", swStart)
+        assertTrue("ScreenPreviewCanvasDrawing must handle switch role", swStart >= 0 && radStart > swStart)
+        val swBranch = drawing.substring(swStart, radStart)
+        assertTrue("switch must fill with surface so onSurface labels remain legible", swBranch.contains("drawRoundRect(fill,"))
+        assertTrue(
+            "switch must draw an outline border stroke",
+            swBranch.contains("drawRoundRect(outline,") && swBranch.contains("Stroke("),
+        )
+        assertTrue("switch thumb must use primary accent", swBranch.contains("drawCircle(accent,"))
+        assertTrue(
+            "ime band must draw a contrasting outline border",
+            canvas.contains("if (band.role == \"ime\")") && canvas.contains("drawRect(colors.outline,"),
+        )
     }
 
     @Test

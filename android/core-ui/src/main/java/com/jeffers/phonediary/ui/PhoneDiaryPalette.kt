@@ -19,8 +19,9 @@ import androidx.compose.ui.graphics.Color
  * own tokens, so the two surfaces cannot drift apart on the number a reader depends on.
  *
  * WCAG 2.2 asks 4.5:1 of ordinary text, 7:1 for AAA, and 3:1 of a boundary that carries
- * meaning. `outlineVariant` is a hairline and deliberately quieter, which is why it is
- * never the only thing separating two areas and is not measured.
+ * meaning. `outlineVariant` clears 3:1 against `surfaceBright`, `surface`, and `background`
+ * so default Material 3 component borders (such as unselected `FilterChip` outlines) and
+ * schematic bands remain visible without per-screen overrides.
  */
 interface PhoneDiaryModeColors {
     // --- Primary: the action colour.
@@ -64,7 +65,7 @@ interface PhoneDiaryModeColors {
     val errorContainer: Color
     val onErrorContainer: Color
 
-    // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+    // --- Outlines. Both `outline` and `outlineVariant` clear 3:1 against surfaces.
     val outline: Color
     val outlineVariant: Color
     val scrim: Color
@@ -104,8 +105,8 @@ object PhoneDiaryPalette {
         // --- Secondary: the quiet sage beside the action.
         override val secondary = Color(0xFF46685C)
         override val onSecondary = Color(0xFFFFFFFF)
-        override val secondaryContainer = Color(0xFFDEE9E3)
-        override val onSecondaryContainer = Color(0xFF1B3229)
+        override val secondaryContainer = Color(0xFF46685C)
+        override val onSecondaryContainer = Color(0xFFFFFFFF)
 
         // --- Tertiary: warm amber, for "something is close" — never for failure.
         override val tertiary = Color(0xFF8A5A1A)
@@ -133,9 +134,9 @@ object PhoneDiaryPalette {
         override val errorContainer = Color(0xFFF6DADA)
         override val onErrorContainer = Color(0xFF410E0E)
 
-        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        // --- Outlines. Both `outline` and `outlineVariant` clear 3:1 against surfaces.
         override val outline = Color(0xFF6F6A60)
-        override val outlineVariant = Color(0xFFDBD4C7)
+        override val outlineVariant = Color(0xFF8A8478)
         override val scrim = Color(0x66000000)
 
         // --- Surface steps Material 3 introduced: the ones that let a card sit on a page without a shadow.
@@ -173,8 +174,8 @@ object PhoneDiaryPalette {
         // --- Secondary: the quiet sage beside the action.
         override val secondary = Color(0xFFA9C6B8)
         override val onSecondary = Color(0xFF12332A)
-        override val secondaryContainer = Color(0xFF2B3F37)
-        override val onSecondaryContainer = Color(0xFFD3E6DD)
+        override val secondaryContainer = Color(0xFF8AAFA0)
+        override val onSecondaryContainer = Color(0xFF0B1F19)
 
         // --- Tertiary: warm amber, for "something is close" — never for failure.
         override val tertiary = Color(0xFFD8A75C)
@@ -202,9 +203,9 @@ object PhoneDiaryPalette {
         override val errorContainer = Color(0xFF5A1F1F)
         override val onErrorContainer = Color(0xFFF7D9D9)
 
-        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        // --- Outlines. Both `outline` and `outlineVariant` clear 3:1 against surfaces.
         override val outline = Color(0xFF8C8578)
-        override val outlineVariant = Color(0xFF3A3428)
+        override val outlineVariant = Color(0xFF8C8578)
         override val scrim = Color(0x99000000)
 
         // --- Surface steps Material 3 introduced: the ones that let a card sit on a page without a shadow.
@@ -242,8 +243,8 @@ object PhoneDiaryPalette {
         // --- Secondary: the quiet sage beside the action.
         override val secondary = Color(0xFFB7D3C5)
         override val onSecondary = Color(0xFF0E2A22)
-        override val secondaryContainer = Color(0xFF1B332B)
-        override val onSecondaryContainer = Color(0xFFD8EDE4)
+        override val secondaryContainer = Color(0xFF7AA896)
+        override val onSecondaryContainer = Color(0xFF0B1F19)
 
         // --- Tertiary: warm amber, for "something is close" — never for failure.
         override val tertiary = Color(0xFFE4B46A)
@@ -271,9 +272,9 @@ object PhoneDiaryPalette {
         override val errorContainer = Color(0xFF4A1D1D)
         override val onErrorContainer = Color(0xFFFBDEDE)
 
-        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        // --- Outlines. Both `outline` and `outlineVariant` clear 3:1 against surfaces.
         override val outline = Color(0xFFA9A499)
-        override val outlineVariant = Color(0xFF3A3428)
+        override val outlineVariant = Color(0xFF7A756A)
         override val scrim = Color(0x99000000)
 
         // --- Surface steps Material 3 introduced: the ones that let a card sit on a page without a shadow.
@@ -312,8 +313,8 @@ object PhoneDiaryPalette {
         // --- Secondary: the quiet sage beside the action.
         override val secondary = Color(0xFF233F34)
         override val onSecondary = Color(0xFFFFFFFF)
-        override val secondaryContainer = Color(0xFFDCEDE6)
-        override val onSecondaryContainer = Color(0xFF00140D)
+        override val secondaryContainer = Color(0xFF233F34)
+        override val onSecondaryContainer = Color(0xFFFFFFFF)
 
         // --- Tertiary: warm amber, for "something is close" — never for failure.
         override val tertiary = Color(0xFF5C3500)
@@ -341,7 +342,7 @@ object PhoneDiaryPalette {
         override val errorContainer = Color(0xFFFBDCDC)
         override val onErrorContainer = Color(0xFF2A0000)
 
-        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        // --- Outlines. Both `outline` and `outlineVariant` clear 3:1 against surfaces.
         override val outline = Color(0xFF3A3A3A)
         override val outlineVariant = Color(0xFF767676)
         override val scrim = Color(0x66000000)
@@ -380,8 +381,8 @@ object PhoneDiaryPalette {
         // --- Secondary: the quiet sage beside the action.
         override val secondary = Color(0xFFD2E7DC)
         override val onSecondary = Color(0xFF001A12)
-        override val secondaryContainer = Color(0xFF123027)
-        override val onSecondaryContainer = Color(0xFFE2F4EC)
+        override val secondaryContainer = Color(0xFF9ECBB8)
+        override val onSecondaryContainer = Color(0xFF001A12)
 
         // --- Tertiary: warm amber, for "something is close" — never for failure.
         override val tertiary = Color(0xFFFFC46B)
@@ -409,7 +410,7 @@ object PhoneDiaryPalette {
         override val errorContainer = Color(0xFF450909)
         override val onErrorContainer = Color(0xFFFFD7D7)
 
-        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        // --- Outlines. Both `outline` and `outlineVariant` clear 3:1 against surfaces.
         override val outline = Color(0xFFD0D0D0)
         override val outlineVariant = Color(0xFF767676)
         override val scrim = Color(0x99000000)

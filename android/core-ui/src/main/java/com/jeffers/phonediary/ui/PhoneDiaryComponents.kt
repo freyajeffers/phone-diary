@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
@@ -472,12 +474,19 @@ fun PdLimitProgressRow(
             }
         }
         if (announced != null) {
+            val trackShape = RoundedCornerShape(PhoneDiaryRadii.Pill)
             LinearProgressIndicator(
                 progress = { fraction },
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(PdComponentMetrics.BarHeight),
+                        .height(PdComponentMetrics.BarHeight)
+                        .clip(trackShape)
+                        .border(
+                            width = PhoneDiarySpacing.Hairline,
+                            color = MaterialTheme.colorScheme.outline,
+                            shape = trackShape,
+                        ),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 strokeCap = StrokeCap.Round,
