@@ -52,6 +52,9 @@ export const FLASH_KEYS = Object.freeze({
   // sentence and its own refusals, because "it did not work" beside a pause button is how
   // a parent presses it twice.
   pauseStarted: "pause-started",
+  pauseFallbackStarted: "pause-fallback-started",
+  pauseFallbackPartial: "pause-fallback-partial",
+  pauseFallbackEmpty: "pause-fallback-empty",
   pauseEnded: "pause-ended",
   mediaRequested: "media-requested",
   trustRecorded: "trust-recorded",

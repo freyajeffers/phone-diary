@@ -201,6 +201,12 @@ export const config = {
   // Password sign-in exists only for local testing, and only when asked for:
   // production must not offer a credential that can be phished or reused.
   devPasswordLogin: process.env.PORTAL_DEV_PASSWORD_LOGIN === "1",
+  // Opt-in non-atomic Family Pause fallback using per-device pause commands when
+  // Release 0.3 database sign-offs are not yet on file. Defaults to false so deployments
+  // keep their existing compliance posture unless an operator explicitly opts in.
+  familyPauseFallback:
+    process.env.PORTAL_FAMILY_PAUSE_FALLBACK === "1" ||
+    String(process.env.PORTAL_FAMILY_PAUSE_FALLBACK ?? "").trim().toLowerCase() === "true",
   /**
    * Whether a Cloudflare proxy sits in front of this process.
    *

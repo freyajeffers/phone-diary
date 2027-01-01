@@ -13,12 +13,24 @@
 //   4. A refusal comes back as a sentence on the page the form was drawn on. A 400 page
 //      loses the controls, which is the worst moment to take them away.
 
+import { publicBaseUrl } from "../auth.js";
 import { config } from "../env.js";
-import { graduationFilename, mediaKind, pauseSeconds, storageObjectUrl } from "../lib/release03.js";
-import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
+import {
+  canControlRelease,
+  formatFallbackPausePartial,
+  formatFallbackPauseStarted,
+  graduationFilename,
+  mediaKind,
+  parsePauseCounts,
+  pauseSeconds,
+  storageObjectUrl,
+} from "../lib/release03.js";
+import { FLASH_KEYS, flashPath, returnToTarget } from "../lib/ux-helpers.js";
 import {
   deviceMediaArtifacts,
   deviceMediaRequests,
+  familyRole,
+  listDevices,
   releaseOverview,
   trustLevelHistory,
 } from "../lib/queries.js";
@@ -58,6 +70,10 @@ function releaseErrorSentence(key) {
       return "The capture could not be opened just now. Private storage may not be connected yet.";
     case FLASH_KEYS.graduationUnavailable:
       return "The graduation manifest could not be built just now. Try again.";
+    case FLASH_KEYS.pauseFallbackPartial:
+      return "Only some active phones received the pause command. Retry the remaining phones individually.";
+    case FLASH_KEYS.pauseFallbackEmpty:
+      return "No active phones were found to pause.";
     default:
       return "That did not go through. Nothing was changed.";
   }
@@ -140,6 +156,19 @@ export async function getReleasePage(c) {
 
   const errorParam = c.req.query("error") ?? "";
   const noticeParam = c.req.query("notice") ?? "";
+  const counts = parsePauseCounts(c.req.query("paused"), c.req.query("total"));
+  const noticeText =
+    noticeParam === FLASH_KEYS.pauseFallbackStarted && counts
+      ? formatFallbackPauseStarted(counts.paused, counts.total)
+      : noticeParam
+        ? noticeSentence(noticeParam)
+        : "";
+  const errorText =
+    errorParam === FLASH_KEYS.pauseFallbackPartial && counts
+      ? formatFallbackPausePartial(counts.paused, counts.total)
+      : errorParam
+        ? releaseErrorSentence(errorParam)
+        : "";
 
   return html(
     c,
@@ -156,19 +185,43 @@ export async function getReleasePage(c) {
         gate: overview.gate,
         pause: overview.pause,
         devices,
-        notice: noticeParam ? noticeSentence(noticeParam) : "",
-        error: errorParam ? releaseErrorSentence(errorParam) : "",
+        fallbackEnabled: config.familyPauseFallback,
+        notice: noticeText,
+        error: errorText,
       }),
     }),
   );
 }
 
-/** A pause of the whole family, in one RPC and one transaction. */
+/**
+ * Resolves the post-redirect destination for Family Pause forms, allowing either the
+ * autonomy page or the family overview when submitted from the overview pause bar.
+ *
+ * @param {any} c
+ * @param {string} familyId
+ * @returns {string}
+ */
+function familyPauseReturnTarget(c, familyId) {
+  const fallback = `/f/${familyId}/autonomy`;
+  const rawReturnTo = String(formValue(c, "return_to") ?? "").trim();
+  if (!rawReturnTo) return fallback;
+  const candidate = returnToTarget({
+    returnTo: rawReturnTo,
+    fallback,
+    baseUrl: publicBaseUrl(c.req.raw),
+  });
+  const path = candidate.split(/[?#]/, 1)[0];
+  if (path === `/f/${familyId}` || path === fallback) return candidate;
+  return fallback;
+}
+
+/** A pause of the whole family, in one RPC and one transaction (or opt-in per-device fallback). */
 /** @param {any} c */
 export async function postFamilyPause(c) {
   const client = c.get("client");
+  const session = c.get("session");
   const family = c.get("family");
-  const back = releasePath(c);
+  const back = familyPauseReturnTarget(c, family.id);
 
   const seconds = pauseSeconds(formValue(c, "minutes"));
   if (seconds === null) {
@@ -182,7 +235,62 @@ export async function postFamilyPause(c) {
       p_reason: String(formValue(c, "reason") ?? "").trim(),
     });
   } catch (error) {
-    return c.redirect(flashPath(back, { error: releaseFailure(error) }), 303);
+    const failure = releaseFailure(error);
+    if (failure !== FLASH_KEYS.releaseGated || !config.familyPauseFallback) {
+      return c.redirect(flashPath(back, { error: failure }), 303);
+    }
+
+    // Opt-in non-atomic fallback: keep release03_gate() and public.release_signoffs
+    // untouched in Postgres, and fan out per-device pause commands via rpc_issue_command_v1.
+    try {
+      const role = await familyRole(client, family.id, session?.user_id ?? "");
+      if (!canControlRelease(role)) {
+        return c.redirect(flashPath(back, { error: FLASH_KEYS.releaseForbidden }), 303);
+      }
+      const devices = (await listDevices(client, family.id)).filter(
+        (/** @type {any} */ d) => String(d?.enrollment_state ?? "") !== "revoked",
+      );
+      if (devices.length === 0) {
+        return c.redirect(flashPath(back, { error: FLASH_KEYS.pauseFallbackEmpty }), 303);
+      }
+
+      let succeeded = 0;
+      for (const device of devices) {
+        try {
+          await callRpc(client, "rpc_issue_command_v1", {
+            p_device: device.id,
+            p_kind: "pause",
+            p_payload: {},
+            p_ttl_seconds: seconds,
+          });
+          succeeded += 1;
+        } catch {
+          // Track partial failures so the parent is told how many phones received the pause.
+        }
+      }
+
+      if (succeeded === 0) {
+        return c.redirect(flashPath(back, { error: FLASH_KEYS.releaseFailed }), 303);
+      }
+      if (succeeded < devices.length) {
+        return c.redirect(
+          flashPath(back, {
+            error: FLASH_KEYS.pauseFallbackPartial,
+            query: { paused: String(succeeded), total: String(devices.length) },
+          }),
+          303,
+        );
+      }
+      return c.redirect(
+        flashPath(back, {
+          notice: FLASH_KEYS.pauseFallbackStarted,
+          query: { paused: String(succeeded), total: String(devices.length) },
+        }),
+        303,
+      );
+    } catch {
+      return c.redirect(flashPath(back, { error: FLASH_KEYS.releaseFailed }), 303);
+    }
   }
   return c.redirect(flashPath(back, { notice: FLASH_KEYS.pauseStarted }), 303);
 }

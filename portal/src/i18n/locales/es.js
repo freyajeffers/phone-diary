@@ -97,6 +97,8 @@ export default {
   "notice.device-assigned": "Esa pantalla ahora informa al presupuesto de este menor.",
   "notice.pause-started":
     "Todos los teléfonos administrados están en pausa. Cada uno la termina según su propio reloj, así que un teléfono sin red queda libre cuando se acaba el tiempo.",
+  "notice.pause-fallback-started":
+    "Se pusieron en cola comandos de pausa para todos los teléfonos activos. Cada teléfono aplica la pausa en su próxima conexión y la termina según su propio reloj.",
   "notice.pause-ended": "La pausa terminó. Los teléfonos reanudan su actividad en la próxima conexión.",
   "notice.media-requested":
     "La solicitud está en cola. El teléfono se la muestra al menor y caduca en cinco minutos si nadie responde.",
@@ -177,6 +179,9 @@ export default {
     "Esta acción necesita la firma del otro progenitor, y aún no la tiene. No cambió nada.",
   "error.cosign-rejected":
     "La firma no se aceptó, así que no cambió nada. Inténtalo de nuevo, o usa la tarjeta de clave sin conexión.",
+  "error.pause-fallback-partial":
+    "Solo algunos teléfonos activos recibieron el comando de pausa. Revisa cada tarjeta de teléfono y vuelve a intentarlo de forma individual.",
+  "error.pause-fallback-empty": "No se encontraron teléfonos activos para pausar.",
 
   // ---------------------------------------------------------------------------
   // Una negación de permiso que el padre pueda actuar (403, nunca un 500 ni la palabra
@@ -284,7 +289,10 @@ export default {
   // Release 0.3 page body translations
   "body.pages-release03.1": "Estos controles están desactivados hasta que consten dos aprobaciones.",
   "body.pages-release03.2": "Pedir una foto, establecer un nivel de confianza o devolver el teléfono",
-  "body.pages-release03.3": "La pausa familiar está desactivada hasta que consten las aprobaciones de la versión 0.3. No se\n  muestra ningún formulario porque es peor mostrar uno que la base de datos rechazaría.",
+  "body.pages-release03.3":
+    "La pausa familiar está desactivada hasta que consten las aprobaciones de la versión 0.3. Usa los botones de pausa de cada teléfono en las tarjetas de abajo para pausar teléfonos individuales.",
+  "body.pages-release03.fallback":
+    "Las aprobaciones de la versión 0.3 aún no constan; esta opción alternativa activada por el operador envía un comando de pausa independiente a cada teléfono activo en lugar de una pausa familiar atómica.",
   "body.pages-release03.4": "Cada teléfono termina la pausa según su propio reloj, así que uno que pierda la red\n    seguirá libre cuando se agote el tiempo elegido.",
   "body.pages-release03.5": "No hay ningún teléfono en pausa. Solo el propietario o un progenitor puede pausar los teléfonos de la familia.",
   "body.pages-release03.6": "Una pausa para cada teléfono administrado, en un solo paso. Cada teléfono la termina según su propio reloj.",

@@ -12,7 +12,7 @@ import { familyPauseBar } from "./pages-release03.js";
 import { homeLine, homePanel, invitePanel, pairingPanel } from "./pairing.js";
 import { timeRequestTriage } from "./time-requests.js";
 
-/** @param {{devices: any[], usage: Record<string, any>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, error?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>, asks?: any[], appLabels?: Map<string, string>, isOwner?: boolean, isParent?: boolean, deletion?: any, release?: any}} opts */
+/** @param {{devices: any[], usage: Record<string, any>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, error?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>, asks?: any[], appLabels?: Map<string, string>, isOwner?: boolean, isParent?: boolean, deletion?: any, release?: any, familyPauseFallback?: boolean}} opts */
 export function overviewPage({
   devices, usage, family, email, csrf, topByDevice = {},
   pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "", error = "",
@@ -27,7 +27,9 @@ export function overviewPage({
   isParent = false,
   deletion = null,
   release = null,
+  familyPauseFallback = false,
 }) {
+  const canControlDevices = isOwner || isParent;
   const guardBanner = guardOff.length
     ? `<div class="notice bad" role="alert">
   <p><strong>${guardOff.length === 1 ? "Time limits are not being enforced" : "Time limits are not being enforced on " + guardOff.length + " phones"}.</strong></p>
@@ -126,6 +128,36 @@ export function overviewPage({
         home,
       );
 
+      const revoked = String(d.enrollment_state ?? "") === "revoked";
+      const deviceName = String(d.nickname ?? "this phone");
+      const commandAction = `/f/${escapeHtml(family.id)}/devices/${escapeHtml(d.id)}/commands`;
+      const overviewReturn = `/f/${escapeHtml(family.id)}`;
+      const quickActions =
+        canControlDevices && !revoked
+          ? `<div class="row" role="group" aria-label="${escapeHtml(`Quick actions for ${deviceName}`)}">
+    <form method="post" action="${commandAction}">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <input type="hidden" name="return_to" value="${overviewReturn}">
+      <input type="hidden" name="kind" value="pause">
+      <input type="hidden" name="pause_minutes" value="60">
+      <button type="submit" class="secondary" aria-label="${escapeHtml(`Pause: Pause ${deviceName} for 1 hour`)}">Pause<span class="sr-only">: Pause ${escapeHtml(deviceName)} for 1 hour</span></button>
+    </form>
+    <form method="post" action="${commandAction}">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <input type="hidden" name="return_to" value="${overviewReturn}">
+      <input type="hidden" name="kind" value="resume">
+      <button type="submit" class="secondary" aria-label="${escapeHtml(`Resume: Resume ${deviceName}`)}">Resume<span class="sr-only">: Resume ${escapeHtml(deviceName)}</span></button>
+    </form>
+    <form class="row" method="post" action="${commandAction}">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <input type="hidden" name="return_to" value="${overviewReturn}">
+      <input type="hidden" name="kind" value="bonus_time">
+      <button type="submit" name="minutes" value="15" class="chip" aria-label="${escapeHtml(`+15m: Grant 15 bonus minutes to ${deviceName}`)}">+15m<span class="sr-only">: Grant 15 bonus minutes to ${escapeHtml(deviceName)}</span></button>
+      <button type="submit" name="minutes" value="30" class="chip" aria-label="${escapeHtml(`+30m: Grant 30 bonus minutes to ${deviceName}`)}">+30m<span class="sr-only">: Grant 30 bonus minutes to ${escapeHtml(deviceName)}</span></button>
+    </form>
+  </div>`
+          : "";
+
       // The title and the badge that qualifies it are one row when the card has room for
       // both and two when it has not. The measurement is the card's own width, in the
       // stylesheet: a card is a third of the dashboard on a laptop and the whole page on a
@@ -139,6 +171,7 @@ export function overviewPage({
   <p class="meta">${usageLine}</p>
   ${topsLine}
   ${d.policy_state === "rejected" ? `<p class="meta">${statusBadge({ tone: "bad", label: "limits not in force" })} this phone refused the last policy</p>` : ""}
+  ${quickActions}
 </article>`;
     })
     .join("");
@@ -160,7 +193,9 @@ ${release
         pause: release.pause ?? null,
         canControl: release.role === "owner" || release.role === "parent",
         enabled: release.gate?.enabled === true,
+        fallbackEnabled: familyPauseFallback,
         moreHref: `/f/${family.id}/autonomy`,
+        returnTo: `/f/${family.id}`,
       })
     : ""}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>

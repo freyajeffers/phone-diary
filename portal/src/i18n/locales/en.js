@@ -110,6 +110,8 @@ export default {
   "notice.device-assigned": "That screen now reports into this child's budget.",
   "notice.pause-started":
     "Every managed phone is paused. Each one ends the pause on its own clock, so a phone without a network is still free when the time runs out.",
+  "notice.pause-fallback-started":
+    "Pause commands queued for every active phone. Each phone applies the pause on its next check-in and ends it on its own clock.",
   "notice.pause-ended": "The pause is over. The phones resume on their next check-in.",
   "notice.media-requested":
     "The ask is queued. The phone shows it to the child, and it lapses in five minutes if nobody answers.",
@@ -191,6 +193,9 @@ export default {
     "This action needs a second parent's signature, and it has not been given yet. Nothing was changed.",
   "error.cosign-rejected":
     "The signature was not accepted, so nothing was changed. Try again, or use the offline key card.",
+  "error.pause-fallback-partial":
+    "Only some active phones received the pause command. Check each phone card and retry the remaining phones individually.",
+  "error.pause-fallback-empty": "No active phones were found to pause.",
 
   // ---------------------------------------------------------------------------
   // A permission refusal the parent can act on (403, never a 500 and never the
@@ -307,7 +312,10 @@ export default {
   // Release 0.3 page body translations
   "body.pages-release03.1": "These controls are switched off until two approvals are on file.",
   "body.pages-release03.2": "Ask for a photo, set a trust level, or hand the phone back",
-  "body.pages-release03.3": "Family pause is switched off until the Release 0.3 approvals are on file. No\n  form is shown, because a form the database would refuse is worse than none.",
+  "body.pages-release03.3":
+    "Family pause is switched off until the Release 0.3 approvals are on file. Use the per-device Pause buttons on the phone cards below to pause individual phones.",
+  "body.pages-release03.fallback":
+    "Release 0.3 approvals are not on file yet; this operator-enabled fallback sends a separate pause command to each active phone instead of an atomic family pause.",
   "body.pages-release03.4": "Each phone ends the pause on its own clock, so a phone that loses the network is\n    still free when the time you chose runs out.",
   "body.pages-release03.5": "No phone is paused. Only an owner or a parent can pause the family's phones.",
   "body.pages-release03.6": "One pause, every managed phone, in one step. Each phone ends it on its own clock.",
