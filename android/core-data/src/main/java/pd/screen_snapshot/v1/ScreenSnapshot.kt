@@ -10,7 +10,7 @@ package pd.screen_snapshot.v1
 
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import java.security.MessageDigest
+import com.jeffers.phonediary.security.Sha256
 import kotlin.math.floor
 import android.graphics.Rect as AndroidRect
 
@@ -336,7 +336,7 @@ fun capture(
     val hash =
         when {
             web -> webDedupeHash(pruned, screenText, env.dp, env.packageName)
-            json != null -> sha256(json)
+            json != null -> Sha256.hex(json)
             else -> null
         }
     return CaptureBundle(screenText, json, hash, accepted)
@@ -527,14 +527,8 @@ private fun webDedupeHash(
             }.sorted()
             .joinToString(";")
     val stablePackage = packageName ?: roots.firstOrNull()?.packageName.orEmpty()
-    return sha256(listOf(stablePackage, screenText, rows).joinToString("\u001f"))
+    return Sha256.hex(listOf(stablePackage, screenText, rows).joinToString("\u001f"))
 }
-
-private fun sha256(value: String): String =
-    MessageDigest
-        .getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 
 private fun pruneNode(
     node: RawNode,

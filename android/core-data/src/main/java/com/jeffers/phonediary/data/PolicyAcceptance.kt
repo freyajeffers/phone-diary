@@ -6,7 +6,7 @@ import com.jeffers.phonediary.security.ParentCustodyCheck
 import com.jeffers.phonediary.security.PinnedParentKey
 import com.jeffers.phonediary.security.PolicyEnvelope
 import com.jeffers.phonediary.security.PolicyEnvelopeCheck
-import java.security.MessageDigest
+import com.jeffers.phonediary.security.Sha256
 import java.util.Base64
 
 /**
@@ -123,10 +123,7 @@ object PolicyAcceptance {
         data object Current : Outcome
     }
 
-    fun sha256Hex(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    fun sha256Hex(bytes: ByteArray): String = Sha256.hex(bytes)
 
     fun apply(
         delivery: PolicyDelivery,

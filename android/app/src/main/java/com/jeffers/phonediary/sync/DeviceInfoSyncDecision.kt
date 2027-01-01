@@ -1,6 +1,6 @@
 package com.jeffers.phonediary.sync
 
-import java.security.MessageDigest
+import com.jeffers.phonediary.security.Sha256
 
 /**
  * Decides whether [com.jeffers.phonediary.device.DeviceInfo] needs to be uploaded
@@ -15,10 +15,7 @@ internal object DeviceInfoSyncDecision {
             info.entries
                 .sortedBy { it.key }
                 .joinToString("\n") { (k, v) -> "$k=$v" }
-        return MessageDigest
-            .getInstance("SHA-256")
-            .digest(canonical.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+        return Sha256.hex(canonical)
     }
 
     fun shouldUpload(

@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.security.Sha256
 import java.io.File
 import java.security.MessageDigest
 
@@ -21,15 +22,7 @@ object ApkDigest {
     private const val BUFFER_BYTES = 64 * 1024
 
     /** @param bytes the whole file, in memory — for tests and small fixtures. */
-    fun sha256(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        val out = StringBuilder(digest.size * 2)
-        for (byte in digest) {
-            val value = byte.toInt() and 0xff
-            out.append(HEX[value ushr 4]).append(HEX[value and 0x0f])
-        }
-        return out.toString()
-    }
+    fun sha256(bytes: ByteArray): String = Sha256.hex(bytes)
 
     /**
      * The digest of [file], streamed so a 40 MB APK never sits in memory, or null when it
