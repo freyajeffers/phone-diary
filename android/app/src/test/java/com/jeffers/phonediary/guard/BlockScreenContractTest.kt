@@ -178,8 +178,10 @@ class BlockScreenContractTest {
 
     @Test
     fun `a result that arrives after the child moved on is dropped`() {
-        assertTrue(activityCode.contains("requestGeneration != generation"))
+        assertTrue("the staleness rule is one function the Activity calls", activityCode.contains("private fun applyAskResult("))
+        assertTrue(activityCode.contains("generation != currentGeneration"))
         assertTrue(activityCode.contains("state.packageName != askedFor"))
+        assertTrue("a stale answer leaves the screen unchanged", activityCode.contains("return state"))
         assertTrue("a failed ask reaches the child as a sentence", activityCode.contains("AskStatus.fromResult(result)"))
         assertFalse("the raw error message must not be interpolated", activityCode.contains("Could not ask:"))
         assertFalse("no server code belongs on this screen", activityCode.contains("CONFLICT_STATE"))

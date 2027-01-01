@@ -62,7 +62,10 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        val updaterScheduling = runCatching { SelfUpdateScheduler.ensurePeriodic(appContext) }
+        val updaterScheduling =
+            withContext(Dispatchers.IO) {
+                runCatching { SelfUpdateScheduler.ensurePeriodic(appContext) }
+            }
         updaterScheduling.exceptionOrNull()?.let { error ->
             Log.e("PD_UPDATE", "periodic updater scheduling failed; continuing to UI", error)
         }
@@ -78,7 +81,7 @@ fun MainScreen(
             if (!shouldPollEnrollment(rePairing)) return@LaunchedEffect
             while (true) {
                 delay(5_000)
-                val fresh = DeviceStore(appContext).loadWithOutcome()
+                val fresh = withContext(Dispatchers.IO) { DeviceStore(appContext).loadWithOutcome() }
                 loaded = fresh
                 val record = fresh.enrollment ?: break
                 if (record != enrollment) enrollment = record
@@ -127,7 +130,9 @@ fun MainScreen(
             // takes that long reads as a limit that did not work — a test harness timed out
             // at seven minutes while the phone sat on the previous revision. Unique work with
             // REPLACE, so repeated opens coalesce.
-            LaunchedEffect(paired.deviceId) { SyncScheduler.syncNow(appContext) }
+            LaunchedEffect(paired.deviceId) {
+                withContext(Dispatchers.IO) { SyncScheduler.syncNow(appContext) }
+            }
             PairedScreen(
                 enrollment = paired,
                 // A page a notice asked for (the diary). Passed through rather than handled

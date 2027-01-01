@@ -30,6 +30,7 @@ import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
   getDeviceDiary,
   getDeviceScreenSnapshot,
+  getDeviceScreenSnapshotImage,
   getDeviceExport,
   getDeviceSms,
   getDeviceStats,
@@ -121,6 +122,7 @@ import {
   getDeviceRefreshJs,
   getRecoveryCountdownJs,
   getSessionConfirmJs,
+  getPortalControlsJs,
   getPortalCosignJs,
   getStandaloneVerifier,
   getFavicon,
@@ -226,6 +228,7 @@ app.get("/assets/device-refresh.js", getDeviceRefreshJs);
 app.get("/assets/recovery-countdown.js", getRecoveryCountdownJs);
 app.get("/assets/session-confirm.js", getSessionConfirmJs);
 app.get("/assets/snapshot-modal.js", getSnapshotModalJs);
+app.get("/assets/portal-controls.js", getPortalControlsJs);
 app.get("/assets/supabase.js", getSupabaseJs);
 app.get("/sign-out", getSignOut);
 app.post("/sign-out", postSignOut);
@@ -308,6 +311,7 @@ app.get("/f/:familyId/devices/:deviceId/calls", getCalls);
 app.get("/f/:familyId/devices/:deviceId/files", getDeviceFiles);
 app.get("/f/:familyId/devices/:deviceId/sms", getDeviceSms);
 app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot", getDeviceScreenSnapshot);
+app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot/image", getDeviceScreenSnapshotImage);
 // ---------------------------------------------------------------------------
 // Retention and capture blocks
 // ---------------------------------------------------------------------------

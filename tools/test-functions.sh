@@ -3,8 +3,9 @@
 #
 #   tools/test-functions.sh
 #
-# Deno is not required: both modules are plain ESM with JSDoc types, so they
-# run under Node. The SQL suites are separate — `npx supabase test db`.
+# Deno is not required: the modules are plain ESM with JSDoc types and run under Node,
+# and the sign-policy handler (TypeScript) is bundled with esbuild for the same Node
+# tests. The SQL suites are separate — `npx supabase test db`.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -77,6 +78,10 @@ node --test supabase/functions/_shared/request_body.test.mjs
 echo
 echo "== HTTP error mapping =="
 node --test supabase/functions/sign-policy/contract_test.mjs
+
+echo
+echo "== sign-policy handler: the prepared canonical a parent co-signed, beside the v2 envelope =="
+node --test supabase/functions/sign-policy/index_test.mjs
 
 echo
 echo "== hardware-key device-session signature verification =="

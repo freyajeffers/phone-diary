@@ -103,6 +103,10 @@ data class ScreenSnapshot(
     val snapshot: JsonObject,
     val screenText: String = "",
     val truncated: Boolean = false,
+    val screenshotPath: String? = null,
+    val screenshotWidth: Int? = null,
+    val screenshotHeight: Int? = null,
+    val screenshotSha256: String? = null,
 ) {
     /** Epoch milliseconds for locale formatting and expiry checks. */
     val observedAtMillis: Long?
@@ -147,9 +151,9 @@ interface PolicyApi {
  * off the main thread.
  */
 class PhoneDiaryApi(
-    private val baseUrl: String,
-    private val anonKey: String,
-    private val timeoutMillis: Int = 15_000,
+    internal val baseUrl: String,
+    internal val anonKey: String,
+    internal val timeoutMillis: Int = 15_000,
     /**
      * Whether a plaintext backend may be used at all.
      *
@@ -157,7 +161,7 @@ class PhoneDiaryApi(
      * so a release build refuses `http://` even if a caller forgets to pass anything
      * (R10-NET-01).
      */
-    private val allowCleartext: Boolean = DiaryEnvironment.allowCleartext,
+    internal val allowCleartext: Boolean = DiaryEnvironment.allowCleartext,
 ) : PolicyApi {
     @Volatile
     var session: Session? = null
@@ -1099,6 +1103,10 @@ private fun decodeScreenSnapshot(element: JsonElement): ScreenSnapshot {
             // The server bounds this at 2 KB; a blank value is the RPC's own "nothing captured".
             screenText = obj.optionalSnapshotString("screen_text").orEmpty(),
             truncated = obj["truncated"]?.jsonPrimitive?.content == "true",
+            screenshotPath = obj.optionalSnapshotString("screenshot_path"),
+            screenshotWidth = obj.optionalSnapshotString("screenshot_width")?.toIntOrNull(),
+            screenshotHeight = obj.optionalSnapshotString("screenshot_height")?.toIntOrNull(),
+            screenshotSha256 = obj.optionalSnapshotString("screenshot_sha256"),
         )
     }.getOrElse {
         throw ApiException(ApiError.UNKNOWN, "screen snapshot RPC returned an incomplete row", cause = it)

@@ -17,9 +17,10 @@ package com.jeffers.phonediary.screens
 // The diary page is the one page that must exist and the one a notice opens on: it is what
 // this phone recorded, which is what a notification about the diary is about.
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.jeffers.phonediary.data.Enrollment
-import com.jeffers.phonediary.ui.PhoneDiarySpacing
 
 /**
  * The screen a paired phone returns to.
@@ -80,22 +80,18 @@ fun PairedScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (selected) {
+                PairedTab.Home -> PairedHomeTab(enrollment, onPairAgain, onCheckedIn, onResumeSetup)
+                PairedTab.Diary -> PairedDiaryTab(enrollment)
+                PairedTab.Recorded -> PairedRecordedTab(enrollment)
+                PairedTab.Settings -> PairedSettingsTab(enrollment, onPairAgain, onResumeSetup)
+                PairedTab.About -> PairedAboutTab()
+            }
+        }
         PairedTabStrip(
             selected = selected,
             onSelect = { selected = it },
-            modifier =
-                Modifier.padding(
-                    start = PhoneDiarySpacing.Xl,
-                    end = PhoneDiarySpacing.Xl,
-                    top = PhoneDiarySpacing.Lg,
-                ),
         )
-        when (selected) {
-            PairedTab.Home -> PairedHomeTab(enrollment, onPairAgain, onCheckedIn, onResumeSetup)
-            PairedTab.Diary -> PairedDiaryTab(enrollment)
-            PairedTab.Recorded -> PairedRecordedTab(enrollment)
-            PairedTab.Settings -> PairedSettingsTab(enrollment, onPairAgain, onResumeSetup)
-            PairedTab.About -> PairedAboutTab()
-        }
     }
 }
