@@ -163,8 +163,10 @@ test("a receipt that does not verify says so instead of looking official", () =>
   const page = deletionReceiptPage({
     receipt: { ...receipt, valid: false, reason: "signature-mismatch" },
   });
-  assert.match(textOf(page), /does not verify: signature-mismatch/);
-  assert.ok(!textOf(page).includes("This receipt verifies."));
+  const text = textOf(page);
+  assert.match(text, /This receipt does not verify\. The receipt signature did not match\. Treat it as unproven\./);
+  assert.ok(!text.includes("signature-mismatch"), "raw backend reason code must not be echoed");
+  assert.ok(!text.includes("This receipt verifies."));
 });
 
 test("the delete route reads the role, the typed name and the RPC's own answer", () => {

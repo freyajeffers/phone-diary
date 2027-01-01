@@ -1,53 +1,20 @@
-# Supabase project record
+# Supabase backend guide
 
-## Hosted project
+## Hosted deployment configuration
 
-| Field | Value |
-|---|---|
-| Name | `phone-diary` |
-| Ref | `raqtetzymzzqskhukgzp` |
-| Region | `us-west-1` |
-| Plan | Free ($0/month) |
-| API URL | `https://raqtetzymzzqskhukgzp.supabase.co` |
-| Organization | `dmmvrnkzfqbdjsrjyudl` (`freyajeffers`) |
-| Created | 2026-11-21 |
-
-The project was created after pausing `freyajeffers's Project` (`qtdxygdyvixedwcseokj`) to free a free-tier slot. That project is paused, not deleted; its data remains.
+Deployment-specific hosted project details (project ref, region, API URL, organization ID, and plan) are kept in private operator deployment configuration rather than committed to the public repository.
 
 ## Credentials
 
-- The **publishable/anon key** is designed to ship in the client. Retrieve it from the dashboard or `get_publishable_keys`; it is deliberately not committed here.
+- The **publishable/anon key** is designed to ship in the client. Retrieve it from the Supabase dashboard and keep live values in operator deployment configuration rather than committing them here.
 - The **`service_role` key never leaves the server.** It belongs in the host environment file (§13.15) and CI secrets, never in the Android app or portal bundle.
-- The database password is not stored in this repository and is not needed for normal operation: migrations run through the MCP tooling, and the portal connects with the pooler credentials held in the host environment.
+- The database password is not stored in this repository and is not needed for normal operation: migrations run through the operator's linked CLI workflow, and the portal connects with the pooler credentials held in the host environment.
 
-## Migrations applied remotely
+## Migration workflow
 
-The table below is the hosted migration history verified for the project. It is
-not a claim that every newer local migration has been pushed to Supabase.
+The source of truth for schema, RPCs, RLS policies, and hardening is `supabase/migrations/`. New migrations are created with `supabase migration new`, verified locally against the full pgTAP suite, and applied to a linked hosted project only through an explicit `supabase db push` review.
 
-| Version | File |
-|---|---|
-| 20261122001346 | `20261122001346_extensions_and_roles.sql` |
-| 20261122001357 | `20261122001357_identity.sql` |
-| 20261122001405 | `20261122001405_devices.sql` |
-| 20261122001514 | `20261122001514_default_privileges.sql` |
-| 20261122015555 | `20261122015555_audit_chain.sql` |
-| 20261122015557 | `20261122015557_policy.sql` |
-| 20261122020130 | `20261122020130_ingest.sql` |
-| 20261122021442 | `20261122021442_commands.sql` |
-| 20261122021850 | `20261122021850_signing_keys.sql` |
-| 20261122025014 | `20261122025014_onboarding.sql` |
-| 20261122031108 | `20261122031108_push_endpoints.sql` |
-| 20261122031519 | `20261122031519_push_dispatch.sql` |
-| 20261122032217 | `20261122032217_scheduling.sql` |
-
-Local development includes the subsequent schema work and the audit hardening
-migration `20261128140000_harden_audit_chain.sql`. That migration has been reset
-and tested locally only; no hosted migration repair or push was performed.
-
-The source of truth is `supabase/migrations/`. New migrations are created with
-`supabase migration new`, and a hosted apply requires an explicit operational
-decision plus a normal `supabase db push` review.
+Operator-specific records of which migrations are live on a given hosted instance belong in private deployment records rather than public documentation.
 
 ## Verification performed on the hosted database
 

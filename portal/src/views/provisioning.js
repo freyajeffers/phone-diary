@@ -76,8 +76,7 @@ export function provisionPage({
     return `${confirmation}${failure}
 <section class="card" aria-labelledby="provision-heading">
   <h1 id="provision-heading">${t("body.w11b.provisioning.3")}</h1>
-  <p>${t("body.w11b.provisioning.4")}<code>${t("body.w11b.provisioning.5")}</code>
-    prints — set as <code>${t("body.w11b.provisioning.6")}</code> and <code>${t("body.w11b.provisioning.7")}</code>${t("body.w11b.provisioning.8")}</p>
+  <p>${t("body.w11b.provisioning.4")}${t("body.w11b.provisioning.8")}</p>
   <p class="meta">${t("body.w11b.provisioning.9")}</p>
 </section>`;
   }
