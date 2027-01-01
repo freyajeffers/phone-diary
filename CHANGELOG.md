@@ -10,6 +10,8 @@
   booleans, ISO timestamps, or cryptographic digests (`DeviceOwnerStatusScreen`,
   `ManagementStatus`, `UnenrollConfirmation`, `ProofAndPrivacyCard`, and `LocaleTime`).
 
+## [0.84.0] — 2027-01-01
+
 ## [0.83.0] — 2027-01-01
 
 ## [0.82.0] — 2027-01-01
