@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- `BlockActivity` handles Back as the same dismissal as Close — the launcher, not a silent
+  finish onto the blocked app — and re-reads pairing for each block, so a reused
+  singleInstance instance cannot inherit a stale paired/unpaired answer. A cancelled ask is
+  no longer mapped to `OfflineError`, and an answer from a replaced block is dropped by one
+  pure function (`applyAskResult`) instead of an inline two-condition check. Covered by
+  `BlockActivityStateTest` (four causes, ask transitions, reset, stale answer, back) and the
+  existing rendered `BlockScreenComposeTest` matrix.
+
 ## [0.79.0] — 2027-01-01
 
 ### Fixed
