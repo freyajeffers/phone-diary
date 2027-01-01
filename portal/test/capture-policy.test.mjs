@@ -25,6 +25,28 @@ test("unblocking removes only the requested package", () => {
   assert.deepEqual(edited.rules.apps, body.rules.apps);
 });
 
+test("blocking into a list that already holds duplicates does not repeat them", () => {
+  const edited = capturePolicyEdit(
+    { rules: { capture: { blocked_apps: ["com.example.a", "com.example.a", "com.example.b"] } } },
+    "block",
+    "com.example.c",
+  );
+  assert.deepEqual(edited.rules.capture.blocked_apps, [
+    "com.example.a",
+    "com.example.b",
+    "com.example.c",
+  ]);
+});
+
+test("a no-op edit still normalizes the list rather than adding a duplicate", () => {
+  const edited = capturePolicyEdit(
+    { rules: { capture: { blocked_apps: ["com.example.a", "com.example.a"] } } },
+    "block",
+    "com.example.a",
+  );
+  assert.deepEqual(edited.rules.capture.blocked_apps, ["com.example.a"]);
+});
+
 test("the capture controls post a policy edit with the optimistic revision", () => {
   const html = captureSection(
     { id: "d1" },
