@@ -18,14 +18,14 @@ import android.graphics.Rect as AndroidRect
 const val SCHEMA: String = "pd.screen_snapshot.v1"
 
 /** Hard limits applied while copying an Android accessibility tree. */
-const val MAX_RAW_VISIT: Int = 1_500
-const val MAX_DEPTH: Int = 28
-const val MAX_NODES: Int = 350
+const val MAX_RAW_VISIT: Int = 2_500
+const val MAX_DEPTH: Int = 48
+const val MAX_NODES: Int = 500
 const val MAX_TEXT: Int = 500
 const val MAX_DESCRIPTION: Int = 160
 const val MAX_HINT: Int = 160
 const val MAX_ERROR: Int = 160
-const val MAX_WEBVIEW_NODES: Int = 160
+const val MAX_WEBVIEW_NODES: Int = 260
 const val MAX_WEBVIEW_BYTES: Int = 16_384
 const val MAX_SNAPSHOT_BYTES: Int = 32_768
 
@@ -735,22 +735,29 @@ fun ScreenSnapshot.toCanonicalJson(): String {
 
 fun canonicalJson(snapshot: ScreenSnapshot): String = snapshot.toCanonicalJson()
 
-private fun StringBuilder.node(node: RawNode) {
+private fun StringBuilder.node(
+    node: RawNode,
+    parentPkg: String? = null,
+) {
     append('{').append("\"b\":").rect(node.bounds)
-    fieldNullable("class", node.className)
-    fieldNullable("pkg", node.packageName)
-    fieldNullable("text", node.text)
-    fieldNullable("desc", node.contentDesc)
-    fieldNullable("hint", node.hint)
-    fieldNullable("err", node.error)
-    fieldNullable("res", node.resourceId)
+    fieldNullable("class", node.className?.takeIf { it.isNotEmpty() })
+    val pkg = node.packageName?.takeIf { it.isNotEmpty() && it != parentPkg }
+    fieldNullable("pkg", pkg)
+    val text = node.text?.takeIf { it.isNotEmpty() }
+    fieldNullable("text", text)
+    val desc = node.contentDesc?.takeIf { it.isNotEmpty() && it != text }
+    fieldNullable("desc", desc)
+    fieldNullable("hint", node.hint?.takeIf { it.isNotEmpty() })
+    fieldNullable("err", node.error?.takeIf { it.isNotEmpty() })
+    fieldNullable("res", node.resourceId?.takeIf { it.isNotEmpty() })
     if (node.flags != 0) append(",\"f\":").append(node.flags)
     if (node.cl != 0) append(",\"cl\":").append(node.cl)
     if (node.children.isNotEmpty()) {
+        val nextPkg = node.packageName?.takeIf { it.isNotEmpty() } ?: parentPkg
         append(",\"children\":[")
         node.children.forEachIndexed { index, child ->
             if (index > 0) append(',')
-            node(child)
+            node(child, nextPkg)
         }
         append(']')
     }
