@@ -522,7 +522,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.android == 'true'
     concurrency:
-      group: ci-${{ github.job }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      group: ci-android-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
@@ -800,7 +800,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.reproducible == 'true'
     concurrency:
-      group: ci-${{ github.job }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      group: ci-reproducible-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
