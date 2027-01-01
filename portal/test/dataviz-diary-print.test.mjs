@@ -22,6 +22,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+import {
+  count,
+  dataTable,
+  dateParts,
+  dayCell,
+  dayText,
+} from "../src/lib/chart-helpers.js";
 import { CHART_MAX_DAYS, dailyScreenTimeChart, topAppsChart } from "../src/lib/charts.js";
 import { INTENSITY_DAYS, intensityStrip } from "../src/lib/intensity-strip.js";
 import { CSS, THEME_NAMES, diaryPage, statsPage } from "../src/views.js";
@@ -31,6 +38,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 const viewsSource = viewsBundle();
 const diarySource = readFileSync(join(root, "portal", "src", "lib", "diary-view.js"), "utf8");
+const chartHelpersSource = readFileSync(join(root, "portal", "src", "lib", "chart-helpers.js"), "utf8");
+const chartsSource = readFileSync(join(root, "portal", "src", "lib", "charts.js"), "utf8");
+const stripSource = readFileSync(join(root, "portal", "src", "lib", "intensity-strip.js"), "utf8");
 
 const PLOT_HEIGHT = 112;
 const PLOT_TOP = 14;
@@ -118,6 +128,49 @@ test("the diary's renderers live in diary-view.js and the page imports them", ()
   // The empty state moved for the same reason, and is still reachable where it always was.
   assert.match(diarySource, /from "\.\/empty-state\.js"/);
   assert.match(viewsSource, /export \{ emptyState \} from "\.\/lib\/empty-state\.js";/);
+});
+
+test("shared chart date and table helpers live in chart-helpers.js with no duplicates", () => {
+  for (const name of ["WEEKDAYS", "MONTHS"]) {
+    assert.match(chartHelpersSource, new RegExp(`export const ${name}\\s*=`), `${name} is exported by chart-helpers.js`);
+    assert.doesNotMatch(chartsSource, new RegExp(`const ${name}\\s*=`), `charts.js does not redeclare ${name}`);
+    assert.doesNotMatch(stripSource, new RegExp(`const ${name}\\s*=`), `intensity-strip.js does not redeclare ${name}`);
+  }
+  for (const name of ["count", "dateParts", "weekdayIndex", "dayText", "dayCell", "emptyState", "dataTable"]) {
+    assert.match(
+      chartHelpersSource,
+      new RegExp(`export function ${name}\\(`),
+      `${name} is exported by chart-helpers.js`,
+    );
+    assert.doesNotMatch(chartsSource, new RegExp(`function ${name}\\(`), `charts.js does not redeclare ${name}`);
+    assert.doesNotMatch(stripSource, new RegExp(`function ${name}\\(`), `intensity-strip.js does not redeclare ${name}`);
+  }
+  assert.match(chartsSource, /from "\.\/chart-helpers\.js"/);
+  assert.match(stripSource, /from "\.\/chart-helpers\.js"/);
+});
+
+test("chart-helpers preserves non-ISO date, count, and table escaping edge cases", () => {
+  assert.equal(dateParts("not-a-date"), null);
+  assert.equal(dateParts(null), null);
+  assert.equal(dayText("<script>"), "<script>");
+  assert.equal(dayCell("<b>raw</b>"), "&lt;b&gt;raw&lt;/b&gt;");
+  assert.doesNotMatch(dayCell("not-a-date"), /<time/);
+
+  for (const bad of [NaN, Infinity, -Infinity, -5, 0, null, undefined, "abc"]) {
+    assert.equal(count(bad), 0, `count(${String(bad)}) should return 0`);
+  }
+  assert.equal(count(2.6), 3);
+
+  const html = dataTable({
+    caption: 'A & "B"',
+    columns: ["Day", 'Count & <"max">'],
+    rows: [{ label: '<time datetime="2026-11-16">Mon 16 Nov</time>', cells: ['<span class="meta">0</span>'] }],
+  });
+  assert.match(html, /<caption>A &amp; &quot;B&quot;<\/caption>/);
+  assert.match(html, /<th scope="col">Count &amp; &lt;&quot;max&quot;&gt;<\/th>/);
+  assert.match(html, /data-label="Count &amp; &lt;&quot;max&quot;&gt;"/);
+  assert.match(html, /<th scope="row"><time datetime="2026-11-16">Mon 16 Nov<\/time><\/th>/);
+  assert.match(html, /<span class="meta">0<\/span><\/td>/);
 });
 
 test("the diary page draws the week it was given, and nothing when it has no counts", () => {
