@@ -41,6 +41,8 @@ export function policyMergePage({
   mineJson = "{}",
   section = "limits",
   error = "",
+  action,
+  hidden = {},
 }) {
   const rows = conflicts
     .map((conflict, index) => {
@@ -72,8 +74,9 @@ ${count === 1 ? "one field" : `${count} fields`} you both changed.</p>
 revision ${escapeHtml(String(theirsRevision))}. Publishing here makes revision
 ${escapeHtml(String(Number(theirsRevision) + 1))}.</p>
 
-<form method="post" action="/f/${family.id}/devices/${device.id}/policy" class="stack">
+<form method="post" action="${escapeHtml(action ?? `/f/${family.id}/devices/${device.id}/policy`)}" class="stack">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  ${Object.entries(hidden).map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(String(value))}">`).join("")}
   <input type="hidden" name="mode" value="merge">
   <input type="hidden" name="section" value="${escapeHtml(section)}">
   <input type="hidden" name="merge_base" value="${escapeHtml(String(baseRevision))}">

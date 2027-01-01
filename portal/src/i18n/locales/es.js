@@ -78,6 +78,9 @@ export default {
   "notice.time-request-approved": "Tiempo concedido. El teléfono añade los minutos en su próxima conexión.",
   "notice.time-request-denied": "No se añadió tiempo. El teléfono mantiene el límite de hoy para esa aplicación.",
   "notice.capture-saved": "Ajustes de recogida guardados. El teléfono los aplica en su próxima conexión.",
+  "notice.capture-reconciled": "La lista de recogida del teléfono está reconciliada con la política firmada.",
+  "notice.capture-reconcile-failed":
+    "La política firmada se publicó, pero la lista de recogida del teléfono aún no se pudo actualizar. El teléfono sigue aplicando la política firmada. Reintenta la reconciliación para actualizar la lista.",
   "notice.bundle-imported": "El paquete se importó. Sus entradas siguen las mismas reglas que una subida normal.",
   "notice.deletion-requested":
     "La eliminación está programada. La familia sigue funcionando hasta que caduque el aviso, y puedes cancelarla antes. La dirección del recibo está abajo.",
@@ -262,6 +265,17 @@ export default {
   "body.device-sections.2": "Durante cuánto tiempo se conservan los datos",
   "body.device-sections.3": "Cuando una entrada supera este plazo sale del conjunto activo, pero sigue siendo legible:\nla búsqueda y el diario aún la encuentran. El máximo es de 90 días; menos tiempo es más seguro.",
   "body.device-sections.4": "Una app bloqueada se omite antes de leer nada y no se registra nada nuevo sobre ella.\nLo ya registrado se conserva: el bloqueo trata de lo que ocurre después, no de reescribir\nel pasado. El teléfono muestra esta misma lista a quien lo usa.",
+  "body.device-sections.reconciled":
+    "Reconciliado con la política firmada revisión {revision}: aplicados {applied}, añadidos {added}, eliminados {removed}.",
+  "body.device-sections.reconcile-failed-inline":
+    "La política firmada está activa, pero esta lista aún no la refleja.",
+  "body.device-sections.reconcile-retry": "Reconciliar ahora",
+  "body.device-sections.reconcile-retry-help":
+    "Esto vuelve a escribir la política firmada en la lista de bloqueos del dispositivo. No publica una política nueva.",
+  "body.device-sections.policy-blocks":
+    "Estos bloques vienen de la política firmada revisión {revision}; el teléfono los aplica en su próxima conexión.",
+  "body.device-sections.projection-blocks":
+    "Esta lista es la proyección del servidor hasta que este teléfono tenga una política firmada.",
   "body.device-sections.5": "La ubicación está activada para este teléfono, pero aún no ha llegado ninguna posición. El teléfono informa cuando obtiene una señal; en interiores puede tardar.",
   "body.device-sections.6": "La ubicación está desactivada para este teléfono. Actívala en los límites del teléfono si quieres saber dónde está.",
   "body.device-sections.7": "El dispositivo marca esta posición como simulada, así que puede no ser real.",

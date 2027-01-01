@@ -984,17 +984,29 @@ BLOCK=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JA
   --data-urlencode "package=$BLOCK_PKG" --data-urlencode "expected_revision=$BLOCK_REV" \
   "$BASE/f/$FAMILY/devices/$DEVICE/capture")
 check "blocking an app redirects" "${BLOCK%% *}" "303"
-check "blocking an app confirms the policy edit" "${BLOCK#* }" "$BASE/f/$FAMILY/devices/$DEVICE?notice=capture-saved"
+BLOCK_URL="${BLOCK#* }"
+if grep -Eq "notice=capture-reconciled&reconciled=1&revision=$((BLOCK_REV + 1))&applied=[0-9]+&added=[0-9]+&removed=[0-9]+" <<<"$BLOCK_URL"; then
+  pass "blocking an app reconciles the projection and reports its counts"
+else
+  bad "blocking an app did not reconcile with counts ($BLOCK_URL)"
+fi
 BLOCK_PROOF=$("${PSQL[@]}" "select (policy_revision = (select current_revision from public.policies where device_id='$DEVICE')) and length(policy_sha256) = 64 from public.app_capture_blocks where device_id='$DEVICE' and package_name='$BLOCK_PKG';" | tr -d ' ')
 check "the projection names its signed revision and hash" "$BLOCK_PROOF" "t"
-BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
-grep -q "come from signed policy revision" <<<"$BODY" && pass "the page explains the policy-owned block" || bad "policy block explanation missing"
+BODY=$(curl -s -b "$JAR" "$BLOCK_URL")
+grep -q "Reconciled from signed policy revision $((BLOCK_REV + 1))" <<<"$BODY" && pass "the page shows the reconcile counts" || bad "reconcile counts missing"
+grep -q "from policy rev $((BLOCK_REV + 1))" <<<"$BODY" && pass "the block names the policy revision and digest it came from" || bad "block provenance label missing"
 UNBLOCK_REV=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
-UNBLOCK=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+UNBLOCK=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
   --data-urlencode "csrf=$CSRF" --data-urlencode "action=unblock" \
   --data-urlencode "package=$BLOCK_PKG" --data-urlencode "expected_revision=$UNBLOCK_REV" \
   "$BASE/f/$FAMILY/devices/$DEVICE/capture")
-check "unblocking an app also publishes" "$UNBLOCK" "303"
+check "unblocking an app also publishes" "${UNBLOCK%% *}" "303"
+UNBLOCK_URL="${UNBLOCK#* }"
+if grep -Eq "notice=capture-reconciled&reconciled=1&revision=$((UNBLOCK_REV + 1))&applied=[0-9]+&added=0&removed=1" <<<"$UNBLOCK_URL"; then
+  pass "unblocking reconciles the projection with the removal counted"
+else
+  bad "unblocking did not reconcile with the removal counted ($UNBLOCK_URL)"
+fi
 
 echo "== the diary groups a conversation =="
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null

@@ -36,6 +36,11 @@ import {
 import { describeQuery, parseQuery, resolveEventType, zeroResultRecovery } from "../lib/search.js";
 import { denialJson, denialKind, denialPage, isForbidden, isNotFound, restoreErrorCode } from "../lib/access.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
+import {
+  applyCaptureBlocks,
+  reconcileFailureRedirect,
+  reconcileSuccessRedirect,
+} from "../lib/capture-reconcile.js";
 import { screenSnapshotFragment, screenSnapshotPage, snapshotModalScript } from "../lib/diary-view.js";
 import { diaryPage, errorPage, statsPage, smsThreadsPage, smsMessagesPage } from "../views.js";
 import { t } from "../i18n/index.js";
@@ -431,6 +436,14 @@ export async function postDeviceCapture(c) {
   const action = String(formValue(c, "action") ?? "");
   let result;
 
+  // KB-S0-1A2 — supabase/migrations/20261209200000_s0_1a2_state_machines.sql — makes
+  // rules.capture.blocked_apps of the newest signed revision authoritative and turns
+  // app_capture_blocks into a projection: rpc_block_app_v1 / rpc_unblock_app_v1 refuse
+  // once a signed policy disagrees, and rpc_apply_capture_blocks_v1 (re-defined with row
+  // signatures in 20261221010000_signed_inventory_proof_binding.sql) is the only writer.
+  // So a block or unblock here is a policy edit (postPolicy republishes the revision), not
+  // a row write. A device with no signed policy yet keeps the legacy direct-write path.
+  //
   // Once a signed revision exists, capture blocks are policy state. Reuse the policy
   // publisher so the signed body and its projection cannot drift; an unenrolled device
   // with no signed policy yet keeps the legacy direct-write path below.
@@ -471,6 +484,31 @@ export async function postDeviceCapture(c) {
 // ---------------------------------------------------------------------------
 // Statistics and export
 // ---------------------------------------------------------------------------
+
+/**
+ * Re-run the projection reconcile without republishing.
+ *
+ * The retry a failed reconcile offers. The signed policy is already live; this only
+ * pushes it into `app_capture_blocks`, so a failure here cannot undo a block the phone
+ * is already obeying, and a success cannot change what the phone may record.
+ *
+ * @param {any} c
+ */
+export async function postCaptureReconcile(c) {
+  const client = c.get("client");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const back = `/f/${family.id}/devices/${deviceId}`;
+
+  if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
+
+  const applied = await applyCaptureBlocks(client, deviceId);
+  return c.redirect(
+    applied.ok ? reconcileSuccessRedirect(back, applied.data) : reconcileFailureRedirect(back),
+    303,
+  );
+}
+
 export async function getDeviceStats(c) {
   const client = c.get("client");
   const session = c.get("session");

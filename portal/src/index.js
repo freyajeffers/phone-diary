@@ -34,6 +34,7 @@ import {
   getDeviceSms,
   getDeviceStats,
   postDeviceCapture,
+  postCaptureReconcile,
   postDeviceRecoveryCode,
   postDeviceRecoveryRevoke,
   postDeviceRestoreCode,
@@ -311,6 +312,9 @@ app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot", getDeviceScree
 // Retention and capture blocks
 // ---------------------------------------------------------------------------
 app.post("/f/:familyId/devices/:deviceId/capture", postDeviceCapture);
+// The retry for a failed projection reconcile. It re-pushes the live signed policy and
+// cannot publish, so it is a separate action rather than another `capture` verb.
+app.post("/f/:familyId/devices/:deviceId/capture/apply", postCaptureReconcile);
 // ---------------------------------------------------------------------------
 // Statistics and export
 // ---------------------------------------------------------------------------

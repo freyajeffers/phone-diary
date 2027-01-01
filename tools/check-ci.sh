@@ -625,6 +625,10 @@ python3 tools/backup/test_dr_drill.py || plumbing=1
 # rather than a floating install. Without this, "the audit runs in CI" is a sentence in a
 # changelog that the next workflow edit silently makes false.
 bash tools/test-ci-config.sh || plumbing=1
+# The release allocator: one pinned counter in every environment, and a reset counter
+# refused before a build. Runs on the host with the real Gradle allocator (no device,
+# no keystore: --print-version-code stops before the build).
+bash tools/test-release-code-allocation.sh || plumbing=1
 # The signing allowlist: every copy of the release certificate (the Android updater, the
 # portal page, the release scripts, the watcher pin) is held to one file, and the checker's
 # own negative controls prove it can notice a disagreement (R10-SC-02).

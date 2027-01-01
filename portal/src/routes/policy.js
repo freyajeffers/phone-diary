@@ -29,6 +29,11 @@ import { coSignRequired, cosignConsequence, operationSas, readCarriedBody, readC
 import { formErrorPath } from "../lib/portal-controls.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import {
+  applyCaptureBlocks,
+  reconcileFailureRedirect,
+  reconcileSuccessRedirect,
+} from "../lib/capture-reconcile.js";
+import {
   deviceApps,
   getDevice,
   getPolicy,
@@ -271,9 +276,14 @@ export async function postPolicy(c) {
         },
       };
     }
-    const { error } = await db.rpc(request.rpc, request.args);
+    const { data, error } = await db.rpc(request.rpc, request.args);
 
-    if (!error) return { ok: true };
+    if (!error) {
+      // The revision number and body digest are the publish result the follow-up reconcile
+      // is named after: the projection must point at the revision the phone was just held
+      // to, not at whatever the form was drawn from.
+      return { ok: true, revision: data?.revision ?? null, sha256: data?.sha256 ?? null };
+    }
 
     if (error.code === "PT412") {
       // The RPC names the revision that landed in its detail; a server that does not is
@@ -286,22 +296,39 @@ export async function postPolicy(c) {
   };
 
   /**
+   * The three documents behind a 409, merged the same way the page shows them.
+   *
+   * The caller needs the merged body as well as the conflict list: when the two edits do
+   * not collide, the publish has to carry theirs plus the edit, not the stale body this
+   * request started from, or a co-parent's non-conflicting change would be dropped.
+   *
+   * @param {{mine: any, baseRevision: number, theirsRevision: number}} state
+   */
+  const mergeState = async ({ mine, baseRevision, theirsRevision }) => {
+    const [device, baseBody, theirBody] = await Promise.all([
+      getDevice(client, deviceId),
+      baseRevision > 0 ? revisionBody(client, deviceId, baseRevision) : Promise.resolve({}),
+      revisionBody(client, deviceId, theirsRevision),
+    ]);
+    const merged = threeWayPolicyMerge(baseBody ?? {}, theirBody ?? {}, mine);
+    return { device, merged: merged.merged, conflicts: merged.conflicts };
+  };
+
+  /**
    * The 409 page: base, theirs, mine, and only the fields both of them changed.
    *
    * Returns null when nothing actually collided — the two edits agree, or one is a subset
    * of the other — because a conflict page with no rows is a dead end. The caller then
    * retries the publish on the revision that landed instead.
    *
-   * @param {{mine: any, baseRevision: number, theirsRevision: number, error?: string}} state
+   * A capture click re-submits this form to /capture with the action and package it came
+   * from, so the parent can resolve the collision and still land back on the phone's page
+   * with the block applied and projected.
+   *
+   * @param {{mine: any, baseRevision: number, theirsRevision: number, error?: string, formAction?: string, hidden?: Record<string, string>}} state
    */
-  const renderMerge = async ({ mine, baseRevision, theirsRevision, error = "" }) => {
-    const [device, baseBody, theirBody] = await Promise.all([
-      getDevice(client, deviceId),
-      baseRevision > 0 ? revisionBody(client, deviceId, baseRevision) : Promise.resolve({}),
-      revisionBody(client, deviceId, theirsRevision),
-    ]);
-
-    const { conflicts } = threeWayPolicyMerge(baseBody ?? {}, theirBody ?? {}, mine);
+  const renderMerge = async ({ mine, baseRevision, theirsRevision, error = "", formAction, hidden }) => {
+    const { device, conflicts } = await mergeState({ mine, baseRevision, theirsRevision });
     if (conflicts.length === 0) return null;
 
     return html(
@@ -320,6 +347,8 @@ export async function postPolicy(c) {
           mineJson: JSON.stringify(mine),
           section,
           error,
+          action: formAction,
+          hidden,
         }),
       }),
       409,
@@ -347,6 +376,21 @@ export async function postPolicy(c) {
     ? /** @type {"block"|"unblock"} */ (String(formValue(c, "action")))
     : null;
   const captureBack = `/f/${family.id}/devices/${deviceId}`;
+
+  /**
+   * Answer a capture edit. A form gets the phone's page with its usual flash; a caller
+   * that asked for JSON gets the publish result — the new revision number and body digest
+   * — so its own reconcile step names the revision that was actually stored rather than
+   * re-reading whatever won the race.
+   */
+  const captureResponse = (revision, sha256, applied, unchanged) => {
+    const wantsJson = String(c.req.header("accept") ?? "").includes("application/json")
+      || String(formValue(c, "format") ?? "") === "json";
+    if (wantsJson) {
+      return c.json({ ok: true, unchanged, revision: revision ?? null, sha256: sha256 ?? null, applied: applied ?? null });
+    }
+    return c.redirect(flashPath(captureBack, { notice: FLASH_KEYS.captureSaved }), 303);
+  };
 
   // -------------------------------------------------------------------------
   // Split custody (W12-02B): is a second parent's key required, and is one here?
@@ -469,6 +513,18 @@ export async function postPolicy(c) {
         draft: form,
       });
     }
+
+    if (captureAction) {
+      // The merge form carried the action and package it came from, so the merged policy
+      // still has to be projected before the parent sees the phone's page.
+      const applied = await client.rpc("rpc_apply_capture_blocks_v1", { p_device: deviceId });
+      if (applied?.error) {
+        console.error("portal: capture block projection failed:", applied.error.message);
+        return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
+      }
+      return c.redirect(flashPath(captureBack, { notice: FLASH_KEYS.captureSaved }), 303);
+    }
+
     return c.redirect(`${pagePath}?ok=published`, 303);
   }
 
@@ -769,9 +825,17 @@ export async function postPolicy(c) {
   const latest = await latestRevision(client, deviceId);
   if (latest?.body && stableStringify(latest.body) === stableStringify(parsed)) {
     if (captureAction) {
-      const applied = await client.rpc("rpc_apply_capture_blocks_v1", { p_device: deviceId });
-      if (applied?.error) return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
-      return c.redirect(flashPath(captureBack, { notice: FLASH_KEYS.captureSaved }), 303);
+      // Nothing to publish: the click describes the policy the phone already has. Reconcile
+      // the projection anyway so a row lost out-of-band cannot leave the page and the phone
+      // disagreeing. A failed reconcile is its own warning with a retry: nothing was
+      // republished, so it must not read as a failed capture.
+      const applied = await applyCaptureBlocks(client, deviceId);
+      return c.redirect(
+        applied.ok
+          ? reconcileSuccessRedirect(captureBack, applied.data)
+          : reconcileFailureRedirect(captureBack),
+        303,
+      );
     }
     return c.redirect(`${pagePath}?ok=unchanged`, 303);
   }
@@ -855,61 +919,76 @@ export async function postPolicy(c) {
 
   if (result.stale) {
     if (captureAction) {
-      // A capture click changes one policy field. If another parent published first, apply
-      // that same click to the revision that won rather than showing an editor for a form
-      // the parent never opened; the optimistic lock still prevents a silent overwrite.
-      const currentBody = (await revisionBody(client, deviceId, /** @type {number} */ (result.current))) ?? {};
-      parsed = capturePolicyEdit(currentBody, captureAction, String(formValue(c, "package") ?? ""));
-      const retrySign = await requestPolicySignature({
-        url: `${config.functionsUrl}/sign-policy`,
-        headers: {
-          apikey: config.anonKey,
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        request: { device_id: deviceId, body: parsed },
+      // A capture click changes one policy field. Re-base it on the revision the form drew
+      // from and merge it with whatever landed; a real collision is answered with the 409
+      // page rather than published over, and a non-conflicting edit keeps both.
+      const pkg = String(formValue(c, "package") ?? "");
+      const captureBase = expected > 0 ? ((await revisionBody(client, deviceId, expected)) ?? {}) : {};
+      const state = await mergeState({
+        mine: capturePolicyEdit(captureBase, captureAction, pkg),
+        baseRevision: expected,
+        theirsRevision: /** @type {number} */ (result.current),
       });
-      if (!retrySign.ok) return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
+      if (state.conflicts.length > 0) {
+        return renderMerge({
+          mine: capturePolicyEdit(captureBase, captureAction, pkg),
+          baseRevision: expected,
+          theirsRevision: /** @type {number} */ (result.current),
+          error: "Somebody else published a policy while you were changing the capture block list, so this is the difference now.",
+          formAction: `${captureBack}/capture`,
+          hidden: { action: captureAction, package: pkg, expected_revision: String(expected) },
+        });
+      }
+      parsed = state.merged;
+      // Re-sign the merged body through the same custody path as every other publish
+      // (the co-signature included), and check the answer over that body before publishing.
+      const retrySigned = await signBody(state.merged);
+      if (!retrySigned.ok || !retrySigned.signed) {
+        return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
+      }
       result = await publishSigned({
         client,
         deviceId,
-        body: parsed,
+        body: state.merged,
         expected: /** @type {number} */ (result.current),
-        signed: retrySign.signed,
+        signed: retrySigned.signed,
       });
     } else {
-    // Both edits survive: the page shows what collided and what was already merged, and
-    // publishing from it makes the next revision. Re-rendering the editor instead (with a
-    // sentence asking her to reload) would throw her work away, which is the defect this
-    // replaces.
-    const page = await renderMerge({
-      mine: parsed,
-      baseRevision: expected,
-      theirsRevision: /** @type {number} */ (result.current),
-    });
-    if (page) return page;
+      // Both edits survive: the page shows what collided and what was already merged, and
+      // publishing from it makes the next revision. Re-rendering the editor instead (with a
+      // sentence asking her to reload) would throw her work away, which is the defect this
+      // replaces.
+      const state = await mergeState({
+        mine: parsed,
+        baseRevision: expected,
+        theirsRevision: /** @type {number} */ (result.current),
+      });
+      if (state.conflicts.length > 0) {
+        return renderMerge({
+          mine: parsed,
+          baseRevision: expected,
+          theirsRevision: /** @type {number} */ (result.current),
+        });
+      }
 
-    // Nothing collided: the other edit touched fields this one did not, or touched the
-    // same ones the same way. Publishing on top of it is exactly what she asked for, and
-    // the signature is over a body that has not changed.
-    let retrySigned = signed;
-    if (envelopeVersionOf(signed) === 2) {
-      // Nothing collided, but the signature is bound to the revision that lost.
-      retrySigned = await signBody(parsed);
-      if (!retrySigned) {
+      // Nothing collided: publish the merged body, not the stale submitted one, so a
+      // co-parent's non-conflicting edit is carried into the new revision. The signature
+      // is over that body and is re-made for the revision that won.
+      const retrySigned = await signBody(state.merged);
+      if (!retrySigned.ok || !retrySigned.signed) {
         return render({
-          error: policySignFailureMessage("unavailable"),
+          error: policySignFailureMessage(retrySigned.reason ?? "unavailable"),
           draftBody: parsed,
           draft: form,
         });
       }
-    }
-    result = await publishSigned({
-      client,
-      deviceId,
-      body: parsed,
-      expected: /** @type {number} */ (result.current),
-      signed: retrySigned,
-    });
+      result = await publishSigned({
+        client,
+        deviceId,
+        body: state.merged,
+        expected: /** @type {number} */ (result.current),
+        signed: retrySigned.signed,
+      });
     }
   }
 
@@ -929,12 +1008,16 @@ export async function postPolicy(c) {
     if (result.stale) {
       return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
     }
-    const applied = await client.rpc("rpc_apply_capture_blocks_v1", { p_device: deviceId });
-    if (applied?.error) {
-      console.error("portal: capture block projection failed:", applied.error.message);
-      return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
-    }
-    return c.redirect(flashPath(captureBack, { notice: FLASH_KEYS.captureSaved }), 303);
+    // The publish above is authoritative and already landed. Only the projection is
+    // allowed to fail here, and it gets its own outcome: a warning that names the live
+    // policy and a retry, never a sentence that says nothing changed.
+    const applied = await applyCaptureBlocks(client, deviceId);
+    return c.redirect(
+      applied.ok
+        ? reconcileSuccessRedirect(captureBack, applied.data)
+        : reconcileFailureRedirect(captureBack),
+      303,
+    );
   }
   return c.redirect(`${pagePath}?ok=published`, 303);
 }
