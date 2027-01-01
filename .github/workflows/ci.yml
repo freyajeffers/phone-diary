@@ -532,6 +532,9 @@ jobs:
         run: |
           tools/test-version-order.sh
           tools/test-version-code.sh
+          # Two environments, one counter: the release path must not read a divergent
+          # XDG counter, an ambient PD_BUILD_STATE_FILE, or a reset counter.
+          tools/test-release-code-allocation.sh
           # The release workflow's own versionCode step, replayed: the reader can be
           # right while the step overwrites its answer (it once pinned the date to the
           # published maximum's day).

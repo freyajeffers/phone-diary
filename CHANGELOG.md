@@ -3,6 +3,20 @@
 ### Fixed
 
 - Capture block/unblock now republishes the signed policy instead of calling the capture-block RPCs once a policy exists. A stale `expected_revision` gets the normal 409 merge page (resolving it still reconciles the projection), a non-conflicting concurrent edit is merged rather than dropped, publish failures flash instead of being swallowed, and a JSON caller receives the new revision number and body digest for its reconcile step.
+- Release builds no longer allocate `versionCode` from ambient counter state.
+  `tools/build-release.sh` pins the counter to `~/.config/phone-diary/build-counter.properties`
+  (or `--build-state-file PATH`), allocates one code under the counter's lock, passes it to
+  Gradle as `-PpdVersionCode`, and refuses the release before building when that code is not
+  strictly above the highest published code. A deleted, restored, or reset counter now fails
+  the release instead of producing a downgrade; the packaging build neither reads nor writes
+  the counter. `PD_BUILD_STATE_FILE` in the environment is not consulted by the release script.
+
+### Added
+
+- `tools/allocate-release-code.sh` (single allocation, published-order check, explicit-code
+  mode) and `tools/test-release-code-allocation.sh`, which runs the real allocator twice from
+  the same counter in environments with divergent `XDG_STATE_HOME` and asserts identical
+  allocation and the canonical counter file, plus the reset refusal and the explicit-code path.
 
 ## [0.77.0] — 2027-01-01
 
