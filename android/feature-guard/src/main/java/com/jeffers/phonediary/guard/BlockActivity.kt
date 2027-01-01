@@ -312,6 +312,60 @@ class BlockActivity : ComponentActivity() {
         lifecycleScope.launch { checkAndMaybeFinish() }
     }
 
+    private fun stillBlockedBySchedule(
+        store: PolicyStore,
+        pkg: String,
+        focus: Boolean,
+    ): Boolean {
+        val now = ZonedDateTime.now()
+        val model = store.load()?.let { ManagedDevicePolicy.fromBody(it.body) } ?: return false
+        val state = ProfileState(applicationContext)
+        val plan = DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate()))
+        return if (focus) {
+            DayPlan.focusEndMillis(now, model, plan) != null && pkg !in plan.focusPackages
+        } else {
+            DayPlan.bedtimeEndMillis(now, model, plan) != null
+        }
+    }
+
+    private fun stillBlockedByDailyCap(
+        store: PolicyStore,
+        pkg: String,
+    ): Boolean {
+        val cap = store.dailyCapSeconds() ?: return false
+        val exemptions = GuardExemptions.resolve(applicationContext)
+        if (pkg in exemptions.packages || pkg in exemptions.dialers) return false
+        if (OverrideStore(applicationContext).active(pkg)) return false
+        val totalUsed =
+            UsageLedger(applicationContext)
+                .allSecondsToday()
+                .filterKeys { it !in exemptions.packages && it !in exemptions.dialers }
+                .values
+                .sum()
+        return totalUsed >= cap
+    }
+
+    private fun stillBlockedByCategoryLimit(
+        store: PolicyStore,
+        pkg: String,
+    ): Boolean {
+        val category = AppCategoryResolver.resolve(applicationContext, pkg)
+        val budget = store.categoryBudgets()[category] ?: return false
+        val exemptions = GuardExemptions.resolve(applicationContext)
+        if (pkg in exemptions.packages || pkg in exemptions.dialers) return false
+        if (OverrideStore(applicationContext).active(pkg)) return false
+        val categoryUsed =
+            UsageLedger(applicationContext)
+                .allSecondsToday()
+                .filterKeys {
+                    it !in exemptions.packages &&
+                        it !in exemptions.dialers &&
+                        AppCategoryResolver.resolve(applicationContext, it) == category
+                }.values
+                .sum()
+        return categoryUsed >= budget
+    }
+
     /**
      * Whether the cause that opened this screen is still in force.
      *
@@ -344,51 +398,10 @@ class BlockActivity : ComponentActivity() {
                             exemptions.dialers,
                         )
                 }
-                BlockCause.BEDTIME_DOWNTIME -> {
-                    val now = ZonedDateTime.now()
-                    val model = store.load()?.let { ManagedDevicePolicy.fromBody(it.body) } ?: return@runCatching false
-                    val state = ProfileState(applicationContext)
-                    val plan = DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate()))
-                    DayPlan.bedtimeEndMillis(now, model, plan) != null
-                }
-                BlockCause.FOCUS_ROUTINE -> {
-                    val now = ZonedDateTime.now()
-                    val model = store.load()?.let { ManagedDevicePolicy.fromBody(it.body) } ?: return@runCatching false
-                    val state = ProfileState(applicationContext)
-                    val plan = DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate()))
-                    DayPlan.focusEndMillis(now, model, plan) != null && pkg !in plan.focusPackages
-                }
-                BlockCause.DAILY_CAP -> {
-                    val cap = store.dailyCapSeconds() ?: return@runCatching false
-                    val exemptions = GuardExemptions.resolve(applicationContext)
-                    if (pkg in exemptions.packages || pkg in exemptions.dialers) return@runCatching false
-                    if (OverrideStore(applicationContext).active(pkg)) return@runCatching false
-                    val totalUsed =
-                        UsageLedger(applicationContext)
-                            .allSecondsToday()
-                            .filterKeys { it !in exemptions.packages && it !in exemptions.dialers }
-                            .values
-                            .sum()
-                    totalUsed >= cap
-                }
-                BlockCause.CATEGORY_LIMIT -> {
-                    val budgets = store.categoryBudgets()
-                    val category = AppCategoryResolver.resolve(applicationContext, pkg)
-                    val budget = budgets[category] ?: return@runCatching false
-                    val exemptions = GuardExemptions.resolve(applicationContext)
-                    if (pkg in exemptions.packages || pkg in exemptions.dialers) return@runCatching false
-                    if (OverrideStore(applicationContext).active(pkg)) return@runCatching false
-                    val categoryUsed =
-                        UsageLedger(applicationContext)
-                            .allSecondsToday()
-                            .filterKeys {
-                                it !in exemptions.packages &&
-                                    it !in exemptions.dialers &&
-                                    AppCategoryResolver.resolve(applicationContext, it) == category
-                            }.values
-                            .sum()
-                    categoryUsed >= budget
-                }
+                BlockCause.BEDTIME_DOWNTIME -> stillBlockedBySchedule(store, pkg, focus = false)
+                BlockCause.FOCUS_ROUTINE -> stillBlockedBySchedule(store, pkg, focus = true)
+                BlockCause.DAILY_CAP -> stillBlockedByDailyCap(store, pkg)
+                BlockCause.CATEGORY_LIMIT -> stillBlockedByCategoryLimit(store, pkg)
                 BlockCause.ALWAYS_BLOCKED -> true
                 BlockCause.DAILY_LIMIT -> {
                     // A policy that cannot be read is not a policy that lifted the limit:

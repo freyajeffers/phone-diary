@@ -12,6 +12,7 @@ create or replace function public.policy_app_category_allowed(p_category text)
 returns boolean
 language sql
 immutable
+set search_path = pg_catalog, public, extensions
 as $$
   select p_category = any (array[
     'games',
@@ -39,6 +40,7 @@ create or replace function public.policy_window_list_issues(
 returns jsonb
 language plpgsql
 immutable
+set search_path = pg_catalog, public, extensions
 as $function$
 declare
   v_issues jsonb := '[]'::jsonb;
@@ -131,6 +133,7 @@ create or replace function public.policy_routines_and_caps_issues(p_body jsonb)
 returns jsonb
 language plpgsql
 immutable
+set search_path = pg_catalog, public, extensions
 as $function$
 declare
   v_issues jsonb := '[]'::jsonb;
@@ -330,6 +333,7 @@ create or replace function public.policy_schedule_span_issues(p_body jsonb)
 returns jsonb
 language plpgsql
 immutable
+set search_path = pg_catalog, public, extensions
 as $function$
 declare
   v_issues jsonb := '[]'::jsonb;
@@ -430,7 +434,7 @@ returns jsonb
 language plpgsql
 stable
 security definer
-set search_path = public, pg_temp
+set search_path = pg_catalog, public
 as $$
 declare
   v_family uuid;

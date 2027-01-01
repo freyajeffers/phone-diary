@@ -30,8 +30,6 @@ import java.time.ZonedDateTime
 object DeviceOwnerScheduleCoordinator {
     private const val PREFS = "device_owner_schedule"
     private const val FOCUS_REQUESTED = "focus_requested"
-    private const val ACTION_BOUNDARY = "com.jeffers.phonediary.action.DEVICE_OWNER_SCHEDULE_BOUNDARY"
-    private const val REQUEST_CODE = 7812
 
     fun schedule(
         context: Context,
@@ -238,24 +236,27 @@ object DeviceOwnerScheduleCoordinator {
             .putBoolean(FOCUS_REQUESTED, requested)
             .apply()
     }
-
-    private fun loadPolicy(context: Context): ManagedDevicePolicy? =
-        PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body) }
-
-    private fun now(context: Context): ZonedDateTime =
-        ZonedDateTime.ofInstant(
-            Instant.ofEpochMilli(PauseStore(context).clock().nowMillis()),
-            ZoneId.systemDefault(),
-        )
-
-    private fun pendingIntent(context: Context): PendingIntent =
-        PendingIntent.getBroadcast(
-            context,
-            REQUEST_CODE,
-            Intent(context, DeviceOwnerScheduleReceiver::class.java).setAction(ACTION_BOUNDARY),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
 }
+
+private fun loadPolicy(context: Context): ManagedDevicePolicy? {
+    val loaded = PolicyStore(context).load() ?: return null
+    return ManagedDevicePolicy.fromBody(loaded.body)
+}
+
+private fun now(context: Context): ZonedDateTime =
+    ZonedDateTime.ofInstant(
+        Instant.ofEpochMilli(PauseStore(context).clock().nowMillis()),
+        ZoneId.systemDefault(),
+    )
+
+private fun pendingIntent(context: Context): PendingIntent =
+    PendingIntent.getBroadcast(
+        context,
+        7812,
+        Intent(context, DeviceOwnerScheduleReceiver::class.java)
+            .setAction("com.jeffers.phonediary.action.DEVICE_OWNER_SCHEDULE_BOUNDARY"),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
 /**
  * Today's plan, with the two facts the policy cannot carry: the place the phone is in and

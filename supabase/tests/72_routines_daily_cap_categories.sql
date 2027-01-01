@@ -1,8 +1,9 @@
 -- pgTAP coverage for weekday-weekend routines, overall daily cap, and category budgets.
 begin;
-select plan(10);
+create extension if not exists pgtap with schema extensions;
+select extensions.plan(10);
 
-select is(
+select extensions.is(
   public.policy_routines_and_caps_issues('{
     "rules": {
       "daily_cap_seconds": 7200,
@@ -29,7 +30,7 @@ select is(
   'valid weekday/weekend routines, multiple windows, daily cap, and category budgets pass'
 );
 
-select ok(
+select extensions.ok(
   exists (
     select 1 from jsonb_array_elements(
       public.policy_routines_and_caps_issues('{"rules": {"daily_cap_seconds": 90000}}'::jsonb)
@@ -38,7 +39,7 @@ select ok(
   'overall daily cap above 86400 seconds is rejected'
 );
 
-select ok(
+select extensions.ok(
   exists (
     select 1 from jsonb_array_elements(
       public.policy_routines_and_caps_issues('{"rules": {"daily_cap_seconds": -60}}'::jsonb)
@@ -47,7 +48,7 @@ select ok(
   'negative overall daily cap is rejected'
 );
 
-select ok(
+select extensions.ok(
   exists (
     select 1 from jsonb_array_elements(
       public.policy_routines_and_caps_issues('{"rules": {"categories": [{"category": "unknown", "daily_budget_seconds": 600}]}}'::jsonb)
@@ -56,7 +57,7 @@ select ok(
   'unknown app category is rejected'
 );
 
-select ok(
+select extensions.ok(
   exists (
     select 1 from jsonb_array_elements(
       public.policy_routines_and_caps_issues('{"rules": {"categories": [{"category": "games", "daily_budget_seconds": 600}, {"category": "games", "daily_budget_seconds": 1200}]}}'::jsonb)
@@ -65,7 +66,7 @@ select ok(
   'duplicate category budgets are rejected'
 );
 
-select ok(
+select extensions.ok(
   exists (
     select 1 from jsonb_array_elements(
       public.policy_routines_and_caps_issues('{"rules": {"schedules": {"bedtime": {"weekdays": [{"start": "18:00", "end": "09:00"}]}}}}'::jsonb)
@@ -74,7 +75,7 @@ select ok(
   'bedtime window exceeding 14 hours is rejected'
 );
 
-select ok(
+select extensions.ok(
   exists (
     select 1 from jsonb_array_elements(
       public.policy_routines_and_caps_issues('{"rules": {"schedules": {"focus": [{"name": "School", "weekdays": [{"start": "08:00", "end": "19:00"}]}]}}}'::jsonb)
@@ -83,7 +84,7 @@ select ok(
   'focus window exceeding 10 hours is rejected'
 );
 
-select ok(
+select extensions.ok(
   exists (
     select 1 from jsonb_array_elements(
       public.policy_routines_and_caps_issues('{"rules": {"schedules": {"focus": [{"name": "School", "weekdays": [{"start": "08:30", "end": "12:00"}, {"start": "11:30", "end": "15:00"}]}]}}}'::jsonb)
@@ -92,7 +93,7 @@ select ok(
   'overlapping windows in the same day are rejected'
 );
 
-select ok(
+select extensions.ok(
   exists (
     select 1 from jsonb_array_elements(
       public.policy_schedule_span_issues('{"rules": {"schedules": {"bedtime": {"mon": [{"start": "18:00", "end": "09:00"}]}}}}'::jsonb)
@@ -101,11 +102,11 @@ select ok(
   'policy_schedule_span_issues enforces 14h bedtime ceiling on rules.schedules'
 );
 
-select is(
+select extensions.is(
   public.policy_schedule_span_issues('{"device_owner": {"bedtime": {"start": "21:00", "end": "07:00"}, "focus_lock_task": {"schedule": {"start": "08:30", "end": "15:00"}}}}'::jsonb),
   '[]'::jsonb,
   'legacy single device_owner windows continue to validate cleanly'
 );
 
-select * from finish();
+select * from extensions.finish();
 rollback;

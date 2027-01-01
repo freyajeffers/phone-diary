@@ -264,16 +264,32 @@ data class DayPlan(
                 if (window.start == window.end) return@forEach
                 if (window.start < window.end) {
                     if (time >= window.start && time < window.end) {
-                        ends += today.atTime(window.end).atZone(zone).toInstant().toEpochMilli()
+                        ends +=
+                            today
+                                .atTime(window.end)
+                                .atZone(zone)
+                                .toInstant()
+                                .toEpochMilli()
                     }
                 } else if (time >= window.start) {
-                    ends += today.plusDays(1).atTime(window.end).atZone(zone).toInstant().toEpochMilli()
+                    ends +=
+                        today
+                            .plusDays(1)
+                            .atTime(window.end)
+                            .atZone(zone)
+                            .toInstant()
+                            .toEpochMilli()
                 }
             }
 
             yesterdayWindows.forEach { window ->
                 if (window.start > window.end && time < window.end) {
-                    ends += today.atTime(window.end).atZone(zone).toInstant().toEpochMilli()
+                    ends +=
+                        today
+                            .atTime(window.end)
+                            .atZone(zone)
+                            .toInstant()
+                            .toEpochMilli()
                 }
             }
 

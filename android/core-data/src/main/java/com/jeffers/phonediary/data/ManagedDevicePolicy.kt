@@ -351,30 +351,6 @@ data class ManagedDevicePolicy(
 
         private fun JsonObject.dailyWindow(key: String): DailyWindow? = parseDailyWindow(this[key])
 
-        private fun parseDailyWindow(element: kotlinx.serialization.json.JsonElement?): DailyWindow? {
-            val window = element as? JsonObject ?: return null
-            val start = window.string("start")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            val end = window.string("end")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            return if (start != null && end != null && start != end) DailyWindow(start, end) else null
-        }
-
-        private fun parseWindowList(element: kotlinx.serialization.json.JsonElement?): List<DailyWindow> =
-            (element as? JsonArray)?.mapNotNull(::parseDailyWindow).orEmpty()
-
-        private fun parseWeeklySchedule(obj: JsonObject): WeeklySchedule {
-            val byDay = linkedMapOf<DayOfWeek, List<DailyWindow>>()
-            DAY_KEY_MAP.forEach { (key, dayOfWeek) ->
-                if (obj.containsKey(key)) {
-                    byDay[dayOfWeek] = parseWindowList(obj[key])
-                }
-            }
-            return WeeklySchedule(
-                weekdays = parseWindowList(obj["weekdays"]),
-                weekends = parseWindowList(obj["weekends"]),
-                byDay = byDay,
-            )
-        }
-
         internal fun schedulesFrom(rootObject: JsonObject): PolicySchedules {
             val rules = rootObject["rules"] as? JsonObject ?: return PolicySchedules()
             val schedulesObj = rules["schedules"] as? JsonObject ?: return PolicySchedules()
@@ -395,22 +371,52 @@ data class ManagedDevicePolicy(
                     }.orEmpty()
             return PolicySchedules(bedtime = bedtime, focus = focus)
         }
-
-        private val DAY_KEY_MAP: Map<String, DayOfWeek> =
-            mapOf(
-                "mon" to DayOfWeek.MONDAY,
-                "tue" to DayOfWeek.TUESDAY,
-                "wed" to DayOfWeek.WEDNESDAY,
-                "thu" to DayOfWeek.THURSDAY,
-                "fri" to DayOfWeek.FRIDAY,
-                "sat" to DayOfWeek.SATURDAY,
-                "sun" to DayOfWeek.SUNDAY,
-            )
-
-        private fun JsonPrimitive.booleanValue(): Boolean = contentOrNull?.equals("true", ignoreCase = true) == true
-
-        private fun JsonObject.strings(key: String): List<String> =
-            ((this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
-                .orEmpty()
     }
 }
+
+private val DAY_KEY_MAP: Map<String, DayOfWeek> =
+    mapOf(
+        "mon" to DayOfWeek.MONDAY,
+        "tue" to DayOfWeek.TUESDAY,
+        "wed" to DayOfWeek.WEDNESDAY,
+        "thu" to DayOfWeek.THURSDAY,
+        "fri" to DayOfWeek.FRIDAY,
+        "sat" to DayOfWeek.SATURDAY,
+        "sun" to DayOfWeek.SUNDAY,
+    )
+
+private fun parseDailyWindow(element: kotlinx.serialization.json.JsonElement?): ManagedDevicePolicy.DailyWindow? {
+    val window = element as? JsonObject ?: return null
+    val start =
+        (window["start"] as? JsonPrimitive)
+            ?.contentOrNull
+            ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    val end =
+        (window["end"] as? JsonPrimitive)
+            ?.contentOrNull
+            ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    return if (start != null && end != null && start != end) ManagedDevicePolicy.DailyWindow(start, end) else null
+}
+
+private fun parseWindowList(element: kotlinx.serialization.json.JsonElement?): List<ManagedDevicePolicy.DailyWindow> =
+    (element as? JsonArray)?.mapNotNull(::parseDailyWindow).orEmpty()
+
+private fun parseWeeklySchedule(obj: JsonObject): ManagedDevicePolicy.WeeklySchedule {
+    val byDay = linkedMapOf<DayOfWeek, List<ManagedDevicePolicy.DailyWindow>>()
+    DAY_KEY_MAP.forEach { (key, dayOfWeek) ->
+        if (obj.containsKey(key)) {
+            byDay[dayOfWeek] = parseWindowList(obj[key])
+        }
+    }
+    return ManagedDevicePolicy.WeeklySchedule(
+        weekdays = parseWindowList(obj["weekdays"]),
+        weekends = parseWindowList(obj["weekends"]),
+        byDay = byDay,
+    )
+}
+
+private fun JsonPrimitive.booleanValue(): Boolean = contentOrNull?.equals("true", ignoreCase = true) == true
+
+private fun JsonObject.strings(key: String): List<String> =
+    ((this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+        .orEmpty()

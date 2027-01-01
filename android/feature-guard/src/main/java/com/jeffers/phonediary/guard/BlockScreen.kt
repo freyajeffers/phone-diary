@@ -319,10 +319,9 @@ private fun toneFor(status: AskStatus): PdBadgeTone =
 /** The glyph inside the cause badge. Every one is a word the kit already owns. */
 private fun causeIcon(cause: BlockCause): Int =
     when (cause) {
-        BlockCause.DAILY_LIMIT,
-        BlockCause.DAILY_CAP,
-        BlockCause.CATEGORY_LIMIT,
-        -> R.drawable.ic_pd_hourglass
+        BlockCause.DAILY_LIMIT -> R.drawable.ic_pd_hourglass
+        BlockCause.DAILY_CAP -> R.drawable.ic_pd_hourglass
+        BlockCause.CATEGORY_LIMIT -> R.drawable.ic_pd_hourglass
         BlockCause.BEDTIME_DOWNTIME -> R.drawable.ic_pd_moon
         BlockCause.FOCUS_ROUTINE -> R.drawable.ic_pd_clock
         BlockCause.PARENT_PAUSE -> R.drawable.ic_pd_pause
