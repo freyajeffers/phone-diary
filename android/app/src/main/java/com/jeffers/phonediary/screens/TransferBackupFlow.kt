@@ -49,10 +49,9 @@ import kotlinx.coroutines.launch
 //   spent on use. The field carries the shape and the reason it is wrong
 //   (`RestoreCodeField`); the sentence under it says a code is not a PIN and nothing about it
 //   is stored on this phone.
-// * **What an import does to this phone.** The default clears it. Keeping what is already
-//   here is possible, and is the one option that can leave a phone holding two phones' state,
-//   so the choice is made *before* the button that spends the code and says out loud what it
-//   will cost (`importNotice`).
+// * **What an import does to this phone.** The default keeps what is already here. Replacing
+//   it is an explicit opt-out, and the choice is made *before* the button that spends the code
+//   and says out loud what it will cost (`importNotice`).
 // * **What an export does to this phone.** The backup is written, registered with the server,
 //   and only then is the diary erased and the pairing removed; if the export fails, nothing is
 //   cleared. That is what makes exporting the thing to do before an uninstall, and it is why
@@ -103,7 +102,7 @@ internal fun importEnabled(
  *
  * Merging is a consequence of the person's own choice and can leave a phone holding two
  * devices' state, so it is a warning that interrupts rather than a sentence that waits.
- * Replacing is the default and the ordinary case, and it says so calmly. One function so the
+ * Replacing is an explicit opt-out from the safe default, and it says so calmly. One function so the
  * warning and its tone cannot disagree — the same reason `BackupNotice` carries its tone.
  */
 internal fun importNotice(keepExisting: Boolean): BackupNotice =
@@ -167,7 +166,7 @@ internal fun RestoreGateSection(
         // It sits above the buttons on purpose — the choice is made before the action that
         // acts on it, not after.
         BackupChoiceRow(
-            label = "Keep what is already on this phone (not recommended)",
+            label = "Keep existing data on this phone (recommended)",
             checked = keepExisting,
             enabled = !busy,
             onCheckedChange = onKeepExistingChange,
@@ -201,7 +200,7 @@ fun BackupSection() {
     val paired = remember { DeviceStore(context).load() != null }
     var restoreCode by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
-    var keepExisting by remember { mutableStateOf(false) }
+    var keepExisting by remember { mutableStateOf(DEFAULT_KEEP_EXISTING) }
     // What this screen is saying, and how loudly. One piece of state rather than a message
     // plus a separate busy flag: the controls are busy exactly while the line says a job is
     // running, so a spinner and an enabled button cannot disagree about it, and every
@@ -419,10 +418,13 @@ private fun ExportClearDialog(
     )
 }
 
+/** The restore choice that protects data unless the person explicitly opts into replacement. */
+internal const val DEFAULT_KEEP_EXISTING = true
+
 /** What a merge would cost, in the words the screen uses. */
 internal const val MERGE_WARNING =
     "Import will merge the backup into this phone's current data. Two devices' state merged " +
         "is a device that is neither."
 
-/** The default an import takes when the merge option is not chosen. */
-private const val REPLACE_SENTENCE = "Import clears this phone first, then writes the backup: the default."
+/** The sentence read when the person opts out of preserving existing data. */
+private const val REPLACE_SENTENCE = "Import clears this phone first, then writes the backup, replacing existing data."

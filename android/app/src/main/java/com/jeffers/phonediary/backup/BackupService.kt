@@ -447,7 +447,9 @@ class BackupService(
                 return@forEach
             }
             val prefs = context.getSharedPreferences(safe, Context.MODE_PRIVATE)
-            val editor = prefs.edit().clear()
+            // A merge (clearExisting = false) keeps every value already on this phone and
+            // only fills in keys the backup adds. Replacing is the opt-out that clears first.
+            val editor = if (clearExisting) prefs.edit().clear() else prefs.edit()
             values.forEach { (key, pref) ->
                 // R9-SM-05. Four names are the phone's own custody state, not settings: a
                 // restored `split_custody_latched` would un-latch (or latch) a family from a
@@ -457,6 +459,7 @@ class BackupService(
                     refusedValues += 1
                     return@forEach
                 }
+                if (!clearExisting && prefs.contains(key)) return@forEach
                 val value = BackupPref.decode(pref) ?: return@forEach
                 when (value) {
                     is Boolean -> editor.putBoolean(key, value)
@@ -479,6 +482,13 @@ class BackupService(
             val target = BackupConfinement.extraTarget(context.noBackupFilesDir, name, ::isExcludedFromBackup)
             if (target == null) {
                 refusedExtras += 1
+                return@forEach
+            }
+            // A merge never overwrites a file this phone already has. It still counts the
+            // backup entry as handled, so the result describes the backup rather than only
+            // the bytes this run happened to write.
+            if (!clearExisting && target.exists()) {
+                extras += 1
                 return@forEach
             }
             target.parentFile?.mkdirs()
