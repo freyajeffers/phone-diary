@@ -9,10 +9,10 @@
   from the Policy and Advanced collection pages, and load a `.json` file into the Advanced
   raw policy editor (`PORTAL_POLICY_IMPORT_JS`) so imports flow through the existing
   validation, safety linter, signing, optimistic lock, and split-custody co-sign flow.
-- The onboarding accessibility primitives ship previews — the card and the summary in
-  light, dark and at 200% type — and a summary block can announce itself when its sentence
-  changes. The announcement is opt-in, so standing copy is never read aloud again when it
-  is composed.
+- The onboarding accessibility primitives ship previews — the card, the summary and a
+  collection row in light, dark and at 200% type — and a summary block can announce
+  itself when its sentence changes. The announcement is opt-in, so standing copy is never
+  read aloud again when it is composed.
 
 ### Fixed
 
