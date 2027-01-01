@@ -3,9 +3,11 @@ package com.jeffers.phonediary.guard
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -19,8 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import com.jeffers.phonediary.data.DeviceStore
@@ -68,6 +72,10 @@ class BreakGlassEntry(
     var message by mutableStateOf<String?>(null)
         private set
 
+    /** True when [message] reports a failure or refusal rather than an accepted code. */
+    var isError by mutableStateOf(false)
+        private set
+
     var busy by mutableStateOf(false)
         private set
 
@@ -75,6 +83,7 @@ class BreakGlassEntry(
     fun onCodeChange(value: String) {
         code = BreakGlass.digitsOnly(value)
         message = null
+        isError = false
     }
 
     /** Verifies [code] offline and applies the action it names. */
@@ -83,15 +92,18 @@ class BreakGlassEntry(
         val typed = code
         if (typed.length != BreakGlass.DIGITS) {
             message = context.getString(R.string.break_glass_wrong)
+            isError = true
             return
         }
         busy = true
         message = null
+        isError = false
         scope.launch {
             val outcome = withContext(Dispatchers.IO) { attempt(typed, packageName) }
             busy = false
             code = ""
             message = outcome.sentence
+            isError = !outcome.redeemed
             if (outcome.redeemed) {
                 delay(REDEEM_DISMISS_DELAY_MS)
                 onRedeemed()
@@ -218,6 +230,7 @@ fun BreakGlassFooter(
     onRedeem: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    BackHandler(enabled = open) { open = false }
 
     Column(
         modifier =
@@ -235,22 +248,39 @@ fun BreakGlassFooter(
             return@Column
         }
 
+        val ready = !entry.busy && entry.code.length == BreakGlass.DIGITS
+        val errorMessage = entry.message?.takeIf { entry.isError }
+
         OutlinedTextField(
             value = entry.code,
             onValueChange = entry::onCodeChange,
             label = { Text(stringResource(R.string.break_glass_hint)) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            isError = errorMessage != null,
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword,
+                    imeAction = ImeAction.Done,
+                ),
+            keyboardActions =
+                KeyboardActions(
+                    onDone = {
+                        if (ready) onRedeem()
+                    },
+                ),
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .minimumTouchTarget(),
+                    .minimumTouchTarget()
+                    .semantics {
+                        if (errorMessage != null) error(errorMessage)
+                    },
         )
 
         PdPrimaryButton(
             label = stringResource(R.string.break_glass_apply),
             modifier = Modifier.fillMaxWidth().padding(top = PhoneDiarySpacing.Md),
-            enabled = !entry.busy && entry.code.length == BreakGlass.DIGITS,
+            enabled = ready,
             loading = entry.busy,
             onClick = onRedeem,
         )

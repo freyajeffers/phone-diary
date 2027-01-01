@@ -16,6 +16,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import com.jeffers.phonediary.sneakernet.SneakernetCopy
 import com.jeffers.phonediary.sneakernet.SneakernetFormat
@@ -24,6 +27,7 @@ import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.TextAction
+import com.jeffers.phonediary.ui.minimumTouchTarget
 import kotlinx.coroutines.launch
 
 /**
@@ -54,6 +58,17 @@ fun SneakernetSection() {
     var notice by remember { mutableStateOf<BackupNotice?>(null) }
     val busy = notice?.tone == BackupNotice.Tone.Working
     val ready = passphrase.length >= SneakernetFormat.MIN_PASSPHRASE_LENGTH && !busy
+    val passphraseHint =
+        "At least ${SneakernetFormat.MIN_PASSPHRASE_LENGTH} characters. " +
+            "Use the same one on the portal."
+    val shortPassphrase = passphrase.isNotEmpty() && passphrase.length < SneakernetFormat.MIN_PASSPHRASE_LENGTH
+    val failureMessage = notice?.takeIf { it.tone == BackupNotice.Tone.Failed }?.sentence
+    val errorText =
+        when {
+            failureMessage != null -> failureMessage
+            shortPassphrase -> passphraseHint
+            else -> null
+        }
 
     val createDocument =
         rememberLauncherForActivityResult(
@@ -105,16 +120,30 @@ fun SneakernetSection() {
         )
         OutlinedSecureTextField(
             state = passphraseState,
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .minimumTouchTarget()
+                    .semantics {
+                        if (errorText != null) error(errorText)
+                    },
             label = { Text("Bundle passphrase") },
+            isError = errorText != null,
             supportingText = {
-                Text(
-                    "At least ${SneakernetFormat.MIN_PASSPHRASE_LENGTH} characters. " +
-                        "Use the same one on the portal.",
-                )
+                Text(passphraseHint)
             },
             textObfuscationMode = TextObfuscationMode.Hidden,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+            onKeyboardAction = {
+                if (ready) {
+                    runCatching { createDocument.launch(EXPORT_FILE_NAME) }
+                        .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
+                }
+            },
         )
         PdActionFlow {
             PrimaryAction(
@@ -127,12 +156,14 @@ fun SneakernetSection() {
             )
         }
         PdActionFlow {
-            TextAction(label = "Load a policy from a file") {
-                if (ready) {
+            TextAction(
+                label = "Load a policy from a file",
+                enabled = ready,
+                onClick = {
                     runCatching { openDocument.launch(arrayOf("*/*")) }
                         .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
-                }
-            }
+                },
+            )
         }
         notice?.let { current -> BackupNoticeLine(current) }
     }

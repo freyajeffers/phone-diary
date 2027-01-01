@@ -2,6 +2,7 @@ package com.jeffers.phonediary.media
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -96,6 +97,7 @@ fun QrScanSheet(
             properties = secureDialogProperties(),
             title = { Text("Camera access is off") },
             text = {
+                SecureDialogWindow(onSecurityFailure = onDismiss)
                 Text(
                     "The app can't open the camera to scan a code. Allow camera access for " +
                         "Phone Diary in Settings, or type the code instead.",
@@ -103,11 +105,11 @@ fun QrScanSheet(
             },
             confirmButton = { TextButton(onClick = onDismiss) { Text("Type the code instead") } },
         )
-        SecureDialogWindow()
         return
     }
     if (!granted) return
 
+    BackHandler(onBack = onDismiss)
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),

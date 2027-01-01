@@ -76,6 +76,24 @@ internal fun startPairing(
     return true
 }
 
+/** Starts a pairing or recovery attempt from keyboard submission when the form is ready. */
+@Suppress("LongParameterList")
+internal fun submitPairingIfReady(
+    context: Context,
+    canSubmit: Boolean,
+    code: String?,
+    consented: Boolean,
+    recoveryOnly: Boolean,
+    state: PairState,
+    run: PairingRun.Holder,
+    onState: (PairState) -> Unit,
+    onPaired: (Enrollment) -> Unit,
+) {
+    if (canSubmit && state !is PairState.Working && code != null) {
+        startPairing(context, code, consented, recoveryOnly, run, onState, onPaired)
+    }
+}
+
 /**
  * The pairing action and its Cancel, as one unit.
  *

@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +71,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun TransferScreen(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -156,7 +158,7 @@ internal fun RestoreGateSection(
             onValueChange = onCodeChange,
             enabled = !busy,
         )
-        TextAction(label = "Scan the code instead", onClick = { scanning = true })
+        TextAction(label = "Scan the code instead", enabled = !busy, onClick = { scanning = true })
         Text(
             "Restoring needs a one-time code from the parent portal. It is spent on use, " +
                 "and nothing about it is stored on this phone — there is no PIN to reuse.",
@@ -403,7 +405,7 @@ private fun ExportClearDialog(
         text = {
             // Inside this slot, not beside `AlertDialog`: LocalView here is the dialog's own
             // decor view, which is what `DialogWindowProvider` needs to reach.
-            SecureDialogWindow()
+            SecureDialogWindow(onSecurityFailure = onCancel)
             Text(
                 "The backup will be written and registered, then this phone's diary " +
                     "is erased and its pairing removed. If the export fails, nothing " +

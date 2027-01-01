@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -113,6 +115,16 @@ private fun onboardingCodeSupportingText(
         diagnosis.isNotEmpty() -> diagnosis
         else -> hint
     }
+
+private fun onboardingCodeIsError(
+    recoveryMode: Boolean,
+    code: String,
+    recoveryCode: String?,
+    diagnosisProblem: Boolean,
+    refusal: String,
+): Boolean =
+    refusal.isNotEmpty() ||
+        if (recoveryMode) code.isNotBlank() && recoveryCode == null else diagnosisProblem
 
 private val DISCLOSURE =
     listOf(
@@ -395,6 +407,19 @@ fun OnboardingScreen(
             // reconnect this install instead of enrolling a new one.
             CodeKindTabs(recoveryMode = recoveryMode, onSelect = { recoveryTab = it })
             CodeKindNote(recoveryMode = recoveryMode)
+            val codeIsError =
+                onboardingCodeIsError(
+                    recoveryMode = recoveryMode,
+                    code = code,
+                    recoveryCode = recoveryCode,
+                    diagnosisProblem = diagnosis.isProblem,
+                    refusal = refusal,
+                )
+            val codeToSend = sendable ?: recoveryCode
+            val canSubmit =
+                consented &&
+                    configured &&
+                    if (recoveryMode) recoveryCode != null else sendable != null
             Box(
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -412,7 +437,7 @@ fun OnboardingScreen(
                     },
                     label = { Text(codeLabel) },
                     singleLine = true,
-                    isError = !recoveryMode && (diagnosis.isProblem || refusal.isNotEmpty()),
+                    isError = codeIsError,
                     supportingText = {
                         // Once something is wrong the sentence says which character to look
                         // at; before anything is typed it says what a code looks like,
@@ -431,7 +456,29 @@ fun OnboardingScreen(
                             capitalization = KeyboardCapitalization.Characters,
                             imeAction = ImeAction.Done,
                         ),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardActions =
+                        KeyboardActions(
+                            onDone = {
+                                submitPairingIfReady(
+                                    context = context,
+                                    canSubmit = canSubmit,
+                                    code = codeToSend,
+                                    consented = consented,
+                                    recoveryOnly = recoveryMode,
+                                    state = state,
+                                    run = run,
+                                    onState = { state = it },
+                                    onPaired = onPaired,
+                                )
+                            },
+                        ),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .minimumTouchTarget()
+                            .semantics {
+                                if (codeIsError) error(codeSupportingText)
+                            },
                 )
             }
 
@@ -448,11 +495,8 @@ fun OnboardingScreen(
             // Detekt's complexity ceiling and this pair is where the cancel decision lives.
             PairingActions(
                 recoveryMode = recoveryMode,
-                enabled =
-                    consented &&
-                        configured &&
-                        if (recoveryMode) recoveryCode != null else sendable != null,
-                code = sendable ?: recoveryCode,
+                enabled = canSubmit,
+                code = codeToSend,
                 consented = consented,
                 state = state,
                 run = run,
