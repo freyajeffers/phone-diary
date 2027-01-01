@@ -30,6 +30,7 @@ import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
   getDeviceDiary,
   getDeviceScreenSnapshot,
+  getDeviceScreenSnapshotImage,
   getDeviceExport,
   getDeviceSms,
   getDeviceStats,
@@ -308,6 +309,7 @@ app.get("/f/:familyId/devices/:deviceId/calls", getCalls);
 app.get("/f/:familyId/devices/:deviceId/files", getDeviceFiles);
 app.get("/f/:familyId/devices/:deviceId/sms", getDeviceSms);
 app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot", getDeviceScreenSnapshot);
+app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot/image", getDeviceScreenSnapshotImage);
 // ---------------------------------------------------------------------------
 // Retention and capture blocks
 // ---------------------------------------------------------------------------

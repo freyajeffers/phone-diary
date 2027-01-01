@@ -14,6 +14,7 @@ import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
 import com.jeffers.phonediary.notifications.ParentUpdateNotifier
+import com.jeffers.phonediary.security.TrustedClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -230,8 +231,13 @@ object CommandApplier {
                 ?.jsonPrimitive
                 ?.contentOrNull
                 ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-        val until = clampPauseUntil(requestedUntil, System.currentTimeMillis())
-        pauses.pauseUntil(until)
+        // The parent's expiry is absolute, so the phone has to turn it into the window it stores.
+        // Measured against a wall clock a child can move, an hour ahead makes the pause already
+        // expired and an hour behind makes it last an hour longer; the trusted instant wins when
+        // the phone has one, and the wall clock is the fallback when it has none.
+        val now = trustedNowOrWall(pauses.clock())
+        val until = clampPauseUntil(requestedUntil, now)
+        pauses.pauseUntil(until, now)
         notifyParentUpdate("pause") { ParentUpdateNotifier.notifyPaused(context, untilMillis = until) }
         safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true)
@@ -366,6 +372,22 @@ object CommandApplier {
 
     private const val TAG = "PD_COMMANDS"
 }
+
+/**
+ * The instant a command's time window is measured against: the clock's trusted instant when it has
+ * one, and the device wall clock only when it does not.
+ *
+ * A pause's expiry is an absolute instant from the parent, and the phone has to turn it into the
+ * remaining window it stores. Against a wall clock a child can move, an hour ahead makes the pause
+ * already expired and an hour behind makes it last an hour longer, so the trusted instant wins when
+ * the phone has one. A phone with no anchor has no trusted instant; refusing the command there
+ * would leave a child unpaused on a Keystore problem rather than paused for the wrong while, so it
+ * falls back to the wall clock, which is the same answer as before this change.
+ */
+internal fun trustedNowOrWall(
+    clock: TrustedClock,
+    wall: Long = System.currentTimeMillis(),
+): Long = clock.trustedNowMillis() ?: wall
 
 /**
  * R8-05: the pause deadline a command row may actually start.

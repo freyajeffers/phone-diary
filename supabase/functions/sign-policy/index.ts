@@ -447,6 +447,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // not in split custody, which is what keeps a single-parent publish backward
     // compatible.
     parent_cosignature: parentCosignature,
-    prepared_canonical: preparedCanonical,
+    // The exact prepared canonical is returned only where one exists: the unenroll
+    // authorization, whose `expires_at` Postgres renders with microseconds and which the
+    // v2 envelope cannot rebuild. A policy publish signs the body it was given, so the
+    // key is absent there rather than null.
+    ...(preparedCanonical === null ? {} : { prepared_canonical: preparedCanonical }),
   });
 });

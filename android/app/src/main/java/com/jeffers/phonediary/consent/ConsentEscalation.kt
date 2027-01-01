@@ -50,6 +50,7 @@ object ConsentEscalation {
     fun label(category: String): String =
         when (category) {
             "screen_text" -> "what is on your screen"
+            CollectionGate.CATEGORY_SCREEN_SCREENSHOT -> "screenshots of your screen"
             "comms" -> "who you message and call"
             "sms_metadata" -> "when you send or receive messages"
             "sms_text" -> "your messages"
