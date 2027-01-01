@@ -38,9 +38,11 @@ import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.data.ensureBreakGlassSeed
 import com.jeffers.phonediary.data.hasDeviceSigningKey
+import com.jeffers.phonediary.data.pruneUploadedScreenshots
 import com.jeffers.phonediary.data.syncAction
 import com.jeffers.phonediary.data.syncProblem
 import com.jeffers.phonediary.data.takeWithinByteBudget
+import com.jeffers.phonediary.data.uploadPendingScreenshots
 import com.jeffers.phonediary.device.DeviceInfo
 import com.jeffers.phonediary.files.FileInventoryCollector
 import com.jeffers.phonediary.guard.BonusStore
@@ -637,6 +639,7 @@ private suspend fun uploadAndApply(
     isolated: Boolean,
 ): ListenableWorker.Result =
     try {
+        val uploadedPendingScreenshots = uploadPendingScreenshots(context, api, pending)
         val result = api.sync(envelope)
         PolicyRollbackCoordinator.recordSuccess(context)
         // The server's own time, remembered against this boot. The release gate's expiry is
@@ -672,6 +675,10 @@ private suspend fun uploadAndApply(
         val settlement = QueueAdvance.settled(queued, pending.size, result)
         if (settlement.removable > 0) {
             events.removeFirst(settlement.removable)
+            pruneUploadedScreenshots(
+                context,
+                pending.take(settlement.removable).map { it.eventId }.filter { it in uploadedPendingScreenshots },
+            )
             // The queue moved, which is the exit from QUEUE_QUARANTINED: the rows that were
             // refused are no longer in front of it. The dead letters themselves stay on the
             // shelf -- recovery ends the state, not the evidence (R12-A1-05).
