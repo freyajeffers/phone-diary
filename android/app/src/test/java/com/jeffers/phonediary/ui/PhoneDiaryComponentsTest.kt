@@ -257,9 +257,10 @@ class PhoneDiaryComponentsTest {
     }
 
     @Test
-    fun `reason chips wrap, clear the floor and come from strings xml`() {
+    fun `every reason preset renders as a FilterChip in the wrapping FlowRow`() {
         val chips = body("fun PdReasonChipGroup(")
         assertTrue("the chips wrap at 200% font scale", chips.contains("FlowRow("))
+        assertTrue("every supplied reason is materialized", chips.contains("reasons.forEach { reason ->"))
         assertTrue("they are chips, not buttons", chips.contains("FilterChip("))
         assertTrue("the selection is the caller's", chips.contains("selected = isSelected"))
         assertTrue("the words live in strings.xml", chips.contains("Text(stringResource(reason))"))

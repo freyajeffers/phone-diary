@@ -2,6 +2,7 @@ package com.jeffers.phonediary.guard
 
 import com.jeffers.phonediary.data.ApiError
 import com.jeffers.phonediary.data.ApiException
+import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.ui.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,12 +92,14 @@ class AskStatusTest {
         val timeout = AskStatus.fromResult(Result.failure<Unit>(SocketTimeoutException("timeout")))
         assertTrue((timeout as AskStatus.OfflineError).isOffline)
 
-        val refused = AskStatus.fromResult(Result.failure<Unit>(ApiException(ApiError.RATE_LIMITED, "PT429")))
+        val refusedError = ApiException(ApiError.RATE_LIMITED, "PT429")
+        val refused = AskStatus.fromResult(Result.failure<Unit>(refusedError))
         assertTrue(refused is AskStatus.OfflineError)
         assertFalse(
             "ApiException is an IOException; a rate limit is not a phone with no signal",
             (refused as AskStatus.OfflineError).isOffline,
         )
+        assertEquals(ErrorText.forTimeRequest(refusedError), refused.statusMessage)
 
         val unknown = AskStatus.fromResult(Result.failure<Unit>(IllegalStateException("not paired")))
         assertTrue(unknown is AskStatus.OfflineError)
