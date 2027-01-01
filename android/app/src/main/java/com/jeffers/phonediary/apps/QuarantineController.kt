@@ -2,6 +2,7 @@ package com.jeffers.phonediary.apps
 
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.util.Log
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.PhoneDiaryAdmin
@@ -108,7 +109,10 @@ object QuarantineController {
         packageName: String,
         policy: ManagedDevicePolicy,
     ): Quarantine.Decision {
-        val info = runCatching { context.packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
+        val info =
+            runCatching {
+                context.packageManager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            }.getOrNull()
         val system = info != null && (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
         val launchable =
             runCatching { context.packageManager.getLaunchIntentForPackage(packageName) }.getOrNull() != null

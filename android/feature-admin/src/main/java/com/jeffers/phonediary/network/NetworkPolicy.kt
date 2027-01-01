@@ -2,6 +2,7 @@ package com.jeffers.phonediary.network
 
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -632,7 +633,9 @@ object AlwaysOnVpnCoordinator {
         val admin = PhoneDiaryAdmin.component(context)
         if (vpnPackage != null) {
             val installed =
-                runCatching { context.packageManager.getPackageInfo(vpnPackage, 0) }.isSuccess
+                runCatching {
+                    context.packageManager.getPackageInfo(vpnPackage, PackageManager.PackageInfoFlags.of(0))
+                }.isSuccess
             val signers = if (installed) VpnSigner.signerDigests(context, vpnPackage) else emptyList()
             val verdict = VpnSigner.verdict(expectedSignerSha256, signers)
             if (!verdict.accepted) {

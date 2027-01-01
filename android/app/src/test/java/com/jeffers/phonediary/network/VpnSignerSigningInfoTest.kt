@@ -2,6 +2,7 @@ package com.jeffers.phonediary.network
 
 import android.content.Context
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import androidx.test.core.app.ApplicationProvider
@@ -91,8 +92,10 @@ class VpnSignerSigningInfoTest {
     /** The platform's rotation history as the fixture left it, to prove the case is the one meant. */
     private fun signingHistoryOf(packageName: String): List<Signature> =
         context.packageManager
-            .getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-            .signingInfo
+            .getPackageInfo(
+                packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            ).signingInfo
             ?.signingCertificateHistory
             ?.toList()
             .orEmpty()

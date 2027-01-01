@@ -40,8 +40,10 @@ object SystemAppController {
                 runCatching {
                     manager.enableSystemApp(admin, packageName)
                     context.packageManager
-                        .getApplicationInfo(packageName, PackageManager.MATCH_DISABLED_COMPONENTS)
-                        .enabled
+                        .getApplicationInfo(
+                            packageName,
+                            PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()),
+                        ).enabled
                 }.getOrDefault(false).not()
             }
         if (!failed && targets.isNotEmpty()) {
@@ -518,12 +520,12 @@ object DeviceOwnerPackageController {
         val launchable =
             PausablePackages.launchable { intent ->
                 manager
-                    .queryIntentActivities(intent, 0)
+                    .queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
                     .mapNotNull { it.activityInfo?.packageName }
             }
         return runCatching {
             PausablePackages.pausableTargets(
-                installed = manager.getInstalledApplications(0),
+                installed = manager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0)),
                 launchable = launchable,
                 applicationId = context.packageName,
                 emergencyPackages = exemptions.emergency,

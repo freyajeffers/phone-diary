@@ -25,7 +25,10 @@ object DeviceOwnerSystemAppRestorer {
             runCatching {
                 context.packageManager
                     .getInstalledApplications(
-                        PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS,
+                        PackageManager.ApplicationInfoFlags.of(
+                            (PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS)
+                                .toLong(),
+                        ),
                     )
             }.getOrElse { return Result(0, listOf("system_app_inventory_unavailable")) }
         val currentEnabled = currentApplications.associate { info -> info.packageName to info.enabled }
@@ -56,8 +59,10 @@ object DeviceOwnerSystemAppRestorer {
                 manager.enableSystemApp(admin, packageName)
                 check(
                     context.packageManager
-                        .getApplicationInfo(packageName, PackageManager.MATCH_DISABLED_COMPONENTS)
-                        .enabled,
+                        .getApplicationInfo(
+                            packageName,
+                            PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()),
+                        ).enabled,
                 ) { "system_app_readback_disabled" }
                 restored++
             }.onFailure { errors += "restore_system_app:$packageName" }

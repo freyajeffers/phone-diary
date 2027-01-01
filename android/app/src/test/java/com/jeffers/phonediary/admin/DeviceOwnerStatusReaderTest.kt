@@ -214,12 +214,12 @@ class DeviceOwnerStatusReaderTest {
     @Implements(className = "android.app.ApplicationPackageManager")
     class FakePackageManagerShadow : ShadowApplicationPackageManager() {
         @Implementation
-        protected override fun getInstalledApplications(flags: Int): List<ApplicationInfo> = FakePhone.inventory()
+        protected fun getInstalledApplications(flags: PackageManager.ApplicationInfoFlags): List<ApplicationInfo> = FakePhone.inventory()
 
         @Implementation
-        protected override fun getApplicationInfo(
+        protected fun getApplicationInfo(
             packageName: String,
-            flags: Int,
+            flags: PackageManager.ApplicationInfoFlags,
         ): ApplicationInfo = FakePhone.application(packageName)
 
         @Implementation

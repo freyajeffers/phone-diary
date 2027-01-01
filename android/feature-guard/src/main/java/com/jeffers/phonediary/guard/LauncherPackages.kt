@@ -51,12 +51,15 @@ object LauncherPackages {
         return resolve(
             resolved =
                 runCatching {
-                    packageManager.resolveActivity(home, 0)?.activityInfo?.packageName
+                    packageManager
+                        .resolveActivity(home, PackageManager.ResolveInfoFlags.of(0))
+                        ?.activityInfo
+                        ?.packageName
                 }.getOrNull(),
             queryHomeActivities = {
                 runCatching {
                     packageManager
-                        .queryIntentActivities(home, 0)
+                        .queryIntentActivities(home, PackageManager.ResolveInfoFlags.of(0))
                         .mapNotNull { it.activityInfo?.packageName }
                 }.getOrDefault(emptyList())
             },

@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.sync
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.util.Log
 import com.jeffers.phonediary.admin.DeviceOwnerPolicyController
 import com.jeffers.phonediary.admin.GraduationDisclosure
@@ -283,7 +284,8 @@ object PolicyApplier {
     ): String =
         runCatching {
             val manager = context.packageManager
-            manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
+            val info = manager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            manager.getApplicationLabel(info).toString()
         }.getOrDefault(packageName)
 
     /** The stable code a hardening failure carries, or null when hardening let it through. */

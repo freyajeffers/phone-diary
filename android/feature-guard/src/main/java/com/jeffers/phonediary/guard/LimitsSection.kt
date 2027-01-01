@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.guard
 
+import android.content.pm.PackageManager
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,10 +97,15 @@ fun LimitsSection(modifier: Modifier = Modifier) {
                         floorSeconds = bonuses.floorToday(pkg),
                     )
                 },
-                installed = { pkg -> runCatching { packages.getApplicationInfo(pkg, 0) }.isSuccess },
+                installed = { pkg ->
+                    runCatching {
+                        packages.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+                    }.isSuccess
+                },
                 label = { pkg ->
                     runCatching {
-                        packages.getApplicationLabel(packages.getApplicationInfo(pkg, 0)).toString()
+                        val info = packages.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+                        packages.getApplicationLabel(info).toString()
                     }.getOrElse { removedAppLabel }
                 },
                 // A granted request raises the budget through Allowance; the note under

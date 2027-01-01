@@ -108,7 +108,7 @@ object VpnSigner {
             val info =
                 context.packageManager.getPackageInfo(
                     packageName,
-                    PackageManager.GET_SIGNING_CERTIFICATES,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
                 )
             val signing = info.signingInfo ?: return@runCatching emptyList()
             currentSigners(signing.apkContentsSigners.toList(), signing.hasMultipleSigners())

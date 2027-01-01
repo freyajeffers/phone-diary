@@ -53,7 +53,7 @@ object SystemAccessLocks {
         val services =
             runCatching {
                 context.packageManager
-                    .queryIntentServices(Intent(ACTION_ACCESSIBILITY_SERVICE), 0)
+                    .queryIntentServices(Intent(ACTION_ACCESSIBILITY_SERVICE), PackageManager.ResolveInfoFlags.of(0))
                     .mapNotNull { it.serviceInfo?.applicationInfo }
             }.getOrDefault(emptyList())
         val installed = services.map { it.packageName }.toSet()
@@ -160,8 +160,10 @@ object SystemAccessLocks {
     fun homePackage(packageManager: PackageManager): String? =
         runCatching {
             packageManager
-                .resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-                ?.activityInfo
+                .resolveActivity(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                    PackageManager.ResolveInfoFlags.of(0),
+                )?.activityInfo
                 ?.packageName
         }.getOrNull()
 
@@ -171,8 +173,10 @@ object SystemAccessLocks {
     ): String? =
         runCatching {
             packageManager
-                .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-                .firstOrNull { it.activityInfo?.packageName == packageName }
+                .queryIntentActivities(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                    PackageManager.ResolveInfoFlags.of(0),
+                ).firstOrNull { it.activityInfo?.packageName == packageName }
                 ?.activityInfo
                 ?.name
         }.getOrNull()

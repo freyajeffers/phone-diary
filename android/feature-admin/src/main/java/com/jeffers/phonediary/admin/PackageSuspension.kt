@@ -35,7 +35,13 @@ object InstalledPackage {
     fun state(
         packageManager: PackageManager,
         packageName: String,
-    ): PackageInstallState = state { packageManager.getApplicationInfo(packageName, READ_FLAGS) }
+    ): PackageInstallState =
+        state {
+            packageManager.getApplicationInfo(
+                packageName,
+                PackageManager.ApplicationInfoFlags.of(READ_FLAGS.toLong()),
+            )
+        }
 
     /**
      * Classifies [read] without turning an absent package into a failure. Any exception

@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.data
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.util.Log
 import com.jeffers.phonediary.db.CaptureDigest
 import com.jeffers.phonediary.db.DiaryDatabase
@@ -238,7 +239,11 @@ class CaptureLog private constructor(
                 val name =
                     context?.let { ctx ->
                         runCatching {
-                            val info = ctx.packageManager.getApplicationInfo(pkg, 0)
+                            val info =
+                                ctx.packageManager.getApplicationInfo(
+                                    pkg,
+                                    PackageManager.ApplicationInfoFlags.of(0),
+                                )
                             ctx.packageManager.getApplicationLabel(info).toString()
                         }.getOrNull()
                     }
