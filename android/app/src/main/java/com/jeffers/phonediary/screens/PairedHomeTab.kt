@@ -40,6 +40,7 @@ internal fun PairedHomeTab(
 ) {
     val storageState = DiaryDatabase.state()
     val confirmingState = rememberDialogOpenState()
+    val confirming = confirmingState.isOpen
     // The queue's own state, drawn only while it is holding something back: rows the server
     // refused are on the phone's dead-letter shelf and the family has a receipt. A card
     // rather than a line in the receipt list because it is a state, not an event. Read once
@@ -128,7 +129,7 @@ internal fun PairedHomeTab(
         )
     }
 
-    if (onPairAgain != null) {
+    if (confirming && onPairAgain != null) {
         RePairConfirmationDialog(
             confirmingState = confirmingState,
             onConfirm = onPairAgain,

@@ -27,6 +27,7 @@ internal fun PairedSettingsTab(
     val blocking = enrollment.placeIsInQuestion()
     val rePair = onPairAgain
     val confirmingState = rememberDialogOpenState()
+    val confirming = confirmingState.isOpen
 
     PairedTabPage {
         // What this phone is called.
@@ -60,7 +61,7 @@ internal fun PairedSettingsTab(
         }
     }
 
-    if (rePair != null) {
+    if (confirming && rePair != null) {
         RePairConfirmationDialog(
             confirmingState = confirmingState,
             onConfirm = rePair,
