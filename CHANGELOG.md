@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.82.0] — 2027-01-01
+
 ### Added
 
 - Weekday, weekend, and per-day Bedtime and Focus routines (`rules.schedules`), an overall daily screen-time cap (`rules.daily_cap_seconds`), and shared app category limits (`rules.categories`) are now editable directly on the Parent Portal Limits page (`/policy`) for any Android phone—managed or unmanaged—without requiring Device Owner mode, while keeping Lock Task and camera bedtime controls on `/policy/advanced`.
