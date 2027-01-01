@@ -57,7 +57,6 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "witness"))
 
 import canonical  # noqa: E402
-import checkpoint as checkpoint_module  # noqa: E402
 
 OUTPUT = HERE / "fixtures" / "witness"
 

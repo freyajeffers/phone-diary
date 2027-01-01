@@ -30,7 +30,6 @@ import argparse
 import json
 from html.parser import HTMLParser
 import re
-import statistics
 import subprocess
 import sys
 import tempfile
