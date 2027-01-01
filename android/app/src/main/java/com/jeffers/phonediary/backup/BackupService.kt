@@ -437,6 +437,43 @@ class BackupService(
         // Clear only after all payload validation has succeeded.
         val cleared = if (clearExisting) clearLocalState() else 0
 
+        val prefRestore = restorePreferences(payload, prefDir, clearExisting)
+        val extraRestore = restoreExtras(payload, clearExisting)
+        val entries = prefRestore.entries
+        val extras = extraRestore.extras
+
+        val deviceRestored = payload.device?.let { restoreDevice(it) } ?: false
+        val refused = prefRestore.refusedPrefs + extraRestore.refusedExtras + prefRestore.refusedValues
+
+        Log.i(
+            TAG,
+            "imported prefs=$entries extras=$extras device=$deviceRestored cleared=$cleared refused=$refused",
+        )
+        return Result(
+            deviceRestored = deviceRestored,
+            prefFiles = verified.prefFiles,
+            prefEntries = entries,
+            extras = extras,
+            refused = refused,
+        )
+    }
+
+    private data class PrefRestore(
+        val entries: Int,
+        val refusedPrefs: Int,
+        val refusedValues: Int,
+    )
+
+    private data class ExtraRestore(
+        val extras: Int,
+        val refusedExtras: Int,
+    )
+
+    private fun restorePreferences(
+        payload: BackupPayload,
+        prefDir: File,
+        clearExisting: Boolean,
+    ): PrefRestore {
         var entries = 0
         var refusedPrefs = 0
         var refusedValues = 0
@@ -447,7 +484,9 @@ class BackupService(
                 return@forEach
             }
             val prefs = context.getSharedPreferences(safe, Context.MODE_PRIVATE)
-            val editor = prefs.edit().clear()
+            // A merge (clearExisting = false) keeps every value already on this phone and
+            // only fills in keys the backup adds. Replacing is the opt-out that clears first.
+            val editor = if (clearExisting) prefs.edit().clear() else prefs.edit()
             values.forEach { (key, pref) ->
                 // R9-SM-05. Four names are the phone's own custody state, not settings: a
                 // restored `split_custody_latched` would un-latch (or latch) a family from a
@@ -457,6 +496,7 @@ class BackupService(
                     refusedValues += 1
                     return@forEach
                 }
+                if (!clearExisting && prefs.contains(key)) return@forEach
                 val value = BackupPref.decode(pref) ?: return@forEach
                 when (value) {
                     is Boolean -> editor.putBoolean(key, value)
@@ -472,7 +512,13 @@ class BackupService(
             // write that dies with the process is a lost migration.
             check(editor.commit()) { "could not write preferences $safe" }
         }
+        return PrefRestore(entries, refusedPrefs, refusedValues)
+    }
 
+    private fun restoreExtras(
+        payload: BackupPayload,
+        clearExisting: Boolean,
+    ): ExtraRestore {
         var extras = 0
         var refusedExtras = 0
         payload.extras.forEach { (name, base64) ->
@@ -481,25 +527,18 @@ class BackupService(
                 refusedExtras += 1
                 return@forEach
             }
+            // A merge never overwrites a file this phone already has. It still counts the
+            // backup entry as handled, so the result describes the backup rather than only
+            // the bytes this run happened to write.
+            if (!clearExisting && target.exists()) {
+                extras += 1
+                return@forEach
+            }
             target.parentFile?.mkdirs()
             target.writeBytes(Base64.decode(base64, Base64.NO_WRAP))
             extras += 1
         }
-
-        val deviceRestored = payload.device?.let { restoreDevice(it) } ?: false
-        val refused = refusedPrefs + refusedExtras + refusedValues
-
-        Log.i(
-            TAG,
-            "imported prefs=$entries extras=$extras device=$deviceRestored cleared=$cleared refused=$refused",
-        )
-        return Result(
-            deviceRestored = deviceRestored,
-            prefFiles = verified.prefFiles,
-            prefEntries = entries,
-            extras = extras,
-            refused = refused,
-        )
+        return ExtraRestore(extras, refusedExtras)
     }
 
     /**
