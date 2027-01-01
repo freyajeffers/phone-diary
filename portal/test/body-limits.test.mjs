@@ -24,6 +24,8 @@ import {
   readMultipart,
 } from "../src/lib/body.js";
 import { MAX_BYTES as MAX_BUNDLE_BYTES } from "../src/lib/sneakernet.js";
+import { parseFormBody } from "../src/routes/middleware.js";
+import { Hono } from "hono";
 import { bundle } from "./source-bundle.mjs";
 
 /**
@@ -145,4 +147,46 @@ test("no route reads a body without a cap any more", () => {
   assert.match(source, /readBodyLimited\(c\.req\.raw, MAX_FORM_BYTES\)/, "urlencoded forms");
   assert.match(source, /readMultipart\(c\.req\.raw, MAX_MULTIPART_BYTES\)/, "the bundle upload");
   assert.match(source, /readBodyLimited\(c\.req\.raw, MAX_JSON_BYTES\)/, "the token handoff");
+});
+
+test("parseFormBody renders the localized 413 HTML page for browsers and 413 JSON for JSON callers", async () => {
+  const app = new Hono();
+  app.use("*", parseFormBody);
+  app.post("/upload", (c) => c.text("ok"));
+
+  const htmlRes = await app.request("http://portal.invalid/upload", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "content-length": String(MAX_FORM_BYTES + 1),
+      accept: "text/html",
+      "accept-language": "en",
+      cookie: "pd_theme=dark",
+    },
+    body: "a=1",
+  });
+  assert.equal(htmlRes.status, 413);
+  assert.match(htmlRes.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(htmlRes.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/);
+  const html = await htmlRes.text();
+  assert.match(html, /class="theme-dark"/);
+  assert.match(html, /Error 413 · Request too large/);
+  assert.match(html, /256 KiB/);
+  assert.match(html, /\/assets\/portal\.css/);
+
+  const jsonRes = await app.request("http://portal.invalid/upload", {
+    method: "POST",
+    headers: {
+      "content-type": "multipart/form-data; boundary=xyz",
+      "content-length": String(MAX_MULTIPART_BYTES + 1),
+      accept: "application/json",
+    },
+    body: "x",
+  });
+  assert.equal(jsonRes.status, 413);
+  assert.match(jsonRes.headers.get("content-type") ?? "", /application\/json/);
+  const body = await jsonRes.json();
+  assert.equal(body.error, "too_large");
+  assert.equal(body.limit_bytes, MAX_MULTIPART_BYTES);
+  assert.match(body.request_id, /^[0-9a-f-]{36}$/);
 });

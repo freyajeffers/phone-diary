@@ -219,6 +219,37 @@ export default {
   "pageError.serverMessageRef": "El portal tuvo un error inesperado. Referencia {requestId}.",
   "pageError.reload": "Recargar esta página",
   "pageError.signInAgain": "Iniciar sesión de nuevo",
+  "pageError.status400": "Error 400 · Solicitud no válida",
+  "pageError.status403": "Error 403 · Solicitud rechazada",
+  "pageError.status404": "Error 404 · Página no encontrada",
+  "pageError.status413": "Error 413 · Solicitud demasiado grande",
+  "pageError.status429": "Error 429 · Demasiados intentos",
+  "pageError.status500": "Error 500 · Error del servidor",
+  "pageError.requestReference": "Referencia de la solicitud: {requestId}",
+  "pageError.nextSteps": "Qué puedes hacer ahora",
+  "pageError.badRequestTitle": "No se pudo leer esta solicitud",
+  "pageError.badRequestMessage":
+    "El portal no pudo leer esa solicitud. Comprueba el archivo o los datos del formulario e inténtalo de nuevo.",
+  "pageError.invalidBundleMessage":
+    "Ese archivo no se pudo abrir como un paquete sin conexión de Phone Diary. Comprueba que elegiste el archivo correcto y la frase de contraseña adecuada, e inténtalo de nuevo.",
+  "pageError.tooLargeTitle": "Este archivo es demasiado grande para subirlo",
+  "pageError.tooLargeMessage":
+    "Esa solicitud superaba el tamaño que acepta el portal. Comprueba lo que seleccionaste e inténtalo de nuevo.",
+  "pageError.tooLargeMessageLimit":
+    "El portal acepta subidas de hasta {limit}. Comprueba que elegiste un paquete sin conexión de Phone Diary o un formulario más pequeño e inténtalo de nuevo.",
+  "pageError.forbiddenTitle": "Solicitud rechazada",
+  "pageError.csrfOriginMessage":
+    "Ese formulario se envió desde otro sitio, así que no se cambió nada.",
+  "pageError.csrfTokenMessage":
+    "No se pudo comprobar ese formulario, así que no se cambió nada. Abre la página de nuevo y vuelve a enviarlo.",
+  "pageError.rateLimitedTitle": "Espera un momento",
+  "pageError.rateLimitedMessage": {
+    one: "Demasiados intentos en poco tiempo. Inténtalo de nuevo en {count} minuto.",
+    other: "Demasiados intentos en poco tiempo. Inténtalo de nuevo en {count} minutos.",
+  },
+  "pageError.backToSignIn": "Volver a iniciar sesión",
+  "pageError.goToFamily": "Ir al resumen de la familia",
+  "pageError.backToPhone": "Volver a este teléfono",
 
   "ack.accepted": "Este teléfono aceptó la revisión {revision} {when}.",
   "ack.refusedHeading": "Este teléfono rechazó la revisión {revision}",

@@ -16,6 +16,7 @@ import { clientKey, createRateLimiter } from "../lib/rate-limit.js";
 import { runWithRequestId } from "../lib/request-context.js";
 import { clientFor } from "../session.js";
 import { familyUnavailablePage, layout } from "../views.js";
+import { ERROR_CATALOG, renderErrorResponse, staticRefusalHtml, wantsJson } from "./errors.js";
 import { THEMES, html } from "./page-frame.js";
 import { loadSession, signInRedirect } from "./session-cookie.js";
 import { deleteCookie, getCookie } from "hono/cookie";
@@ -192,7 +193,16 @@ export async function parseFormBody(c, next) {
     }
   } catch (error) {
     if (error instanceof Error && error.name === "BodyTooLargeError") {
-      return refusalPage(c, 413, "That form was too large to send.");
+      const limitBytes = Number(/** @type {{ limitBytes?: number }} */ (error).limitBytes ?? 0);
+      return renderErrorResponse(
+        c,
+        { ...ERROR_CATALOG.payloadTooLarge, limitBytes },
+        {
+          preferHtml: true,
+          fallbackHeading: "Request refused",
+          fallbackSentence: "That form was too large to send.",
+        },
+      );
     }
     throw error;
   }
@@ -251,7 +261,16 @@ export async function csrfGuard(c, next) {
       route: c.req.routePath,
       reason: verdict.reason,
     });
-    return refusalPage(c, 403, "That form was sent from another site, so nothing was changed.");
+    return renderErrorResponse(
+      c,
+      { ...ERROR_CATALOG.forbidden, reason: "origin" },
+      {
+        preferHtml: true,
+        jsonBody: { error: "csrf", reason: verdict.reason },
+        fallbackHeading: "Request refused",
+        fallbackSentence: "That form was sent from another site, so nothing was changed.",
+      },
+    );
   }
 
   // A cookie this instance cannot verify is dead on arrival: clear it so the page the
@@ -289,7 +308,15 @@ export async function csrfGuard(c, next) {
       route: c.req.routePath,
       reason: verdict.reason,
     });
-    return refusalPage(c, 403, "That form could not be checked, so nothing was changed.");
+    return renderErrorResponse(
+      c,
+      { ...ERROR_CATALOG.forbidden, reason: "token" },
+      {
+        preferHtml: true,
+        fallbackHeading: "Request refused",
+        fallbackSentence: "That form could not be checked, so nothing was changed.",
+      },
+    );
   }
   return c.redirect(formRefusalPath(target.path, target.code), 303);
 }
@@ -311,19 +338,9 @@ function canonicalOrigin(c) {
 }
 
 /**
- * Whether the caller expects JSON back. The portal's own client script sets `x-csrf` and
- * reads a body; a form post expects to land somewhere.
- * @param {import("hono").Context} c
- */
-function wantsJson(c) {
-  if (c.req.header("x-csrf") !== undefined) return true;
-  return (c.req.header("accept") ?? "").includes("application/json");
-}
-
-/**
- * A minimal refusal page.
+ * A minimal static refusal page for pre-locale security guards (such as `hostGuard` 421).
  *
- * Deliberately not `layout()`: these answers happen before a theme, a session or a family
+ * Deliberately not `layout()`: host pinning runs before locale, theme, session, or family
  * is known, and a refusal whose renderer throws is not a refusal. The security headers
  * middleware still applies the CSP and friends to it.
  *
@@ -332,11 +349,7 @@ function wantsJson(c) {
  * @param {string} sentence
  */
 function refusalPage(c, status, sentence) {
-  return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Request refused</title></head>` +
-      `<body><main><h1>Request refused</h1><p>${sentence}</p><p><a href="/">Go to the start</a></p></main></body></html>`,
-    status,
-  );
+  return staticRefusalHtml(c, status, "Request refused", sentence);
 }
 
 // ---------------------------------------------------------------------------
@@ -408,13 +421,16 @@ export async function authRateGuard(c, next) {
   });
   c.header("Retry-After", String(verdict.retryAfterSeconds));
   const sentence = `Too many attempts in a short time. Try again in ${Math.ceil(verdict.retryAfterSeconds / 60)} minute(s).`;
-  if ((c.req.header("accept") ?? "").includes("application/json") || c.req.header("x-csrf") !== undefined) {
-    return c.json({ error: "rate_limited", retry_after_seconds: verdict.retryAfterSeconds }, 429);
-  }
-  return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Please wait</title></head>` +
-      `<body><main><h1>Please wait a moment</h1><p>${sentence}</p><p><a href="/sign-in">Back to sign in</a></p></main></body></html>`,
-    429,
+  return renderErrorResponse(
+    c,
+    { ...ERROR_CATALOG.rateLimited, retryAfterSeconds: verdict.retryAfterSeconds },
+    {
+      preferHtml: true,
+      jsonBody: { error: "rate_limited", retry_after_seconds: verdict.retryAfterSeconds },
+      fallbackHeading: "Please wait a moment",
+      fallbackSentence: sentence,
+      fallbackLink: { href: "/sign-in", label: "Back to sign in" },
+    },
   );
 }
 

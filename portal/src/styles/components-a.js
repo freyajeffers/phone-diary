@@ -131,6 +131,22 @@ export const COMPONENTS_A_CSS = `
   .notice.warn { border-color: var(--warn); background: var(--tertiary-soft); color: var(--on-tertiary-soft); }
   .notice.bad { border-color: var(--bad); background: var(--bad-soft); color: var(--on-bad-soft); }
   .notice.ok { border-color: var(--ok); background: var(--ok-soft); color: var(--on-ok-soft); }
+  /* Error recovery pages: status eyebrow, crimson-accented guidance card with separated
+     request reference, and a clear next-steps action row. Uses logical properties so RTL
+     locales mirror cleanly and preserves theme contrast tokens across all five themes. */
+  .error-status { margin: 0 0 var(--space-2); font-size: var(--text-xs); font-weight: 600;
+    letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .notice.bad.error-card { background: var(--card); color: var(--fg);
+    border: 1px solid var(--card-edge); border-inline-start: 4px solid var(--bad);
+    border-radius: var(--radius-md); padding: var(--space-4); margin: 0 0 1.5rem; }
+  .error-card > p { margin: 0; }
+  .error-ref { margin-block-start: var(--space-3); padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--line); font-size: var(--text-xs); color: var(--muted); }
+  .error-ref .code { font-size: inherit; color: var(--fg); user-select: all; overflow-wrap: anywhere; }
+  .error-recovery { margin-block-start: 1.5rem; }
+  .error-recovery > h2 { margin: 0 0 var(--space-3); font-size: var(--text-md); }
+  .error-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0; }
+  .error-actions .button { display: inline-flex; align-items: center; min-height: 44px; }
   /* A notice is the portal's answer to something the parent just did — saved, refused, sent
      — so it is the one surface that is allowed to arrive rather than simply be there. The
      motion is opacity only: no slide, no scale, nothing that moves across the page for a
