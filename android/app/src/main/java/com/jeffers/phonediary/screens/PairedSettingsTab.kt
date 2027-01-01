@@ -34,15 +34,6 @@ internal fun PairedSettingsTab(
         // What this phone is called.
         DeviceNameCard(enrollment)
 
-        // What is recorded, and how to move it: the export/clear flow is what to do before an
-        // uninstall, and the pair's own card says so.
-        BackupSection()
-
-        // The days the phone has no signal at all: the queue leaves as a file, and the
-        // family's rules come back as one. It sits after the backup card because it is the
-        // narrower tool — a sync substitute, not a way to move to a new phone.
-        SneakernetSection()
-
         // Device management is a status list, consent is a section of consent cards, and the
         // deterrence offer answers the same problem for the other tier: on an ordinary
         // install Android can be made to ask before this app is removed or switched off.
@@ -51,6 +42,15 @@ internal fun PairedSettingsTab(
         // family has published rules.
         UserSpaceAdminSection()
         ConsentAccessSection(enrollment)
+
+        // What is recorded, and how to move it: the export/clear flow is what to do before an
+        // uninstall, and the pair's own card says so.
+        BackupSection()
+
+        // The days the phone has no signal at all: the queue leaves as a file, and the
+        // family's rules come back as one. It sits after the backup card because it is the
+        // narrower tool — a sync substitute, not a way to move to a new phone.
+        SneakernetSection()
 
         if (blocking && rePair != null) {
             PrimaryAction(label = "Pair this phone again", onClick = { confirmingState.show() })

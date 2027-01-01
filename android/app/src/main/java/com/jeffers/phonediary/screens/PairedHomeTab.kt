@@ -80,6 +80,10 @@ internal fun PairedHomeTab(
                 ),
             titleStyle = MaterialTheme.typography.headlineSmall,
         )
+        // Setup checklist for every missing Android permission and battery exemption. It sits
+        // directly below the main status banner and hides completely once every required item
+        // is granted.
+        GuardSection()
         if (storageState == StorageState.CORRUPTED_OR_WIPED) {
             StorageHealthCard(state = storageState, onRepair = onPairAgain)
         }
@@ -99,11 +103,6 @@ internal fun PairedHomeTab(
         // would hide what is still happening to the child. The section draws nothing at all
         // if no policy is stored.
         LimitsSection()
-
-        // Whether a limit can stop anything yet. Enforcement runs in the accessibility
-        // service, so this is the one card that explains a budget which appears to do
-        // nothing; it stops drawing itself the moment the service is on.
-        GuardSection()
 
         // The one sentence the diary page cannot give: this page is where the phone's state
         // is answered, so the pointer to the pages below it lives here.
