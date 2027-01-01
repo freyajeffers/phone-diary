@@ -2,10 +2,16 @@
 
 ### Added
 
+- Household invite management moved to `/household` with role selection (`parent` or `viewer`), optional email scoping, pending-invite listing and revocation (`rpc_list_invites_v1`, `rpc_revoke_invite_v1`, `POST /f/:familyId/household/invites/:inviteId/revoke`), and a CSP-compliant Copy button for one-time invite links.
+- In-portal policy copy between devices in the same family (`POST /f/:familyId/devices/:deviceId/policy/copy-from`) with source-device selectors on `/policy` and `/household`, device-specific identifier stripping, lint preview, and publishing through the existing signed policy pipeline.
 - The onboarding accessibility primitives ship previews — the card and the summary in
   light, dark and at 200% type — and a summary block can announce itself when its sentence
   changes. The announcement is opt-in, so standing copy is never read aloud again when it
   is composed.
+
+### Fixed
+
+- The current user's "You" link on `/household` now navigates to `/account` instead of `/sign-out`.
 
 ## [0.81.0] — 2027-01-01
 

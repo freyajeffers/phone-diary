@@ -17,7 +17,7 @@ export { deviceLiveFragment, unenrollCommandStatus } from "./views/device-summar
 export { accessDeniedPage, errorPage, notFoundPage, serverErrorPage } from "./views/errors.js";
 export { SIGN_OUT_SLOT, accountSubNav, layout, signOutForm, signOutPage } from "./views/frame.js";
 export { LIVE_REFRESH_SCRIPT_URL, liveRefreshScript, liveRefreshUrl } from "./views/live-refresh.js";
-export { COUNTDOWN_SCRIPT_URL, countdownScript } from "./views/live-refresh.js";
+export { COUNTDOWN_SCRIPT_URL, countdownScript, COPY_SCRIPT_URL, copyLinkScript } from "./views/live-refresh.js";
 export { DANGER_CONFIRM_SCRIPT_URL, dangerConfirmationScript } from "./views/danger-confirm.js";
 export { SESSION_CONFIRM_SCRIPT_URL, sessionConfirmationScript } from "./views/session-confirm.js";
 export { recoveryStateCopy, recoveryTargetChooser } from "./views/device-danger.js";
@@ -49,6 +49,6 @@ export { policyLintSection } from "./views/policy-lint.js";
 export { trustLevelSection } from "./views/trust-presets.js";
 export { reportsPage, requestsPage } from "./views/pages-reports.js";
 export { diaryPage, statsPage } from "./views/pages-stats.js";
-export { homeAnswer, homePanel, invitePanel, pairingPanel } from "./views/pairing.js";
+export { homeAnswer, homePanel, invitePanel, pairingPanel, pendingInvitesSection } from "./views/pairing.js";
 export { provisionPage } from "./views/provisioning.js";
 export { docsChangelogsPage, docsGettingStartedPage, docsIndexPage, docsPrivacyPage, docsProvisioningPage } from "./views/pages-docs.js";

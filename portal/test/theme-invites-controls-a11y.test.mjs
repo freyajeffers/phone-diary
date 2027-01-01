@@ -498,7 +498,7 @@ test("the invite POST still redirects, and the link is rebuilt from the cookie",
   const post = route('app.post("/f/:familyId/invite"');
   assert.match(post, /setCookie\(c, INVITE_CREATED_COOKIE/);
   assert.match(post, /return c\.redirect\(back, 303\)/, "no token in the Location header");
-  const get = route('app.get("/f/:familyId"');
+  const get = route('app.get("/f/:familyId/household"');
   assert.match(get, /inviteLink\(publicBaseUrl\(c\.req\.raw\), issued\.token\)/);
 });
 

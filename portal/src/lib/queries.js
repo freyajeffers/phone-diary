@@ -966,6 +966,34 @@ export async function acknowledgeAlert(client, alertId) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Pending and recently revoked (non-accepted) invites for a family.
+ *
+ * `rpc_list_invites_v1` enforces owner/parent access and never returns token hashes or
+ * plaintext bearer tokens.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function listInvites(client, familyId) {
+  const { data, error } = await client.rpc("rpc_list_invites_v1", { p_family: familyId });
+  if (error) throw rpcFailure(error);
+  return Array.isArray(data?.invites) ? data.invites : [];
+}
+
+/**
+ * Revoke an unaccepted invite so its token can no longer be spent.
+ *
+ * @param {any} client @param {{familyId: string, inviteId: string}} target
+ */
+export async function revokeInvite(client, { familyId, inviteId }) {
+  const { data, error } = await client.rpc("rpc_revoke_invite_v1", {
+    p_family: familyId,
+    p_invite: inviteId,
+  });
+  if (error) throw rpcFailure(error);
+  return data ?? null;
+}
+
+/**
  * The adults in a family, with their tier, expiry and whether each is the caller.
  *
  * @param {any} client @param {string} familyId

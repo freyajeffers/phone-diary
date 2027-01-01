@@ -1,14 +1,7 @@
 // @ts-check
 // The family chooser and the family overview.
 
-import { publicBaseUrl } from "../auth.js";
 import { familyChooserPage } from "../lib/family-chooser.js";
-import {
-  INVITE_CREATED_COOKIE,
-  decodeInviteCreated,
-  inviteCreatedPath,
-  inviteLink,
-} from "../lib/portal-controls.js";
 import {
   deviceApps,
   deviceCapabilities,
@@ -201,22 +194,6 @@ export async function getFamilyPage(c) {
           const [code, expiresAt] = issued.split("|");
           deleteCookie(c, "pd_pair_code", { path: "/" });
           return { pairingCode: code ?? "", pairingExpiresAt: expiresAt ?? "" };
-        })(),
-        // An invite link is a bearer credential: the POST parks the token in a one-time
-        // cookie scoped to this family's page, this page reads it once and expires it, and
-        // the bar never sees it. Rebuilt from the current public base rather than stored as
-        // a URL, so a portal that moved cannot hand out a link to where it used to be.
-        ...(() => {
-          const raw = getCookie(c, INVITE_CREATED_COOKIE);
-          if (!raw) return { inviteLink: "", inviteExpiresAt: "" };
-          const path = inviteCreatedPath(family.id);
-          if (path) deleteCookie(c, INVITE_CREATED_COOKIE, { path });
-          const issued = decodeInviteCreated(raw);
-          if (!issued) return { inviteLink: "", inviteExpiresAt: "" };
-          return {
-            inviteLink: inviteLink(publicBaseUrl(c.req.raw), issued.token),
-            inviteExpiresAt: issued.expiresAt,
-          };
         })(),
         notice: c.req.query("notice") ?? "",
         error: formErrorSentence(c.req.query("error")),

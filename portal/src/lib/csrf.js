@@ -254,6 +254,8 @@ function deviceTarget([, familyId, deviceId, rest = ""], field, referer, baseUrl
 
   if (rest === "sync") return { path: devicePath, code: "sync-request-expired" };
   if (rest === "policy") return { path: policyPageTarget(devicePath, field), code: SESSION_EXPIRED };
+  if (rest === "policy/preset") return { path: `${devicePath}/policy/advanced`, code: SESSION_EXPIRED };
+  if (rest === "policy/copy-from") return { path: `${devicePath}/policy`, code: SESSION_EXPIRED };
   if (rest === "calendar") return { path: `${devicePath}/calendar`, code: SESSION_EXPIRED };
   // A capture ask and a rung are drawn on the family's Release 0.3 page, not on the phone's
   // own page: sending a stale form to the device page would land the parent somewhere the
@@ -306,7 +308,7 @@ function answerTarget(familyId, field, referer, baseUrl) {
  */
 function familyTarget([, familyId, rest = ""]) {
   const household = /^household(?:\/|$)/.test(rest);
-  if (household) return { path: `/f/${familyId}/household`, code: SESSION_EXPIRED };
+  if (household || rest === "invite") return { path: `/f/${familyId}/household`, code: SESSION_EXPIRED };
   // The family pause's two forms live on the Release 0.3 page. The overview draws a copy of
   // the start form too, but the page that explains why a refusal happened is the one with
   // both the start and the end control on it.

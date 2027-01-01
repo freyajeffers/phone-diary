@@ -68,6 +68,7 @@ import {
   postChildCreate,
   postChildDevice,
   postChildUpdate,
+  postInviteRevoke,
   postMemberRemove,
   postMemberRole,
 } from "./routes/household.js";
@@ -83,7 +84,7 @@ import {
   resolveTheme,
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
-import { getPolicyAdvanced, getPolicyPage, postPolicy, postPolicyPreset } from "./routes/policy.js";
+import { getPolicyAdvanced, getPolicyPage, postPolicy, postPolicyCopyFrom, postPolicyPreset } from "./routes/policy.js";
 import { getDeviceUpdates, postDeviceUpdates } from "./routes/updates.js";
 import {
   getGraduationManifest,
@@ -136,6 +137,7 @@ import {
   getFavicon,
   getManifest,
   getPortalAuthJs,
+  getPortalCopyJs,
   getPortalCss,
   getSnapshotModalJs,
   getSupabaseJs,
@@ -241,6 +243,7 @@ app.get("/assets/portal-cosign.js", getPortalCosignJs);
 app.get("/assets/danger-confirm.js", getDangerConfirmJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
 app.get("/assets/recovery-countdown.js", getRecoveryCountdownJs);
+app.get("/assets/portal-copy.js", getPortalCopyJs);
 app.get("/assets/session-confirm.js", getSessionConfirmJs);
 app.get("/assets/snapshot-modal.js", getSnapshotModalJs);
 app.get("/assets/portal-controls.js", getPortalControlsJs);
@@ -287,6 +290,7 @@ app.get("/f/:familyId/custody/cosign", getCoSignAction);
 app.post("/f/:familyId/custody/cosign", postCoSignAction);
 app.post("/f/:familyId/household/members/:userId/role", postMemberRole);
 app.post("/f/:familyId/household/members/:userId/remove", postMemberRemove);
+app.post("/f/:familyId/household/invites/:inviteId/revoke", postInviteRevoke);
 app.post("/f/:familyId/household/children", postChildCreate);
 app.post("/f/:familyId/household/children/:profileId", postChildUpdate);
 app.post("/f/:familyId/household/children/:profileId/devices", postChildDevice);
@@ -362,6 +366,7 @@ app.get("/f/:familyId/devices/:deviceId/policy", getPolicyPage);
 app.get("/f/:familyId/devices/:deviceId/policy/advanced", getPolicyAdvanced);
 app.post("/f/:familyId/devices/:deviceId/policy", postPolicy);
 app.post("/f/:familyId/devices/:deviceId/policy/preset", postPolicyPreset);
+app.post("/f/:familyId/devices/:deviceId/policy/copy-from", postPolicyCopyFrom);
 // Approving the phone's own next build: one pinned archive in the signed policy, with the
 // same 2-of-2 parent co-sign step a policy publish uses (KB-W12-02D).
 app.get("/f/:familyId/devices/:deviceId/updates", getDeviceUpdates);

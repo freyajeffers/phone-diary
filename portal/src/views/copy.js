@@ -34,6 +34,7 @@ const NOTICE_TONES = {
   "home-expired": "bad",
   "form-expired": "bad",
   "invite-failed": "bad",
+  "invite-revoked": "ok",
   "command-sent": "ok",
   "session-ended": "ok",
   "sessions-ended": "ok",
@@ -146,6 +147,9 @@ export const FORM_ERROR_CODES = Object.freeze([
   "recovery-failed",
   "cosign-required",
   "cosign-rejected",
+  "invite-revoke-failed",
+  "copy-same-device",
+  "copy-no-policy",
 ]);
 
 /** @type {Set<string>} */

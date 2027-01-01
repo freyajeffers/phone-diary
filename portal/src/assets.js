@@ -668,3 +668,67 @@ export const PORTAL_COUNTDOWN_JS = `
   });
 })();
 `;
+
+/**
+ * Progressive enhancement for one-click copying of a one-time invite link.
+ *
+ * Runs under strict CSP (`script-src 'self'`): no inline handlers, no secrets in code.
+ * The link is always rendered in plain text (`<code class="invite">`), so browsers with
+ * scripts disabled or without Clipboard API support retain full plain-text fallback.
+ */
+export const PORTAL_COPY_JS = `
+(() => {
+  const buttons = document.querySelectorAll("[data-copy-target]");
+  if (buttons.length === 0) return;
+
+  const copyFallback = (text) => {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (_) {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  };
+
+  for (const button of buttons) {
+    button.addEventListener("click", async () => {
+      const targetId = button.getAttribute("data-copy-target") || "";
+      const target = targetId ? document.getElementById(targetId) : null;
+      const text = target ? String(target.textContent || "").trim() : "";
+      if (!text) return;
+
+      const feedbackId = button.getAttribute("data-copy-feedback") || "";
+      const feedback = feedbackId ? document.getElementById(feedbackId) : null;
+      const doneMessage = button.getAttribute("data-copy-done") || "Copied to clipboard.";
+      const fallbackMessage = button.getAttribute("data-copy-fallback") || "Select the link above and copy it manually.";
+
+      let copied = false;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        try {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        } catch (_) {
+          copied = false;
+        }
+      }
+      if (!copied) {
+        copied = copyFallback(text);
+      }
+
+      if (feedback) {
+        feedback.hidden = false;
+        feedback.textContent = copied ? doneMessage : fallbackMessage;
+      }
+    });
+  }
+})();
+`;
