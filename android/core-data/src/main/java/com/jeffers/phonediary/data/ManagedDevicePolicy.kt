@@ -78,6 +78,8 @@ data class ManagedDevicePolicy(
     val cameraDuringBedtime: Boolean = false,
     /** Who to call if the phone is found; shown on the lock screen by the Device Owner. */
     val iceContact: String? = null,
+    /** On-device local VPN DNS domain and category filter policy (`rules.web_filter`). */
+    val webFilter: WebFilterPolicy? = null,
 ) {
     enum class HardeningProfile { DEV, STANDARD, STRICT }
 
@@ -231,6 +233,7 @@ data class ManagedDevicePolicy(
                         ?.trim()
                         ?.takeIf(String::isNotEmpty)
                         ?.take(MAX_ICE_CONTACT_LENGTH),
+                webFilter = WebFilterPolicy.fromRoot(rootObject).takeIf { it.enabled },
             )
         }
 

@@ -479,7 +479,9 @@ export async function postTimeRequest(c) {
   // which is the one thing this route cannot know.
   const posted = formValue(c, "minutes");
   const asked = posted === "" || posted === undefined ? Number.NaN : Number(posted);
-  const minutes = grant === "" || grant === "asked" ? asked : Number(grant);
+  const minutes = grant === "allow_site"
+    ? Number.NaN
+    : grant === "" || grant === "asked" ? asked : Number(grant);
 
   const { error } = await client.rpc("rpc_resolve_time_request_v1", {
     p_request: requestId,

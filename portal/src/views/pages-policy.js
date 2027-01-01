@@ -23,6 +23,7 @@ import {
   captureFieldsHtml,
   collectionBoxesHtml,
   deviceOwnerFieldsHtml,
+  domainsFieldsHtml,
   locationFieldsHtml,
 } from "./policy-forms.js";
 
@@ -218,11 +219,11 @@ ${appSearch}
  * one number that was refused keeps the text she typed), and the sentences to put
  * beside their fields. On a GET all three are absent and the revision is the source.
  *
- * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, ack?: any, flash?: string, notice?: string, error?: string, retryHref?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>, preset?: any}} opts
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, ack?: any, flash?: string, notice?: string, error?: string, retryHref?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>, preset?: any, webFilterRestored?: boolean}} opts
  */
 export function advancedPolicyPage({
   device, policy, revision, family, email, csrf, ack = null, flash = "", notice = "", error = "",
-  retryHref = "", draftBody = null, draft = null, problems = [], preset = null,
+  retryHref = "", draftBody = null, draft = null, problems = [], preset = null, webFilterRestored = false,
 }) {
   const body = draftBody ?? policyBody(revision);
   const exceptions = Array.isArray(body?.rules?.exceptions) && body.rules.exceptions.length
@@ -277,6 +278,8 @@ ${policyLintSection(lint)}
     <p class="meta">${t("body.w11b.pages-policy.12")}</p>
     ${locationFieldsHtml(body, { draft, problems })}
   </fieldset>
+
+  ${domainsFieldsHtml(body, { draft, problems, restoredDefaults: webFilterRestored })}
 
   ${deviceOwnerFieldsHtml(body, device, family, { draft, problems })}
 

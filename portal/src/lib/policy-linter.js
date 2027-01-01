@@ -130,6 +130,19 @@ export function deviceOwnerBlock(body) {
   return objectOr(rules.device_owner, {});
 }
 
+/**
+ * The on-device web_filter block, read from `rules.web_filter` with fallback to
+ * `device_owner.web_filter`.
+ *
+ * @param {any} body
+ */
+export function webFilterBlock(body) {
+  const rules = objectOr(body?.rules, {});
+  const onRules = objectOr(rules.web_filter, null);
+  if (onRules) return onRules;
+  return objectOr(deviceOwnerBlock(body).web_filter, {});
+}
+
 /** @param {any} clock @returns {number | null} minutes since midnight, or null */
 export function clockMinutes(clock) {
   const match = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(String(clock ?? ""));
@@ -190,6 +203,10 @@ export function lintPolicy(body) {
   const network = objectOr(owner.network_guardrails, {});
   const osUpdate = objectOr(owner.os_update, {});
   const focus = objectOr(owner.focus_lock_task, {});
+  const webFilter = webFilterBlock(body);
+  const webFilterEnabled = webFilter.enabled === true;
+  const vpnPackage = typeof vpn.package === "string" ? vpn.package.trim() : "";
+  const privateDnsHost = typeof owner.private_dns_host === "string" ? owner.private_dns_host.trim() : "";
 
   // ------------------------------------------------------------------ block
   // A phone locked against a factory reset, with no recovery account on it, can only be
@@ -298,6 +315,18 @@ export function lintPolicy(body) {
     });
   }
 
+  // Android allows only one active VpnService at a time. Pinning a third-party Always-On VPN
+  // prevents Phone Diary's local DNS filter from running, so the two cannot be active together.
+  if (webFilterEnabled && vpnPackage !== "" && vpnPackage !== "com.jeffers.phonediary") {
+    findings.push({
+      severity: "block",
+      code: "WEB_FILTER_CONFLICTS_WITH_VPN",
+      path: "rules.web_filter.enabled",
+      sentence:
+        `On-device domain filtering uses Phone Diary's local VPN and cannot run alongside ${vpnPackage}; turn off one of them.`,
+    });
+  }
+
   // An update window Android cannot express. The editor already refuses a window that is
   // not a half hour long; this is the same rule for a raw document.
   if (String(osUpdate.mode ?? "") === "windowed") {
@@ -386,6 +415,18 @@ export function lintPolicy(body) {
       code: "HIDDEN_SETTINGS",
       path: "device_owner.system_apps.hidden",
       sentence: "Android Settings is hidden, so the child cannot fix a permission from the phone; a parent has to do it from here.",
+    });
+  }
+
+  // Android Private DNS (DNS-over-TLS) resolves queries outside the local VPN DNS server,
+  // which can bypass on-device domain filtering.
+  if (webFilterEnabled && privateDnsHost !== "") {
+    findings.push({
+      severity: "warn",
+      code: "WEB_FILTER_CONFLICTS_WITH_PRIVATE_DNS",
+      path: "device_owner.private_dns_host",
+      sentence:
+        `Private DNS (${privateDnsHost}) sends DNS queries directly over TLS and may bypass Phone Diary's on-device domain filter.`,
     });
   }
 

@@ -599,6 +599,18 @@ class PhoneDiaryApi(
             },
         )
 
+    fun requestWebsiteUnblock(
+        domain: String,
+        note: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_request_website_unblock_v1",
+            buildJsonObject {
+                put("p_domain", WebFilterPolicy.normalizeDomain(domain))
+                if (note != null) put("p_note", note)
+            },
+        )
+
     /**
      * Reports the device's verdict on a revision: `applied` or `rejected`.
      * The parameter names must match the RPC exactly — `p_result`, not `p_state`.

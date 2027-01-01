@@ -657,6 +657,29 @@ object AlwaysOnVpnCoordinator {
         )
         return applied
     }
+
+    /**
+     * Pins Phone Diary's own local DNS VpnService as Always-On VPN when `web_filter.enabled`
+     * is true and no third-party Always-On VPN is configured. Uses `lockdown = false` so
+     * non-DNS traffic and Wi-Fi captive portals continue to operate normally.
+     */
+    fun applyLocalWebFilter(context: Context): Boolean {
+        if (!DeviceOwnerGuard.isOwner(context)) return false
+        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
+        val admin = PhoneDiaryAdmin.component(context)
+        val selfPackage = context.packageName
+        manager.setAlwaysOnVpnPackage(admin, selfPackage, false, emptySet())
+        val applied =
+            runCatching {
+                manager.getAlwaysOnVpnPackage(admin) == selfPackage &&
+                    !manager.isAlwaysOnVpnLockdownEnabled(admin)
+            }.getOrDefault(false)
+        CaptureLog.forContext(context).record(
+            "DO_LOCAL_WEB_FILTER_VPN_APPLIED",
+            "Always-on local DNS filter VPN pinned to $selfPackage",
+        )
+        return applied
+    }
 }
 
 object FrpPolicyManager {

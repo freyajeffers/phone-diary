@@ -116,6 +116,9 @@ class PolicyStore private constructor(
                 }.toMap()
         }.getOrDefault(emptyMap())
 
+    /** On-device local VPN DNS web-filter policy, defaulting to disabled when absent. */
+    fun webFilterPolicy(): WebFilterPolicy = WebFilterPolicy.fromBody(load()?.body)
+
     /**
      * The bedtime window the owner policy carries, or null when it has none.
      *
