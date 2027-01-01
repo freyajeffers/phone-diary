@@ -40,16 +40,18 @@ class PhoneDiaryComponentsTest {
     // -----------------------------------------------------------------------
 
     @Test
-    fun `the plan's nine components live in one file`() {
+    fun `the plan's components live in one file`() {
         listOf(
             "fun PdCard(",
             "fun PdCalloutBox(",
+            "fun PdSummaryCard(",
             "fun PdConsentCard(",
             "fun PdPrimaryButton(",
             "fun PdSecondaryButton(",
             "fun PdDangerButton(",
             "fun PdLimitProgressRow(",
             "fun PdReasonChipGroup(",
+            "fun PdBanner(",
             "fun PdStatusBanner(",
         ).forEach { component ->
             assertTrue("PhoneDiaryComponents.kt must declare $component", code.contains(component))
@@ -64,10 +66,10 @@ class PhoneDiaryComponentsTest {
                 .count { line ->
                     Regex("""^(?:fun |internal fun |private fun )""").containsMatchIn(line.trim())
                 }
-        // Nine public components and one drawing helper: the kit is deliberately not the
-        // place a screen's own private helpers live, because the budget is per file.
+        // Eleven public components: the kit is deliberately not the place a screen's own
+        // private helpers live, because the budget is per file.
         assertTrue("the kit declares $functions functions; detekt allows 11", functions <= 11)
-        assertEquals("nine components and one drawing helper", 10, functions)
+        assertEquals("eleven public kit components", 11, functions)
     }
 
     // -----------------------------------------------------------------------
@@ -165,7 +167,7 @@ class PhoneDiaryComponentsTest {
         val card = body("fun PdConsentCard(")
         assertTrue(
             "the drawing is the kit's own, not an asset",
-            card.contains("drawPdCheckmark(") && code.contains("private fun DrawScope.drawPdCheckmark("),
+            card.contains("drawPdCheckmark(") && tokens.contains("internal fun DrawScope.drawPdCheckmark("),
         )
         assertTrue(
             "the duration is the platform's scale times the plan's fast token",
@@ -272,14 +274,19 @@ class PhoneDiaryComponentsTest {
     @Test
     fun `a callout and a banner are drawn from the badge's measured tones`() {
         val callout = body("fun PdCalloutBox(")
-        val banner = body("fun PdStatusBanner(")
+        val banner = body("fun PdBanner(")
+        val statusBanner = body("fun PdStatusBanner(")
         listOf(callout, banner).forEach { component ->
             assertTrue("the tone resolves through pdBadgeColors", component.contains("pdBadgeColors(tone)"))
             assertTrue("the boundary is the tone's", component.contains("colors.border"))
         }
         assertTrue(
-            "a banner carries the silhouette as well as the glyph",
-            banner.contains("drawPdBadgeMark(tone.shape, colors.content)"),
+            "PdStatusBanner delegates to PdBanner",
+            statusBanner.contains("PdBanner("),
+        )
+        assertTrue(
+            "a status banner carries the silhouette as well as the glyph",
+            statusBanner.contains("drawPdBadgeMark(tone.shape, colors.content)"),
         )
         assertTrue(
             "a banner's title is a heading, not merely larger type",
@@ -293,7 +300,7 @@ class PhoneDiaryComponentsTest {
 
     @Test
     fun `a banner can interrupt, and can carry the action that answers it`() {
-        val banner = body("fun PdStatusBanner(")
+        val banner = body("fun PdBanner(")
         assertTrue(
             "standing state is not announced; a guard that has just gone off is",
             banner.contains("if (announce) liveRegion = pdLiveRegion(tone)"),
@@ -305,6 +312,10 @@ class PhoneDiaryComponentsTest {
         assertFalse(
             "a banner draws no control of its own — the caller names the verb",
             Regex("""\bPd(?:Primary|Secondary|Danger)Button\(""").containsMatchIn(banner),
+        )
+        assertFalse(
+            "PdBanner must keep heading and body unmerged",
+            banner.contains("mergeDescendants = true"),
         )
     }
 

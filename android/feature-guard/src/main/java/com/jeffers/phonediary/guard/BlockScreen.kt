@@ -2,7 +2,6 @@ package com.jeffers.phonediary.guard
 
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,13 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdBanner
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdLimitProgressRow
 import com.jeffers.phonediary.ui.PdPrimaryButton
@@ -42,8 +38,6 @@ import com.jeffers.phonediary.ui.PhoneDiaryRadii
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.R
 import com.jeffers.phonediary.ui.SectionHeading
-import com.jeffers.phonediary.ui.pdBadgeColors
-import com.jeffers.phonediary.ui.pdLiveRegion
 
 // The block screen's drawing. It lives beside the activity rather than inside it because
 // Detekt allows eleven functions per file and the activity already owns its lifecycle; the
@@ -261,31 +255,20 @@ private fun CauseBadge(cause: BlockCause) {
 @Composable
 private fun AskStatusBanner(status: AskStatus) {
     val tone = toneFor(status)
-    val colors = pdBadgeColors(tone)
     val announcement = "${status.statusPrefix}: ${status.statusMessage}"
-    Surface(
+    PdBanner(
+        tone = tone,
+        modifier = Modifier.padding(top = PhoneDiarySpacing.Md),
+        body = announcement,
+        bodyStyle = MaterialTheme.typography.bodySmall,
+        announce = true,
         shape = RoundedCornerShape(PhoneDiaryRadii.Lg),
-        color = colors.container,
-        contentColor = colors.content,
-        border = BorderStroke(PhoneDiarySpacing.Hairline, colors.border),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = PhoneDiarySpacing.Md)
-                .semantics(mergeDescendants = true) {
-                    liveRegion = pdLiveRegion(tone)
-                    contentDescription = announcement
-                },
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = PhoneDiarySpacing.Lg, vertical = PhoneDiarySpacing.Md),
-        ) {
+        leading = { colors ->
             if (status is AskStatus.Sending) {
                 CircularProgressIndicator(
                     strokeWidth = 2.dp,
                     color = colors.content,
-                    modifier = Modifier.size(16.dp).clearAndSetSemantics {},
+                    modifier = Modifier.size(16.dp),
                 )
             } else {
                 Icon(
@@ -295,14 +278,8 @@ private fun AskStatusBanner(status: AskStatus) {
                     modifier = Modifier.size(18.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(PhoneDiarySpacing.Sm))
-            Text(
-                text = announcement,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.content,
-            )
-        }
-    }
+        },
+    )
 }
 
 /** The tone that says the same thing as the status, from the shared badge vocabulary. */

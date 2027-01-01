@@ -1,7 +1,5 @@
 package com.jeffers.phonediary.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
@@ -114,21 +109,16 @@ fun BulletLine(
 }
 
 /**
- * A small block of text that only makes sense heard as one thing.
- *
- * The children are merged into a single focus stop and the node's description is [speech],
- * so one swipe moves past the whole fact. The sentence is built by [summarySpeech] from
- * the same strings the block draws, which is the only way the spoken sentence and the
- * visible one cannot drift apart: there is one set of words, laid out once.
- *
- * [announce] is for the case where the sentence itself changes while the reader is
- * elsewhere — a permission that flips, a state that resolves from "checking" to a value.
- * A live region says it once, politely, and only because the caller asked: a card that is
- * merely standing still must not be read aloud again when it is composed. Assertive is
- * deliberately not offered here, because a state change is context and an interruption is
- * for a failure that needs the reader's attention now, which [PdCalloutBox] and
- * [PdStatusBanner] already announce by tone.
+ * Deprecated alias for [PdSummaryCard], kept so older callers inherit `clearAndSetSemantics`
+ * instead of merging child `Text` nodes alongside a duplicate `contentDescription`.
  */
+@Deprecated(
+    message = "Use PdSummaryCard instead.",
+    replaceWith =
+        ReplaceWith(
+            "PdSummaryCard(speech = speech, modifier = modifier, announce = announce, content = content)",
+        ),
+)
 @Composable
 fun SummaryBlock(
     speech: String,
@@ -136,16 +126,10 @@ fun SummaryBlock(
     announce: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier =
-            modifier.semantics(mergeDescendants = true) {
-                contentDescription = speech
-                // Only the caller asks to be told when the words change. A live region that
-                // fires on first composition reads the page aloud, which is why the default
-                // is false and why a standing card is not announced.
-                if (announce) liveRegion = LiveRegionMode.Polite
-            },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    PdSummaryCard(
+        speech = speech,
+        modifier = modifier,
+        announce = announce,
         content = content,
     )
 }
@@ -162,7 +146,7 @@ fun SummaryBlock(
 @Composable
 private fun SummaryBlockInPlacePreview() {
     PhoneDiaryTheme(PhoneDiaryThemeMode.Light) {
-        SummaryBlock(
+        PdSummaryCard(
             speech = summarySpeech("App usage", "Which apps are in the foreground and for how long.", "Not enabled."),
         ) {
             Text("App usage", style = MaterialTheme.typography.bodyLarge)

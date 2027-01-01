@@ -33,14 +33,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -159,6 +157,35 @@ fun PdCalloutBox(
 }
 
 /**
+ * A single-stop spoken summary container whose children are cleared from the semantics tree.
+ *
+ * Unlike `semantics(mergeDescendants = true) { contentDescription = speech }` — which leaves
+ * child `Text` nodes in the merged announcement and causes TalkBack to speak the same words
+ * twice — `clearAndSetSemantics` replaces descendant text with [speech], built by
+ * [summarySpeech] from the same strings the block draws.
+ *
+ * [announce] defaults off so standing copy stays quiet on first composition; callers opt in
+ * when a state resolves while focus is elsewhere, announcing politely.
+ */
+@Composable
+fun PdSummaryCard(
+    speech: String,
+    modifier: Modifier = Modifier,
+    announce: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier =
+            modifier.clearAndSetSemantics {
+                contentDescription = speech
+                if (announce) liveRegion = LiveRegionMode.Polite
+            },
+        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
+        content = content,
+    )
+}
+
+/**
  * One consent category: what it records, where it stands, and the one forward action.
  *
  * Consent is the surface where a screen is most tempted to improvise, and where improvisation
@@ -229,7 +256,7 @@ fun PdConsentCard(
             // change while the reader is elsewhere — the status arrives from the server — so
             // it asks to be told, politely, when it does. Everything else on this screen
             // stays quiet until something draws its attention.
-            SummaryBlock(
+            PdSummaryCard(
                 speech = summarySpeech(title, body, status),
                 announce = true,
             ) {
@@ -483,7 +510,8 @@ fun PdLimitProgressRow(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(PdComponentMetrics.BarHeight),
+                        .height(PdComponentMetrics.BarHeight)
+                        .clearAndSetSemantics {},
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 strokeCap = StrokeCap.Round,
@@ -565,80 +593,80 @@ fun PdReasonChipGroup(
 }
 
 /**
- * The strip at the top of a status page: what state this phone is in, in one tone.
+ * A semantic-safe banner container with unmerged slots for an optional [SectionHeading]
+ * title, cleared decorative leading visuals, an optional live-region body, and an optional
+ * action.
  *
- * It is the same vocabulary as a badge — the same five tones, the same five silhouettes, the
- * same semantic glyph — at the size a page header needs: a shape and a glyph for the reader
- * who cannot tell the hues apart, the word for everyone else, and a container whose ink is
- * the measured pair the badge already uses. Read as one node, so TalkBack says the state and
- * its sentence together instead of "shield, phone, this phone is set up".
- *
- * [titleStyle] is a parameter rather than a constant: the banner is a *component*, and on
- * the paired screen its title is that screen's `h1` — the same landmark a reader navigates
- * by — while a banner inside a longer page is a section title. [title] goes through
- * [SectionHeading] either way, so the heading landmark is kept at both sizes.
- *
- * [announce] follows the same rule as [PdCalloutBox]: the caller says *whether* this banner
- * is news, and [pdLiveRegion] says how loudly. Standing state — "this phone is set up" — is
- * not news and is not announced, because a live region that fires on first composition reads
- * the page aloud. A phone that has just discovered it cannot enforce anything is news, and
- * its tone makes the announcement an interruption.
- *
- * [action] is the verb that answers the state, drawn inside the same container so the
- * sentence and the control that fixes it are one thing rather than a notice with a button
- * somewhere below it. The button stays its own focus stop: the banner's merged node is the
- * sentence, and a control inside a merged node could not be pressed.
+ * Keeping the heading and body in separate unmerged nodes ensures TalkBack exposes only
+ * [title] as a heading landmark (WCAG 2.2 SC 1.3.1) and reads [body] once without container
+ * `contentDescription` duplication (WCAG 2.2 SC 4.1.2). Decorative leading visuals (mark,
+ * icon, or spinner) are always cleared from semantics inside the leading slot.
  */
 @Composable
-fun PdStatusBanner(
+fun PdBanner(
     tone: PdBadgeTone,
-    title: String,
     modifier: Modifier = Modifier,
-    sentence: String? = null,
+    title: String? = null,
     titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    body: String? = null,
+    bodyStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     announce: Boolean = false,
+    shape: Shape = RoundedCornerShape(PhoneDiaryRadii.Md),
+    leading: (@Composable (PdBadgeColors) -> Unit)? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
     val colors = pdBadgeColors(tone)
+    val verticalPadding = if (title != null) PhoneDiarySpacing.Lg else PhoneDiarySpacing.Md
+    val rowSpacing = if (title != null) PhoneDiarySpacing.Md else PhoneDiarySpacing.Sm
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(PhoneDiaryRadii.Md),
+        shape = shape,
         color = colors.container,
+        contentColor = colors.content,
         border = BorderStroke(PhoneDiarySpacing.Hairline, colors.border),
     ) {
         Column(
-            modifier = Modifier.padding(PhoneDiarySpacing.Lg),
+            modifier =
+                Modifier.padding(
+                    horizontal = PhoneDiarySpacing.Lg,
+                    vertical = verticalPadding,
+                ),
             verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
         ) {
             Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .semantics(mergeDescendants = true) {
-                            if (announce) liveRegion = pdLiveRegion(tone)
-                        },
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
+                horizontalArrangement = Arrangement.spacedBy(rowSpacing),
             ) {
-                Canvas(Modifier.size(PdComponentMetrics.MarkSize)) {
-                    drawPdBadgeMark(tone.shape, colors.content)
+                if (leading != null) {
+                    Row(
+                        modifier = Modifier.clearAndSetSemantics {},
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(rowSpacing),
+                    ) {
+                        leading(colors)
+                    }
                 }
-                Icon(
-                    painter = painterResource(tone.icon),
-                    contentDescription = null,
-                    tint = colors.icon,
-                    modifier = Modifier.size(PdComponentMetrics.GlyphSize),
-                )
                 Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
-                    SectionHeading(
-                        text = title,
-                        style = titleStyle,
-                        color = colors.content,
-                    )
-                    if (sentence != null) {
+                    if (title != null) {
+                        SectionHeading(
+                            text = title,
+                            modifier =
+                                Modifier.semantics {
+                                    if (announce && body == null) liveRegion = pdLiveRegion(tone)
+                                },
+                            style = titleStyle,
+                            color = colors.content,
+                        )
+                    }
+                    if (body != null) {
                         Text(
-                            text = sentence,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = body,
+                            modifier =
+                                Modifier.semantics {
+                                    if (announce) liveRegion = pdLiveRegion(tone)
+                                },
+                            style = bodyStyle,
                             color = colors.content,
                         )
                     }
@@ -652,29 +680,40 @@ fun PdStatusBanner(
 }
 
 /**
- * The check a consent card draws, stroke by stroke, at [progress] from zero to one.
+ * The strip at the top of a status page: what state this phone is in, in one tone.
  *
- * The short arm is drawn first and the long arm after it, so a half-finished check reads as
- * a pen that has started rather than as a shape that is fading in. Each arm is a line with
- * round caps; drawing the second arm only once the first is complete is what keeps the two
- * from appearing as a single bent smear at low progress.
- *
- * A `DrawScope` function rather than an image, so the tick sharpens at any density and takes
- * the card's own colour.
+ * Thin wrapper over [PdBanner] carrying the shared badge silhouette and glyph alongside a
+ * standalone [SectionHeading] title, an optional body sentence with tone-matched live-region
+ * politeness, and an optional action control.
  */
-private fun DrawScope.drawPdCheckmark(
-    progress: Float,
-    color: Color,
+@Composable
+fun PdStatusBanner(
+    tone: PdBadgeTone,
+    title: String,
+    modifier: Modifier = Modifier,
+    sentence: String? = null,
+    titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    announce: Boolean = false,
+    action: (@Composable () -> Unit)? = null,
 ) {
-    if (progress <= 0f) return
-    val width = size.minDimension * 0.14f
-    val start = Offset(size.width * 0.14f, size.height * 0.55f)
-    val pivot = Offset(size.width * 0.40f, size.height * 0.80f)
-    val tip = Offset(size.width * 0.86f, size.height * 0.22f)
-    val firstArm = (progress / PD_CHECK_FIRST_ARM).coerceIn(0f, 1f)
-    drawLine(color, start, lerp(start, pivot, firstArm), strokeWidth = width, cap = StrokeCap.Round)
-    if (progress > PD_CHECK_FIRST_ARM) {
-        val secondArm = ((progress - PD_CHECK_FIRST_ARM) / (1f - PD_CHECK_FIRST_ARM)).coerceIn(0f, 1f)
-        drawLine(color, pivot, lerp(pivot, tip, secondArm), strokeWidth = width, cap = StrokeCap.Round)
-    }
+    PdBanner(
+        tone = tone,
+        modifier = modifier,
+        title = title,
+        titleStyle = titleStyle,
+        body = sentence,
+        announce = announce,
+        leading = { colors ->
+            Canvas(Modifier.size(PdComponentMetrics.MarkSize)) {
+                drawPdBadgeMark(tone.shape, colors.content)
+            }
+            Icon(
+                painter = painterResource(tone.icon),
+                contentDescription = null,
+                tint = colors.icon,
+                modifier = Modifier.size(PdComponentMetrics.GlyphSize),
+            )
+        },
+        action = action,
+    )
 }

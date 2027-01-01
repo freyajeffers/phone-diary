@@ -360,11 +360,7 @@ fun OnboardingScreen(
                             value = consented,
                             role = Role.Checkbox,
                             onValueChange = { consented = it },
-                        ).semantics(mergeDescendants = true) {
-                            // The field's own text semantics win over a modifier, so the name has
-                            // to sit on a merged node.
-                            contentDescription = CONSENT_LABEL
-                        },
+                        ).semantics(mergeDescendants = true) {},
             ) {
                 Checkbox(checked = consented, onCheckedChange = null)
                 Text(CONSENT_LABEL, style = MaterialTheme.typography.bodyMedium)
@@ -548,9 +544,8 @@ private fun PairStateMessage(state: PairState) {
             Text(
                 "Working. This can be cancelled.",
                 modifier =
-                    Modifier.semantics(mergeDescendants = true) {
+                    Modifier.semantics {
                         liveRegion = LiveRegionMode.Polite
-                        contentDescription = "Working. This can be cancelled."
                     },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

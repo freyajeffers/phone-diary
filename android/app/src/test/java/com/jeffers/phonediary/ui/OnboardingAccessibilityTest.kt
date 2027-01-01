@@ -120,9 +120,13 @@ class OnboardingAccessibilityTest {
             "a bare TextButton skips the floor; the screen uses TextAction",
             Regex("(?<![A-Za-z])TextButton\\(").containsMatchIn(screen),
         )
-        assertTrue(
-            "the consent row must stay one focus stop with its full sentence as its name",
+        assertFalse(
+            "the consent row must not attach a redundant contentDescription beside Text(CONSENT_LABEL)",
             screen.contains("contentDescription = CONSENT_LABEL"),
+        )
+        assertTrue(
+            "the consent row derives its accessible name from child Text inside a toggleable row",
+            screen.contains("role = Role.Checkbox") && screen.contains("Text(CONSENT_LABEL"),
         )
     }
 
@@ -184,8 +188,17 @@ class OnboardingAccessibilityTest {
             functionBody(components, "fun SectionHeading(").contains("heading()"),
         )
         val summary = functionBody(components, "fun SummaryBlock(")
-        assertTrue("SummaryBlock must merge its children into one stop", summary.contains("mergeDescendants = true"))
-        assertTrue("SummaryBlock must speak the sentence it was given", summary.contains("contentDescription = speech"))
+        assertTrue("SummaryBlock must delegate to PdSummaryCard", summary.contains("PdSummaryCard("))
+        val kit = mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt")
+        val summaryCard = functionBody(kit, "fun PdSummaryCard(")
+        assertTrue(
+            "PdSummaryCard must clear child semantics into one stop",
+            summaryCard.contains("clearAndSetSemantics"),
+        )
+        assertTrue(
+            "PdSummaryCard must speak the sentence it was given",
+            summaryCard.contains("contentDescription = speech"),
+        )
         assertTrue(
             "BulletLine must hide the decorative glyph",
             functionBody(components, "fun BulletLine(").contains("clearAndSetSemantics"),
@@ -233,8 +246,8 @@ class OnboardingAccessibilityTest {
 
     @Test
     fun `a summary announces only when the caller asks for it`() {
-        val components = mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibility.kt")
-        val summary = functionBody(components, "fun SummaryBlock(")
+        val kit = mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt")
+        val summary = functionBody(kit, "fun PdSummaryCard(")
 
         assertTrue(
             "a standing block must not announce itself; a live region that fires on first " +
@@ -243,14 +256,13 @@ class OnboardingAccessibilityTest {
         )
         assertTrue(
             "the flag must default off, so the only way to be announced is to ask",
-            Regex("announce:\\s*Boolean\\s*=\\s*false").containsMatchIn(components),
+            Regex("announce:\\s*Boolean\\s*=\\s*false").containsMatchIn(kit),
         )
         assertTrue(
             "a state change is context, not an interruption — failures are announced by " +
                 "the callout and banner, by tone",
             summary.contains("LiveRegionMode.Polite"),
         )
-        val kit = mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt")
         assertTrue(
             "the consent card is where a permission flips, so it is the one that opts in",
             functionBody(kit, "fun PdConsentCard(").contains("announce = true"),
@@ -319,15 +331,16 @@ class OnboardingAccessibilityTest {
     @Test
     fun `no card reorders the reader away from the drawing`() {
         val onboarding = codeOnly(mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibility.kt"))
+        val summaryCard = functionBody(codeOnly(mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt")), "fun PdSummaryCard(")
 
         assertFalse(
             "Compose walks a Column top to bottom, which is title -> body -> action; an " +
                 "explicit traversalIndex would reorder the reader away from the screen",
-            onboarding.contains("traversalIndex"),
+            onboarding.contains("traversalIndex") || summaryCard.contains("traversalIndex"),
         )
         assertTrue(
-            "the primitives are laid out as columns, so that order is the order drawn",
-            onboarding.contains("Column("),
+            "the summary primitive is laid out as a column, so that order is the order drawn",
+            summaryCard.contains("Column("),
         )
     }
 }

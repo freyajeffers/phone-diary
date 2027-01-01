@@ -1,5 +1,10 @@
 package com.jeffers.phonediary.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -106,3 +111,31 @@ fun pdLiveRegion(tone: PdBadgeTone): LiveRegionMode =
         PdBadgeTone.Warn, PdBadgeTone.Bad -> LiveRegionMode.Assertive
         PdBadgeTone.Ok, PdBadgeTone.Active, PdBadgeTone.Neutral -> LiveRegionMode.Polite
     }
+
+/**
+ * The check a consent card draws, stroke by stroke, at [progress] from zero to one.
+ *
+ * The short arm is drawn first and the long arm after it, so a half-finished check reads as
+ * a pen that has started rather than as a shape that is fading in. Each arm is a line with
+ * round caps; drawing the second arm only once the first is complete is what keeps the two
+ * from appearing as a single bent smear at low progress.
+ *
+ * A `DrawScope` function rather than an image, so the tick sharpens at any density and takes
+ * the card's own colour.
+ */
+internal fun DrawScope.drawPdCheckmark(
+    progress: Float,
+    color: Color,
+) {
+    if (progress <= 0f) return
+    val width = size.minDimension * 0.14f
+    val start = Offset(size.width * 0.14f, size.height * 0.55f)
+    val pivot = Offset(size.width * 0.40f, size.height * 0.80f)
+    val tip = Offset(size.width * 0.86f, size.height * 0.22f)
+    val firstArm = (progress / PD_CHECK_FIRST_ARM).coerceIn(0f, 1f)
+    drawLine(color, start, lerp(start, pivot, firstArm), strokeWidth = width, cap = StrokeCap.Round)
+    if (progress > PD_CHECK_FIRST_ARM) {
+        val secondArm = ((progress - PD_CHECK_FIRST_ARM) / (1f - PD_CHECK_FIRST_ARM)).coerceIn(0f, 1f)
+        drawLine(color, pivot, lerp(pivot, tip, secondArm), strokeWidth = width, cap = StrokeCap.Round)
+    }
+}
