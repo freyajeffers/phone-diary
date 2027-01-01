@@ -9,6 +9,8 @@ const { config } = await import("../src/env.js");
 const { postDeviceCapture, postCaptureReconcile } = await import("../src/routes/device-data.js");
 const { sha256Hex } = await import("../src/lib/policy-signing.js");
 const { capturePolicyEdit } = await import("../src/lib/capture-policy.js");
+const { devicePage } = await import("../src/views.js");
+const { captureFromSignedRevision } = await import("../src/lib/capture-policy.js");
 
 const FAMILY = "family-1";
 const DEVICE = "device-1";
@@ -34,17 +36,51 @@ const signedV2 = (/** @type {any} */ body, expectedRevision = 2) => {
   };
 };
 
-function fakeClient({ revision = null, applyError = null, publishError = null } = {}) {
+function fakeClient({
+  revision = null,
+  applyError = null,
+  publishError = null,
+  applyResult = { applied: 1, added: 1, removed: 0, policy_revision: 3 },
+} = {}) {
   const rpcCalls = [];
+  // Every query builder is recorded so a test can assert the portal did not touch the
+  // projection table directly: it is a projection of the signed policy, not a place the
+  // portal writes rows.
+  const queries = [];
   const client = {
     rpcCalls,
+    queries,
     from(table) {
+      const query = { table, op: "select", row: null, filters: {} };
+      queries.push(query);
       const chain = {
         select: () => chain,
-        eq: () => chain,
+        eq: (column, value) => {
+          query.filters[column] = value;
+          return chain;
+        },
         gte: () => chain,
         order: () => chain,
         limit: () => chain,
+        insert: (row) => {
+          query.op = "insert";
+          query.row = row;
+          return chain;
+        },
+        update: (row) => {
+          query.op = "update";
+          query.row = row;
+          return chain;
+        },
+        upsert: (row) => {
+          query.op = "upsert";
+          query.row = row;
+          return chain;
+        },
+        delete: () => {
+          query.op = "delete";
+          return chain;
+        },
         // PostgREST's builder is a thenable: a query without `maybeSingle` is awaited
         // directly, and the policy route does exactly that for the usage list.
         then: (resolve) => Promise.resolve({ data: [], error: null }).then(resolve),
@@ -69,7 +105,7 @@ function fakeClient({ revision = null, applyError = null, publishError = null } 
       if (name === "rpc_apply_capture_blocks_v1") {
         if (applyError) return { data: null, error: applyError };
         // The RPC returns the row counts it wrote and the revision it projected from.
-        return { data: { applied: 1, added: 1, removed: 0, policy_revision: 3 }, error: null };
+        return { data: applyResult, error: null };
       }
       if (name === "rpc_publish_policy_v2") {
         if (publishError) return { data: null, error: publishError };
@@ -106,6 +142,29 @@ async function postForm(app, fields, path = "/capture") {
   });
 }
 
+/**
+ * The signed policy is the authority and `app_capture_blocks` is only its projection. The
+ * portal reaches the projection through `rpc_apply_capture_blocks_v1`, never with its own
+ * query builder: a direct insert/delete would bypass the policy and hit the projection
+ * trigger's refusal once a signed revision disagrees.
+ *
+ * @param {any} client
+ */
+function assertNoProjectionWrites(client) {
+  assert.equal(
+    client.queries.filter((query) => query.table === "app_capture_blocks").length,
+    0,
+    "the portal must not read or write app_capture_blocks directly",
+  );
+  assert.equal(
+    client.rpcCalls.filter(
+      (call) => call.name === "rpc_block_app_v1" || call.name === "rpc_unblock_app_v1",
+    ).length,
+    0,
+    "the policy path must not call the legacy direct-write RPCs",
+  );
+}
+
 test("a signed-policy block publishes and applies instead of writing the projection row", async () => {
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (_url, init) =>
@@ -135,11 +194,49 @@ test("a signed-policy block publishes and applies instead of writing the project
       "rpc_publish_policy_v2",
       "rpc_apply_capture_blocks_v1",
     ]);
-    const publish = client.rpcCalls.find((call) => call.name === "rpc_publish_policy_v2");
-    assert.equal(publish.args.p_body.rules.capture.blocked_apps[0], "com.example.game");
+    const publishes = client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2");
+    assert.equal(publishes.length, 1);
+    assert.deepEqual(publishes[0].args.p_body.rules.capture.blocked_apps, ["com.example.game"]);
     // The revision the envelope named is the one it is published against.
-    assert.equal(publish.args.p_expected_revision, 2);
-    assert.equal(publish.args.p_envelope_version, 2);
+    assert.equal(publishes[0].args.p_expected_revision, 2);
+    assert.equal(publishes[0].args.p_envelope_version, 2);
+    // No projection row and no legacy RPC: the block lives in the signed policy only.
+    assertNoProjectionWrites(client);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("a signed-policy unblock publishes the policy without the package and applies the projection", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) =>
+      new Response(JSON.stringify(signedV2(JSON.parse(String(init?.body ?? "{}")).body)), { status: 200 });
+  try {
+    const client = fakeClient({
+      revision: { revision: 2, body: { rules: { capture: { blocked_apps: ["com.example.game"] } } } },
+      applyResult: { applied: 1, added: 0, removed: 1, policy_revision: 3 },
+    });
+    const response = await postForm(appFor(client), {
+      csrf: CSRF, action: "unblock", package: "com.example.game", expected_revision: "2",
+    });
+    assert.equal(response.status, 303);
+    // The redirect carries the reconcile counts: removing one app is not a block.
+    assert.equal(
+      response.headers.get("location"),
+      `/f/${FAMILY}/devices/${DEVICE}?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=0&removed=1`,
+    );
+    assert.deepEqual(client.rpcCalls.map((call) => call.name), [
+      "rpc_list_parent_keys_v1",
+      "rpc_policy_canonical_v1",
+      "rpc_publish_policy_v2",
+      "rpc_apply_capture_blocks_v1",
+    ]);
+    const publishes = client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2");
+    assert.equal(publishes.length, 1);
+    assert.deepEqual(publishes[0].args.p_body.rules.capture.blocked_apps, []);
+    assert.equal(publishes[0].args.p_expected_revision, 2);
+    assert.equal(publishes[0].args.p_envelope_version, 2);
+    assertNoProjectionWrites(client);
   } finally {
     globalThis.fetch = previousFetch;
   }
@@ -152,6 +249,15 @@ test("without a signed policy the legacy direct projection write remains availab
   });
   assert.equal(response.status, 303);
   assert.deepEqual(client.rpcCalls.map((call) => call.name), ["rpc_block_app_v1"]);
+});
+
+test("without a signed policy the legacy direct unblock remains available", async () => {
+  const client = fakeClient();
+  const response = await postForm(appFor(client), {
+    csrf: CSRF, action: "unblock", package: "com.example.game",
+  });
+  assert.equal(response.status, 303);
+  assert.deepEqual(client.rpcCalls.map((call) => call.name), ["rpc_unblock_app_v1"]);
 });
 
 test("an already-applied block still reconciles the projection", async () => {
@@ -245,6 +351,7 @@ test("a refused publish still flashes the capture failure", async () => {
     // Nothing was published, so nothing should have been reconciled.
     assert.equal(client.rpcCalls.filter((call) => call.name === "rpc_apply_capture_blocks_v1").length, 0);
     assert.equal(client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2").length, 1);
+    assertNoProjectionWrites(client);
   } finally {
     globalThis.fetch = previousFetch;
   }
@@ -431,6 +538,9 @@ test("a stale capture click that does not collide publishes the merged body", as
     assert.equal(response.status, 303);
     const publishes = client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2");
     assert.equal(publishes.length, 2);
+    // The first attempt publishes against the revision the request named; the retry
+    // publishes against the revision that landed meanwhile.
+    assert.equal(publishes[0].args.p_expected_revision, 2);
     assert.equal(publishes[1].args.p_expected_revision, 3);
     assert.equal(publishes[1].args.p_body.rules.capture.screen_text_seconds, 60);
     assert.deepEqual(publishes[1].args.p_body.rules.capture.blocked_apps, ["com.example.game"]);
@@ -478,4 +588,93 @@ test("a second stale publish flashes capture-failed instead of reporting success
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+// The device page is where the two states are visible to a parent: a phone with no signed
+// policy shows the projection and offers the direct-write form (no expected revision, so
+// the route falls back to rpc_block_app_v1); a phone with a signed policy shows the signed
+// list and carries the revision so the route publishes instead of writing the projection.
+function renderDevicePage({ revision = null, capture }) {
+  // The route does this transformation before rendering (device.js); the page itself
+  // only ever sees the resolved capture, so the test applies the same rule.
+  const rendered = captureFromSignedRevision(revision, capture);
+  return devicePage({
+    device: {
+      id: DEVICE,
+      nickname: "Test phone",
+      model: "Pixel 7a",
+      policy_state: "active",
+      last_seen_at: new Date().toISOString(),
+    },
+    policy: { id: "policy-1", current_revision: revision?.revision ?? 0, status: "published" },
+    revision,
+    usageRows: [],
+    commands: [],
+    family: { id: FAMILY, name: "Family" },
+    email: "parent@example.test",
+    csrf: CSRF,
+    capture: rendered,
+    installedApps: [],
+    capabilities: [],
+    required: [],
+  });
+}
+
+const projectionCapture = {
+  retention_days: 7,
+  blocked: ["com.example.game"],
+  policy_revision: null,
+  policy_sha256: null,
+  policy_source: "projection",
+};
+
+test("the device page renders the projection for a no-policy device and the block form stays direct-write", async () => {
+  const html = renderDevicePage({ capture: projectionCapture });
+  // The projection is what the phone has before its first signed publish, and the page
+  // says so rather than dressing it up as a policy.
+  assert.match(html, /com\.example\.game/);
+  assert.match(html, /direct write \(not from policy\)/);
+  assert.match(html, /This list is the server projection until this phone has a signed policy\./);
+  // No expected revision means the route cannot publish; it takes the direct RPC path.
+  assert.doesNotMatch(html, /name="expected_revision"/);
+  assert.match(html, new RegExp(`action="/f/${FAMILY}/devices/${DEVICE}/capture"`));
+
+  // The same state through the route: the direct RPC is still the write path.
+  const client = fakeClient();
+  const response = await postForm(appFor(client), {
+    csrf: CSRF, action: "block", package: "com.example.game",
+  });
+  assert.equal(response.status, 303);
+  assert.deepEqual(client.rpcCalls.map((call) => call.name), ["rpc_block_app_v1"]);
+});
+
+test("the device page renders the signed list for a device with a policy, not the stale projection", () => {
+  const signedRevision = {
+    revision: 2,
+    body: {
+      rules: {
+        capture: { blocked_apps: ["com.example.game", "com.example.video"] },
+      },
+    },
+    body_sha256: "a".repeat(64),
+    signing_key_id: "fixture-key",
+    published_at: new Date().toISOString(),
+  };
+  // The projection still lists an older app; the signed policy must win the render.
+  const html = renderDevicePage({
+    revision: signedRevision,
+    capture: {
+      retention_days: 7,
+      blocked: ["com.example.old"],
+      policy_revision: null,
+      policy_sha256: null,
+      policy_source: "projection",
+    },
+  });
+
+  assert.match(html, /com\.example\.video/);
+  assert.match(html, /from policy rev 2/);
+  assert.match(html, /These blocks come from signed policy revision 2/);
+  assert.doesNotMatch(html, /com\.example\.old/);
+  assert.match(html, /name="expected_revision" value="2"/);
 });

@@ -2,7 +2,8 @@
 // The page frame every renderer goes through.
 
 import { pendingAsksCount } from "../lib/queries.js";
-import { SIGN_OUT_SLOT, layout, signOutForm } from "../views.js";
+import { t } from "../i18n/index.js";
+import { SIGN_OUT_SLOT, errorPage, layout, signOutForm } from "../views.js";
 import { ensureCsrf } from "./session-cookie.js";
 
 /** @param {any} c */
@@ -24,7 +25,11 @@ export function html(c, body, status = 200) {
     painted.includes(SIGN_OUT_SLOT)
       ? painted.replace(SIGN_OUT_SLOT, () => signOutForm(ensureCsrf(c)))
       : painted;
-  return c.html(signed, status);
+  const withSelectedTheme = signed.replace(
+    new RegExp(`(<a href="/theme\\?set=${theme}")>`),
+    '$1 data-active="true">',
+  );
+  return c.html(withSelectedTheme, status);
 }
 
 /**
@@ -50,3 +55,24 @@ export function familyLayout(c, opts) {
 // falls back to `system`, so a stale or hand-edited cookie can never paint a class the
 // stylesheet does not define.
 export const THEMES = new Set(["system", "light", "dark", "oled", "hc-light", "hc-dark"]);
+
+/**
+ * Localized 404 response for a device identifier that does not belong to the
+ * signed-in family, preserving the family navigation bar and locale.
+ *
+ * @param {any} c
+ * @param {{ family?: { id?: string }, session?: { email?: string }, current?: string }} opts
+ */
+export function deviceNotFound(c, { family, session, current } = {}) {
+  return html(
+    c,
+    familyLayout(c, {
+      title: t("pageError.notFoundHeading"),
+      email: session?.email,
+      familyId: family?.id,
+      ...(current ? { current } : {}),
+      body: errorPage({ message: t("pageError.deviceNotInFamily") }),
+    }),
+    404,
+  );
+}

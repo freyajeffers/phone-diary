@@ -361,6 +361,28 @@ export async function readScreenSnapshot(client, deviceId, eventId) {
   return data;
 }
 
+/**
+ * Download one private low-resolution WebP screenshot from Supabase Storage.
+ *
+ * @param {any} client
+ * @param {string} screenshotPath
+ * @returns {Promise<{bytes: Uint8Array, contentType: string} | null>}
+ */
+export async function downloadScreenScreenshot(client, screenshotPath) {
+  if (!client?.storage?.from || typeof screenshotPath !== "string" || !screenshotPath) {
+    return null;
+  }
+  const { data, error } = await client.storage.from("screen-screenshots").download(screenshotPath);
+  if (error || !data) return null;
+  const bytes = data instanceof Uint8Array
+    ? data
+    : typeof data.arrayBuffer === "function"
+      ? new Uint8Array(await data.arrayBuffer())
+      : null;
+  if (!bytes || bytes.byteLength === 0) return null;
+  return { bytes, contentType: "image/webp" };
+}
+
 /** The most recent position sample, or {available:false}. */
 /** @param {any} client @param {string} deviceId */
 /**
@@ -535,8 +557,13 @@ export async function appDigest(client, deviceId, days = 7) {
 /** @param {any} client @param {string} deviceId */
 export async function capturePolicy(client, deviceId) {
   const { data, error } = await client.rpc("rpc_capture_policy_v1", { p_device: deviceId });
-  if (error) return { retention_days: 7, blocked: [] };
-  return { retention_days: data?.retention_days ?? 7, blocked: data?.blocked ?? [] };
+  if (error) return { retention_days: 7, snapshot_ttl_hours: 72, screenshot_ttl_hours: 72, blocked: [] };
+  return {
+    retention_days: data?.retention_days ?? 7,
+    snapshot_ttl_hours: data?.snapshot_ttl_hours ?? 72,
+    screenshot_ttl_hours: data?.screenshot_ttl_hours ?? 72,
+    blocked: data?.blocked ?? [],
+  };
 }
 
 /** Full-text search over one device's diary. */

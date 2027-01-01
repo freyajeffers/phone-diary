@@ -10,7 +10,32 @@ import { jsonBlock } from "./primitives.js";
 /** @param {{csrf: string, error?: string, notice?: string, passkeysAvailable?: boolean, passwordLogin?: boolean, emailSignIn?: boolean}} opts */
 export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = true, passwordLogin = false, emailSignIn = true }) {
   return `
-<h1>Sign in</h1>
+<section class="panel stack signin-hero">
+  <h1>${escapeHtml(t("signIn.heroTitle"))}</h1>
+  <p class="lede">${escapeHtml(t("signIn.heroBody"))}</p>
+  <p class="row">
+    <a class="button" href="/docs">${escapeHtml(t("signIn.docsCta"))}</a>
+    <a class="button secondary" href="/demo">${escapeHtml(t("signIn.demoCta"))}</a>
+    <a class="button secondary" href="https://github.com/freyajeffers/phone-diary" rel="noopener noreferrer">${escapeHtml(t("signIn.githubCta"))}</a>
+  </p>
+  <div class="signin-features">
+    <div class="signin-feature">
+      <h2>${escapeHtml(t("signIn.feature1Title"))}</h2>
+      <p class="meta">${escapeHtml(t("signIn.feature1Body"))}</p>
+    </div>
+    <div class="signin-feature">
+      <h2>${escapeHtml(t("signIn.feature2Title"))}</h2>
+      <p class="meta">${escapeHtml(t("signIn.feature2Body"))}</p>
+    </div>
+    <div class="signin-feature">
+      <h2>${escapeHtml(t("signIn.feature3Title"))}</h2>
+      <p class="meta">${escapeHtml(t("signIn.feature3Body"))}</p>
+    </div>
+  </div>
+</section>
+
+<section class="panel stack signin-auth">
+<h2>${escapeHtml(t("signIn.authHeading"))}</h2>
 <p class="lede">${t("body.w11b.pages-auth.1")}</p>
 <p class="meta">${passwordLogin
     ? "Development mode: password sign-in is enabled as well."
@@ -72,7 +97,8 @@ ${passwordLogin ? `<h2>Development: password</h2>
   <label for="dev-password">Password</label>
   <input id="dev-password" name="password" type="password" autocomplete="current-password" required>
   <button type="submit">Sign in with a password</button>
-</form>` : ""}`;
+</form>` : ""}
+</section>`;
 }
 
 /**
