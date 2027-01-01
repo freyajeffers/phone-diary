@@ -1,9 +1,5 @@
 ## [Unreleased]
 
-## [0.83.0] — 2027-01-01
-
-## [0.82.0] — 2027-01-01
-
 ### Added
 
 - Household invitations now live on the Household page (for owners and parents) with role
@@ -13,6 +9,18 @@
   from the Policy and Advanced collection pages, and load a `.json` file into the Advanced
   raw policy editor (`PORTAL_POLICY_IMPORT_JS`) so imports flow through the existing
   validation, safety linter, signing, optimistic lock, and split-custody co-sign flow.
+
+### Fixed
+
+- The self-row link on the Household page (`member.is_self`) now points to `/account`
+  instead of `/sign-out`.
+
+## [0.83.0] — 2027-01-01
+
+## [0.82.0] — 2027-01-01
+
+### Added
+
 - The onboarding accessibility primitives ship previews — the card, the summary and a
   collection row in light, dark and at 200% type — and a summary block can announce
   itself when its sentence changes. The announcement is opt-in, so standing copy is never
@@ -37,11 +45,6 @@
   `[REDACTED_VERIFICATION_CODE]` without changing the raw stored message body; chart and
   meter accessibility coverage now includes forced-colors, print, empty, single-point,
   negative and unsafe-label cases.
-
-### Fixed
-
-- The self-row link on the Household page (`member.is_self`) now points to `/account`
-  instead of `/sign-out`.
 
 ## [0.81.0] — 2027-01-01
 
