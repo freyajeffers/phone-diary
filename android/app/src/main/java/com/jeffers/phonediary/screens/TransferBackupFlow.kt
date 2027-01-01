@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -404,11 +406,13 @@ private fun ExportClearDialog(
             // Inside this slot, not beside `AlertDialog`: LocalView here is the dialog's own
             // decor view, which is what `DialogWindowProvider` needs to reach.
             SecureDialogWindow()
-            Text(
-                "The backup will be written and registered, then this phone's diary " +
-                    "is erased and its pairing removed. If the export fails, nothing " +
-                    "is cleared.",
-            )
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "The backup will be written and registered, then this phone's diary " +
+                        "is erased and its pairing removed. If the export fails, nothing " +
+                        "is cleared.",
+                )
+            }
         },
         confirmButton = {
             PdDangerButton(label = "Export and clear") { onConfirm() }

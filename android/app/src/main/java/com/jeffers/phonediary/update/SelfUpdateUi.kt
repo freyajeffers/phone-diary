@@ -2,7 +2,13 @@ package com.jeffers.phonediary.update
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -25,6 +32,7 @@ import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
+import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,6 +45,10 @@ private const val TAG = "PD_UPDATE"
  * page under it instead of floating against the window's own edge.
  */
 private val CardInset = 24.dp
+
+/** Cap the inline update card so it scrolls at 200% font scale without pushing the diary off screen. */
+private const val UPDATE_CARD_MAX_HEIGHT_FRACTION = 0.45f
+private val UpdateCardMinScrollHeight = 160.dp
 
 /**
  * A download in the units a person compares downloads in.
@@ -245,21 +257,34 @@ private fun UpdateAvailableCard(
     onInstall: () -> Unit,
 ) {
     val managed = DeviceOwnerGuard.isOwner(context)
+    val maxBodyHeight =
+        (LocalConfiguration.current.screenHeightDp * UPDATE_CARD_MAX_HEIGHT_FRACTION)
+            .dp
+            .coerceAtLeast(UpdateCardMinScrollHeight)
     PdCard(
         modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
         title = "Update available",
     ) {
-        Text("Version ${release.versionName} is ready to install.")
-        releaseFacts(release).forEach { fact -> Text(fact, style = MaterialTheme.typography.bodySmall) }
-        Text(installSentence(managed), style = MaterialTheme.typography.bodySmall)
-        Text(
-            "These are the values the installer checks against the signed repository before " +
-                "Android receives the file.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        PdActionFlow {
-            PdPrimaryButton(label = "Update now", onClick = onInstall)
-            PdSecondaryButton(label = "Not now", onClick = onDismiss)
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBodyHeight)
+                    .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm),
+        ) {
+            Text("Version ${release.versionName} is ready to install.")
+            releaseFacts(release).forEach { fact -> Text(fact, style = MaterialTheme.typography.bodySmall) }
+            Text(installSentence(managed), style = MaterialTheme.typography.bodySmall)
+            Text(
+                "These are the values the installer checks against the signed repository before " +
+                    "Android receives the file.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            PdActionFlow {
+                PdPrimaryButton(label = "Update now", onClick = onInstall)
+                PdSecondaryButton(label = "Not now", onClick = onDismiss)
+            }
         }
     }
 }

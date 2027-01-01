@@ -6,9 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.annotation.VisibleForTesting
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -193,10 +196,18 @@ class BlockActivity : ComponentActivity() {
                 // rather than one sentence stretched across it. Blocking is still the whole
                 // screen — the paper fills the window, only the words are capped.
                 AppSurface {
-                    // The block screen keeps its own column and scrolling; the footer is a
-                    // sibling so the four-parameter ceiling on BlockScreen does not move.
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f)) {
+                    // One scroll container owns both the block screen and the break-glass footer
+                    // so opening the soft keyboard at 200% font scale keeps the code field, apply
+                    // button, and status sentence reachable without moving the four-parameter
+                    // ceiling on BlockScreen.
+                    CompositionLocalProvider(LocalBlockScreenHostedInScroll provides true) {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
                             BlockScreen(
                                 state = state,
                                 onSelectReason = { reason ->
@@ -205,8 +216,8 @@ class BlockActivity : ComponentActivity() {
                                 onAsk = { requestMoreTime() },
                                 onClose = { goHome() },
                             )
+                            BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
                         }
-                        BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
                     }
                 }
             }
