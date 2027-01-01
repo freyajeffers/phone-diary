@@ -64,6 +64,8 @@ fun PairedScreen(
     /** The pass wrote a new enrollment; the caller owns the state the header reads. */
     onCheckedIn: (Enrollment) -> Unit = {},
     tabRequest: PairedTabRequest? = null,
+    /** Re-opens the guided post-pairing setup wizard from Home or Settings. */
+    onResumeSetup: (SetupWizardStep?) -> Unit = {},
 ) {
     var selected by rememberSaveable { mutableStateOf(PairedTab.Home) }
     // The last request applied, saved with the page: after a rotation the effect runs again,
@@ -89,10 +91,10 @@ fun PairedScreen(
                 ),
         )
         when (selected) {
-            PairedTab.Home -> PairedHomeTab(enrollment, onPairAgain, onCheckedIn)
+            PairedTab.Home -> PairedHomeTab(enrollment, onPairAgain, onCheckedIn, onResumeSetup)
             PairedTab.Diary -> PairedDiaryTab(enrollment)
             PairedTab.Recorded -> PairedRecordedTab(enrollment)
-            PairedTab.Settings -> PairedSettingsTab(enrollment, onPairAgain)
+            PairedTab.Settings -> PairedSettingsTab(enrollment, onPairAgain, onResumeSetup)
             PairedTab.About -> PairedAboutTab()
         }
     }
