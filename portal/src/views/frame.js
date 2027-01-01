@@ -49,7 +49,7 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 
 /**
  * @param {{title: string, body: string, email?: string, familyId?: string, current?: string,
- *   scripts?: string, noindex?: boolean, pendingAsksCount?: number}} opts
+ *   scripts?: string, noindex?: boolean, pendingAsksCount?: number, theme?: string}} opts
  */
 export function layout({
   title,
@@ -60,7 +60,12 @@ export function layout({
   scripts = "",
   noindex = false,
   pendingAsksCount = 0,
+  theme = "",
 }) {
+  /** @param {string} name */
+  function themeAttr(name) {
+    return theme === name ? ' aria-current="true"' : "";
+  }
   const locale = currentLocale();
   const dir = currentDirection(locale);
   // A single-link Account nav is still a nav: the page it points at says so while it is
@@ -146,15 +151,15 @@ ${noindex
          violations — which is why Pa11y's "needs review" results are warnings in this
          repository's gate and not errors. -->
     <span class="theme-group" role="group" aria-label="${t("shell.themeGroup")}">
-      <a href="/theme?set=light" class="theme"><span aria-hidden="true">☀</span> ${t("shell.theme.light")}</a>
-      <a href="/theme?set=dark" class="theme"><span aria-hidden="true">☾</span> ${t("shell.theme.dark")}</a>
-      <a href="/theme?set=oled" class="theme"><span aria-hidden="true">●</span> ${t("shell.theme.oled")}</a>
-      <a href="/theme?set=system" class="theme"><span aria-hidden="true">A</span> ${t("shell.theme.auto")}</a>
+      <a href="/theme?set=light" class="theme"${themeAttr("light")}><span aria-hidden="true">☀</span> ${t("shell.theme.light")}</a>
+      <a href="/theme?set=dark" class="theme"${themeAttr("dark")}><span aria-hidden="true">☾</span> ${t("shell.theme.dark")}</a>
+      <a href="/theme?set=oled" class="theme"${themeAttr("oled")}><span aria-hidden="true">●</span> ${t("shell.theme.oled")}</a>
+      <a href="/theme?set=system" class="theme"${themeAttr("system")}><span aria-hidden="true">A</span> ${t("shell.theme.auto")}</a>
       <!-- The two high-contrast modes are written out rather than hidden behind a menu:
            the parent who needs them is the one least able to go looking, and a theme
            nobody can find is a theme that does not exist. -->
-      <a href="/theme?set=hc-light" class="theme">${t("shell.theme.hcLight")}</a>
-      <a href="/theme?set=hc-dark" class="theme">${t("shell.theme.hcDark")}</a>
+      <a href="/theme?set=hc-light" class="theme"${themeAttr("hc-light")}>${t("shell.theme.hcLight")}</a>
+      <a href="/theme?set=hc-dark" class="theme"${themeAttr("hc-dark")}>${t("shell.theme.hcDark")}</a>
     </span>
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> ${SIGN_OUT_SLOT}` : ""}
   </span>

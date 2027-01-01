@@ -138,6 +138,17 @@ export const OVERRIDES_CSS = `
        colour taken away an unchecked and a checked chip are the same rectangle, so the
        chosen one is re-drawn in the system's own highlight pair. */
     .chip:has(> input:checked) { background: Highlight; color: HighlightText; border-color: Highlight; }
+    header.bar > nav a { border-bottom-color: Canvas; }
+    header.bar > nav a[aria-current="page"] { border-bottom-color: currentColor; }
+    header.bar .nav-drawer nav a[aria-current="page"],
+    .type-chip.active,
+    .theme[aria-current="true"] {
+      forced-color-adjust: none;
+      background: Highlight; color: HighlightText; border-color: Highlight;
+    }
+    header.bar .nav-drawer nav a[aria-current="page"] .pill {
+      color: HighlightText; border-color: HighlightText;
+    }
     /* A matched word's wash is a background, and forced colours replace backgrounds with
        the canvas: without this a search hit is a word like any other, which is the one
        thing a highlight must not be. */

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { THEMES, html } from "../src/routes/page-frame.js";
 import { layout } from "../src/views.js";
 import { accountSubNav, deviceNavigation } from "../src/views/frame.js";
 
@@ -99,4 +100,64 @@ test("the Requests badge remains part of one spoken link name", () => {
     .replace('<span class="pill" aria-hidden="true">2</span>', "")
     .replace('<span class="sr-only">(2 pending)</span>', "(2 pending)");
   assert.equal(spoken, "Requests (2 pending)");
+});
+
+/** @param {string} documentHtml */
+function themeLinks(documentHtml) {
+  return [...documentHtml.matchAll(/<a href="(\/theme\?set=[a-z-]+)"([^>]*)>/g)].map(([, href, attrs]) => ({
+    href,
+    attrs,
+  }));
+}
+
+/** @param {string | undefined} theme */
+function renderWithTheme(theme, page = layout({ title: "Home", familyId: family.id, current: "overview", body: "" })) {
+  const ctx = {
+    get: (/** @type {string} */ key) => (key === "theme" ? theme : undefined),
+    html: (/** @type {string} */ body, status = 200) => ({ body, status }),
+  };
+  return html(ctx, page).body;
+}
+
+test("html() marks exactly one theme link with aria-current=\"true\" for every theme in THEMES", () => {
+  for (const theme of THEMES) {
+    const rendered = renderWithTheme(theme);
+    const entries = themeLinks(rendered);
+    assert.equal(entries.length, THEMES.size, `${theme}: expected all ${THEMES.size} theme links`);
+    const marked = entries.filter((entry) => /\baria-current="true"/.test(entry.attrs));
+    assert.equal(marked.length, 1, `${theme}: expected exactly one active theme link`);
+    assert.equal(marked[0].href, `/theme?set=${theme}`, `${theme}: wrong active theme link`);
+    assert.ok(
+      entries.filter((entry) => entry.href !== `/theme?set=${theme}`).every((entry) => !/\baria-current=/.test(entry.attrs)),
+      `${theme}: inactive theme links must remain unmarked`,
+    );
+    if (theme === "system") {
+      assert.doesNotMatch(rendered, /<html[^>]*class="theme-/);
+    } else {
+      assert.match(rendered, new RegExp(`<html[^>]*class="theme-${theme}"`));
+    }
+  }
+});
+
+test("html() falls back to marking system when the theme is absent or invalid", () => {
+  for (const invalid of [undefined, "", "neon", "constructor"]) {
+    const rendered = renderWithTheme(invalid);
+    const entries = themeLinks(rendered);
+    const marked = entries.filter((entry) => /\baria-current="true"/.test(entry.attrs));
+    assert.equal(marked.length, 1, `${String(invalid)}: expected one active theme link`);
+    assert.equal(marked[0].href, "/theme?set=system", `${String(invalid)}: should fall back to system`);
+    assert.doesNotMatch(rendered, /<html[^>]*class="theme-/);
+  }
+});
+
+test("layout() accepts an optional theme parameter and html() normalizes pre-marked links", () => {
+  const direct = layout({ title: "Home", body: "", theme: "oled" });
+  const directMarked = themeLinks(direct).filter((entry) => /\baria-current="true"/.test(entry.attrs));
+  assert.equal(directMarked.length, 1);
+  assert.equal(directMarked[0].href, "/theme?set=oled");
+
+  const normalized = renderWithTheme("hc-dark", direct);
+  const normalizedMarked = themeLinks(normalized).filter((entry) => /\baria-current="true"/.test(entry.attrs));
+  assert.equal(normalizedMarked.length, 1);
+  assert.equal(normalizedMarked[0].href, "/theme?set=hc-dark");
 });

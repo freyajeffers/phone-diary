@@ -122,9 +122,11 @@ export const COMPONENTS_A_CSS = `
   .empty-copy > :last-child { margin-bottom: 0; }
 
   .theme { display: inline-flex; align-items: center; gap: .3rem;
-    padding: .2rem .45rem; border-radius: var(--radius-sm); font-size: var(--text-xs);
-    color: var(--muted); text-decoration: none; }
+    padding: .2rem .45rem; border: 1px solid transparent; border-radius: var(--radius-sm);
+    font-size: var(--text-xs); color: var(--muted); text-decoration: none; }
   .theme:hover { color: var(--fg); background: var(--line); }
+  .theme[aria-current="true"] { background: var(--accent-soft); color: var(--on-accent-soft);
+    border-color: var(--accent); font-weight: 600; }
   .notice { border-inline-start: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
     border-start-start-radius: 0; border-end-start-radius: 0;
     border-start-end-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); margin: 0 0 1rem; }

@@ -182,6 +182,43 @@ test("the focus indicator is two rings, and High Contrast names them in system c
   assert.match(forced, /box-shadow:\s*none/);
 });
 
+test("desktop navigation and theme switcher mark active state with non-color cues", () => {
+  const barLink = declarations(CSS, "header.bar > nav a {");
+  assert.match(barLink, /border-bottom:\s*2px solid transparent/);
+
+  const barCurrent = declarations(CSS, 'header.bar > nav a[aria-current="page"] {');
+  assert.match(barCurrent, /color:\s*var\(--fg\)/);
+  assert.match(barCurrent, /font-weight:\s*600/);
+  assert.match(barCurrent, /border-bottom:\s*2px solid currentColor/);
+  assert.doesNotMatch(barCurrent, /box-shadow:/);
+
+  const hoverRule = declarations(CSS, "header.bar nav a:hover {");
+  assert.match(hoverRule, /color:\s*var\(--fg\)/);
+
+  const themeBase = declarations(CSS, ".theme {");
+  assert.match(themeBase, /border:\s*1px solid transparent/);
+
+  const themeCurrent = declarations(CSS, '.theme[aria-current="true"] {');
+  assert.match(themeCurrent, /background:\s*var\(--accent-soft\)/);
+  assert.match(themeCurrent, /color:\s*var\(--on-accent-soft\)/);
+  assert.match(themeCurrent, /border-color:\s*var\(--accent\)/);
+  assert.match(themeCurrent, /font-weight:\s*600/);
+});
+
+test("forced-colors mode highlights active drawer links, type chips, and theme links", () => {
+  const forced = block(CSS, "@media (forced-colors: active)").body;
+  const activeRule = forced.match(
+    /header\.bar \.nav-drawer nav a\[aria-current="page"\],\s*\.type-chip\.active,\s*\.theme\[aria-current="true"\]\s*\{([^}]*)\}/,
+  );
+  assert.ok(
+    activeRule,
+    "forced-colors must style active drawer links, .type-chip.active, and .theme[aria-current=\"true\"]",
+  );
+  assert.match(activeRule[1], /background:\s*Highlight/);
+  assert.match(activeRule[1], /color:\s*HighlightText/);
+  assert.match(activeRule[1], /border-color:\s*Highlight/);
+});
+
 // ---------------------------------------------------------------------------
 // The menu
 // ---------------------------------------------------------------------------
