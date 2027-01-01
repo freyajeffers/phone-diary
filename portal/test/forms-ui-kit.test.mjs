@@ -196,6 +196,16 @@ test("the chip's chosen state is drawn by :has(:checked), and its input is still
   assert.match(declarations(".chip-exact {"), /display:\s*none/);
 });
 
+test("disabled chips and switches keep their native state visible", () => {
+  // A disabled native input is still the source of truth. The label/track must make that
+  // state legible without replacing the input or hiding a checked state behind a script.
+  for (const selector of [".chip:has(> input:disabled) {", ".switch:has(> input:disabled) {"]) {
+    const disabled = declarations(selector);
+    assert.match(disabled, /cursor:\s*not-allowed/);
+    assert.match(disabled, /opacity:\s*\.6/);
+  }
+});
+
 test("the pause control is the same chips, and still posts one pause_minutes", () => {
   const html = devicePageOf();
   // A fieldset keeps the id the e2e locates the control by, and the radio keeps the name
