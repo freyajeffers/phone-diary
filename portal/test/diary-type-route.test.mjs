@@ -287,7 +287,7 @@ test("the search box's own type: word still works beside the route's ?type=", as
   const search = client.rpcCalls.find((call) => call.name === "rpc_search_events_v2");
   assert.ok(search);
   assert.equal(search.args.p_type, "CALL_LOG", "the typed clause stays scalar");
-  assert.deepEqual(search.args.p_types, ["SMS_TEXT"], "the route filter narrows beside it");
+  assert.deepEqual(search.args.p_types, ["SMS_MESSAGE", "SMS_METADATA", "SMS_TEXT", "MMS_MESSAGE", "MMS_METADATA"], "the route filter narrows beside it");
   // The seed holds no row that is both, so the page says so honestly.
 });
 

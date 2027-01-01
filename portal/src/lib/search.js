@@ -38,13 +38,13 @@ const TYPE_ALIASES = {
   call: { types: ["CALL_LOG"] },
   calls: { types: ["CALL_LOG"] },
   call_log: { types: ["CALL_LOG"] },
-  sms: { types: ["SMS_TEXT"] },
-  message: { types: ["SMS_TEXT"] },
-  messages: { types: ["SMS_TEXT"] },
+  sms: { types: ["SMS_MESSAGE", "SMS_METADATA", "SMS_TEXT", "MMS_MESSAGE", "MMS_METADATA"] },
+  message: { types: ["SMS_MESSAGE", "SMS_METADATA", "SMS_TEXT", "MMS_MESSAGE", "MMS_METADATA"] },
+  messages: { types: ["SMS_MESSAGE", "SMS_METADATA", "SMS_TEXT", "MMS_MESSAGE", "MMS_METADATA"] },
   sms_text: { types: ["SMS_TEXT"] },
   sms_meta: { types: ["SMS_METADATA"] },
   sms_metadata: { types: ["SMS_METADATA"] },
-  mms: { types: ["MMS_MESSAGE"] },
+  mms: { types: ["MMS_MESSAGE", "MMS_METADATA"] },
   mms_meta: { types: ["MMS_METADATA"] },
   mms_metadata: { types: ["MMS_METADATA"] },
   snapshot: { types: ["SCREEN_TEXT"], hasSnapshot: true },
@@ -412,6 +412,8 @@ export function parseQuery(raw, installed = [], timeZone = "America/Los_Angeles"
     package: null,
     packageLabel: null,
     type: null,
+    types: null,
+    hasSnapshot: false,
     channel: null,
     hasText: null,
     mode: "all",
@@ -510,10 +512,19 @@ export function parseQuery(raw, installed = [], timeZone = "America/Los_Angeles"
         // uppercased. The `?type=` parameter on the diary route resolves the
         // same map where the filter can be applied to the whole read.
         const spec = resolveEventType(typed);
-        out.type =
-          spec && spec.types.length === 1 && !spec.hasSnapshot
-            ? spec.types[0]
-            : typed.toUpperCase();
+        if (spec && spec.types.length === 1 && !spec.hasSnapshot) {
+          out.type = spec.types[0];
+          out.types = null;
+          out.hasSnapshot = false;
+        } else if (spec && spec.types.length > 0) {
+          out.type = null;
+          out.types = spec.types;
+          out.hasSnapshot = Boolean(spec.hasSnapshot);
+        } else {
+          out.type = typed.toUpperCase();
+          out.types = null;
+          out.hasSnapshot = false;
+        }
         // The word the parent typed, not the event name it expanded to: "type
         // notification" is a filter they can recognise, "type
         // notification_posted" is a database constant.

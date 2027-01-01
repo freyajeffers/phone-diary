@@ -259,5 +259,29 @@ export const COMPONENTS_B_CSS = `
   .drill-list { margin: .35rem 0 0; padding-inline-start: 1.1rem; font-size: var(--text-xs); color: var(--muted); }
   .drill-list strong { color: var(--fg); font-weight: 600; }
   .summary-minutes { font-variant-numeric: tabular-nums; }
+
+  .diary-day-heading {
+  margin-block-start: var(--space-6);
+  margin-block-end: var(--space-2);
+  font-size: 0.9rem;
+  color: var(--muted);
+  border-block-end: 1px solid var(--line);
+  padding-block-end: var(--space-1);
+}
+.diary-day-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block: var(--space-3) var(--space-5);
+}
+.diary-day-form,
+.diary-day-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
 }
 `;
