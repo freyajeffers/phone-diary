@@ -32,11 +32,18 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 import urllib.request
 from pathlib import Path
 
 COUNTER_MAX = 99
+OVERRIDE_RE = re.compile(r"[0-9]+")
+
+
+def asset_name_pattern(package: str) -> re.Pattern[str]:
+    """Compiled regex matching GitHub release APK asset names for package."""
+    return re.compile(rf"{re.escape(package)}_([0-9]+)\.apk")
 
 
 def published_codes(index: dict, package: str) -> list[int]:
@@ -59,12 +66,43 @@ def published_codes(index: dict, package: str) -> list[int]:
     return codes
 
 
+def github_release_codes(releases: object, package: str) -> list[int]:
+    """Extract positive integer versionCodes from GitHub release APK assets."""
+    if not isinstance(releases, list):
+        raise SystemExit("error: --github-releases JSON must be a list of releases")
+    pattern = asset_name_pattern(package)
+    codes: list[int] = []
+    for release in releases:
+        if not isinstance(release, dict):
+            raise SystemExit("error: malformed release entry in --github-releases")
+        assets = release.get("assets", [])
+        if assets is None:
+            continue
+        if not isinstance(assets, list):
+            raise SystemExit("error: malformed assets list in --github-releases")
+        for asset in assets:
+            if not isinstance(asset, dict):
+                continue
+            name = asset.get("name")
+            if not isinstance(name, str):
+                continue
+            match = pattern.fullmatch(name)
+            if not match:
+                continue
+            code = int(match.group(1))
+            if code <= 0:
+                raise SystemExit(f"error: non-positive versionCode {code} in GitHub release asset {name!r}")
+            codes.append(code)
+    return codes
+
+
 def next_code(codes: list[int], date_code: str) -> tuple[int, int]:
     """The next versionCode for date_code, and its daily counter.
 
     The counter is one above the highest NN already published for that date,
     and the whole code is kept above the published maximum so monotonicity
-    holds even when the clock is behind the published builds.
+    holds even when the clock is behind the published builds. Any candidate
+    already present in codes is skipped while enforcing COUNTER_MAX.
     """
     prefix = int(date_code)
     counter = max((code - prefix * 100 for code in codes if code // 100 == prefix), default=0) + 1
@@ -77,13 +115,48 @@ def next_code(codes: list[int], date_code: str) -> tuple[int, int]:
     if code <= highest:
         # The clock is behind a published build (or the index has a later date):
         # continue after the maximum instead of reusing a number.
+        if highest % 100 >= COUNTER_MAX:
+            raise SystemExit(
+                f"error: {highest} leaves no room in its day; the next day must be used"
+            )
         code = highest + 1
         counter = code - (code // 100) * 100
         if counter > COUNTER_MAX:
             raise SystemExit(
                 f"error: {highest} leaves no room in its day; the next day must be used"
             )
+    taken = set(codes)
+    while code in taken:
+        if code % 100 >= COUNTER_MAX:
+            raise SystemExit(
+                f"error: no build numbers remain after {code}; the next day must be used"
+            )
+        code += 1
+        counter = code % 100
     return code, counter
+
+
+def validate_override(value: str, published_max: int) -> int:
+    """Validate a manual versionCode override strictly before any output."""
+    if not OVERRIDE_RE.fullmatch(value):
+        raise SystemExit(f"error: --override must contain only ASCII digits (0-9), got {value!r}")
+    requested = int(value)
+    if requested <= published_max:
+        raise SystemExit(
+            f"error: versionCode {requested} is not above the published maximum {published_max}"
+        )
+    return requested
+
+
+def write_github_env(path: Path, assignments: dict[str, str]) -> None:
+    """Append validated single-line KEY=VALUE assignments to a GITHUB_ENV file."""
+    lines: list[str] = []
+    for key, value in assignments.items():
+        if "\n" in key or "\r" in key or "\n" in value or "\r" in value:
+            raise SystemExit(f"error: refusing to write multiline GITHUB_ENV entry for {key!r}")
+        lines.append(f"{key}={value}\n")
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("".join(lines))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -103,6 +176,21 @@ def main(argv: list[str] | None = None) -> int:
         "the next code is kept above it",
     )
     parser.add_argument(
+        "--github-releases",
+        type=Path,
+        help="a local JSON file from the GitHub releases API; APK asset versionCodes are "
+        "included in the published maximum and skipped during allocation",
+    )
+    parser.add_argument(
+        "--override",
+        help="an optional manual versionCode override (ASCII digits only, must exceed the published maximum)",
+    )
+    parser.add_argument(
+        "--github-env",
+        type=Path,
+        help="append validated single-line PD_* assignments to this GITHUB_ENV file after all checks succeed",
+    )
+    parser.add_argument(
         "--code-only",
         action="store_true",
         help="with --published, print only PD_NEXT_VERSION_CODE (the index is read for the day's counter)",
@@ -110,7 +198,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.index is not None:
-        text = args.index.read_text(encoding="utf-8")
+        try:
+            text = args.index.read_text(encoding="utf-8")
+        except OSError as error:
+            raise SystemExit(f"error: cannot read index {args.index}: {error}") from error
     else:
         with urllib.request.urlopen(args.url, timeout=60) as response:  # noqa: S310 - caller-supplied https URL
             text = response.read().decode("utf-8")
@@ -122,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     timezone = os.environ.get("PD_BUILD_TIMEZONE") or "America/Los_Angeles"
     if args.date:
         try:
-            date = datetime.datetime.strptime(args.date, "%Y%m%d")
+            datetime.datetime.strptime(args.date, "%Y%m%d")
         except ValueError as error:
             raise SystemExit(f"error: --date must be YYYYMMDD: {error}") from error
         date_code = args.date
@@ -136,21 +227,64 @@ def main(argv: list[str] | None = None) -> int:
         date_code = today.strftime("%Y%m%d")
 
     codes = published_codes(index, args.package)
+    if args.github_releases is not None:
+        try:
+            releases_text = args.github_releases.read_text(encoding="utf-8")
+        except OSError as error:
+            raise SystemExit(
+                f"error: cannot read --github-releases {args.github_releases}: {error}"
+            ) from error
+        try:
+            releases = json.loads(releases_text)
+        except json.JSONDecodeError as error:
+            raise SystemExit(f"error: --github-releases is not JSON: {error}") from error
+        codes = [*codes, *github_release_codes(releases, args.package)]
     if args.published is not None:
         codes = [*codes, args.published]
+
     highest = max(codes)
     code, counter = next_code(codes, date_code)
+    resolved_date = f"{code // 100:08d}"
+
+    has_override = args.override is not None and args.override != ""
+    if has_override:
+        selected_code = validate_override(args.override, highest)
+    else:
+        selected_code = code
+
+    if args.github_env is not None:
+        write_github_env(
+            args.github_env,
+            {
+                "PD_PUBLISHED_VERSION_CODE": str(highest),
+                "PD_NEXT_VERSION_CODE": str(code),
+                "PD_VERSION_DATE": resolved_date,
+                "PD_VERSION_COUNTER": f"{counter:02d}",
+                "PD_VERSION_CODE": str(selected_code),
+            },
+        )
+        if has_override:
+            print(
+                f"using the requested versionCode {selected_code} (published maximum {highest})"
+            )
+        else:
+            print(
+                f"using {selected_code} (one above the published maximum {highest}; "
+                f"date {resolved_date}, counter {counter:02d})"
+            )
+        return 0
+
     if args.code_only:
         print(f"PD_NEXT_VERSION_CODE={code}")
         print(f"PD_VERSION_COUNTER={counter:02d}", file=sys.stderr)
         return 0
     print(f"PD_PUBLISHED_VERSION_CODE={highest}")
     print(f"PD_NEXT_VERSION_CODE={code}")
-    print(f"PD_VERSION_DATE={date_code}")
+    print(f"PD_VERSION_DATE={resolved_date}")
     print(f"PD_VERSION_COUNTER={counter:02d}")
     print(
         f"{args.package}: highest published versionCode is {highest}; "
-        f"next for {date_code} is {code} (counter {counter:02d})",
+        f"next for {resolved_date} is {code} (counter {counter:02d})",
         file=sys.stderr,
     )
     return 0

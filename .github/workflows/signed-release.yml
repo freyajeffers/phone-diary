@@ -125,10 +125,6 @@ jobs:
           python3 tools/test_fdroid_next_version_code.py
           python3 tools/test_release_version_step.py
           curl -fsSL --retry 3 --max-time 120 "$PD_FDROID_REPO_URL/index-v2.json" -o "$RUNNER_TEMP/index-v2.json"
-          # Read into this shell first: a value appended to $GITHUB_ENV is only visible to
-          # *later* steps, so using $PD_NEXT_VERSION_CODE below would read an empty string.
-          read_index() { python3 tools/fdroid_next_version_code.py --index "$RUNNER_TEMP/index-v2.json" --package com.jeffers.phonediary; }
-          eval "$(read_index)"
           # The watcher may not have indexed the immediately preceding GitHub release yet.
           # Include release assets as a second monotonic source so concurrent releases cannot
           # reuse the previous versionCode while F-Droid's mirror is catching up.
@@ -137,89 +133,12 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             -o "$RUNNER_TEMP/github-releases.json"
-          PD_GITHUB_VERSION_CODE=$(python3 - "$RUNNER_TEMP/github-releases.json" "$RUNNER_TEMP/github-asset-codes.txt" <<'PY'
-          import json
-          import re
-          import sys
-
-          # Asset *names* are listed once, as plain lines, for the candidate loop
-          # below: the API returns compact JSON, so a textual probe of the response
-          # body has to guess at whitespace (it did, and matched nothing).
-          pattern = re.compile(r"com\.jeffers\.phonediary_(\d+)\.apk")
-          maximum = 0
-          codes = []
-          for release in json.load(open(sys.argv[1], encoding="utf-8")):
-              for asset in release.get("assets", []):
-                  match = pattern.fullmatch(asset.get("name", ""))
-                  if match:
-                      codes.append(match.group(1))
-                      maximum = max(maximum, int(match.group(1)))
-          with open(sys.argv[2], "w", encoding="utf-8") as listing:
-              listing.write("".join(f"{code}\n" for code in codes))
-          print(maximum)
-          PY
-          )
-          if [ "$PD_GITHUB_VERSION_CODE" -gt "$PD_PUBLISHED_VERSION_CODE" ]; then
-            echo "GitHub releases are ahead of the F-Droid index: $PD_GITHUB_VERSION_CODE"
-            PD_PUBLISHED_VERSION_CODE="$PD_GITHUB_VERSION_CODE"
-            # Keep today's date and counter: continue the day's counter above a
-            # published maximum the index has not indexed yet.
-            eval "$(python3 tools/fdroid_next_version_code.py --code-only \
-              --published "$PD_GITHUB_VERSION_CODE" --date "$PD_VERSION_DATE")"
-          fi
-          test -n "$PD_PUBLISHED_VERSION_CODE" -a -n "$PD_NEXT_VERSION_CODE"
-          {
-            echo "PD_PUBLISHED_VERSION_CODE=$PD_PUBLISHED_VERSION_CODE"
-          } >> "$GITHUB_ENV"
-          # The date is today's, from the reader -- never the published maximum's date.
-          # Taking it from the published code (${PD_PUBLISHED_VERSION_CODE:0:8}) pinned
-          # the date to the last published build's day, so once that day's counter was
-          # used up no later day could ever start: eight 0.3x releases all shipped as
-          # 20261222NN. The published maximum now only keeps the code monotonic; the
-          # day and its counter restart from the reader's answer.
-          #
-          # The index can also be *behind* the GitHub releases (the watcher polls), so a
-          # code above the published maximum may already have an APK. Start from the
-          # reader's code, keep it above the published maximum, and skip any code whose
-          # APK name is already a GitHub release asset.
-          PD_VERSION_DATE=${PD_NEXT_VERSION_CODE:0:8}
-          CANDIDATE=$((10#${PD_NEXT_VERSION_CODE}))
-          while :; do
-            if [ "$CANDIDATE" -le "$PD_PUBLISHED_VERSION_CODE" ]; then
-              CANDIDATE=$((PD_PUBLISHED_VERSION_CODE + 1))
-            fi
-            CANDIDATE_DATE=${CANDIDATE:0:8}
-            CANDIDATE_NN=$((10#${CANDIDATE:8:2}))
-            if [ "$CANDIDATE_NN" -gt 99 ]; then
-              echo "error: no build numbers remain after $CANDIDATE; the next day must be used" >&2
-              exit 1
-            fi
-            # The listing holds one asset code per line, so an exact line match
-            # cannot be fooled by a release body that mentions the file name.
-            if grep -Fxq "${CANDIDATE}" "$RUNNER_TEMP/github-asset-codes.txt"; then
-              CANDIDATE=$((CANDIDATE + 1))
-              continue
-            fi
-            break
-          done
-          if [ "$CANDIDATE" != "$PD_NEXT_VERSION_CODE" ]; then
-            echo "the published index is behind: $PD_NEXT_VERSION_CODE is already taken; using $CANDIDATE" >&2
-          fi
-          PD_NEXT_VERSION_CODE=$CANDIDATE
-          PD_VERSION_DATE=$CANDIDATE_DATE
-          PD_VERSION_COUNTER=$(printf '%02d' "$CANDIDATE_NN")
-          {
-            echo "PD_NEXT_VERSION_CODE=$PD_NEXT_VERSION_CODE"
-            echo "PD_VERSION_DATE=$PD_VERSION_DATE"
-            echo "PD_VERSION_COUNTER=$PD_VERSION_COUNTER"
-          } >> "$GITHUB_ENV"
-          if [ -n "$PD_VERSION_CODE_INPUT" ]; then
-            echo "PD_VERSION_CODE=$PD_VERSION_CODE_INPUT" >> "$GITHUB_ENV"
-            echo "using the requested versionCode $PD_VERSION_CODE_INPUT (published maximum $PD_PUBLISHED_VERSION_CODE)"
-          else
-            echo "PD_VERSION_CODE=$PD_NEXT_VERSION_CODE" >> "$GITHUB_ENV"
-            echo "using $PD_NEXT_VERSION_CODE (one above the published maximum $PD_PUBLISHED_VERSION_CODE)"
-          fi
+          python3 tools/fdroid_next_version_code.py \
+            --index "$RUNNER_TEMP/index-v2.json" \
+            --package com.jeffers.phonediary \
+            --github-releases "$RUNNER_TEMP/github-releases.json" \
+            --override "$PD_VERSION_CODE_INPUT" \
+            --github-env "$GITHUB_ENV"
 
       - name: Verify the requested versionCode is above the published one
         run: |
