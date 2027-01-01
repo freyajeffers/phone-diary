@@ -431,6 +431,14 @@ export async function postDeviceCapture(c) {
   const action = String(formValue(c, "action") ?? "");
   let result;
 
+  // KB-S0-1A2 — supabase/migrations/20261209200000_s0_1a2_state_machines.sql — makes
+  // rules.capture.blocked_apps of the newest signed revision authoritative and turns
+  // app_capture_blocks into a projection: rpc_block_app_v1 / rpc_unblock_app_v1 refuse
+  // once a signed policy disagrees, and rpc_apply_capture_blocks_v1 (re-defined with row
+  // signatures in 20261221010000_signed_inventory_proof_binding.sql) is the only writer.
+  // So a block or unblock here is a policy edit (postPolicy republishes the revision), not
+  // a row write. A device with no signed policy yet keeps the legacy direct-write path.
+  //
   // Once a signed revision exists, capture blocks are policy state. Reuse the policy
   // publisher so the signed body and its projection cannot drift; an unenrolled device
   // with no signed policy yet keeps the legacy direct-write path below.
