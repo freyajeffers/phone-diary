@@ -5,6 +5,7 @@ import {
   DEFAULT_ALLOWED_ORIGINS,
   corsHeaders,
   handleCors,
+  jsonResponse,
   parseAllowedOrigins,
 } from "./cors.js";
 
@@ -110,6 +111,63 @@ test("preflight cannot expand the function to another method", async () => {
   const response = handleCors(request);
   assert.equal(response.status, 405);
   assert.deepEqual(await response.json(), { error: "method_not_allowed" });
+});
+
+test("jsonResponse defaults to status 200 with JSON content type and CORS headers", async () => {
+  const request = new Request("https://api.example.test/functions/v1/sign-policy", {
+    method: "POST",
+    headers: { Origin: "https://portal.freyajeffers.rocks" },
+  });
+  const response = jsonResponse(request, { ok: true });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Type"), "application/json");
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://portal.freyajeffers.rocks");
+  assert.equal(response.headers.get("Vary"), "Origin");
+  assert.deepEqual(await response.json(), { ok: true });
+});
+
+test("jsonResponse preserves error status codes and omits disallowed or missing Origin", async () => {
+  const disallowedRequest = new Request("https://api.example.test/functions/v1/device-session", {
+    method: "POST",
+    headers: { Origin: "https://evil.example" },
+  });
+  const disallowedResponse = jsonResponse(disallowedRequest, { error: "INVALID_JSON" }, 400);
+  assert.equal(disallowedResponse.status, 400);
+  assert.equal(disallowedResponse.headers.get("Content-Type"), "application/json");
+  assert.equal(disallowedResponse.headers.get("Access-Control-Allow-Origin"), null);
+  assert.equal(disallowedResponse.headers.get("Vary"), "Origin");
+  assert.deepEqual(await disallowedResponse.json(), { error: "INVALID_JSON" });
+
+  const serverRequest = new Request("https://api.example.test/functions/v1/notify-push", {
+    method: "POST",
+  });
+  const serverResponse = jsonResponse(serverRequest, { error: "unauthorized" }, 401);
+  assert.equal(serverResponse.status, 401);
+  assert.equal(serverResponse.headers.get("Content-Type"), "application/json");
+  assert.equal(serverResponse.headers.get("Access-Control-Allow-Origin"), null);
+  assert.deepEqual(await serverResponse.json(), { error: "unauthorized" });
+});
+
+test("jsonResponse respects custom origins overrides", async () => {
+  const customOrigins = new Set(["http://127.0.0.1:8091"]);
+  const allowedRequest = new Request("https://api.example.test/functions/v1/sign-policy", {
+    method: "POST",
+    headers: { Origin: "http://127.0.0.1:8091" },
+  });
+  const allowedResponse = jsonResponse(allowedRequest, { status: "ok" }, 201, customOrigins);
+  assert.equal(allowedResponse.status, 201);
+  assert.equal(allowedResponse.headers.get("Content-Type"), "application/json");
+  assert.equal(allowedResponse.headers.get("Access-Control-Allow-Origin"), "http://127.0.0.1:8091");
+  assert.deepEqual(await allowedResponse.json(), { status: "ok" });
+
+  const unallowedRequest = new Request("https://api.example.test/functions/v1/sign-policy", {
+    method: "POST",
+    headers: { Origin: "https://portal.freyajeffers.rocks" },
+  });
+  const unallowedResponse = jsonResponse(unallowedRequest, { error: "forbidden" }, 403, customOrigins);
+  assert.equal(unallowedResponse.status, 403);
+  assert.equal(unallowedResponse.headers.get("Access-Control-Allow-Origin"), null);
+  assert.deepEqual(await unallowedResponse.json(), { error: "forbidden" });
 });
 
 console.log("CORS tests: PASS");

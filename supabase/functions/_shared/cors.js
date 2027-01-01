@@ -79,8 +79,8 @@ export function corsHeaders(request, origins = configuredOrigins()) {
   return headers;
 }
 
-/** @param {Request} request @param {Set<string>} [origins] */
-function jsonError(request, body, status, origins) {
+/** @param {Request} request @param {unknown} body @param {number} [status] @param {Set<string>} [origins] */
+export function jsonResponse(request, body, status = 200, origins = configuredOrigins()) {
   const headers = corsHeaders(request, origins);
   headers.set("Content-Type", "application/json");
   return new Response(JSON.stringify(body), { status, headers });
@@ -97,14 +97,14 @@ function jsonError(request, body, status, origins) {
 export function handleCors(request, origins = configuredOrigins()) {
   const origin = request.headers.get("Origin");
   if (origin && !origins.has(origin)) {
-    return jsonError(request, { error: "origin_not_allowed" }, 403, origins);
+    return jsonResponse(request, { error: "origin_not_allowed" }, 403, origins);
   }
 
   if (request.method !== "OPTIONS") return null;
 
   const requestedMethod = request.headers.get("Access-Control-Request-Method");
   if (requestedMethod && requestedMethod !== "POST") {
-    return jsonError(request, { error: "method_not_allowed" }, 405, origins);
+    return jsonResponse(request, { error: "method_not_allowed" }, 405, origins);
   }
 
   return new Response(null, { status: 204, headers: corsHeaders(request, origins) });

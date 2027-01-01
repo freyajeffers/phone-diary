@@ -29,7 +29,7 @@
 // (Wave S0-2B) retires v1, and a caller cannot ask for a downgrade on a capable
 // device or an upgrade on an incapable one.
 
-import { corsHeaders, handleCors } from "../_shared/cors.js";
+import { handleCors, jsonResponse } from "../_shared/cors.js";
 import { createRestClient } from "../_shared/postgrest.js";
 import { readBoundedBody } from "../_shared/request-body.js";
 import { classifyCanonicalError } from "./contract.js";
@@ -43,18 +43,8 @@ import {
   selectEnvelopeVersion,
   unenrollEnvelope,
 } from "./envelope.mjs";
+import { sha256Hex } from "./operation-sas.mjs";
 import { parseSignRequest } from "./operations.js";
-
-function json(req: Request, body: unknown, status = 200): Response {
-  const headers = corsHeaders(req);
-  headers.set("Content-Type", "application/json");
-  return new Response(JSON.stringify(body), { status, headers });
-}
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
 
 /** The tag without its NUL, for callers that want a name rather than bytes. */
 function domainName(domain: string): string {
@@ -149,10 +139,10 @@ async function verifyCosignature(
 Deno.serve(async (req: Request): Promise<Response> => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
-  if (req.method !== "POST") return json(req, { error: "method_not_allowed" }, 405);
+  if (req.method !== "POST") return jsonResponse(req, { error: "method_not_allowed" }, 405);
 
   const auth = req.headers.get("Authorization");
-  if (!auth?.startsWith("Bearer ")) return json(req, { error: "unauthorized" }, 401);
+  if (!auth?.startsWith("Bearer ")) return jsonResponse(req, { error: "unauthorized" }, 401);
 
   const url = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
@@ -160,24 +150,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const pkcs8 = Deno.env.get("POLICY_SIGNING_KEY_PKCS8");
   const enforceV2Only = Deno.env.get("ENFORCE_ENVELOPE_V2_ONLY") === "true";
 
-  if (!url || !anonKey) return json(req, { error: "server_misconfigured" }, 500);
+  if (!url || !anonKey) return jsonResponse(req, { error: "server_misconfigured" }, 500);
   if (!keyId || !pkcs8) {
     // fail closed and loudly: an unsigned policy must never look publishable
-    return json(req, { error: "signing_key_unavailable" }, 503);
+    return jsonResponse(req, { error: "signing_key_unavailable" }, 503);
   }
 
   const read = await readBoundedBody(req);
-  if (!read.ok) return json(req, { error: read.error }, read.status);
+  if (!read.ok) return jsonResponse(req, { error: read.error }, read.status);
 
   let payload: unknown;
   try {
     payload = JSON.parse(read.text);
   } catch {
-    return json(req, { error: "invalid_json" }, 400);
+    return jsonResponse(req, { error: "invalid_json" }, 400);
   }
 
   const parsed = parseSignRequest(payload);
-  if (!parsed.ok) return json(req, { error: parsed.error }, parsed.status);
+  if (!parsed.ok) return jsonResponse(req, { error: parsed.error }, parsed.status);
   const request = parsed.value;
 
   // Caller-scoped client: RLS and require_family_role decide permission. The
@@ -195,7 +185,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const challenge = await rest.rpc("rpc_action_challenge_v1", { p_challenge: request.challenge_id });
     if (challenge.error) {
       const failure = classifyCanonicalError(challenge.error);
-      return json(req, { error: failure.error }, failure.status);
+      return jsonResponse(req, { error: failure.error }, failure.status);
     }
     const prepared = challenge.data as {
       challenge_id?: string;
@@ -208,11 +198,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       cosigned_by?: string | null;
     };
     if (typeof prepared.canonical !== "string" || prepared.canonical.length === 0) {
-      return json(req, { error: "canonical_form_unavailable" }, 500);
+      return jsonResponse(req, { error: "canonical_form_unavailable" }, 500);
     }
-    if (prepared.expired === true) return json(req, { error: "challenge_expired" }, 409);
-    if (prepared.consumed_at) return json(req, { error: "challenge_consumed" }, 409);
-    if (prepared.cosigned_by) return json(req, { error: "challenge_already_cosigned" }, 409);
+    if (prepared.expired === true) return jsonResponse(req, { error: "challenge_expired" }, 409);
+    if (prepared.consumed_at) return jsonResponse(req, { error: "challenge_consumed" }, 409);
+    if (prepared.cosigned_by) return jsonResponse(req, { error: "challenge_already_cosigned" }, 409);
 
     const verified = await verifyCosignature(rest, {
       familyId: String(prepared.family_id ?? ""),
@@ -222,7 +212,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // by the database; saying it here too keeps the reason out of a PT409.
       latched: true,
     });
-    if (!verified.ok) return json(req, { error: verified.error }, verified.status);
+    if (!verified.ok) return jsonResponse(req, { error: verified.error }, verified.status);
 
     const recorded = await rest.rpc("rpc_record_action_cosignature_v1", {
       p_challenge: request.challenge_id,
@@ -234,10 +224,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     });
     if (recorded.error) {
       const failure = classifyCanonicalError(recorded.error);
-      return json(req, { error: failure.error }, failure.status);
+      return jsonResponse(req, { error: failure.error }, failure.status);
     }
 
-    return json(req, {
+    return jsonResponse(req, {
       ok: true,
       challenge_id: request.challenge_id,
       action: prepared.action ?? null,
@@ -253,7 +243,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const context = await rest.rpc("rpc_signing_context_v1", { p_device: request.device_id });
   if (context.error) {
     const failure = classifyCanonicalError(context.error);
-    return json(req, { error: failure.error }, failure.status);
+    return jsonResponse(req, { error: failure.error }, failure.status);
   }
   const signing = context.data as {
     family_id?: string;
@@ -266,10 +256,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // R12-CR-08: the key this function holds must be the key the database calls
   // active, on every operation — not only the unenroll path.
   if (signing.signing_key_id !== keyId) {
-    return json(req, { error: "signing_key_mismatch" }, 503);
+    return jsonResponse(req, { error: "signing_key_mismatch" }, 503);
   }
   if (typeof signing.family_id !== "string") {
-    return json(req, { error: "canonical_form_unavailable" }, 500);
+    return jsonResponse(req, { error: "canonical_form_unavailable" }, 500);
   }
 
   const selected = selectEnvelopeVersion({
@@ -278,7 +268,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     advertisedV2: signing.envelope_v2 === true,
     custodyLatched: signing.split_custody_latched === true,
   });
-  if (selected.error) return json(req, { error: selected.error }, selected.status);
+  if (selected.error) return jsonResponse(req, { error: selected.error }, selected.status);
   const envelopeVersion = selected.version;
 
   let canonicalText: string;
@@ -303,13 +293,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     });
     if (canonical.error) {
       const failure = classifyCanonicalError(canonical.error);
-      return json(req, { error: failure.error }, failure.status);
+      return jsonResponse(req, { error: failure.error }, failure.status);
     }
 
     const result = canonical.data as { canonical?: string; sha256?: string };
     if (typeof result.canonical !== "string" || result.canonical.length === 0
       || typeof result.sha256 !== "string") {
-      return json(req, { error: "canonical_form_unavailable" }, 500);
+      return jsonResponse(req, { error: "canonical_form_unavailable" }, 500);
     }
 
     canonicalText = result.canonical;
@@ -327,7 +317,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       parentCosignature = cosigned.stored;
     } else if (cosigned.error !== "parent_cosignature_missing") {
       // "Missing" is fine for an unlatched household; every other answer is a refusal.
-      return json(req, { error: cosigned.error }, cosigned.status);
+      return jsonResponse(req, { error: cosigned.error }, cosigned.status);
     }
 
     const current = Number.isInteger(signing.current_revision) ? Number(signing.current_revision) : 0;
@@ -363,7 +353,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     });
     if (prepared.error) {
       const failure = classifyCanonicalError(prepared.error);
-      return json(req, { error: failure.error }, failure.status);
+      return jsonResponse(req, { error: failure.error }, failure.status);
     }
 
     const authorization = prepared.data as {
@@ -375,10 +365,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       expires_at?: string;
     };
     if (typeof authorization.canonical !== "string" || authorization.canonical.length === 0) {
-      return json(req, { error: "canonical_form_unavailable" }, 500);
+      return jsonResponse(req, { error: "canonical_form_unavailable" }, 500);
     }
     if (authorization.policy_key_id !== keyId) {
-      return json(req, { error: "signing_key_mismatch" }, 503);
+      return jsonResponse(req, { error: "signing_key_mismatch" }, 503);
     }
 
     canonicalText = authorization.canonical;
@@ -396,7 +386,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (cosigned.ok) {
       parentCosignature = cosigned.stored;
     } else if (cosigned.error !== "parent_cosignature_missing") {
-      return json(req, { error: cosigned.error }, cosigned.status);
+      return jsonResponse(req, { error: cosigned.error }, cosigned.status);
     }
     if (envelopeVersion === 2) {
       const envelope = unenrollEnvelope({
@@ -421,7 +411,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   try {
     signature = await signCanonical(pkcs8, signedText);
   } catch (_e) {
-    return json(req, { error: "signing_failed" }, 500);
+    return jsonResponse(req, { error: "signing_failed" }, 500);
   }
 
   // `sha256` is the hash of the exact bytes that were signed, in both versions,
@@ -429,7 +419,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // equals the body hash the caller already knows.
   const signedSha256 = await sha256Hex(signedText);
 
-  return json(req, {
+  return jsonResponse(req, {
     key_id: keyId,
     algorithm: "Ed25519",
     envelope_version: envelopeVersion,

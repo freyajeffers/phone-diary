@@ -30,18 +30,12 @@
 //     message names tables, constraints and sometimes values, and the caller is
 //     a host timer whose logs are less protected than this function.
 
-import { corsHeaders, handleCors } from "../_shared/cors.js";
+import { handleCors, jsonResponse } from "../_shared/cors.js";
 import { readBoundedBody } from "../_shared/request-body.js";
 import { deliverWake } from "../_shared/deliver.js";
 import { createRestClient } from "../_shared/postgrest.js";
 import { pushCallerAllowed } from "./auth.js";
 import { classifyPushOutcome, preflightTarget } from "./dispatch.js";
-
-function json(req: Request, body: unknown, status = 200): Response {
-  const headers = corsHeaders(req);
-  headers.set("Content-Type", "application/json");
-  return new Response(JSON.stringify(body), { status, headers });
-}
 
 type Due = {
   device_id: string;
@@ -55,11 +49,11 @@ type Due = {
 Deno.serve(async (req: Request): Promise<Response> => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
-  if (req.method !== "POST") return json(req, { error: "method_not_allowed" }, 405);
+  if (req.method !== "POST") return jsonResponse(req, { error: "method_not_allowed" }, 405);
 
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const url = Deno.env.get("SUPABASE_URL");
-  if (!serviceKey || !url) return json(req, { error: "server_misconfigured" }, 500);
+  if (!serviceKey || !url) return jsonResponse(req, { error: "server_misconfigured" }, 500);
 
   // Two callers: the platform's own service key, and the host timer's webhook
   // secret (see ./auth.js for why the second exists).
@@ -67,17 +61,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
     serviceKey,
     webhookSecret: Deno.env.get("NOTIFY_PUSH_WEBHOOK_SECRET"),
   })) {
-    return json(req, { error: "unauthorized" }, 401);
+    return jsonResponse(req, { error: "unauthorized" }, 401);
   }
 
   const read = await readBoundedBody(req);
-  if (!read.ok) return json(req, { error: read.error }, read.status);
+  if (!read.ok) return jsonResponse(req, { error: read.error }, read.status);
 
   let body: { device_ids?: unknown } = {};
   try {
     if (read.text.trim().length > 0) body = JSON.parse(read.text);
   } catch {
-    return json(req, { error: "invalid_json" }, 400);
+    return jsonResponse(req, { error: "invalid_json" }, 400);
   }
 
   // The service key is the caller here, so it is both the API key and the
@@ -89,7 +83,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   });
 
   const due = await db.rpc("job_push_due_v1");
-  if (due.error) return json(req, { error: "query_failed" }, 500);
+  if (due.error) return jsonResponse(req, { error: "query_failed" }, 500);
 
   let targets = (due.data ?? []) as Due[];
 
@@ -101,7 +95,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   if (targets.length === 0) {
-    return json(req, { sent: 0, failed: 0, skipped: 0, reason: "nothing_pending" });
+    return jsonResponse(req, { sent: 0, failed: 0, skipped: 0, reason: "nothing_pending" });
   }
 
   let sent = 0;
@@ -143,7 +137,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (classified.error) errors.push(classified.error);
   }
 
-  return json(
+  return jsonResponse(
     req,
     { sent, failed, persistence_failed: persistenceFailed, skipped: 0, errors },
     persistenceFailed > 0 ? 500 : 200,

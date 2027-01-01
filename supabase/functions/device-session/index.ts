@@ -6,41 +6,35 @@
 // synthetic RFC 2606 @device.invalid email to the device's existing auth.users row,
 // and mints a fresh GoTrue session (managed ES256) without sending any email.
 
-import { corsHeaders, handleCors } from "../_shared/cors.js";
+import { handleCors, jsonResponse } from "../_shared/cors.js";
 import { readBoundedBody } from "../_shared/request-body.js";
 import { canonicalMessage, verifyDeviceSignature } from "./crypto.mjs";
 
 const MAX_SKEW_SECONDS = 300;
 const MAX_BODY_BYTES = 4096;
 
-function jsonResponse(req: Request, status: number, body: Record<string, unknown>): Response {
-  const headers = corsHeaders(req);
-  headers.set("Content-Type", "application/json");
-  return new Response(JSON.stringify(body), { status, headers });
-}
-
 Deno.serve(async (req: Request): Promise<Response> => {
   const preflight = handleCors(req);
   if (preflight) return preflight;
-  if (req.method !== "POST") return jsonResponse(req, 405, { error: "METHOD_NOT_ALLOWED" });
+  if (req.method !== "POST") return jsonResponse(req, { error: "METHOD_NOT_ALLOWED" }, 405);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   if (!supabaseUrl || !serviceKey || !anonKey) {
-    return jsonResponse(req, 500, { error: "SERVER_MISCONFIGURED" });
+    return jsonResponse(req, { error: "SERVER_MISCONFIGURED" }, 500);
   }
 
   const bodyResult = await readBoundedBody(req, MAX_BODY_BYTES);
   if (!bodyResult.ok) {
-    return jsonResponse(req, bodyResult.status, { error: bodyResult.error });
+    return jsonResponse(req, { error: bodyResult.error }, bodyResult.status);
   }
 
   let payload: Record<string, unknown>;
   try {
     payload = JSON.parse(bodyResult.text);
   } catch {
-    return jsonResponse(req, 400, { error: "INVALID_JSON" });
+    return jsonResponse(req, { error: "INVALID_JSON" }, 400);
   }
 
   const deviceId = typeof payload.device_id === "string" ? payload.device_id.trim() : "";
@@ -50,12 +44,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const ts = typeof payload.ts === "number" ? payload.ts : Number(payload.ts);
 
   if (!deviceId || !installId || !nonce || !signatureB64 || !Number.isFinite(ts)) {
-    return jsonResponse(req, 400, { error: "MISSING_FIELDS" });
+    return jsonResponse(req, { error: "MISSING_FIELDS" }, 400);
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
   if (Math.abs(nowSec - ts) > MAX_SKEW_SECONDS) {
-    return jsonResponse(req, 401, { error: "CLOCK_SKEW" });
+    return jsonResponse(req, { error: "CLOCK_SKEW" }, 401);
   }
 
   // 1. Atomically verify active device + install_id + single-use nonce.
@@ -77,21 +71,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!claimResp.ok) {
     const errText = await claimResp.text();
     if (errText.includes("DEVICE_REVOKED")) {
-      return jsonResponse(req, 403, { error: "DEVICE_REVOKED" });
+      return jsonResponse(req, { error: "DEVICE_REVOKED" }, 403);
     }
     if (errText.includes("NONCE_REPLAYED")) {
-      return jsonResponse(req, 409, { error: "NONCE_REPLAYED" });
+      return jsonResponse(req, { error: "NONCE_REPLAYED" }, 409);
     }
     if (errText.includes("INVALID_NONCE")) {
-      return jsonResponse(req, 400, { error: "INVALID_NONCE" });
+      return jsonResponse(req, { error: "INVALID_NONCE" }, 400);
     }
-    return jsonResponse(req, 502, { error: "CLAIM_FAILED" });
+    return jsonResponse(req, { error: "CLAIM_FAILED" }, 502);
   }
 
   const rows = await claimResp.json();
   const device = Array.isArray(rows) ? rows[0] : rows;
   if (!device?.user_id || !device?.public_key_pem) {
-    return jsonResponse(req, 403, { error: "DEVICE_REVOKED" });
+    return jsonResponse(req, { error: "DEVICE_REVOKED" }, 403);
   }
 
   // 2. Verify hardware/device signature against devices.public_key_pem.
@@ -103,7 +97,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }).catch(() => false);
 
   if (!verified) {
-    return jsonResponse(req, 401, { error: "INVALID_SIGNATURE" });
+    return jsonResponse(req, { error: "INVALID_SIGNATURE" }, 401);
   }
 
   // 3. Lazily attach synthetic @device.invalid email to the device's existing user_id.
@@ -112,7 +106,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
   });
   if (!userResp.ok) {
-    return jsonResponse(req, 502, { error: "AUTH_LOOKUP_FAILED" });
+    return jsonResponse(req, { error: "AUTH_LOOKUP_FAILED" }, 502);
   }
   const authUser = await userResp.json();
 
@@ -127,7 +121,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       body: JSON.stringify({ email: syntheticEmail, email_confirm: true }),
     });
     if (!upgradeResp.ok) {
-      return jsonResponse(req, 502, { error: "AUTH_UPGRADE_FAILED" });
+      return jsonResponse(req, { error: "AUTH_UPGRADE_FAILED" }, 502);
     }
   }
 
@@ -142,12 +136,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     body: JSON.stringify({ type: "magiclink", email: syntheticEmail }),
   });
   if (!linkResp.ok) {
-    return jsonResponse(req, 502, { error: "LINK_MINT_FAILED" });
+    return jsonResponse(req, { error: "LINK_MINT_FAILED" }, 502);
   }
   const linkData = await linkResp.json();
   const hashedToken = linkData.hashed_token ?? linkData.properties?.hashed_token;
   if (!hashedToken) {
-    return jsonResponse(req, 502, { error: "MISSING_TOKEN_HASH" });
+    return jsonResponse(req, { error: "MISSING_TOKEN_HASH" }, 502);
   }
 
   const verifyResp = await fetch(`${supabaseUrl}/auth/v1/verify`, {
@@ -156,9 +150,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     body: JSON.stringify({ type: "magiclink", token_hash: hashedToken }),
   });
   if (!verifyResp.ok) {
-    return jsonResponse(req, verifyResp.status === 429 ? 429 : 502, { error: "VERIFY_FAILED" });
+    return jsonResponse(req, { error: "VERIFY_FAILED" }, verifyResp.status === 429 ? 429 : 502);
   }
 
   const session = await verifyResp.json();
-  return jsonResponse(req, 200, session);
+  return jsonResponse(req, session, 200);
 });
