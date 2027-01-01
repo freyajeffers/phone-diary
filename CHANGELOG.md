@@ -6,6 +6,26 @@
   collection row in light, dark and at 200% type — and a summary block can announce
   itself when its sentence changes. The announcement is opt-in, so standing copy is never
   read aloud again when it is composed.
+- Compose semantics coverage for the limit row's progress contract: zero, one third,
+  spent and over-limit usage all expose the same `0f..1f` range the bar draws, a zero or
+  negative budget is zero progress instead of a crash, and a removed app keeps its
+  sentence but loses its range and content description. The tests render
+  `PdLimitProgressRow` under Robolectric and also pin `LimitsSection`'s call sites, so a
+  switch to remaining-time or a second computed range fails.
+
+### Fixed
+
+- Restoring from a backup now defaults to keeping existing data; a merge preserves
+  preferences and extra files already on the phone rather than overwriting them, and the
+  choice exposes its on/off state to TalkBack. Destructive export and clear actions sit
+  behind an explicit confirmation whose cancel is initially focused.
+- Portal table-to-card transforms keep the semantic header row in the accessibility tree
+  (clipped, not `display: none`), label every mobile cell from its column header, and
+  leave desktop tables unchanged.
+- Verification codes are masked in SMS thread snippets and message views as
+  `[REDACTED_VERIFICATION_CODE]` without changing the raw stored message body; chart and
+  meter accessibility coverage now includes forced-colors, print, empty, single-point,
+  negative and unsafe-label cases.
 
 ## [0.81.0] — 2027-01-01
 
