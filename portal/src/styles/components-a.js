@@ -362,11 +362,11 @@ export const COMPONENTS_A_CSS = `
     stroke-width: 3;
     vector-effect: non-scaling-stroke;
   }
+  .screen-preview-svg { font-size: 10.5px; }
   .screen-preview-svg .screen-preview-text,
   .screen-preview-svg .screen-preview-web-text {
     fill: var(--screen-preview-muted-text);
     font-family: var(--font-sans);
-    font-size: 10.5px;
   }
   .screen-preview-svg .screen-preview-font-floor { font-size: max(10px, .85em); }
   .screen-preview-svg .screen-preview-scroll-track {
@@ -396,10 +396,15 @@ export const COMPONENTS_A_CSS = `
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
   }
+  .screen-preview-svg .screen-preview-web-card {
+    fill: var(--card);
+    stroke: var(--screen-preview-stroke);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
   .screen-preview-svg .screen-preview-web-tag {
     fill: var(--screen-preview-web-tag);
     font-family: var(--font-mono);
-    font-size: 10px;
     font-weight: 700;
     letter-spacing: .08em;
   }
@@ -439,7 +444,6 @@ export const COMPONENTS_A_CSS = `
   .screen-preview-svg.screen-preview-bounds .screen-preview-text,
   .screen-preview-svg.screen-preview-bounds .screen-preview-web-text {
     font-family: var(--font-mono);
-    font-size: 10px;
     opacity: .72;
   }
 
