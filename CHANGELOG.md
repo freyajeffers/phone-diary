@@ -5,6 +5,20 @@
 - Nine Android surfaces now scroll and reflow cleanly at 200% system font scale so buttons, text fields, and status sentences are never clipped or trapped (WCAG 2.2 SC 1.4.4).
   `SelfUpdatePrompt` (`UpdateAvailableCard`) bounds and scrolls its body; `BlockActivity` declares `android:windowSoftInputMode="adjustResize"` and scrolls the combined `BlockScreen` + `BreakGlassFooter` layout; `QrScanSheet`, `PdErrorDialog`, `ExportClearDialog`, and both `DiaryCopyCard` preview dialogs add `verticalScroll` while keeping `SecureDialogWindow()` and `secureDialogProperties()`; `GuardOverlayManager` wraps its `LinearLayout` in a `ScrollView` with `isFillViewport = true` and `filterTouchesWhenObscured = true`; `AuditRows` removes its nested `480.dp` `verticalScroll` and paginates large queues with a "Show more" button; and `PdEmptyState` switches from a `Row` to a centered `Column` when font scale is at least `1.5f` or width is narrow.
 
+## [0.79.0] — 2027-01-01
+
+### Fixed
+
+- `sign-policy` returns the exact prepared canonical (`prepared_canonical`) that the parent
+  co-signed, beside the v2 envelope that replaces `canonical` for the phone. The envelope
+  renders `expires_at` with milliseconds; `rpc_prepare_unenroll_v1` renders it with
+  microseconds, so the envelope cannot rebuild the signed text. The key is present only
+  where a prepared canonical exists — unenroll, v1 and v2 — and absent for
+  `publish_policy`, which signs the body it was given. A co-signature over the re-rendered
+  envelope is refused, so the returned text is provably the verified one. Covered by
+  `supabase/functions/sign-policy/index_test.mjs`, which drives the real handler under
+  Node with a stubbed Deno and mocked PostgREST.
+
 ## [0.78.0] — 2027-01-01
 
 ### Fixed
