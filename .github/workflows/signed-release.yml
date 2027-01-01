@@ -64,10 +64,10 @@ on:
         type: boolean
 
 permissions:
-  # contents: write attaches the verified APK to a GitHub release. The evidence
-  # job narrows this further for itself: it needs OIDC to mint a short-lived
-  # signing certificate for provenance, and read-only contents.
-  contents: write
+  # Default all jobs to read-only contents. Only the release job elevates to
+  # contents: write to attach the verified APK to a GitHub release, and the
+  # evidence job adds OIDC/attestation permissions for provenance.
+  contents: read
 
 concurrency:
   group: signed-release
@@ -84,18 +84,20 @@ jobs:
     name: Build, verify and publish the signed APK
     runs-on: ubuntu-24.04
     environment: release
+    permissions:
+      contents: write
     env:
       PD_SUPABASE_URL: ${{ vars.PD_SUPABASE_URL }}
       PD_SUPABASE_ANON_KEY: ${{ secrets.PD_SUPABASE_ANON_KEY }}
       PD_PORTAL_URL: ${{ vars.PD_PORTAL_URL }}
       PD_PINNED_SIGNING_KEYS: ${{ vars.PD_PINNED_SIGNING_KEYS }}
       PD_FDROID_REPO_URL: ${{ vars.PD_FDROID_REPO_URL || 'https://fdroid.freyajeffers.rocks/repo' }}
-      GITHUB_TOKEN: ${{ github.token }}
       PD_VERSION_CODE_INPUT: ${{ inputs.version_code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -121,6 +123,8 @@ jobs:
       # The reader is the only thing that decides the next versionCode, so its
       # negative controls run before it touches the real index.
       - name: Next versionCode from the published F-Droid index
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 tools/test_fdroid_next_version_code.py
           python3 tools/test_release_version_step.py
@@ -490,6 +494,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:

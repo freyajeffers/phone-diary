@@ -7,6 +7,9 @@
 
 name: "CodeQL Advanced"
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [ "master" ]
@@ -51,6 +54,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Android (AGP 9.5.3 + compileSdk 37.2) requires JDK 17 and the android-37.2
       # platform before CodeQL initializes the java-kotlin extractor.
