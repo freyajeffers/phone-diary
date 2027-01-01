@@ -19,7 +19,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +34,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jeffers.phonediary.screens.SecureDialogWindow
 import com.jeffers.phonediary.screens.secureDialogProperties
+import com.jeffers.phonediary.ui.TextAction
 import java.util.concurrent.Executors
 
 /**
@@ -101,7 +101,7 @@ fun QrScanSheet(
                         "Phone Diary in Settings, or type the code instead.",
                 )
             },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("Type the code instead") } },
+            confirmButton = { TextAction(label = "Type the code instead", onClick = onDismiss) },
         )
         SecureDialogWindow()
         return
@@ -176,7 +176,7 @@ fun QrScanSheet(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                TextButton(onClick = onDismiss) { Text("Type the code instead") }
+                TextAction(label = "Type the code instead", onClick = onDismiss)
             }
         }
     }

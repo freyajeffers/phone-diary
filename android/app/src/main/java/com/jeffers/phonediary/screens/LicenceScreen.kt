@@ -30,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +48,7 @@ import com.jeffers.phonediary.R
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
+import com.jeffers.phonediary.ui.TextAction
 import com.jeffers.phonediary.ui.minimumTouchTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -148,7 +148,7 @@ private fun LicenceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(closeLabel) }
+            TextAction(label = closeLabel, onClick = onDismiss)
         },
     )
 }

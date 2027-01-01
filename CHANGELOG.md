@@ -7,6 +7,16 @@
   changes. The announcement is opt-in, so standing copy is never read aloud again when it
   is composed.
 
+### Fixed
+
+- Every interactive Android control now enforces the 48×48dp touch target floor in both
+  width and height. `Modifier.minimumTouchTarget()` now uses `defaultMinSize` instead of
+  `heightIn` alone, the five remaining bare Material buttons in `QrScanSheet`,
+  `DiaryAuditParts`, and `LicenceScreen` now use `core-ui` wrappers (`TextAction` /
+  `PdSecondaryButton`), `@+id/policy_continue` in `activity_policy_compliance.xml`
+  declares explicit `48dp` minimum dimensions, and `ComposeSemanticsContractTest` guards
+  against future bare Material buttons outside `:core-ui`.
+
 ## [0.81.0] — 2027-01-01
 
 ### Added
