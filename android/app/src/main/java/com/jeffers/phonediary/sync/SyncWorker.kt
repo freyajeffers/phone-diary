@@ -311,7 +311,7 @@ private suspend fun performSyncOnce(
     // be given an offline code. Best-effort and throttled — a sync must not fail because a
     // deployment has no BREAKGLASS_KEK configured.
     ensureBreakGlassSeed(context, api)
-    uploadDeviceInfo(api, context)
+    uploadDeviceInfo(api, context, enrollment.deviceId)
 
     val usageToday = UsageCollector(context).collectToday()
     val usage = usageToday.buckets
@@ -492,20 +492,37 @@ private suspend fun rememberCapturePolicy(
     }
 }
 
-/** What this phone is — refreshed each cycle, because an OS update changes it. */
+/** What this phone is — uploaded when changed (e.g. OS update) or once per 24 hours. */
 private suspend fun uploadDeviceInfo(
     api: PhoneDiaryApi,
     context: Context,
+    deviceId: String,
 ) {
-    // A model string that goes stale after an OS update is worse than no model string.
     runCatching {
         val info = DeviceInfo.collect(context)
+        val fingerprint = "$deviceId:${DeviceInfoSyncDecision.fingerprint(info)}"
+        val prefs = context.getSharedPreferences("device_info_sync", 0)
+        val now = System.currentTimeMillis()
+        if (!DeviceInfoSyncDecision.shouldUpload(
+                previousFingerprint = prefs.getString("fingerprint", null),
+                currentFingerprint = fingerprint,
+                lastSentAtMs = prefs.getLong("last_sent_ms", 0L),
+                nowMs = now,
+            )
+        ) {
+            return
+        }
         api.rpc(
             "rpc_update_device_info_v1",
             buildJsonObject {
                 put("p_info", buildJsonObject { info.forEach { (k, v) -> put(k, v) } })
             },
         )
+        prefs
+            .edit()
+            .putString("fingerprint", fingerprint)
+            .putLong("last_sent_ms", now)
+            .apply()
     }
 }
 

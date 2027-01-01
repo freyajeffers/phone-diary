@@ -6,6 +6,7 @@ import { DANGER_CONFIRM_JS } from "../assets/danger-confirm.js";
 import { SESSION_CONFIRM_JS } from "../assets/session-confirm.js";
 import { SNAPSHOT_MODAL_JS } from "../assets/snapshot-modal.js";
 import { CSS } from "../views.js";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 // Read once: the browser needs a client to run WebAuthn, and serving it from our
@@ -42,50 +43,102 @@ export const STATIC_ICONS = new Map([
   ["/icon-512-maskable.png", { body: publicFile("icon-512-maskable.png"), type: "image/png" }],
 ]);
 
+/** @param {string | Uint8Array} content */
+function computeEtag(content) {
+  const hash = createHash("sha256").update(content).digest("base64url").slice(0, 22);
+  return `"${hash}"`;
+}
+
+const CSS_ETAG = computeEtag(CSS);
+const FAVICON_ETAG = computeEtag(FAVICON);
+const MANIFEST_ETAG = computeEtag(MANIFEST);
+const PORTAL_AUTH_JS_ETAG = computeEtag(PORTAL_AUTH_JS);
+const PORTAL_COSIGN_JS_ETAG = computeEtag(PORTAL_COSIGN_JS);
+const PORTAL_REFRESH_JS_ETAG = computeEtag(PORTAL_REFRESH_JS);
+const PORTAL_COUNTDOWN_JS_ETAG = computeEtag(PORTAL_COUNTDOWN_JS);
+const SNAPSHOT_MODAL_JS_ETAG = computeEtag(SNAPSHOT_MODAL_JS);
+const SUPABASE_UMD_ETAG = computeEtag(SUPABASE_UMD);
+
+/** @param {string | undefined} header @param {string} etag */
+function matchesEtag(header, etag) {
+  if (!header) return false;
+  return header
+    .split(",")
+    .map((part) => part.trim().replace(/^W\//, ""))
+    .some((tag) => tag === "*" || tag === etag);
+}
+
+/**
+ * @param {any} c
+ * @param {string | Uint8Array} body
+ * @param {{ contentType: string, cacheControl: string, etag: string }} meta
+ */
+function sendCachedAsset(c, body, { contentType, cacheControl, etag }) {
+  c.header("Content-Type", contentType);
+  c.header("Cache-Control", cacheControl);
+  c.header("ETag", etag);
+  if (matchesEtag(c.req.header("if-none-match"), etag)) {
+    return c.body(null, 304);
+  }
+  return c.body(body);
+}
+
 // ---------------------------------------------------------------------------
 // Static asset and health
 // ---------------------------------------------------------------------------
 export function getPortalCss(c) {
-  c.header("Content-Type", "text/css; charset=utf-8");
   // Not `immutable`: this URL has no content hash, so a year-long immutable cache means
   // a returning parent keeps the old stylesheet forever and every CSS change is dead on
-  // arrival. Revalidating costs one 304 and is the only correct answer without
-  // fingerprinting the filename.
-  c.header("Cache-Control", "no-cache");
-  return c.body(CSS);
+  // arrival. Revalidating with a strong content-hash ETag costs one 304 and skips
+  // re-sending the stylesheet bytes on every navigation.
+  return sendCachedAsset(c, CSS, {
+    contentType: "text/css; charset=utf-8",
+    cacheControl: "no-cache",
+    etag: CSS_ETAG,
+  });
 }
 
 export function getFavicon(c) {
-  c.header("Content-Type", "image/svg+xml; charset=utf-8");
-  c.header("Cache-Control", "public, max-age=86400");
-  return c.body(FAVICON);
+  return sendCachedAsset(c, FAVICON, {
+    contentType: "image/svg+xml; charset=utf-8",
+    cacheControl: "public, max-age=86400",
+    etag: FAVICON_ETAG,
+  });
 }
 
 export function getManifest(c) {
-  c.header("Content-Type", "application/manifest+json; charset=utf-8");
-  c.header("Cache-Control", "public, max-age=3600");
-  return c.body(MANIFEST);
+  return sendCachedAsset(c, MANIFEST, {
+    contentType: "application/manifest+json; charset=utf-8",
+    cacheControl: "public, max-age=3600",
+    etag: MANIFEST_ETAG,
+  });
 }
 
 // Vendored from our own dependencies: a page that shows a child's activity must
 // not load a script from someone else's server.
 // Same-origin auth glue for CSP-restricted pages (no inline scripts allowed).
 export function getPortalAuthJs(c) {
-  c.header("content-type", "text/javascript; charset=utf-8");
-  c.header("cache-control", "no-store");
-  return c.body(PORTAL_AUTH_JS);
+  return sendCachedAsset(c, PORTAL_AUTH_JS, {
+    contentType: "text/javascript; charset=utf-8",
+    cacheControl: "no-cache",
+    etag: PORTAL_AUTH_JS_ETAG,
+  });
 }
 
 export function getPortalCosignJs(c) {
-  c.header("content-type", "text/javascript; charset=utf-8");
-  c.header("cache-control", "no-store");
-  return c.body(PORTAL_COSIGN_JS);
+  return sendCachedAsset(c, PORTAL_COSIGN_JS, {
+    contentType: "text/javascript; charset=utf-8",
+    cacheControl: "no-cache",
+    etag: PORTAL_COSIGN_JS_ETAG,
+  });
 }
 
 export function getDeviceRefreshJs(c) {
-  c.header("content-type", "text/javascript; charset=utf-8");
-  c.header("cache-control", "no-store");
-  return c.body(PORTAL_REFRESH_JS);
+  return sendCachedAsset(c, PORTAL_REFRESH_JS, {
+    contentType: "text/javascript; charset=utf-8",
+    cacheControl: "no-cache",
+    etag: PORTAL_REFRESH_JS_ETAG,
+  });
 }
 
 export function getDangerConfirmJs(c) {
@@ -102,22 +155,28 @@ export function getSessionConfirmJs(c) {
 
 /** @param {any} c */
 export function getRecoveryCountdownJs(c) {
-  c.header("content-type", "text/javascript; charset=utf-8");
-  c.header("cache-control", "no-store");
-  return c.body(PORTAL_COUNTDOWN_JS);
+  return sendCachedAsset(c, PORTAL_COUNTDOWN_JS, {
+    contentType: "text/javascript; charset=utf-8",
+    cacheControl: "no-cache",
+    etag: PORTAL_COUNTDOWN_JS_ETAG,
+  });
 }
 
 /** @param {any} c */
 export function getSnapshotModalJs(c) {
-  c.header("content-type", "text/javascript; charset=utf-8");
-  c.header("cache-control", "no-store");
-  return c.body(SNAPSHOT_MODAL_JS);
+  return sendCachedAsset(c, SNAPSHOT_MODAL_JS, {
+    contentType: "text/javascript; charset=utf-8",
+    cacheControl: "no-cache",
+    etag: SNAPSHOT_MODAL_JS_ETAG,
+  });
 }
 
 export function getSupabaseJs(c) {
-  c.header("content-type", "text/javascript; charset=utf-8");
-  c.header("cache-control", "public, max-age=3600");
-  return c.body(SUPABASE_UMD);
+  return sendCachedAsset(c, SUPABASE_UMD, {
+    contentType: "text/javascript; charset=utf-8",
+    cacheControl: "public, max-age=3600",
+    etag: SUPABASE_UMD_ETAG,
+  });
 }
 
 /** The standalone browser verifier, byte-identical to `tools/verify-standalone/verify.html`. */

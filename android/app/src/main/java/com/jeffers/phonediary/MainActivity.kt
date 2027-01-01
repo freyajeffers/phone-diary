@@ -81,9 +81,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         reconcileFocusMode("focus lifecycle reconciliation failed")
-        // Cheap, and it must not be behind the sync throttle: the child opening the app is
-        // exactly when the notice should be right.
         val appContext = applicationContext
+        val now = System.currentTimeMillis()
+        // Keep the main thread free on warm resume from Recent Apps: watchdog refresh,
+        // encrypted store reads, push registration, and foreground sync all run on IO.
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 com.jeffers.phonediary.limits.LimitsWatchdog
@@ -91,20 +92,14 @@ class MainActivity : ComponentActivity() {
             }.onFailure { error ->
                 Log.e("PD_LIMITS", "watchdog refresh failed; continuing to UI", error)
             }
-        }
-        val now = System.currentTimeMillis()
-        val enrollment = DeviceStore(applicationContext).load()
-        if (enrollment == null) return
-        // Re-registration is a cheap accelerator check and never replaces the
-        // periodic or foreground sync paths.
-        UnifiedPushRegistrar.registerIfAvailable(applicationContext)
-        if (now - lastForegroundSyncAt < FOREGROUND_SYNC_INTERVAL_MS) return
-        lastForegroundSyncAt = now
-        android.util.Log.i("PD_SYNC", "foreground sync on resume")
-        lifecycleScope.launch {
+            val enrollment = runCatching { DeviceStore(appContext).load() }.getOrNull() ?: return@launch
+            runCatching { UnifiedPushRegistrar.registerIfAvailable(appContext) }
+            if (now - lastForegroundSyncAt < FOREGROUND_SYNC_INTERVAL_MS) return@launch
+            lastForegroundSyncAt = now
+            android.util.Log.i("PD_SYNC", "foreground sync on resume")
             runCatching {
                 com.jeffers.phonediary.sync.SyncWorker
-                    .runNow(applicationContext)
+                    .runNow(appContext)
             }
         }
     }
@@ -171,13 +166,22 @@ class MainActivity : ComponentActivity() {
         // Android 13+ will not post the watchdog notice without this. Asked once, and only
         // on a paired phone — a phone in setup has nothing to say yet.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            com.jeffers.phonediary.data
-                .DeviceStore(this)
-                .load() != null &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4101)
+            val appContext = applicationContext
+            lifecycleScope.launch {
+                val enrolled =
+                    withContext(Dispatchers.IO) {
+                        runCatching { DeviceStore(appContext).load() != null }.getOrDefault(false)
+                    }
+                if (enrolled &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4101)
+                }
+            }
         }
 
         // The screen itself is `screens/MainScreen.kt`. This is the one place that has to
