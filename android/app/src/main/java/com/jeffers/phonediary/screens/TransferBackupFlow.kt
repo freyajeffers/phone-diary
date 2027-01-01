@@ -12,12 +12,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
@@ -199,6 +202,7 @@ fun BackupSection() {
     // Restore belongs to onboarding: a paired phone has live state to protect.
     val paired = remember { DeviceStore(context).load() != null }
     var restoreCode by remember { mutableStateOf("") }
+    val exportGate = remember { ExportClearGate() }
     var confirmClear by remember { mutableStateOf(false) }
     var keepExisting by remember { mutableStateOf(DEFAULT_KEEP_EXISTING) }
     // What this screen is saying, and how loudly. One piece of state rather than a message
@@ -212,39 +216,45 @@ fun BackupSection() {
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/octet-stream"),
         ) { uri ->
-            if (uri != null) {
-                notice = BackupNotice.working("Writing the backup…")
-                scope.launch {
-                    // Dispatched inside exportBackup: the write, the registration and the
-                    // teardown that erases this phone are all blocking work and none of
-                    // them belongs on the thread drawing the screen.
-                    val outcome =
-                        runCatching {
-                            exportBackup(
-                                context = context,
-                                uri = uri,
-                                api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
-                            )
-                        }
-                    notice =
-                        outcome.fold(
-                            onSuccess = { result ->
-                                BackupNotice.calm(
-                                    buildString {
-                                        append("Backup written: ")
-                                        append("${result.prefFiles} settings files, ${result.prefEntries} values")
-                                        // Not "identity included": the key never leaves the
-                                        // phone (R3-01), so the sentence must not promise a
-                                        // move this build deliberately does not perform.
-                                        append(". This phone pairs again to use it.")
-                                    },
-                                )
-                            },
-                            // A platform message read aloud is "open failed: EACCES", so the
-                            // export table phrases it before the live region speaks it.
-                            onFailure = { BackupNotice.failed(ErrorText.forExport(it)) },
+            if (uri == null) {
+                exportGate.reset()
+                notice = BackupNotice.calm("Export canceled. Nothing was cleared.")
+                return@rememberLauncherForActivityResult
+            }
+            notice = BackupNotice.working("Writing the backup…")
+            scope.launch {
+                // Dispatched inside exportBackup: the write, the registration and the
+                // teardown that erases this phone are all blocking work and none of
+                // them belongs on the thread drawing the screen.
+                val outcome =
+                    runCatching {
+                        exportBackup(
+                            context = context,
+                            uri = uri,
+                            api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
                         )
-                }
+                    }
+                notice =
+                    outcome.fold(
+                        onSuccess = { result ->
+                            BackupNotice.calm(
+                                buildString {
+                                    append("Backup written: ")
+                                    append("${result.prefFiles} settings files, ${result.prefEntries} values")
+                                    // Not "identity included": the key never leaves the
+                                    // phone (R3-01), so the sentence must not promise a
+                                    // move this build deliberately does not perform.
+                                    append(". This phone pairs again to use it.")
+                                },
+                            )
+                        },
+                        // A platform message read aloud is "open failed: EACCES", so the
+                        // export table phrases it before the live region speaks it.
+                        onFailure = {
+                            exportGate.reset()
+                            BackupNotice.failed(ErrorText.forExport(it))
+                        },
+                    )
             }
         }
 
@@ -353,7 +363,13 @@ fun BackupSection() {
     // Export and import are a pair of full-width actions, and a pair is what stops fitting
     // first: at 200% font scale the second label would be cut off rather than wrapped.
     PdActionFlow {
-        PrimaryAction(label = "Export backup", enabled = !busy, onClick = { confirmClear = true })
+        PrimaryAction(
+            label = "Export backup",
+            enabled = !busy && !exportGate.isStarted,
+            onClick = {
+                if (exportGate.open()) confirmClear = true
+            },
+        )
         if (!paired) {
             PrimaryAction(
                 label = "Import backup",
@@ -369,11 +385,18 @@ fun BackupSection() {
     if (confirmClear) {
         ExportClearDialog(
             onConfirm = {
-                confirmClear = false
-                runCatching { createDocument.launch("phone-diary-backup.pdb") }
-                    .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
+                if (exportGate.confirm()) {
+                    confirmClear = false
+                    runCatching { createDocument.launch("phone-diary-backup.pdb") }
+                        .onFailure {
+                            exportGate.reset()
+                            notice = BackupNotice.failed("No file picker is available on this phone.")
+                        }
+                }
             },
-            onCancel = { confirmClear = false },
+            onCancel = {
+                if (exportGate.cancel()) confirmClear = false
+            },
         )
     }
 
@@ -386,35 +409,43 @@ fun BackupSection() {
  * The one question a destructive export asks before it erases anything.
  *
  * The destructive confirm is a `PdDangerButton`, not the quiet link that opens a settings
- * page: it is the one control on this screen that deletes a diary. Its own row of two
- * actions is measured by Material's dialog layout, which wraps rather than clips — the
- * same reason the screen's export/import pair is a `PdActionFlow`.
+ * page: it is the one control on this screen that deletes a diary. Cancel is declared before the
+ * danger action and receives focus when the modal opens; Material's button row keeps the danger
+ * action second in the visual order. The gate in [BackupSection] makes a rapid second tap a
+ * no-op.
  */
 @Composable
 private fun ExportClearDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val cancelFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        cancelFocusRequester.requestFocus()
+    }
+    val cancelButton: @Composable () -> Unit = {
+        TextAction(label = "Cancel", modifier = Modifier.focusRequester(cancelFocusRequester), onClick = onCancel)
+    }
+    val dangerButton: @Composable () -> Unit = {
+        PdDangerButton(label = "Export and clear") { onConfirm() }
+    }
+
     AlertDialog(
         onDismissRequest = onCancel,
         properties = secureDialogProperties(),
         title = { Text("Export and clear this phone?") },
         text = {
-            // Inside this slot, not beside `AlertDialog`: LocalView here is the dialog's own
-            // decor view, which is what `DialogWindowProvider` needs to reach.
+            // The list names every local state category [BackupService] clears, so the person
+            // can decide with the same information the operation will use.
             SecureDialogWindow()
             Text(
-                "The backup will be written and registered, then this phone's diary " +
-                    "is erased and its pairing removed. If the export fails, nothing " +
-                    "is cleared.",
+                "The backup will be written and registered first. Then this phone will delete " +
+                    "its diary database, settings and preferences, app files and caches, pairing " +
+                    "record, and device wrapping key. If the export fails, nothing is deleted.",
             )
         },
-        confirmButton = {
-            PdDangerButton(label = "Export and clear") { onConfirm() }
-        },
-        dismissButton = {
-            TextAction(label = "Cancel", onClick = onCancel)
-        },
+        confirmButton = dangerButton,
+        dismissButton = cancelButton,
     )
 }
 
