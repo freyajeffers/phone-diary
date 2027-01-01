@@ -26,6 +26,81 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PROJECT_ROOT=$(pwd)
+
+# This script's own options, parsed before anything that needs a keystore or a clean
+# tree. --print-version-code is a diagnostic: it resolves (allocating if it must) the
+# release code and exits without building or staging.
+BUILD_STATE_FILE=""
+PRINT_VERSION_CODE=0
+gradle_args=()
+while (($#)); do
+  case $1 in
+    --build-state-file) BUILD_STATE_FILE=${2:?--build-state-file needs a path}; shift 2 ;;
+    --build-state-file=*) BUILD_STATE_FILE=${1#*=}; shift ;;
+    --print-version-code) PRINT_VERSION_CODE=1; shift ;;
+    --) shift; gradle_args+=("$@"); break ;;
+    *) gradle_args+=("$1"); shift ;;
+  esac
+done
+set -- ${gradle_args[@]+"${gradle_args[@]}"}
+
+# One counter path for every release build: the documented default, or an explicit
+# --build-state-file. An ambient PD_BUILD_STATE_FILE is not consulted: a value exported
+# by a shell or a service manager is how two counters for one day came to exist at the
+# same time, and the lower one could hand out a published code.
+CANONICAL_STATE_FILE=$HOME/.config/phone-diary/build-counter.properties
+STATE_FILE=${BUILD_STATE_FILE:-$CANONICAL_STATE_FILE}
+if [[ -z ${BUILD_STATE_FILE:-} && -n ${PD_BUILD_STATE_FILE:-} ]]; then
+  echo "warning: ignoring ambient PD_BUILD_STATE_FILE=$PD_BUILD_STATE_FILE; using $STATE_FILE (pass --build-state-file to choose a counter)" >&2
+fi
+
+# An explicit code (the CI workflow derives it from the published F-Droid index and
+# GitHub releases) skips the counter. It is still checked against the published maximum
+# below, unless the workflow's own skip says it already did.
+EXPLICIT_CODE=""
+EXPLICIT_CODE_FROM_ARGS=0
+for arg in "$@"; do
+  case $arg in
+    -PpdVersionCode=*) EXPLICIT_CODE=${arg#*=}; EXPLICIT_CODE_FROM_ARGS=1 ;;
+  esac
+done
+if [[ -z $EXPLICIT_CODE && -n ${PD_VERSION_CODE:-} ]]; then
+  EXPLICIT_CODE=$PD_VERSION_CODE
+fi
+
+REPO_DIR=${FDROID_REPO_DIR:-$HOME/Projects/fdroid-repo-public/repo}
+
+resolve_release_code() {
+  if [[ -n $EXPLICIT_CODE ]]; then
+    "$PROJECT_ROOT/tools/allocate-release-code.sh" \
+      --build-state-file "$STATE_FILE" \
+      --repo "$REPO_DIR" \
+      --explicit-code "$EXPLICIT_CODE"
+  else
+    "$PROJECT_ROOT/tools/allocate-release-code.sh" \
+      --build-state-file "$STATE_FILE" \
+      --repo "$REPO_DIR"
+  fi
+}
+
+if (( PRINT_VERSION_CODE )); then
+  if [[ ${PD_SKIP_VERSION_ORDER:-0} == "1" ]]; then
+    if [[ -z $EXPLICIT_CODE ]]; then
+      echo "error: PD_SKIP_VERSION_ORDER=1 requires an explicit -PpdVersionCode" >&2
+      exit 1
+    fi
+    printf 'PHONE_DIARY_VERSION_CODE=%s\nPHONE_DIARY_STATE_FILE=%s\n' "$EXPLICIT_CODE" "$STATE_FILE"
+    exit 0
+  fi
+  resolve_release_code
+  exit 0
+fi
+
+if [[ ${PD_SKIP_VERSION_ORDER:-0} == "1" && -z $EXPLICIT_CODE ]]; then
+  echo "error: PD_SKIP_VERSION_ORDER=1 requires an explicit -PpdVersionCode; refusing to skip the published-order check on an ambient counter" >&2
+  exit 1
+fi
+
 # Refuse to package uncommitted source. The public watcher must never ingest a dirty build.
 # shellcheck disable=SC1091
 source "$PROJECT_ROOT/tools/release-guard.sh"
@@ -114,6 +189,38 @@ export ANDROID_SDK_ROOT=$ANDROID_HOME
 
 # The signing material is in the environment of this one command and nowhere else. It is
 # not exported, so nothing after this line can read it from `env`.
+#
+# The versionCode was resolved (and, when the counter was used, allocated) by
+# tools/allocate-release-code.sh against the pinned counter and the published maximum.
+# Passing it explicitly means this packaging build neither reads nor writes the counter,
+# so no second path can influence the number that gets packaged.
+if [[ ${PD_SKIP_VERSION_ORDER:-0} == "1" ]]; then
+  # The caller verified the code against the published index itself (the CI workflow's
+  # step); there is no local counter to trust and no repo to check here.
+  RELEASE_CODE=$EXPLICIT_CODE
+elif [[ -n $EXPLICIT_CODE ]]; then
+  # Still check an explicit code before spending a build on it; the counter is not touched.
+  ALLOCATION_OUTPUT=$("$PROJECT_ROOT/tools/allocate-release-code.sh" \
+    --build-state-file "$STATE_FILE" \
+    --repo "$REPO_DIR" \
+    --explicit-code "$EXPLICIT_CODE") || exit 1
+  RELEASE_CODE=$EXPLICIT_CODE
+else
+  ALLOCATION_OUTPUT=$("$PROJECT_ROOT/tools/allocate-release-code.sh" \
+    --build-state-file "$STATE_FILE" \
+    --repo "$REPO_DIR") || exit 1
+  RELEASE_CODE=$(sed -n 's/^PHONE_DIARY_VERSION_CODE=//p' <<<"$ALLOCATION_OUTPUT" | tail -1)
+fi
+if [[ ! $RELEASE_CODE =~ ^[0-9]+$ ]]; then
+  echo "error: could not determine the release versionCode" >&2
+  exit 1
+fi
+if [[ -n $EXPLICIT_CODE ]]; then
+  echo "release versionCode $RELEASE_CODE (explicit; counter not used)"
+else
+  echo "release versionCode $RELEASE_CODE (allocated from $STATE_FILE)"
+fi
+
 cd android
 env \
   PD_RELEASE_KEYSTORE="$KEYSTORE" \
@@ -124,7 +231,9 @@ env \
   -PpdAnonKey="$ANON_KEY" \
   "${PIN_FLAG[@]+"${PIN_FLAG[@]}"}" \
   "${PORTAL_FLAG[@]+"${PORTAL_FLAG[@]}"}" \
-  --console=plain "$@"
+  --console=plain "$@" \
+  -PpdVersionCode="$RELEASE_CODE" \
+  -PpdBuildStateFile="$STATE_FILE"
 assert_release_revision_unchanged
 
 APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | tail -1)
@@ -243,6 +352,13 @@ PACKAGE=$(sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" <<<"$BADGING" | head -
 VERSION_CODE=$(sed -n "s/^package:.*versionCode='\\([^']*\\)'.*/\\1/p" <<<"$BADGING" | head -1)
 if [[ "$PACKAGE" != "com.jeffers.phonediary" || ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
   reject_apk "$APK" "could not derive Phone Diary package/version from $APK"
+  exit 1
+fi
+if [[ "$VERSION_CODE" != "$RELEASE_CODE" ]]; then
+  # The build was told a number; the bytes must carry that number. Without this, a
+  # flag that silently did not reach the manifest would still pass the order check
+  # against whatever the counter produced.
+  reject_apk "$APK" "the APK carries versionCode $VERSION_CODE but the release was built for $RELEASE_CODE"
   exit 1
 fi
 VERSION_NAME=$(sed -n "s/^package:.*versionName='\\([^']*\\)'.*/\\1/p" <<<"$BADGING" | head -1)
