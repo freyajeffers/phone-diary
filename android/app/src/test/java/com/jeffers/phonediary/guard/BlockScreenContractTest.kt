@@ -89,6 +89,18 @@ class BlockScreenContractTest {
         assertTrue("the reasons must be chips", chips.contains("FilterChip("))
         assertTrue("every chip carries the 48dp floor", chips.contains(".minimumTouchTarget()"))
         assertTrue(
+            "the screen passes every reason preset to the chip group",
+            screen.contains("reasons = BlockRequestReasons.presets"),
+        )
+        assertTrue(
+            "the screen derives selection from BlockUiState",
+            screen.contains("selected = state.request.selectedReason"),
+        )
+        assertTrue(
+            "the screen sends chip taps back through its state callback",
+            screen.contains("onSelect = onSelectReason"),
+        )
+        assertTrue(
             "the chip exposes native selection state so TalkBack localizes it",
             chips.contains("selected = isSelected"),
         )
@@ -97,6 +109,18 @@ class BlockScreenContractTest {
             chips.contains("stateDescription"),
         )
         assertTrue("a selected chip grows a check mark", chips.contains("leadingIcon"))
+    }
+
+    @Test
+    fun `a reason chip tap updates the BlockUiState selection`() {
+        assertTrue(
+            "BlockActivity owns the chip callback",
+            activityCode.contains("onSelectReason = { reason ->"),
+        )
+        assertTrue(
+            "a chip tap writes the selected reason into BlockUiState",
+            activityCode.contains("state = state.withReason(reason)"),
+        )
     }
 
     @Test
@@ -160,6 +184,11 @@ class BlockScreenContractTest {
             "the in-flight ask is cancelled with the block it belonged to",
             newIntent.contains("askJob?.cancel()"),
         )
+        assertTrue(
+            "the recheck timer belongs to the old block and is cleared",
+            newIntent.contains("lastCheckAt = 0L"),
+        )
+        assertTrue(newIntent.contains("setIntent(intent)"))
         assertTrue(newIntent.contains("requestGeneration++"))
     }
 
