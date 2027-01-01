@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.ui
 
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerStatus
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReadState
 import com.jeffers.phonediary.admin.GraduationGate
@@ -11,11 +12,14 @@ import com.jeffers.phonediary.screens.UnenrollGuard
 import com.jeffers.phonediary.screens.canReleaseLocally
 import com.jeffers.phonediary.screens.graduationReportSentence
 import com.jeffers.phonediary.screens.managementBadge
-import com.jeffers.phonediary.screens.managementText
+import com.jeffers.phonediary.screens.managementTextRes
+import com.jeffers.phonediary.screens.verifiedBlockedStateRes
+import com.jeffers.phonediary.stringResources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 /**
  * The device-management surface's promises, read out of its own source and its own decisions.
@@ -63,53 +67,52 @@ class DeviceOwnerScreenTest {
 
     @Test
     fun `on the day itself the young adult may release the phone`() {
+        val strings = stringResources()
         assertTrue(
             "the promise is the whole point: on the day, no parent's signature is required",
             UnenrollGuard.availableLocally(GraduationGate.Decision.MayGraduate("2026-12-12")),
         )
+        val mayGraduate = UnenrollGuard.explanation(GraduationGate.Decision.MayGraduate("2026-12-12"), Locale.US)
+        assertEquals(R.string.unenroll_explanation_may_graduate, mayGraduate.resId)
+        assertEquals(listOf("Dec 12, 2026"), mayGraduate.args)
         assertTrue(
-            "and the card says so in the words she needs",
-            UnenrollGuard
-                .explanation(GraduationGate.Decision.MayGraduate("2026-12-12"))
-                .contains("without asking anyone"),
+            "and the catalog says so in the words she needs",
+            strings.contains("without asking anyone"),
         )
-        assertTrue(
-            "a date still ahead is named, so the question has an answer",
-            UnenrollGuard.explanation(notYet("2031-06-01")).contains("2031-06-01"),
-        )
+        val notYetExplanation = UnenrollGuard.explanation(notYet("2031-06-01"), Locale.US)
+        assertEquals(R.string.unenroll_explanation_not_yet, notYetExplanation.resId)
+        assertEquals(listOf("Jun 1, 2031"), notYetExplanation.args)
     }
 
     @Test
     fun `the graduation answers are sentences, not error states`() {
-        assertTrue(
+        val strings = stringResources()
+        assertEquals(
+            R.string.unenroll_report_released,
             graduationReportSentence(
                 UnenrollReport(authorized = true, ownerCleared = true, restoredSystemApps = 0, errors = emptyList()),
-            ).contains("no longer managed"),
+            ).resId,
         )
-        assertTrue(
+        assertTrue(strings.contains("no longer managed"))
+        val partialFailure =
+            graduationReportSentence(
+                UnenrollReport(
+                    authorized = true,
+                    ownerCleared = false,
+                    restoredSystemApps = 0,
+                    errors = listOf("restore_restrictions:boom"),
+                ),
+            )
+        assertEquals(
             "a teardown that failed before the owner release did not release the phone",
-            graduationReportSentence(
-                UnenrollReport(
-                    authorized = true,
-                    ownerCleared = false,
-                    restoredSystemApps = 0,
-                    errors = listOf("restore_restrictions:boom"),
-                ),
-            ).contains("still managed"),
+            R.string.unenroll_report_still_managed,
+            partialFailure.resId,
         )
-        assertFalse(
-            "and it must not claim a release",
-            graduationReportSentence(
-                UnenrollReport(
-                    authorized = true,
-                    ownerCleared = false,
-                    restoredSystemApps = 0,
-                    errors = listOf("restore_restrictions:boom"),
-                ),
-            ).contains("no longer managed"),
-        )
-        assertTrue(
+        assertEquals(listOf("restore_restrictions:boom"), partialFailure.args)
+        assertTrue(strings.contains("This phone is still managed."))
+        assertEquals(
             "a system refusal of the final removal is named as a refusal",
+            R.string.unenroll_report_android_refused,
             graduationReportSentence(
                 UnenrollReport(
                     authorized = true,
@@ -117,9 +120,11 @@ class DeviceOwnerScreenTest {
                     restoredSystemApps = 0,
                     errors = listOf("clear_device_owner:SecurityException", "clear_device_owner_rejected"),
                 ),
-            ).contains("refused"),
+            ).resId,
         )
-        assertTrue(
+        assertTrue(strings.contains("Android refused the final removal"))
+        assertEquals(
+            R.string.unenroll_report_date_not_reached,
             graduationReportSentence(
                 UnenrollReport(
                     authorized = false,
@@ -127,9 +132,11 @@ class DeviceOwnerScreenTest {
                     restoredSystemApps = 0,
                     errors = listOf("graduation_date_not_reached:2031-06-01"),
                 ),
-            ).contains("has not arrived yet"),
+            ).resId,
         )
-        assertTrue(
+        assertTrue(strings.contains("has not arrived yet"))
+        assertEquals(
+            R.string.unenroll_report_date_not_set,
             graduationReportSentence(
                 UnenrollReport(
                     authorized = false,
@@ -137,49 +144,78 @@ class DeviceOwnerScreenTest {
                     restoredSystemApps = 0,
                     errors = listOf("graduation_date_not_set"),
                 ),
-            ).contains("No graduation date"),
+            ).resId,
         )
+        assertTrue(strings.contains("No graduation date"))
     }
 
     @Test
-    fun `the management card keeps the lifecycle evidence`() {
+    fun `the management card keeps the lifecycle evidence via localized resources`() {
         val details = functionBody(screen(), "internal fun OwnerStatusDetails(")
+        val strings = stringResources()
         listOf(
-            "Active restrictions",
-            "Phone Diary uninstall blocked",
-            "Suspended apps",
-            "Hidden apps",
-            "Focus allowlist",
-            "Private DNS",
-            "Always-on VPN",
-            "Factory reset protection accounts",
-            "Hardening profile",
-            "Affiliation",
-            "Browser managed bundle",
-            "Android update policy",
-            "Last update check",
-        ).forEach { fact -> assertTrue("$fact is part of the phone's evidence", details.contains(fact)) }
+            "R.string.device_owner_line_restrictions",
+            "R.string.device_owner_line_uninstall_blocked",
+            "R.string.device_owner_line_force_stop_blocked",
+            "R.string.device_owner_line_suspended_apps",
+            "R.string.device_owner_line_hidden_apps",
+            "R.string.device_owner_line_focus_allowlist",
+            "R.string.device_owner_line_private_dns",
+            "R.string.device_owner_line_vpn",
+            "R.string.device_owner_line_frp",
+            "R.string.device_owner_line_hardening",
+            "R.string.device_owner_line_affiliation",
+            "R.string.device_owner_line_browser_bundle",
+            "R.string.device_owner_line_update_policy",
+            "R.string.device_owner_line_last_update_check",
+            "R.string.device_owner_technical_show",
+        ).forEach { resource ->
+            assertTrue("$resource is part of the phone's evidence", details.contains(resource))
+        }
+        assertFalse(
+            "status screen must not render raw ISO_LOCAL_DATE_TIME timestamps",
+            codeOnly(screen()).contains("ISO_LOCAL_DATE_TIME"),
+        )
+        assertTrue(
+            "boolean controls render localized blocked/not blocked labels instead of true/false",
+            strings.contains("name=\"device_owner_state_blocked\">Blocked<") &&
+                strings.contains("name=\"device_owner_state_not_blocked\">Not blocked<"),
+        )
+        assertEquals(
+            R.string.device_owner_state_blocked,
+            verifiedBlockedStateRes(confirmedOwner(), setOf("uninstall_block"), blocked = true),
+        )
+        assertEquals(
+            R.string.device_owner_state_not_blocked,
+            verifiedBlockedStateRes(confirmedOwner(), setOf("uninstall_block"), blocked = false),
+        )
     }
 
     @Test
     fun `the status and the unenrol question are the kit's cards`() {
         val source = codeOnly(screen())
-        assertTrue(source.contains("PdCard(title = \"Device management\")"))
-        assertTrue(source.contains("PdCard(title = \"Stopping management\")"))
+        val strings = stringResources()
+        assertTrue(source.contains("PdCard(title = stringResource(R.string.device_owner_card_title))"))
+        assertTrue(source.contains("PdCard(title = stringResource(R.string.unenroll_card_title))"))
+        assertTrue(strings.contains("name=\"device_owner_card_title\">Device management<"))
+        assertTrue(strings.contains("name=\"unenroll_card_title\">Stopping management<"))
         assertTrue("the management state is a badge, not a sentence that happens to be bold", source.contains("PdStatusBadge("))
     }
 
     @Test
     fun `the unenrol card says who can do it and where`() {
         val card = functionBody(screen(), "private fun GuardedUnenrollCard(")
+        val strings = stringResources()
         assertTrue(card.contains("UnenrollGuard.explanation(decision)"))
-        assertTrue("the card says the portal is a path", card.contains("your parent"))
-        assertTrue("and that nothing local removes it early", UnenrollGuard.EXPLANATION.contains("no local removal PIN"))
+        assertTrue("the card says the portal is a path", card.contains("R.string.unenroll_footer_portal"))
+        assertTrue("the catalog says the portal is a path", strings.contains("Ask your parent"))
+        assertTrue("and that nothing local removes it early", strings.contains("no local removal PIN"))
     }
 
     @Test
     fun `the local graduation asks before it acts`() {
         val card = functionBody(screen(), "private fun GuardedUnenrollCard(")
+        val strings = stringResources()
         assertTrue(
             "the danger control only opens the question",
             card.contains("onClick = { confirming = true }"),
@@ -191,12 +227,16 @@ class DeviceOwnerScreenTest {
         assertTrue("the question is a dialog", card.contains("UnenrollConfirmationDialog("))
         val dialog = codeOnly(mainSource("java/com/jeffers/phonediary/screens/UnenrollConfirmation.kt"))
         assertTrue(
+            "the dialog uses localized resources for its body and confirm action",
+            dialog.contains("R.string.unenroll_dialog_body") && dialog.contains("R.string.unenroll_dialog_confirm"),
+        )
+        assertTrue(
             "the dialog says what cannot be undone",
-            dialog.contains("cannot be undone from") && dialog.contains("this phone"),
+            strings.contains("cannot be undone from this phone"),
         )
         assertTrue(
             "and it names the action",
-            dialog.contains("Finish managing"),
+            strings.contains("name=\"unenroll_dialog_confirm\">Finish managing<"),
         )
         assertTrue(
             "the window is hardened like the app's other dialogs",
@@ -220,9 +260,11 @@ class DeviceOwnerScreenTest {
     @Test
     fun `a partial owner read is not presented as a device admin`() {
         val card = functionBody(screen(), "private fun GuardedUnenrollCard(")
+        val strings = stringResources()
         assertTrue(
             "a partial owner read says the phone is still managed",
-            card.contains("could not be read completely"),
+            card.contains("R.string.unenroll_partial_owner_note") &&
+                strings.contains("could not be read completely"),
         )
         assertTrue(
             "and the local action is not offered as available",
@@ -232,13 +274,12 @@ class DeviceOwnerScreenTest {
 
     @Test
     fun `a device admin reads as an administrator, not as the owner`() {
-        assertEquals("device admin", managementBadge(adminOnly()).first)
-        assertTrue(managementText(adminOnly()).contains("not as Device Owner"))
-        assertFalse(
-            "an owner is not described as an administrator",
-            managementText(confirmedOwner()).contains("not as Device Owner"),
-        )
-        assertEquals("managed", managementBadge(confirmedOwner()).first)
+        val strings = stringResources()
+        assertEquals(R.string.device_owner_badge_device_admin, managementBadge(adminOnly()).first)
+        assertEquals(R.string.device_owner_status_device_admin, managementTextRes(adminOnly()))
+        assertTrue(strings.contains("not as Device Owner"))
+        assertEquals(R.string.device_owner_status_managed, managementTextRes(confirmedOwner()))
+        assertEquals(R.string.device_owner_badge_managed, managementBadge(confirmedOwner()).first)
     }
 
     @Test

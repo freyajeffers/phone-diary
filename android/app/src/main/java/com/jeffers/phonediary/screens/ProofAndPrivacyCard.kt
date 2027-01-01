@@ -3,6 +3,7 @@ package com.jeffers.phonediary.screens
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -17,12 +18,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.ProofSummary
+import com.jeffers.phonediary.ui.LocaleTime
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.TextAction
@@ -30,6 +35,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+
+private class ProofFileOpenException : Exception()
+
+private data class LocalizedNotice(
+    val text: LocalizedText,
+    val tone: BackupNotice.Tone,
+    val detailError: String? = null,
+    val fileOpenFailed: Boolean = false,
+)
 
 /**
  * "My proof & privacy" — the child's own view of what this phone can prove (W12-02G).
@@ -50,8 +64,8 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
     val scope = rememberCoroutineScope()
     var summary by remember { mutableStateOf<ProofSummary?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var failure by remember { mutableStateOf("") }
-    var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
+    var failure by remember { mutableStateOf<LocalizedText?>(null) }
+    var exportNotice by remember { mutableStateOf<LocalizedNotice?>(null) }
     var pendingExport by remember { mutableStateOf<ProofSummary?>(null) }
 
     LaunchedEffect(enrollment.deviceId) {
@@ -59,7 +73,7 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
         val outcome = withContext(Dispatchers.IO) { runCatching { fetchProofSummary(context, enrollment) } }
         val loaded = outcome.getOrNull()
         summary = loaded
-        failure = if (loaded == null) "Could not read this phone's proof just now. It will try again next time." else ""
+        failure = if (loaded == null) LocalizedText(R.string.proof_load_error) else null
         loading = false
     }
 
@@ -70,7 +84,7 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
             val proof = pendingExport
             pendingExport = null
             if (uri == null || proof == null) return@rememberLauncherForActivityResult
-            exportNotice = BackupNotice.working("Saving this phone's proof…")
+            exportNotice = LocalizedNotice(LocalizedText(R.string.proof_export_saving), BackupNotice.Tone.Working)
             scope.launch {
                 exportNotice =
                     withContext(Dispatchers.IO) {
@@ -78,37 +92,42 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
                             val text = proof.toJson(enrollment, Instant.now().toString()).toString()
                             context.contentResolver.openOutputStream(uri)?.use { out ->
                                 out.write(text.toByteArray(Charsets.UTF_8))
-                            } ?: error("that file could not be opened")
-                            BackupNotice.calm("Saved this phone's proof to the file you chose.")
-                        }.getOrElse {
-                            BackupNotice.failed("Could not write the file: ${it.message ?: "unknown error"}")
+                            } ?: throw ProofFileOpenException()
+                            LocalizedNotice(LocalizedText(R.string.proof_export_saved), BackupNotice.Tone.Calm)
+                        }.getOrElse { err ->
+                            LocalizedNotice(
+                                text = LocalizedText(R.string.proof_export_write_failed),
+                                tone = BackupNotice.Tone.Failed,
+                                detailError = err.message,
+                                fileOpenFailed = err is ProofFileOpenException,
+                            )
                         }
                     }
             }
         }
 
-    PdCard(title = "My proof & privacy") {
+    PdCard(title = stringResource(R.string.proof_card_title)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                "This is what your phone can show for itself. Nothing here asks you to take a " +
-                    "screen's word for it.",
+                stringResource(R.string.proof_card_intro),
                 style = MaterialTheme.typography.bodySmall,
             )
             val proof = summary
             when {
-                loading -> Text("Checking this phone's proof…", style = MaterialTheme.typography.bodyMedium)
+                loading -> Text(stringResource(R.string.proof_loading), style = MaterialTheme.typography.bodyMedium)
                 proof == null ->
                     Text(
-                        failure.ifBlank { "This phone has no proof to show yet." },
+                        failure?.resolve() ?: stringResource(R.string.proof_empty),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 else -> ProofFacts(proof, uriHandler)
             }
             if (proof != null) {
                 PrimaryAction(
-                    label = "Save my proof",
+                    label = stringResource(R.string.proof_save_action),
                     onClick = {
-                        exportNotice = BackupNotice.working("Reading this phone's proof…")
+                        exportNotice =
+                            LocalizedNotice(LocalizedText(R.string.proof_export_reading), BackupNotice.Tone.Working)
                         scope.launch {
                             val outcome =
                                 withContext(Dispatchers.IO) {
@@ -117,7 +136,10 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
                             val latest = outcome.getOrNull()
                             if (latest == null) {
                                 exportNotice =
-                                    BackupNotice.failed("Could not read this phone's proof just now.")
+                                    LocalizedNotice(
+                                        LocalizedText(R.string.proof_export_read_failed),
+                                        BackupNotice.Tone.Failed,
+                                    )
                             } else {
                                 summary = latest
                                 pendingExport = latest
@@ -128,93 +150,226 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
                                     )
                                 }.onFailure {
                                     pendingExport = null
-                                    exportNotice = BackupNotice.failed("No file picker is available on this phone.")
+                                    exportNotice =
+                                        LocalizedNotice(
+                                            LocalizedText(R.string.proof_export_no_picker),
+                                            BackupNotice.Tone.Failed,
+                                        )
                                 }
                             }
                         }
                     },
                 )
                 Text(
-                    "The file holds these same facts — your phone's key, the app build, who has " +
-                        "opened your records and any scheduled deletion — so you can keep it or " +
-                        "show it to someone outside this family.",
+                    stringResource(R.string.proof_save_description),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            BackupNoticeLine(notice = exportNotice)
+            val resolvedNotice =
+                exportNotice?.let { notice ->
+                    val sentence =
+                        if (notice.text.resId == R.string.proof_export_write_failed) {
+                            val reason =
+                                when {
+                                    notice.fileOpenFailed -> stringResource(R.string.proof_export_file_open_failed)
+                                    !notice.detailError.isNullOrBlank() -> notice.detailError
+                                    else -> stringResource(R.string.proof_export_unknown_error)
+                                }
+                            stringResource(R.string.proof_export_write_failed, reason)
+                        } else {
+                            notice.text.resolve()
+                        }
+                    BackupNotice(sentence, notice.tone)
+                }
+            BackupNoticeLine(notice = resolvedNotice)
         }
     }
 }
 
 /**
- * The facts once they have arrived: Layer 1 sentences first, then the exact values a person
- * comparing screens needs.
+ * The facts once they have arrived: plain-language sentences first, with exact cryptographic
+ * identifiers tucked into a collapsible technical details section for power users.
  */
 @Composable
 private fun ProofFacts(
     proof: ProofSummary,
     uriHandler: UriHandler,
 ) {
-    val parity = proof.apkParity
+    var showTechnical by remember { mutableStateOf(false) }
     val paritySentence =
-        when (parity) {
-            true -> "This app matches the version your family approved."
-            false -> "This app does not match the version your family approved. Tell your parent."
-            null -> "No approved app version is pinned yet, so there is nothing to compare."
-        }
+        stringResource(
+            when (proof.apkParity) {
+                true -> R.string.proof_parity_match
+                false -> R.string.proof_parity_mismatch
+                null -> R.string.proof_parity_unverified
+            },
+        )
     Text(paritySentence, style = MaterialTheme.typography.bodyMedium)
-    Text("Security chip key: ${proof.keyFingerprint}", style = MaterialTheme.typography.bodySmall)
-    Text("Hardware: ${attestationWords(proof.attestationLevel)}", style = MaterialTheme.typography.bodySmall)
-    if (proof.apkSha256.isNotBlank()) {
-        Text("Running build: ${proof.apkSha256.take(16)}…", style = MaterialTheme.typography.bodySmall)
-    }
+    Text(stringResource(R.string.proof_hardware_key_explanation), style = MaterialTheme.typography.bodySmall)
+    Text(
+        stringResource(R.string.proof_hardware_label, stringResource(attestationLevelRes(proof.attestationLevel))),
+        style = MaterialTheme.typography.bodySmall,
+    )
     val rekorIndex = proof.rekorLogIndex
     if (rekorIndex != null) {
-        TextAction(label = "Open the public log entry") {
+        Text(stringResource(R.string.proof_sigstore_explanation), style = MaterialTheme.typography.bodySmall)
+        TextAction(label = stringResource(R.string.proof_open_public_log_action)) {
             runCatching { uriHandler.openUri("https://search.sigstore.dev/?logIndex=$rekorIndex") }
         }
-        Text(
-            "Public log entry: search.sigstore.dev/?logIndex=$rekorIndex",
-            style = MaterialTheme.typography.bodySmall,
-        )
     } else {
-        Text("No public log entry yet.", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.proof_no_public_log), style = MaterialTheme.typography.bodySmall)
     }
-    Text("Who has opened your records", style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.proof_reads_heading), style = MaterialTheme.typography.titleSmall)
     if (proof.reads.isEmpty()) {
         Text(
-            "No one has opened your diary, location or screen text through the portal yet.",
+            stringResource(R.string.proof_reads_empty),
             style = MaterialTheme.typography.bodySmall,
         )
     } else {
         proof.reads.forEach { read ->
+            val categoryLabel =
+                readCategoryRes(read.category)?.let { stringResource(it) }
+                    ?: readableSlugFallback(read.category).ifBlank { stringResource(R.string.proof_category_records) }
+            val countForPlural = read.rows.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            val rowsLabel = pluralStringResource(R.plurals.proof_read_rows, countForPlural, read.rows)
+            val timestampLabel =
+                LocaleTime
+                    .formatIsoTimestamp(read.createdAt)
+                    .ifBlank { stringResource(R.string.proof_timestamp_unavailable) }
             Text(
-                "${read.category} · ${read.rows} rows · ${read.createdAt}",
+                stringResource(R.string.proof_read_row, categoryLabel, rowsLabel, timestampLabel),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
     }
     proof.pending?.let { waiting ->
+        val actionLabel =
+            pendingActionRes(waiting.action)?.let { stringResource(it) }
+                ?: readableSlugFallback(waiting.action, capitalizeFirst = false)
         Text(
-            "Your family is waiting on a second signature for ${waiting.action}.",
+            stringResource(R.string.proof_pending_cosign, actionLabel),
             style = MaterialTheme.typography.bodyMedium,
         )
     }
     if (proof.deletionState == "pending_deletion") {
-        Text(
-            "Your family is scheduled for deletion. Records are erased at ${proof.deletionExecuteAfter}.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        val formattedAfter = LocaleTime.formatIsoTimestamp(proof.deletionExecuteAfter)
+        val deletionSentence =
+            if (formattedAfter.isNotBlank()) {
+                stringResource(R.string.proof_deletion_scheduled, formattedAfter)
+            } else {
+                stringResource(R.string.proof_deletion_scheduled_unknown_time)
+            }
+        Text(deletionSentence, style = MaterialTheme.typography.bodyMedium)
+    }
+    TextAction(
+        label = stringResource(if (showTechnical) R.string.proof_technical_hide else R.string.proof_technical_show),
+    ) {
+        showTechnical = !showTechnical
+    }
+    if (showTechnical) {
+        ProofTechnicalDetails(proof)
     }
 }
 
-private fun attestationWords(level: String): String =
-    when (level) {
-        "strongbox" -> "StrongBox, a separate security chip"
-        "tee" -> "the phone's trusted environment"
-        "software" -> "a software key, not hardware-backed"
-        else -> "not reported yet"
+@Composable
+private fun ProofTechnicalDetails(proof: ProofSummary) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (proof.keyFingerprint.isNotBlank()) {
+            Text(
+                stringResource(R.string.proof_technical_key_fingerprint, proof.keyFingerprint),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (proof.apkSha256.isNotBlank()) {
+            Text(
+                stringResource(R.string.proof_technical_running_build, proof.apkSha256),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (proof.appVersion.isNotBlank()) {
+            Text(
+                stringResource(R.string.proof_technical_app_version, proof.appVersion),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        proof.rekorLogIndex?.let { rekorIndex ->
+            Text(
+                stringResource(R.string.proof_technical_public_log_url, "search.sigstore.dev/?logIndex=$rekorIndex"),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
+}
+
+@StringRes
+internal fun attestationLevelRes(level: String): Int =
+    when (level.trim().lowercase()) {
+        "strongbox" -> R.string.proof_attestation_strongbox
+        "tee" -> R.string.proof_attestation_tee
+        "software" -> R.string.proof_attestation_software
+        else -> R.string.proof_attestation_unknown
+    }
+
+@StringRes
+internal fun readCategoryRes(category: String): Int? =
+    when (category.trim().lowercase()) {
+        "diary" -> R.string.proof_category_diary
+        "export" -> R.string.proof_category_export
+        "audit" -> R.string.proof_category_audit
+        "location" -> R.string.proof_category_location
+        "location_coarse" -> R.string.proof_category_location_coarse
+        "location_precise" -> R.string.proof_category_location_precise
+        "media" -> R.string.proof_category_media
+        "calls" -> R.string.proof_category_calls
+        "sms" -> R.string.proof_category_sms
+        "screen_text" -> R.string.proof_category_screen_text
+        "records" -> R.string.proof_category_records
+        else -> null
+    }
+
+@StringRes
+internal fun pendingActionRes(action: String): Int? =
+    when (action.trim().lowercase()) {
+        "delete_family" -> R.string.proof_action_delete_family
+        "reset_device" -> R.string.proof_action_reset_device
+        "unenroll" -> R.string.proof_action_unenroll
+        "add_parent" -> R.string.proof_action_add_parent
+        "remove_parent" -> R.string.proof_action_remove_parent
+        "demote_parent" -> R.string.proof_action_demote_parent
+        "claim_same_email" -> R.string.proof_action_claim_same_email
+        "device_key_swap" -> R.string.proof_action_device_key_swap
+        "device_transfer" -> R.string.proof_action_device_transfer
+        "rotate_breakglass_seed" -> R.string.proof_action_rotate_breakglass_seed
+        "revoke_device" -> R.string.proof_action_revoke_device
+        "set_home" -> R.string.proof_action_set_home
+        "clear_home" -> R.string.proof_action_clear_home
+        "set_retention" -> R.string.proof_action_set_retention
+        "delete_child_entity" -> R.string.proof_action_delete_child_entity
+        "merge_child_entities" -> R.string.proof_action_merge_child_entities
+        else -> null
+    }
+
+/**
+ * Turns an unrecognized server slug (such as `custom_audit_view`) into readable words
+ * without crashing or showing underscores directly.
+ */
+internal fun readableSlugFallback(
+    raw: String,
+    capitalizeFirst: Boolean = true,
+): String {
+    val words =
+        raw
+            .trim()
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .replace(Regex("\\s+"), " ")
+    if (words.isEmpty()) return ""
+    return if (capitalizeFirst) {
+        words.replaceFirstChar { it.uppercaseChar() }
+    } else {
+        words
+    }
+}
 
 private fun fetchProofSummary(
     context: Context,
