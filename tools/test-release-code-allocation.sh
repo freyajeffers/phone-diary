@@ -114,4 +114,27 @@ grep -q 'not above the published maximum' <<<"$output" \
   || fail "the refusal did not name the published maximum (output:\n$output)"
 printf 'ok: a counter reset behind the published maximum is refused\n'
 
+# 6. The CI path: an explicit code with the order check skipped needs no local repo
+# (the workflow verifies it against the published index itself).
+output=$(env PD_SKIP_VERSION_ORDER=1 FDROID_REPO_DIR=$TMP/does-not-exist \
+  HOME=$TMP/home GRADLE_USER_HOME=$GRADLE_USER_HOME \
+  "$ROOT/tools/build-release.sh" --print-version-code -PpdVersionCode="${DATE}08" 2>&1) \
+  || fail "skip+explicit: the release script refused (output:\n$output)"
+grep -q "PHONE_DIARY_VERSION_CODE=${DATE}08" <<<"$output" \
+  || fail "skip+explicit did not resolve the explicit code (output:\n$output)"
+printf 'ok: skip+explicit resolves without a local repo\n'
+
+# 7. Skipping the order check without an explicit code is refused: there is no
+# counter to trust and no code to check.
+set +e
+output=$(env PD_SKIP_VERSION_ORDER=1 FDROID_REPO_DIR=$TMP/does-not-exist \
+  HOME=$TMP/home GRADLE_USER_HOME=$GRADLE_USER_HOME \
+  "$ROOT/tools/build-release.sh" --print-version-code 2>&1)
+status=$?
+set -e
+(( status != 0 )) || fail "skip without an explicit code was accepted (output:\n$output)"
+grep -q 'requires an explicit' <<<"$output" \
+  || fail "the skip refusal did not say an explicit code is required (output:\n$output)"
+printf 'ok: skip without an explicit code is refused\n'
+
 printf 'release versionCode allocation: PASS\n'
