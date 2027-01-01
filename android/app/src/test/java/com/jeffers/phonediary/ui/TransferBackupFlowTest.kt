@@ -6,6 +6,7 @@ import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.pairedHomeSource
 import com.jeffers.phonediary.screens.BackupNotice
+import com.jeffers.phonediary.screens.DEFAULT_KEEP_EXISTING
 import com.jeffers.phonediary.screens.importEnabled
 import com.jeffers.phonediary.screens.importNotice
 import com.jeffers.phonediary.screens.liveRegionFor
@@ -61,6 +62,14 @@ class TransferBackupFlowTest {
         assertEquals(BackupNotice.Tone.Calm, replace.tone)
         assertTrue(replace.sentence, replace.sentence.contains("clears this phone first"))
         assertEquals(LiveRegionMode.Polite, liveRegionFor(replace.tone))
+    }
+
+    @Test
+    fun `keep existing is the safe default and reaches the restore apply path`() {
+        assertTrue("the restore UI must default to preserving local data", DEFAULT_KEEP_EXISTING)
+        val section = functionBody(flow(), "fun BackupSection(")
+        assertTrue(section.contains("mutableStateOf(DEFAULT_KEEP_EXISTING)"))
+        assertTrue(section.contains("clearExisting = !keepExisting"))
     }
 
     @Test
