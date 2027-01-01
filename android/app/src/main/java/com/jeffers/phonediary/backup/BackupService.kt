@@ -437,6 +437,43 @@ class BackupService(
         // Clear only after all payload validation has succeeded.
         val cleared = if (clearExisting) clearLocalState() else 0
 
+        val prefRestore = restorePreferences(payload, prefDir, clearExisting)
+        val extraRestore = restoreExtras(payload, clearExisting)
+        val entries = prefRestore.entries
+        val extras = extraRestore.extras
+
+        val deviceRestored = payload.device?.let { restoreDevice(it) } ?: false
+        val refused = prefRestore.refusedPrefs + extraRestore.refusedExtras + prefRestore.refusedValues
+
+        Log.i(
+            TAG,
+            "imported prefs=$entries extras=$extras device=$deviceRestored cleared=$cleared refused=$refused",
+        )
+        return Result(
+            deviceRestored = deviceRestored,
+            prefFiles = verified.prefFiles,
+            prefEntries = entries,
+            extras = extras,
+            refused = refused,
+        )
+    }
+
+    private data class PrefRestore(
+        val entries: Int,
+        val refusedPrefs: Int,
+        val refusedValues: Int,
+    )
+
+    private data class ExtraRestore(
+        val extras: Int,
+        val refusedExtras: Int,
+    )
+
+    private fun restorePreferences(
+        payload: BackupPayload,
+        prefDir: File,
+        clearExisting: Boolean,
+    ): PrefRestore {
         var entries = 0
         var refusedPrefs = 0
         var refusedValues = 0
@@ -475,7 +512,13 @@ class BackupService(
             // write that dies with the process is a lost migration.
             check(editor.commit()) { "could not write preferences $safe" }
         }
+        return PrefRestore(entries, refusedPrefs, refusedValues)
+    }
 
+    private fun restoreExtras(
+        payload: BackupPayload,
+        clearExisting: Boolean,
+    ): ExtraRestore {
         var extras = 0
         var refusedExtras = 0
         payload.extras.forEach { (name, base64) ->
@@ -495,21 +538,7 @@ class BackupService(
             target.writeBytes(Base64.decode(base64, Base64.NO_WRAP))
             extras += 1
         }
-
-        val deviceRestored = payload.device?.let { restoreDevice(it) } ?: false
-        val refused = refusedPrefs + refusedExtras + refusedValues
-
-        Log.i(
-            TAG,
-            "imported prefs=$entries extras=$extras device=$deviceRestored cleared=$cleared refused=$refused",
-        )
-        return Result(
-            deviceRestored = deviceRestored,
-            prefFiles = verified.prefFiles,
-            prefEntries = entries,
-            extras = extras,
-            refused = refused,
-        )
+        return ExtraRestore(extras, refusedExtras)
     }
 
     /**
