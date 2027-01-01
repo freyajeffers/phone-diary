@@ -13,7 +13,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-TMP=$(mktemp -d "${TMPDIR:-$ROOT/.hermes/cache/scratch}/phone-diary-release-code.XXXXXX")
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/phone-diary-release-code.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
 # A throwaway HOME keeps the canonical counter in the temp tree, but Gradle's user
