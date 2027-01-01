@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.ui
 
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.allMainSources
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
@@ -378,16 +379,34 @@ class ComposeSemanticsContractTest {
         assertTrue("a tab is selectable with the Tab role", strip.contains("role = Role.Tab"))
         assertTrue("and says whether it is the selected one", strip.contains("selected = isSelected"))
         assertTrue("a finger presses a tab, so it carries the 48dp floor", strip.contains("minimumTouchTarget()"))
-        assertTrue("each icon tab announces its destination label to TalkBack", strip.contains("contentDescription = tab.label"))
+        assertTrue("at 200% type a row clips; a flow row wraps", strip.contains("FlowRow("))
+        assertTrue("tab labels come from localized string resources", strip.contains("stringResource(tab.labelRes)"))
+        assertTrue("each tab renders a visible text label", strip.contains("Text("))
+        assertTrue(
+            "decorative tab icon avoids duplicate TalkBack announcements",
+            strip.contains("contentDescription = null"),
+        )
         assertFalse("no fixed-width row of tabs", strip.contains("TabRow("))
         assertTrue(
-            "selected state uses a pill indicator container as well as tint",
-            strip.contains("RoundedCornerShape(16.dp)") && strip.contains("secondaryContainer"),
+            "selected state is indicated by non-color typography cues",
+            strip.contains("FontWeight.SemiBold") && strip.contains("TextDecoration.Underline"),
+        )
+        assertTrue(
+            "selected state uses a high-contrast primary border on the pill indicator",
+            strip.contains("RoundedCornerShape(16.dp)") &&
+                strip.contains("Modifier.border(") &&
+                strip.contains("MaterialTheme.colorScheme.primary"),
         )
         assertEquals(
             "the tab set is the five pages, and Diary is one of them",
-            listOf("Home", "Diary", "Recorded", "Settings", "About"),
-            PairedTab.entries.map { it.label },
+            listOf(
+                R.string.paired_tab_home,
+                R.string.paired_tab_diary,
+                R.string.paired_tab_recorded,
+                R.string.paired_tab_settings,
+                R.string.paired_tab_about,
+            ),
+            PairedTab.entries.map { it.labelRes },
         )
     }
 

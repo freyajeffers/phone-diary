@@ -74,4 +74,11 @@
     <string name="screen_preview_raw_description">Datos sin procesar de la previsualización de pantalla</string>
     <string name="consent_call_log_label">Historial de llamadas</string>
     <string name="consent_call_log_description">Historial completo de llamadas, incluidos números de teléfono, nombres de contacto, tipos de llamada y duración. Nunca se recopilan números de crisis.</string>
+
+    <!-- Etiquetas de las pestañas de navegación inferior de la pantalla principal vinculada. -->
+    <string name="paired_tab_home">Inicio</string>
+    <string name="paired_tab_diary">Diario</string>
+    <string name="paired_tab_recorded">Registrado</string>
+    <string name="paired_tab_settings">Ajustes</string>
+    <string name="paired_tab_about">Acerca de</string>
 </resources>

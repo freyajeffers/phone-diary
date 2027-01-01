@@ -100,4 +100,11 @@
     <string name="screen_preview_raw_description">Raw screen preview data</string>
     <string name="consent_call_log_label">Call history</string>
     <string name="consent_call_log_description">Full call history including phone numbers, contact names, call types, and duration. Crisis numbers are never collected.</string>
+
+    <!-- Bottom navigation tab labels for the paired phone home screen. -->
+    <string name="paired_tab_home">Home</string>
+    <string name="paired_tab_diary">Diary</string>
+    <string name="paired_tab_recorded">Recorded</string>
+    <string name="paired_tab_settings">Settings</string>
+    <string name="paired_tab_about">About</string>
 </resources>
