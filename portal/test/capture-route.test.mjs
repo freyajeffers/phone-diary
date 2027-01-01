@@ -34,17 +34,51 @@ const signedV2 = (/** @type {any} */ body, expectedRevision = 2) => {
   };
 };
 
-function fakeClient({ revision = null, applyError = null, publishError = null } = {}) {
+function fakeClient({
+  revision = null,
+  applyError = null,
+  publishError = null,
+  applyResult = { applied: 1, added: 1, removed: 0, policy_revision: 3 },
+} = {}) {
   const rpcCalls = [];
+  // Every query builder is recorded so a test can assert the portal did not touch the
+  // projection table directly: it is a projection of the signed policy, not a place the
+  // portal writes rows.
+  const queries = [];
   const client = {
     rpcCalls,
+    queries,
     from(table) {
+      const query = { table, op: "select", row: null, filters: {} };
+      queries.push(query);
       const chain = {
         select: () => chain,
-        eq: () => chain,
+        eq: (column, value) => {
+          query.filters[column] = value;
+          return chain;
+        },
         gte: () => chain,
         order: () => chain,
         limit: () => chain,
+        insert: (row) => {
+          query.op = "insert";
+          query.row = row;
+          return chain;
+        },
+        update: (row) => {
+          query.op = "update";
+          query.row = row;
+          return chain;
+        },
+        upsert: (row) => {
+          query.op = "upsert";
+          query.row = row;
+          return chain;
+        },
+        delete: () => {
+          query.op = "delete";
+          return chain;
+        },
         // PostgREST's builder is a thenable: a query without `maybeSingle` is awaited
         // directly, and the policy route does exactly that for the usage list.
         then: (resolve) => Promise.resolve({ data: [], error: null }).then(resolve),
@@ -69,7 +103,7 @@ function fakeClient({ revision = null, applyError = null, publishError = null } 
       if (name === "rpc_apply_capture_blocks_v1") {
         if (applyError) return { data: null, error: applyError };
         // The RPC returns the row counts it wrote and the revision it projected from.
-        return { data: { applied: 1, added: 1, removed: 0, policy_revision: 3 }, error: null };
+        return { data: applyResult, error: null };
       }
       if (name === "rpc_publish_policy_v2") {
         if (publishError) return { data: null, error: publishError };
@@ -106,6 +140,29 @@ async function postForm(app, fields, path = "/capture") {
   });
 }
 
+/**
+ * The signed policy is the authority and `app_capture_blocks` is only its projection. The
+ * portal reaches the projection through `rpc_apply_capture_blocks_v1`, never with its own
+ * query builder: a direct insert/delete would bypass the policy and hit the projection
+ * trigger's refusal once a signed revision disagrees.
+ *
+ * @param {any} client
+ */
+function assertNoProjectionWrites(client) {
+  assert.equal(
+    client.queries.filter((query) => query.table === "app_capture_blocks").length,
+    0,
+    "the portal must not read or write app_capture_blocks directly",
+  );
+  assert.equal(
+    client.rpcCalls.filter(
+      (call) => call.name === "rpc_block_app_v1" || call.name === "rpc_unblock_app_v1",
+    ).length,
+    0,
+    "the policy path must not call the legacy direct-write RPCs",
+  );
+}
+
 test("a signed-policy block publishes and applies instead of writing the projection row", async () => {
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (_url, init) =>
@@ -135,11 +192,49 @@ test("a signed-policy block publishes and applies instead of writing the project
       "rpc_publish_policy_v2",
       "rpc_apply_capture_blocks_v1",
     ]);
-    const publish = client.rpcCalls.find((call) => call.name === "rpc_publish_policy_v2");
-    assert.equal(publish.args.p_body.rules.capture.blocked_apps[0], "com.example.game");
+    const publishes = client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2");
+    assert.equal(publishes.length, 1);
+    assert.deepEqual(publishes[0].args.p_body.rules.capture.blocked_apps, ["com.example.game"]);
     // The revision the envelope named is the one it is published against.
-    assert.equal(publish.args.p_expected_revision, 2);
-    assert.equal(publish.args.p_envelope_version, 2);
+    assert.equal(publishes[0].args.p_expected_revision, 2);
+    assert.equal(publishes[0].args.p_envelope_version, 2);
+    // No projection row and no legacy RPC: the block lives in the signed policy only.
+    assertNoProjectionWrites(client);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("a signed-policy unblock publishes the policy without the package and applies the projection", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) =>
+      new Response(JSON.stringify(signedV2(JSON.parse(String(init?.body ?? "{}")).body)), { status: 200 });
+  try {
+    const client = fakeClient({
+      revision: { revision: 2, body: { rules: { capture: { blocked_apps: ["com.example.game"] } } } },
+      applyResult: { applied: 1, added: 0, removed: 1, policy_revision: 3 },
+    });
+    const response = await postForm(appFor(client), {
+      csrf: CSRF, action: "unblock", package: "com.example.game", expected_revision: "2",
+    });
+    assert.equal(response.status, 303);
+    // The redirect carries the reconcile counts: removing one app is not a block.
+    assert.equal(
+      response.headers.get("location"),
+      `/f/${FAMILY}/devices/${DEVICE}?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=0&removed=1`,
+    );
+    assert.deepEqual(client.rpcCalls.map((call) => call.name), [
+      "rpc_list_parent_keys_v1",
+      "rpc_policy_canonical_v1",
+      "rpc_publish_policy_v2",
+      "rpc_apply_capture_blocks_v1",
+    ]);
+    const publishes = client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2");
+    assert.equal(publishes.length, 1);
+    assert.deepEqual(publishes[0].args.p_body.rules.capture.blocked_apps, []);
+    assert.equal(publishes[0].args.p_expected_revision, 2);
+    assert.equal(publishes[0].args.p_envelope_version, 2);
+    assertNoProjectionWrites(client);
   } finally {
     globalThis.fetch = previousFetch;
   }
@@ -152,6 +247,15 @@ test("without a signed policy the legacy direct projection write remains availab
   });
   assert.equal(response.status, 303);
   assert.deepEqual(client.rpcCalls.map((call) => call.name), ["rpc_block_app_v1"]);
+});
+
+test("without a signed policy the legacy direct unblock remains available", async () => {
+  const client = fakeClient();
+  const response = await postForm(appFor(client), {
+    csrf: CSRF, action: "unblock", package: "com.example.game",
+  });
+  assert.equal(response.status, 303);
+  assert.deepEqual(client.rpcCalls.map((call) => call.name), ["rpc_unblock_app_v1"]);
 });
 
 test("an already-applied block still reconciles the projection", async () => {
@@ -245,6 +349,7 @@ test("a refused publish still flashes the capture failure", async () => {
     // Nothing was published, so nothing should have been reconciled.
     assert.equal(client.rpcCalls.filter((call) => call.name === "rpc_apply_capture_blocks_v1").length, 0);
     assert.equal(client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2").length, 1);
+    assertNoProjectionWrites(client);
   } finally {
     globalThis.fetch = previousFetch;
   }
@@ -431,6 +536,9 @@ test("a stale capture click that does not collide publishes the merged body", as
     assert.equal(response.status, 303);
     const publishes = client.rpcCalls.filter((call) => call.name === "rpc_publish_policy_v2");
     assert.equal(publishes.length, 2);
+    // The first attempt publishes against the revision the request named; the retry
+    // publishes against the revision that landed meanwhile.
+    assert.equal(publishes[0].args.p_expected_revision, 2);
     assert.equal(publishes[1].args.p_expected_revision, 3);
     assert.equal(publishes[1].args.p_body.rules.capture.screen_text_seconds, 60);
     assert.deepEqual(publishes[1].args.p_body.rules.capture.blocked_apps, ["com.example.game"]);
