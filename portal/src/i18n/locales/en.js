@@ -222,6 +222,7 @@ export default {
   // ---------------------------------------------------------------------------
   "pageError.generic": "Something went wrong.",
   "pageError.notFoundHeading": "Not found",
+  "pageError.deviceNotInFamily": "That device is not part of this family.",
   "pageError.returnHome": "Return to home",
   "pageError.tryAgain": "Try again",
   "pageError.notFoundTitle": "Page not found",

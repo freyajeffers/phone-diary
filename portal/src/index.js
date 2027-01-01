@@ -122,6 +122,7 @@ import {
   getDeviceRefreshJs,
   getRecoveryCountdownJs,
   getSessionConfirmJs,
+  getPortalControlsJs,
   getPortalCosignJs,
   getStandaloneVerifier,
   getFavicon,
@@ -227,6 +228,7 @@ app.get("/assets/device-refresh.js", getDeviceRefreshJs);
 app.get("/assets/recovery-countdown.js", getRecoveryCountdownJs);
 app.get("/assets/session-confirm.js", getSessionConfirmJs);
 app.get("/assets/snapshot-modal.js", getSnapshotModalJs);
+app.get("/assets/portal-controls.js", getPortalControlsJs);
 app.get("/assets/supabase.js", getSupabaseJs);
 app.get("/sign-out", getSignOut);
 app.post("/sign-out", postSignOut);
