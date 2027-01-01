@@ -9,10 +9,10 @@
   `URLAllowlist` and `URLBlocklist` JSON-array restrictions to Chrome, Brave, and Edge, verifies
   them on read-back, clears them when disabled, and reports active rule counts on the child
   status screen.
-- The onboarding accessibility primitives ship previews — the card and the summary in
-  light, dark and at 200% type — and a summary block can announce itself when its sentence
-  changes. The announcement is opt-in, so standing copy is never read aloud again when it
-  is composed.
+- The onboarding accessibility primitives ship previews — the card, the summary and a
+  collection row in light, dark and at 200% type — and a summary block can announce
+  itself when its sentence changes. The announcement is opt-in, so standing copy is never
+  read aloud again when it is composed.
 
 ## [0.81.0] — 2027-01-01
 
