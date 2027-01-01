@@ -155,7 +155,7 @@ export function policyPage({
 
   /** @param {string} rows */
   const table = (rows) => `<table class="table-cards">
-    <thead><tr><th>Include</th><th>App</th><th>Minutes per day</th></tr></thead>
+    <thead><tr><th scope="col">Include</th><th scope="col">App</th><th scope="col">Minutes per day</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>`;
 
@@ -327,7 +327,7 @@ ${appSearch}
     <legend>${t("body.limits.categoriesLegend")}</legend>
     <p class="meta field-hint" id="categories-hint">${t("body.limits.categoriesHint")}</p>
     <table class="table-cards">
-      <thead><tr><th>${t("body.limits.categoryCol")}</th><th>${t("body.limits.categoryMinutesCol")}</th></tr></thead>
+      <thead><tr><th scope="col">${t("body.limits.categoryCol")}</th><th scope="col">${t("body.limits.categoryMinutesCol")}</th></tr></thead>
       <tbody>${categoryRows}</tbody>
     </table>
   </fieldset>

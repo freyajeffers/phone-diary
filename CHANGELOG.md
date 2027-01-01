@@ -5,10 +5,30 @@
 - Weekday, weekend, and per-day Bedtime and Focus routines (`rules.schedules`), an overall daily screen-time cap (`rules.daily_cap_seconds`), and shared app category limits (`rules.categories`) are now editable directly on the Parent Portal Limits page (`/policy`) for any Android phone—managed or unmanaged—without requiring Device Owner mode, while keeping Lock Task and camera bedtime controls on `/policy/advanced`.
 - Extended `contracts/policy.schema.json` and Supabase SQL validators (`20261231120000_routines_daily_cap_categories.sql`, `rpc_validate_policy_v1`, `policy_schedule_span_issues`, plus pgTAP suite `72_routines_daily_cap_categories.sql`) to validate weekday/weekend/per-day non-overlapping windows (14h bedtime / 10h focus ceilings), 0–86400s daily cap, and canonical app category budgets while remaining backward-compatible with legacy `device_owner.bedtime` and `device_owner.focus_lock_task.schedule`.
 - Updated the Android client (`AppCategoryResolver`, `ManagedDevicePolicy`, `PolicyStore`, `DayPlan`, `UsageLedger`, `BlockCause`/`BlockScreenState`/`BlockScreen`/`BlockActivity`, `AppGuardService`, `DeviceOwnerScheduleCoordinator`, `DeviceOwnerGovernance`, and `CameraPause`) to enforce weekday/weekend/per-day routines, overall daily cap, and shared category pools on both Accessibility-only and Device Owner handsets without ever blocking emergency dialers, the home launcher, or exempt packages.
-- The onboarding accessibility primitives ship previews — the card and the summary in
-  light, dark and at 200% type — and a summary block can announce itself when its sentence
-  changes. The announcement is opt-in, so standing copy is never read aloud again when it
-  is composed.
+- The onboarding accessibility primitives ship previews — the card, the summary and a
+  collection row in light, dark and at 200% type — and a summary block can announce
+  itself when its sentence changes. The announcement is opt-in, so standing copy is never
+  read aloud again when it is composed.
+- Compose semantics coverage for the limit row's progress contract: zero, one third,
+  spent and over-limit usage all expose the same `0f..1f` range the bar draws, a zero or
+  negative budget is zero progress instead of a crash, and a removed app keeps its
+  sentence but loses its range and content description. The tests render
+  `PdLimitProgressRow` under Robolectric and also pin `LimitsSection`'s call sites, so a
+  switch to remaining-time or a second computed range fails.
+
+### Fixed
+
+- Restoring from a backup now defaults to keeping existing data; a merge preserves
+  preferences and extra files already on the phone rather than overwriting them, and the
+  choice exposes its on/off state to TalkBack. Destructive export and clear actions sit
+  behind an explicit confirmation whose cancel is initially focused.
+- Portal table-to-card transforms keep the semantic header row in the accessibility tree
+  (clipped, not `display: none`), label every mobile cell from its column header, and
+  leave desktop tables unchanged.
+- Verification codes are masked in SMS thread snippets and message views as
+  `[REDACTED_VERIFICATION_CODE]` without changing the raw stored message body; chart and
+  meter accessibility coverage now includes forced-colors, print, empty, single-point,
+  negative and unsafe-label cases.
 
 ### Removed
 
