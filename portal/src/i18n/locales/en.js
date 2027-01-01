@@ -236,6 +236,11 @@ export default {
   "pageError.serverMessageRef": "The portal hit an unexpected error. Reference {requestId}.",
   "pageError.reload": "Reload this page",
   "pageError.signInAgain": "Sign in again",
+  "pageError.tooLargeHeading": "Request too large",
+  "pageError.tooLargeMessageRef": "That request was too large to send. Reference {requestId}.",
+  "pageError.invalidBundleHeading": "Could not open bundle",
+  "pageError.invalidBundleMessageRef":
+    "That file could not be opened as a Phone Diary bundle. Check the file and the passphrase. Reference {requestId}.",
 
   // ---------------------------------------------------------------------------
   // Phone acknowledgements and family state
