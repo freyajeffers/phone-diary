@@ -10,6 +10,17 @@
 
 - `AppGuardService.enforce` now checks active bedtime and focus windows before the per-app budget lookup (guarded by `PauseScope.shouldBlock`) so unmanaged Accessibility-only phones block all non-exempt apps during bedtime and focus while never blocking emergency dialers, the home launcher, or exempt packages.
 - Lock Task pinning (`device_owner_focus_enabled`) and camera bedtime pause (`device_owner_camera_bedtime`) remain gated to Device Owner devices on `/policy/advanced`.
+### Fixed
+
+- `sign-policy` returns the exact prepared canonical (`prepared_canonical`) that the parent
+  co-signed, beside the v2 envelope that replaces `canonical` for the phone. The envelope
+  renders `expires_at` with milliseconds; `rpc_prepare_unenroll_v1` renders it with
+  microseconds, so the envelope cannot rebuild the signed text. The key is present only
+  where a prepared canonical exists — unenroll, v1 and v2 — and absent for
+  `publish_policy`, which signs the body it was given. A co-signature over the re-rendered
+  envelope is refused, so the returned text is provably the verified one. Covered by
+  `supabase/functions/sign-policy/index_test.mjs`, which drives the real handler under
+  Node with a stubbed Deno and mocked PostgREST.
 
 ## [0.78.0] — 2027-01-01
 
