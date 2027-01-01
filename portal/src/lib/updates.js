@@ -257,22 +257,6 @@ export function indexCandidate(index, packageName) {
 }
 
 /**
- * What the page says about a pin, in values rather than markup.
- * @param {any} gate
- */
-export function describeGate(gate) {
-  if (!gate) return null;
-  return {
-    versionCode: Number(gate.allowed_version_code) || 0,
-    shortApk: String(gate.allowed_apk_sha256 ?? "").slice(0, 16),
-    shortSigner: String(gate.allowed_signer_sha256 ?? "").slice(0, 16),
-    expiresAt: String(gate.expires_at ?? ""),
-    gitTag: typeof gate.git_tag === "string" ? gate.git_tag : "",
-    rekorLogIndex: Number.isInteger(gate.rekor_log_index) ? gate.rekor_log_index : null,
-  };
-}
-
-/**
  * Whether the candidate the repository offers is the one a given pin names.
  *
  * Used only to tell a parent "this is the build you already pinned" instead of offering a

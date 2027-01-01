@@ -248,9 +248,6 @@ export const BADGE_SHAPES = Object.freeze({
   }),
 });
 
-/** Every badge shape name, in declaration order. */
-export const BADGE_SHAPE_NAMES = Object.freeze(Object.keys(BADGE_SHAPES));
-
 /** @param {string} text @returns {string} */
 function escapeAttr(text) {
   return String(text)

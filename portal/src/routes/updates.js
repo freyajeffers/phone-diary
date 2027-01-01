@@ -24,7 +24,6 @@ import {
   gateForCandidate,
   indexCandidate,
   pinExpiry,
-  pinProblemSentence,
   pinProblems,
   readReleaseGate,
   repositoryProblemSentence,

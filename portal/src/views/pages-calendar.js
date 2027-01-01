@@ -7,7 +7,7 @@
 
 import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
-import { describeException, schoolDaysRemoved, storedCalendar } from "../lib/icsParser.js";
+import { schoolDaysRemoved, storedCalendar } from "../lib/icsParser.js";
 import { noticeSentence } from "./copy.js";
 import { deviceNavigation } from "./frame.js";
 

@@ -274,16 +274,6 @@ export function clientFor(session) {
  */
 export { newCsrfToken } from "./lib/csrf.js";
 
-/** @param {Request} req @param {string} name */
-export function readCookie(req, name) {
-  const header = req.headers.get("cookie") ?? "";
-  for (const part of header.split(";")) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) return rest.join("=");
-  }
-  return null;
-}
-
 /**
  * Where a signed-out parent was trying to go.
  *

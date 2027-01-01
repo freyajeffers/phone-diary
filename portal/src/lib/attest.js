@@ -33,9 +33,6 @@ import { FACTORY_ATTESTATION_ROOT, GOOGLE_ATTESTATION_ROOTS } from "./attest-roo
 /** The attestation extension, `KeyDescription`, on the leaf certificate. */
 export const ATTESTATION_OID = "1.3.6.1.4.1.11129.2.1.17";
 
-/** The provisioning-information extension RKP chains carry one certificate above the leaf. */
-export const PROVISIONING_INFO_OID = "1.3.6.1.4.1.11129.2.1.30";
-
 /** Android's package name for this app; an attestation for anything else is not ours. */
 export const PACKAGE_NAME = "com.jeffers.phonediary";
 

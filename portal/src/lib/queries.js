@@ -545,14 +545,6 @@ export async function deviceApps(client, deviceId) {
   }));
 }
 
-/** Apps opened, installed, or removed in the last N days. */
-/** @param {any} client @param {string} deviceId @param {number} days */
-export async function appDigest(client, deviceId, days = 7) {
-  const { data, error } = await client.rpc("rpc_app_digest_v1", { p_device: deviceId, p_days: days });
-  if (error) return [];
-  return Array.isArray(data) ? data : [];
-}
-
 /** Retention and the capture block list for a device. */
 /** @param {any} client @param {string} deviceId */
 export async function capturePolicy(client, deviceId) {
@@ -734,17 +726,6 @@ export async function parentKeys(client, familyId) {
   } catch {
     return { keys: [], split_custody_latched: true, checked: false };
   }
-}
-
-/** @param {any} client @param {string} familyId */
-export async function memberCount(client, familyId) {
-  const { count, error } = await client
-    .from("family_memberships")
-    .select("user_id", { count: "exact", head: true })
-    .eq("family_id", familyId)
-    .eq("status", "active");
-  if (error) return null;
-  return count ?? 0;
 }
 
 /**
@@ -964,17 +945,6 @@ export async function acknowledgeAlert(client, alertId) {
 // write (§17.2: clients hold no write grant anywhere), and the budget is derived on the
 // server so the portal cannot show a figure the phone would not agree with.
 // ---------------------------------------------------------------------------
-
-/**
- * The adults in a family, with their tier, expiry and whether each is the caller.
- *
- * @param {any} client @param {string} familyId
- */
-export async function householdMembers(client, familyId) {
-  const { data, error } = await client.rpc("rpc_list_members_v1", { p_family: familyId });
-  if (error) throw new Error(error.message);
-  return Array.isArray(data?.members) ? data.members : [];
-}
 
 /**
  * The whole household in one read: the caller's tier, the adults, and each child's shared
