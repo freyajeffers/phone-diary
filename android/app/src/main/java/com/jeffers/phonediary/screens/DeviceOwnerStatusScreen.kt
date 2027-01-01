@@ -242,6 +242,11 @@ internal object UnenrollGuard {
             is GraduationGate.Decision.MayGraduate ->
                 "The day this phone was promised has arrived (${decision.graduationAt}). It can " +
                     "stop being managed from here, without asking anyone."
+            // Not a "not yet": this phone cannot tell what day it is, and saying "not yet"
+            // would be a claim about the calendar it cannot support.
+            GraduationGate.Decision.ClockUntrusted ->
+                "This phone's clock is not trusted, so the day it was promised cannot be checked. " +
+                    "It syncs with the parent portal to learn the real time; until then, nothing here changes."
         }
 }
 

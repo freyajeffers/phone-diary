@@ -1493,6 +1493,34 @@ one clock a child cannot move), and treats either a changed `BOOT_COUNT` or an
 written with `commit()` before the action is applied and the redemption is refused if the
 write fails, so a spent step cannot be replayed after a crash.
 
+**The boot count is durable, and a moved clock is refused (KB-S0-4B2, R12-CR-07/09).**
+`BOOT_COUNT` is a settings read that can fail, and a preferences file can be cleared, so
+neither was a durable identity for a deadline. `BootCount` keeps its own count in
+**device-protected storage** (readable before first unlock, where the guard, block screen and
+accessibility service run), sealed by `DeviceKeyVault` under `VaultDomains.BOOT_IDENTITY`, and
+moves it **exactly once per boot** from either a changed platform count or a monotonic reading
+that went backwards. The reading that proved the boot is persisted with the count, so a second
+read in the same boot cannot count again. A record that does not open, is below its
+high-water mark, or is missing while the mark survives is reported as
+`BootIdentity.tampered` and counted *forward* from the highest value the phone can still vouch
+for; a platform count that went backwards is the same answer. That is a guard against the file copy and
+the settings edit, not against code running inside the app's sandbox.
+
+`TrustedClock` answers a verdict rather than only a number: `ANCHORED`, `NO_ANCHOR`,
+`BOOT_CHANGED`, `WALL_ROLLBACK`, `WALL_FORWARD_JUMP`. An anchor (trusted wall instant, the
+phone's wall reading at that moment, monotonic reading, boot) projects what the wall clock must
+read; more than two minutes of disagreement either way is a *move*, not drift. The projection is
+relative, so a phone whose clock is wrong but stable is anchored and answers the server's instant
+advanced by elapsed time, while a phone whose clock was moved is refused. Across a reboot the
+anchor is gone and the persisted trusted-wall floor is what catches a rollback; a forward jump
+across a reboot is not claimed to be detectable. `TrustedClock.trustedNowMillis()` is the
+fail-closed form (null, never a guess), and `GraduationGate` uses it: an untrusted clock decides
+nothing (`Decision.ClockUntrusted`, `Binding.RefusedUntrustedClock`, `GRADUATION_REFUSED_CLOCK`)
+instead of comparing the graduation date against a child-settable wall clock. `TrustedTimeAnchor`
++ `TrustedClockStore` persist the anchor and floor (sealed under `VaultDomains.CLOCK_ANCHOR`), and
+`SyncWorker` learns it from `rpc_sync_v1`'s `server_time`; a server time behind the floor is
+refused so a rolled-back clock cannot lower the bound it is measured against.
+
 **One exemption question, per-app debounce, a real focus release (R12-A1-07).**
 `GuardExemptions` is the single answer for both the accessibility guard and the block
 screen — the screen used to pass two empty sets, so a pause over every app left it standing
@@ -1523,7 +1551,8 @@ runtime registration). The two activities a child can be trapped on already decl
 `DeviceOwnerOnDeviceTest`, `DeviceOwnerAutoUpdateTest`/`FdroidUpdateTest` (namespacing,
 transport verdict), `UpdateAttemptLedgerTest`, `BreakGlassRedeemerTest`,
 `BreakGlassFocusReleaseTest`, `BreakGlassTest`, `BreakGlassLedgerContractTest`,
-`PauseBootIdentityTest`, `PauseDeadlineTest`, `TrustedClockTest`, `BlockDebounceTest`,
+`PauseBootIdentityTest`, `PauseDeadlineTest`, `TrustedClockTest`, `BootCountTest`,
+`TrustedClockStoreTest`, `GraduationGateClockTest`, `BlockDebounceTest`,
 `BlockScreenExemptionContractTest`, `PushRegistrationMapperTest`, `ManifestAndTransportTest`,
 `EncryptedDatabaseOnDeviceTest` (instrumentation), `portal/test/policy-linter.test.mjs`,
 `policy-editor.test.mjs`, `policy-contract.test.mjs`, plus `./tools/check-android.sh` and
