@@ -363,11 +363,14 @@ export async function getDeviceDiary(c) {
   ]);
   // reportDates() walks back from today, and a chart is read left to right: the oldest day
   // is the leftmost bar, exactly as the screen-time chart reverses its own list.
+  const dailyByDate = new Map(
+    (weekStats?.daily ?? []).map((day) => [String(day.local_date), Number(day?.events ?? 0)]),
+  );
   const week = weekStats
-    ? [...reportDates(7, deviceTimezone(device))].reverse().map((date) => {
-        const row = (weekStats.daily ?? []).find((day) => String(day.local_date) === date);
-        return { date, events: Number(row?.events ?? 0) };
-      })
+    ? [...reportDates(7, deviceTimezone(device))].reverse().map((date) => ({
+        date,
+        events: dailyByDate.get(date) ?? 0,
+      }))
     : [];
   const entries = digest.slice(0, DIARY_PAGE_SIZE);
 
