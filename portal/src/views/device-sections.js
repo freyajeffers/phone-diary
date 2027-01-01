@@ -36,7 +36,7 @@ export function deviceIdentitySection(device) {
     .filter(([key]) => info[key] !== undefined && info[key] !== "")
     .map(
       ([key, label]) =>
-        `<tr><th>${escapeHtml(label)}</th><td data-label="${escapeHtml(label)}">${escapeHtml(String(info[key]))}</td></tr>`,
+        `<tr><th scope="row">${escapeHtml(label)}</th><td data-label="${escapeHtml(label)}">${escapeHtml(String(info[key]))}</td></tr>`,
     )
     .join("");
 
@@ -159,7 +159,10 @@ ${reconcile?.ok
 <p class="meta">${fromPolicy
   ? t("body.device-sections.policy-blocks", { revision: String(policyRevision) })
   : t("body.device-sections.projection-blocks")}</p>
-<table class="table-cards"><tbody>${blockedRows}</tbody></table>
+<table class="table-cards">
+  <thead><tr><th scope="col">App</th><th scope="col">Action</th></tr></thead>
+  <tbody>${blockedRows}</tbody>
+</table>
 ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="block">
