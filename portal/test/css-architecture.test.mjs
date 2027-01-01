@@ -159,7 +159,7 @@ test("the page cannot be dragged sideways and a focused thing is never hidden be
   // the top of the window and of the bottom edge a phone draws its own bars over.
   const html = declarations(CSS, "html { overflow-x: clip");
   assert.match(html, /scroll-padding-top:\s*5rem/);
-  assert.match(html, /scroll-padding-bottom:\s*5\.5rem/);
+  assert.match(html, /scroll-padding-bottom:\s*calc\(5\.5rem \+ env\(safe-area-inset-bottom, 0px\)\)/);
   // `clip` rather than `hidden`: hidden makes the root a scroll container and breaks
   // position: sticky in the chrome that arrives in a later wave.
   assert.doesNotMatch(html, /overflow-x:\s*hidden/);
