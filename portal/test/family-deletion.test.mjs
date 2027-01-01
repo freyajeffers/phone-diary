@@ -163,8 +163,14 @@ test("a receipt that does not verify says so instead of looking official", () =>
   const page = deletionReceiptPage({
     receipt: { ...receipt, valid: false, reason: "signature-mismatch" },
   });
-  assert.match(textOf(page), /does not verify: signature-mismatch/);
+  assert.match(textOf(page), /does not verify: the receipt signature does not match/);
   assert.ok(!textOf(page).includes("This receipt verifies."));
+
+  const unknownReasonPage = deletionReceiptPage({
+    receipt: { ...receipt, valid: false, reason: "pg_hmac_internal_error_42501" },
+  });
+  assert.match(textOf(unknownReasonPage), /does not verify: the verification check failed/);
+  assert.equal(unknownReasonPage.includes("pg_hmac_internal_error_42501"), false);
 });
 
 test("the delete route reads the role, the typed name and the RPC's own answer", () => {

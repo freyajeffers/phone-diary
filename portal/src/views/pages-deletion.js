@@ -4,6 +4,7 @@
 import { t } from "../i18n/index.js";
 import { absoluteTime, escapeHtml, isoDateTime, timeUntil } from "../lib/format.js";
 import { DANGER_FALLBACK_WORDS, dangerConfirmationName } from "../lib/portal-controls.js";
+import { deletionReceiptReasonCopy } from "../lib/safe-copy.js";
 
 /**
  * The words for each counter in a receipt.
@@ -227,9 +228,10 @@ export function deletionReceiptPage({ receipt, code = "" }) {
     )
     .join("");
 
+  const failureReason = deletionReceiptReasonCopy(receipt?.reason);
   const verdict = valid
     ? `<div class="notice ok" role="status">${t("body.w11b.pages-deletion.16")}</div>`
-    : `<div class="notice bad" role="alert">This receipt does <strong>not</strong> verify${receipt?.reason ? `: ${escapeHtml(String(receipt.reason))}` : ""}. Treat it as unproven.</div>`;
+    : `<div class="notice bad" role="alert">This receipt does <strong>not</strong> verify${failureReason ? `: ${escapeHtml(failureReason)}` : ""}. Treat it as unproven.</div>`;
 
   return `<h1>Deletion receipt</h1>
 <p class="lede">${t("body.w11b.pages-deletion.17")}<time datetime="${escapeHtml(completedIso)}">${escapeHtml(completed)}</time>.</p>

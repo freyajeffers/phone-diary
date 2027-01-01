@@ -15,6 +15,7 @@
 
 import { config } from "../env.js";
 import { graduationFilename, mediaKind, pauseSeconds, storageObjectUrl } from "../lib/release03.js";
+import { releaseErrorMessage } from "../lib/safe-copy.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import {
   deviceMediaArtifacts,
@@ -37,30 +38,7 @@ import { ensureCsrf } from "./session-cookie.js";
  * @param {string} key
  */
 function releaseErrorSentence(key) {
-  switch (key) {
-    case "session":
-      return "That form expired, so nothing was changed. Try again.";
-    case FLASH_KEYS.releaseGated:
-      return "Release 0.3 is switched off until both approvals are on file. Nothing was changed.";
-    case FLASH_KEYS.releaseGraduated:
-      return "That phone has graduated. It is not asked for media and it is not paused.";
-    case FLASH_KEYS.pauseExisting:
-      return "A pause is already running. End it before starting another.";
-    case FLASH_KEYS.mediaPending:
-      return "One ask is already waiting on that phone. Let it lapse or be answered first.";
-    case FLASH_KEYS.releaseConflict:
-      return "That is not a change this phone can make from where it is. Nothing was recorded.";
-    case FLASH_KEYS.releaseForbidden:
-      return "Only an owner or a parent can do that.";
-    case FLASH_KEYS.releaseInvalid:
-      return "That value is not one this page sends. Nothing was changed.";
-    case FLASH_KEYS.mediaUnavailable:
-      return "The capture could not be opened just now. Private storage may not be connected yet.";
-    case FLASH_KEYS.graduationUnavailable:
-      return "The graduation manifest could not be built just now. Try again.";
-    default:
-      return "That did not go through. Nothing was changed.";
-  }
+  return releaseErrorMessage(key);
 }
 
 
