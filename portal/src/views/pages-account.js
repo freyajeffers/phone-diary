@@ -70,7 +70,13 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 
 <h2>${t("body.w11b.pages-account.1")}</h2>
 <p>${statusBadge({ tone: "active", label: "Current session", icon: "key" })} ${currentBrowserLine}.</p>
-<p><a href="/account/sessions">${t("body.w11b.pages-account.2")}</a>${t("body.w11b.pages-account.3")}</p>`;
+<p><a href="/account/sessions">${t("body.w11b.pages-account.2")}</a>${t("body.w11b.pages-account.3")}</p>
+
+<h2>${t("shell.trust.accountHeading")}</h2>
+<p class="meta">${t("shell.trust.accountNote", {
+    privacy: `<a href="/privacy">${t("shell.nav.privacy")}</a>`,
+    security: `<a href="/security">${t("shell.nav.security")}</a>`,
+  })}</p>`;
 }
 
 /**

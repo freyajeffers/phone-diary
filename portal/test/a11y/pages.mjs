@@ -1636,4 +1636,22 @@ export const RENDERS = [
       { current: "diary" },
     ),
   },
+  {
+    source: "privacyPage",
+    name: "privacy notice",
+    html: views.layout({
+      title: views.trustPageTitle("privacy"),
+      current: "privacy",
+      body: views.privacyPage(),
+    }),
+  },
+  {
+    source: "securityPage",
+    name: "security and honest limits",
+    html: views.layout({
+      title: views.trustPageTitle("security"),
+      current: "security",
+      body: views.securityPage(),
+    }),
+  },
 ];

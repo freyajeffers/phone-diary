@@ -94,7 +94,16 @@ import {
   postTrustLevel,
 } from "./routes/release03.js";
 import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
-import { getDemo, getHealth, getHealthDetail, getLanguage, getMetrics, getTheme } from "./routes/public.js";
+import {
+  getDemo,
+  getHealth,
+  getHealthDetail,
+  getLanguage,
+  getMetrics,
+  getPrivacy,
+  getSecurity,
+  getTheme,
+} from "./routes/public.js";
 import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
@@ -184,6 +193,8 @@ app.post("/attest/challenge", postAttestChallenge);
 app.post("/attest", postAttest);
 app.get("/theme", getTheme);
 app.get("/language", getLanguage);
+app.get("/privacy", getPrivacy);
+app.get("/security", getSecurity);
 app.get("/demo", getDemo);
 // A finished deletion's receipt. No session: the family it describes is gone, and the
 // code in the path is the credential.

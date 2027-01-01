@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 @Composable
 internal fun PairedAboutTab() {
     PairedTabPage {
+        TrustNoticeCard()
         LicenceCard()
     }
 }

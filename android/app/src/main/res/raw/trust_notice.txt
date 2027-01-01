@@ -1,0 +1,137 @@
+PRIVACY NOTICE
+==============
+
+Phone Diary is parental-control software: it runs on a child's phone and keeps a diary of what that phone did. This notice explains in plain language what is recorded, what is never recorded, who can read it, and how it is deleted.
+
+The short version. The diary lives on your family's own server, not ours. There is no analytics SDK, no advertising library, no crash reporter, no Google Play Services, and no Firebase in the app — the licence audit refuses them by coordinate. The phone shows what it is doing: the Accessibility service appears in Android's settings, every limit produces a block screen that says why, and the child can read the policy, read this notice, and export their own diary. Notification text, screen text, message and call detail, and location beyond a coarse grid each require a consent record the server enforces: without it the field is stripped before it is stored, whatever the app says.
+
+1. Who is the controller
+------------------------
+
+The app has no service of its own. It talks to a Supabase backend and a parent portal that someone runs — usually the parent, on a host they choose, which is what "self-hosted" means here. That operator is the data controller, not the author of this repository: they decide who is invited to the family, how long they keep backups of their own server, and who can read the database at the filesystem level. The published APK points at the author's instance so a family can try the product without running a server, and the same rules apply there.
+
+2. What the phone records
+-------------------------
+
+Collection follows the signed policy exactly: the phone generates an event only for a category the active policy lists. It never records first and suppresses afterwards, and it keeps no count of what it withheld.
+
+• App installs, updates, removals: package name, time (on)
+• App opens, screen on/off, unlocks, restarts: package name, timestamps — no content (on)
+• App usage: foreground seconds per app, from Android's own usage store (on)
+• Notification metadata: app, time, count (on)
+• Notification text: title and body as posted (consent)
+• Screen text: the visible text of the foreground app (consent)
+• Location: one sample per interval that the policy sets (consent, and coarse by default)
+• Calls and messages: metadata only: kind, direction, duration, and the peer as a family-salted hash (policy + consent + permission)
+• File details: metadata only: name, path, size, MIME type, modified time and a short hash of the first 64 KiB of each file. Contents are never read past that sample and never sent (policy + consent + permission)
+• Capture requests: a photo, screenshot, or up to 30 seconds of audio or video, only when a parent asks and the child answers (per request, off by default)
+• Device facts: model, Android version, capabilities, fold posture, whether it is Device Owner (on)
+
+Four of those deserve their own sentence.
+
+• Coarse grid, not an address. A location sample is rounded to two decimal places (about 1.1 km) on the phone, before upload, unless the family has consented to exact coordinates. The server rounds again, so a coarse sample and a coarsened one are indistinguishable in the database. Background location needs Android's "Allow all the time" setting; until it is granted, the phone reports background location as denied and the portal names that one setting instead of showing a silent gap.
+• Communication metadata is not communication content. No message body, no attachment, no raw phone number, and no contact name is written. The peer is hashed with a per-family salt, and the salt label is stored beside the hash so the same peer is recognisable within one family and meaningless outside it.
+• Screen layout is structural, not an image. With the child's consent, screen text may also store a monochrome structural box layout of the visible screen. It contains no pixel screenshot, password fields, blocked apps, or keyboard internals. The layout is retained for up to 72 hours and never for more than 7 days; both the parent and the child can see it, and every parent read is logged in the audit trail.
+• A capture is visible and bounded. The child sees the request and answers it; silence never counts as consent, an unanswered request lapses after five minutes, and an expired request is recorded as expired rather than accepted late. Android's own camera and microphone indicators are never suppressed. Artifacts are capped at 30 seconds, stored in a private bucket under a server-chosen path, and deleted after 72 hours.
+
+3. What is never recorded
+-------------------------
+
+• Keystrokes typed into password fields. Screen text skips them, and skips any app on the parent's block list.
+• The content of messages, emails, or calls. Only the metadata row above.
+• Contact lists, photo libraries, calendars, or browsing history.
+• Audio or video other than a capture request the child answered. There is no always-on microphone or camera path in this app, and no hidden indicator.
+• Advertising identifiers, and anything at all sent to a third-party analytics, crash, or attribution service. The server functions may not import a third-party CDN or external module, and the licence audit refuses tracking and advertising SDKs by coordinate.
+• Anything belonging to another family. Every table is isolated per family in the database and every change re-checks family membership on the server.
+
+4. Who can read it
+------------------
+
+Members of the family, according to their role (owner, adult, or child), through the portal. Database access is isolated to your own family, and co-parents see the same family, not each other's other families. A child with a paired device can export their own diary: exports are available to both the parent and the child.
+
+Reading diary content is itself recorded. Any path that returns diary entries, screen text, location, media, or a backup first appends a sensitive-read entry to the audit log — that ordering is enforced on the server, not by the caller — and the portal's audit page shows the result. The audit log is append-only: the database refuses edits and deletions except during a family deletion purge.
+
+5. How long it is kept
+----------------------
+
+• Live events: 72 hours, or the newest 2,000 rows per device, whichever comes first. Expiry moves older rows to the archive table rather than deleting them, and every read path combines both so older history stays readable.
+• Daily summaries: one daily summary row per device per day (usage seconds and up to three package names, no labels) for 90 days. A day that never arrived is recorded as unknown, never as zero.
+• Media captures: 72 hours after the artifact is written, then both the record and the stored file are removed.
+• Portal sessions: 30 minutes of idle time, 12 hours at most, revocable from Sessions.
+• The phone: the device is the system of record for its own history. Unpairing stops the sync, not the local diary.
+• Deletion: a family deletion request is carried out by a purge job 72 hours after it is requested, giving a grace period for a change of mind. The purge removes the events, the archive, the media, the enrollment and provisioning material, and the family record in one transaction, and returns a signed receipt.
+
+6. What the child can see and do
+--------------------------------
+
+• Read the policy that is being enforced, and the block list.
+• See why a limit fired; the block screen names the rule.
+• Ask for more time from the block screen; a parent answers in the portal.
+• Export their own diary.
+• Read this notice offline in the app's Privacy & Security card beside the Licences and attribution card in the About tab.
+
+A child who reflashes the phone, or hands it to someone who does, leaves the threat model: after a factory reset the phone is a different phone, and the portal shows it silent. That is a limitation of the design, not a claim that it cannot happen.
+
+
+SECURITY AND HONEST LIMITS
+==========================
+
+Every family safety tool has two lists: what the software actively enforces, and what no software can prove or prevent on its own. This page states both in plain language so parents and children can inspect how Phone Diary protects records and where its limits are.
+
+1. Who is protected against what
+--------------------------------
+
+Phone Diary is built for one family: a child's phone, one or two parents, and a portal running on a server the family (or someone they trust) operates.
+
+• A compromised or untrusted server: Reading the database, rewriting past records, or showing a misleading web page (Two-parent approval keys kept off the server; a hardware-backed signing key inside the phone's secure storage; independent hourly checkpoints; and offline verification with a saved reference pin)
+• One parent acting without the other parent: Using a portal session to read or change settings secretly (Every sensitive read is written to the tamper-evident audit log that the child can also read; major changes require both parents' keys when two-parent custody is active)
+• Trying to hide phone activity: Deleting local rows or hiding what was recorded (Every event carries a capture-time sequence number on the phone, and deleting local rows does not erase batches already accepted by the server or the signed overflow receipt for dropped records)
+
+2. Keys and two-parent approval
+-------------------------------
+
+• Phone signing key: Newly paired phones create a non-exportable hardware signing key inside Android's secure keystore. The server stores only the public key, and each upload batch is signed by the phone. Older paired phones remain supported during key refresh with their signing method recorded clearly.
+• Policy signing key: Policy revisions are signed by the server's policy key, and the phone checks every update against its built-in public key before applying it.
+• Parent approval keys: Each parent can register a personal approval key using a browser passkey or an offline signing card. The private key never leaves the parent's device.
+• Two-parent approval (2-of-2): When two parents have active approval keys in a household, five high-impact actions require both parents to sign the exact same request: publishing a policy change, removing Device Owner management, resetting the phone, deleting the family (which also waits 72 hours), and rotating the phone's offline break-glass seed.
+• Six-word confirmation code: Every two-parent approval page displays six words derived directly from the exact request being signed. Both parents compare those six words on separate screens before approving; if any word differs, do not sign. Destructive actions also require typing the household name or phone nickname first.
+
+3. Emergency controls, backups, and deletion
+--------------------------------------------
+
+• Offline parent codes: Four offline emergency codes allow extra time, a short pause, or releasing one app when there is no network. Once two-parent custody is active, the server disables single-parent emergency unenrollment so the server cannot bypass both parents.
+• Emergency stop and safety floor: An emergency stop halts collection immediately and blocks scheduled wipes for 72 hours. Emergency numbers (such as 911, 988, and ICE) and the lock-screen dialer stay reachable regardless of policy.
+• Encrypted backups: Nightly database backups are encrypted to the parent's public backup key before leaving the server. The backup script refuses to run if a private decryption key is present on the server, and restore drills re-verify the file hash before accepting a restore.
+• 72-hour deletion cooling-off: Scheduling family deletion writes an immediate audit entry visible to every member, including the child. Cancelling within 72 hours leaves the household unchanged.
+
+4. Checking the record offline
+------------------------------
+
+Parents and children can export the family verification bundle from the portal's Proof & integrity page or from the phone, and verify it offline with no network access. The verifier checks six links:
+
+1. The family's audit log chain from its starting entry to its latest entry.
+2. Each phone's event chain across both active and archived records.
+3. Each upload batch digest, event count, sequence window, and phone signature when present (batches without a phone signature are reported clearly, never silently passed).
+4. Each policy revision's server signature, plus the second parent's co-signature when two-parent custody is active.
+5. The external checkpoint chain.
+6. Software parity: comparing the app build hash reported by each phone against the approved release hashes pinned in the latest signed policy.
+
+5. Honest limits: what verification proves and cannot prove
+-----------------------------------------------------------
+
+Every security tool has boundaries. If a claim elsewhere promises more than this list, treat it as marketing rather than a guarantee.
+
+• A signature proves origin, not truth. A signed event proves that a phone's key signed those bytes; it cannot prove the phone was free of malware.
+• A standalone export cannot defeat a server that rewrote every hash. Exporting and saving an out-of-band reference pin outside the server, together with independent checkpoints stored in a parent-controlled append-only bucket, is what exposes a full server rewrite. If a server never sends checkpoints or release reports, the verifier flags them as missing or stale rather than verified.
+• Verification covers only the exported window. Export bundles cover a fixed recent window (by default the newest 5,000 events per phone, 20,000 audit entries, and 10,000 checkpoints); truncated windows are labelled rather than silently passed.
+• A web page can lie on screen. That is why two-parent approvals use six confirmation words checked on a second screen, and why offline verifiers exist. Signing without comparing the words skips the protection.
+• Unlocked phones and factory resets. Anyone holding an unlocked phone can read what the app can read, or uninstall or factory-reset it. Previously uploaded signed batches remain, and the portal shows the phone silent, but local enforcement cannot survive a factory reset.
+• Device manufacturer differences. Device Owner behavior varies across Android manufacturers and versions; on-device testing covers only the tested handsets and Android versions documented in the test logs.
+• Lost recovery keys under two-parent custody. When two-parent custody disables server-issued unenrollment codes, losing both parents' recovery keys and passkeys means there is no remote server bypass to remove management.
+• Screen layout snapshots are not pixel screenshots. Consented screen layouts are monochrome structural boxes only. Custom canvas views, DRM-protected video, and cross-origin web views appear as hatched placeholders, and the layout makes no claim about colors or who is speaking.
+• Public transparency log links. A public log anchor is shown only when the exported bundle actually includes one; otherwise the verifier states plainly that none is attached.
+
+6. Reporting a privacy or security problem
+------------------------------------------
+
+If you find a privacy leak, a bypass, or a control that promises more than it enforces, report it privately through the repository's security advisory channel rather than in a public issue tracker.

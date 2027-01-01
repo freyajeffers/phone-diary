@@ -1,0 +1,137 @@
+AVISO DE PRIVACIDAD
+===================
+
+Phone Diary es un programa de control parental: funciona en el teléfono del menor y lleva un diario de lo que hizo ese teléfono. Este aviso explica en lenguaje sencillo qué se registra, qué nunca se registra, quién puede leerlo y cómo se elimina.
+
+La versión corta. El diario vive en el propio servidor de tu familia, no en el nuestro. No hay SDK de analítica, biblioteca de publicidad, servicio de informes de fallos, Google Play Services ni Firebase en la aplicación: la auditoría de licencias los rechaza por identificador. El teléfono muestra lo que hace: el servicio de Accesibilidad aparece en los ajustes de Android, cada límite muestra una pantalla de bloqueo que explica el motivo, y el menor puede leer la política, leer este aviso y exportar su propio diario. El texto de notificaciones, el texto en pantalla, los detalles de llamadas y mensajes y la ubicación más allá de una cuadrícula aproximada requieren un registro de consentimiento que el servidor exige: sin él, el campo se elimina antes de guardarse, diga lo que diga la aplicación.
+
+1. Quién es el responsable de los datos
+---------------------------------------
+
+La aplicación no tiene un servicio propio. Se comunica con un servidor Supabase y un portal para padres que gestiona alguien — normalmente el padre o la madre en un servidor de su elección, que es lo que significa "autoalojado" aquí. Esa persona operadora es responsable de los datos, no el autor de este repositorio: decide a quién se invita a la familia, cuánto tiempo conserva copias de seguridad de su propio servidor y quién puede leer la base de datos en el sistema de archivos. El APK publicado apunta a la instancia del autor para que una familia pueda probar el producto sin operar un servidor, y allí se aplican las mismas reglas.
+
+2. Qué registra el teléfono
+---------------------------
+
+La recogida sigue exactamente la política firmada: el teléfono genera un evento solo para las categorías que figuran en la política activa. Nunca graba primero para ocultar después, y no lleva recuento de lo que omitió.
+
+• Instalaciones, actualizaciones y desinstalaciones de apps: nombre del paquete y hora (activado)
+• Aperturas de apps, encendido/apagado de pantalla, desbloqueos y reinicios: nombre del paquete y marcas de tiempo, sin contenido (activado)
+• Uso de aplicaciones: segundos en primer plano por app, desde el registro de uso de Android (activado)
+• Metadatos de notificaciones: aplicación, hora y cantidad (activado)
+• Texto de notificaciones: título y cuerpo tal como se publicaron (con consentimiento)
+• Texto en pantalla: el texto visible de la aplicación en primer plano (con consentimiento)
+• Ubicación: una muestra por intervalo fijado en la política (con consentimiento, y aproximada por defecto)
+• Llamadas y mensajes: solo metadatos: tipo, dirección, duración y el contacto como huella salada por familia (política + consentimiento + permiso)
+• Detalles de archivos: solo metadatos: nombre, ruta, tamaño, tipo MIME, fecha de modificación y una huella breve de los primeros 64 KiB de cada archivo. El contenido nunca se lee más allá ni se envía (política + consentimiento + permiso)
+• Solicitudes de captura: una foto, captura de pantalla o hasta 30 segundos de audio o vídeo, solo cuando un adulto pregunta y el menor responde (por solicitud, desactivado por defecto)
+• Datos del dispositivo: modelo, versión de Android, capacidades, estado de pantalla plegable y si es propietario del dispositivo (activado)
+
+Cuatro de esos puntos merecen una explicación propia.
+
+• Cuadrícula aproximada, no una dirección. Una muestra de ubicación se redondea a dos decimales (alrededor de 1,1 km) en el teléfono antes de enviarla, salvo que la familia haya dado consentimiento para coordenadas exactas. El servidor vuelve a redondearla, de modo que una muestra aproximada y una redondeada son indistinguibles en la base de datos. La ubicación en segundo plano requiere el ajuste "Permitir siempre" de Android; hasta que se concede, el teléfono informa que está denegada y el portal señala ese ajuste concreto en lugar de mostrar un hueco silencioso.
+• Los metadatos de comunicación no son contenido. No se guarda ningún cuerpo de mensaje, archivo adjunto, número de teléfono en claro ni nombre de contacto. La otra persona se convierte en una huella con una sal propia de la familia para reconocer al mismo contacto dentro de la familia sin que tenga sentido fuera de ella.
+• El esquema de pantalla es estructural, no una imagen. Con consentimiento del menor, el texto en pantalla también puede guardar un esquema monocromo de cajas estructurales de la pantalla visible. No contiene capturas de píxeles, campos de contraseña, aplicaciones bloqueadas ni el teclado. El esquema se conserva hasta 72 horas y nunca más de 7 días; tanto adultos como el menor pueden verlo, y cada lectura de un adulto queda registrada en el historial de auditoría.
+• Cada captura es visible y acotada. El menor ve la solicitud y responde; el silencio nunca cuenta como consentimiento, una solicitud sin respuesta caduca tras cinco minutos y se registra como caducada en lugar de aceptarse tarde. Los indicadores de cámara y micrófono de Android nunca se ocultan. Los archivos tienen un tope de 30 segundos, se guardan en un espacio privado con una ruta elegida por el servidor y se eliminan tras 72 horas.
+
+3. Qué nunca se registra
+------------------------
+
+• Pulsaciones en campos de contraseña. El texto en pantalla las omite, y omite cualquier aplicación de la lista de bloqueo.
+• El contenido de mensajes, correos electrónicos o llamadas. Solo la fila de metadatos anterior.
+• Listas de contactos, galerías de fotos, calendarios o historial de navegación.
+• Audio o vídeo distinto de una solicitud de captura aceptada por el menor. No existe micrófono ni cámara siempre activos en esta aplicación, ni indicadores ocultos.
+• Identificadores publicitarios ni datos enviados a servicios externos de analítica, informes de fallos o atribución. Las funciones del servidor no pueden importar módulos externos y la auditoría de licencias rechaza SDKs de seguimiento y publicidad.
+• Nada perteneciente a otra familia. Cada tabla está aislada por familia en la base de datos y cada cambio vuelve a comprobar la pertenencia en el servidor.
+
+4. Quién puede leerlo
+---------------------
+
+Los miembros de la familia, según su rol (propietario, adulto o menor), a través del portal. El acceso a la base de datos está aislado a tu propia familia, y los adultos de la familia ven la misma familia, nunca otras familias. El menor con un dispositivo vinculado puede exportar su propio diario: las exportaciones están disponibles tanto para los adultos como para el menor.
+
+Leer el contenido del diario también queda registrado. Cualquier ruta que devuelve entradas del diario, texto en pantalla, ubicación, capturas o una copia de seguridad añade primero un registro de lectura sensible al historial de auditoría — ese orden lo impone el servidor — y la página de auditoría del portal muestra el resultado. El historial de auditoría es de solo adición: la base de datos rechaza ediciones y borrados salvo durante la purga por eliminación de la familia.
+
+5. Cuánto tiempo se conserva
+----------------------------
+
+• Eventos activos: 72 horas o las 2.000 filas más recientes por dispositivo, lo que ocurra primero. Al caducar pasan a la tabla de archivo en lugar de borrarse, y cada lectura combina ambas para que el historial antiguo siga siendo legible.
+• Resúmenes diarios: una fila diaria por dispositivo (segundos de uso y hasta tres nombres de paquetes, sin etiquetas) durante 90 días. Un día que nunca llegó se registra como desconocido, nunca como cero.
+• Capturas multimedia: 72 horas después de escribirse el archivo; luego se eliminan tanto el registro como el archivo.
+• Sesiones del portal: 30 minutos de inactividad, 12 horas como máximo, revocables desde Sesiones.
+• El teléfono: el dispositivo es el registro de referencia de su propio historial. Desvincular detiene la sincronización, no el diario local.
+• Eliminación: una solicitud de eliminación familiar se ejecuta mediante una purga 72 horas después de solicitarse, dejando un margen por si cambias de opinión. La purga elimina los eventos, el archivo, las capturas, el material de vinculación y la fila familiar en una sola transacción, y devuelve un recibo firmado.
+
+6. Qué puede ver y hacer el menor
+---------------------------------
+
+• Leer la política que se está aplicando y la lista de bloqueo.
+• Ver por qué se activó un límite: la pantalla de bloqueo nombra la regla.
+• Pedir más tiempo desde la pantalla de bloqueo; un adulto responde en el portal.
+• Exportar su propio diario.
+• Leer este aviso sin conexión en la tarjeta Privacidad y seguridad junto a Licencias y atribución en la pestaña Acerca de de la aplicación.
+
+Si alguien reinstala el sistema del teléfono, ese dispositivo sale del modelo de seguridad: tras un restablecimiento de fábrica es un teléfono distinto y el portal lo muestra en silencio. Es un límite del diseño, no una afirmación de que no pueda ocurrir.
+
+
+SEGURIDAD Y LÍMITES HONESTOS
+============================
+
+Toda herramienta de seguridad familiar tiene dos listas: lo que el programa impone de verdad y lo que ningún programa puede demostrar o impedir por sí solo. Esta página explica ambas en lenguaje sencillo para que adultos y menores sepan cómo protege Phone Diary los registros y dónde están sus límites.
+
+1. Qué protege frente a cada riesgo
+-----------------------------------
+
+Phone Diary está pensado para una familia: el teléfono del menor, uno o dos adultos responsables y un portal ejecutándose en un servidor que opera la familia o alguien de su confianza.
+
+• Un servidor comprometido o poco fiable: Leer la base de datos, reescribir registros pasados o mostrar una página web engañosa (Claves de aprobación de dos adultos guardadas fuera del servidor; clave de firma en el almacén seguro del teléfono; puntos de control independientes cada hora; y verificación sin conexión con un pin de referencia guardado)
+• Un adulto actuando a espaldas del otro: Usar una sesión del portal para leer o cambiar ajustes en secreto (Cada lectura sensible se anota en el registro de auditoría verificable que el menor también puede leer; los cambios importantes exigen las claves de ambos adultos cuando la custodia compartida está activa)
+• Intentar ocultar actividad del teléfono: Borrar filas locales u ocultar lo que se registró (Cada evento lleva un número de secuencia asignado en el teléfono, y borrar filas locales no borra los lotes ya aceptados por el servidor ni el recibo firmado por desbordamiento)
+
+2. Claves y aprobación de dos adultos
+-------------------------------------
+
+• Clave de firma del teléfono: Los teléfonos vinculados recientemente crean una clave de firma no exportable dentro del almacén seguro de Android. El servidor solo guarda la clave pública, y el teléfono firma cada lote enviado. Los teléfonos vinculados antes siguen siendo compatibles durante la renovación con su método de firma indicado con claridad.
+• Clave de firma de políticas: El servidor firma cada revisión de política y el teléfono verifica cada actualización con su clave pública integrada antes de aplicarla.
+• Claves de aprobación de los adultos: Cada adulto puede registrar una clave personal mediante una clave de acceso del navegador o una tarjeta de firma sin conexión. La clave privada nunca sale del dispositivo del adulto.
+• Aprobación de dos adultos (2 de 2): Cuando dos adultos tienen claves activas en un hogar, cinco acciones críticas requieren que ambos firmen exactamente la misma solicitud: publicar un cambio de política, retirar la administración de propietario del dispositivo, restablecer el teléfono, eliminar la familia (que además espera 72 horas) y rotar la semilla de emergencia sin conexión del teléfono.
+• Código de confirmación de seis palabras: Cada página de firma conjunta muestra seis palabras calculadas directamente sobre los datos exactos que se firman. Ambos adultos comparan esas seis palabras en pantallas distintas antes de aprobar; si alguna palabra difiere, no firmes. Las acciones destructivas exigen además escribir primero el nombre del hogar o del teléfono.
+
+3. Controles de emergencia, copias de seguridad y eliminación
+-------------------------------------------------------------
+
+• Códigos sin conexión para adultos: Cuatro códigos de emergencia permiten dar tiempo extra, pausar brevemente o liberar una aplicación cuando no hay red. Cuando la custodia compartida está activa, el servidor desactiva la desvinculación de emergencia por un solo adulto para que el servidor no pueda saltarse a ambos.
+• Parada de emergencia y suelo de seguridad: Una parada de emergencia detiene la recogida de inmediato y bloquea borrados programados durante 72 horas. Los números de emergencia (como 911, 988 e ICE) y el marcador de la pantalla de bloqueo siguen disponibles con independencia de la política.
+• Copias de seguridad cifradas: Las copias nocturnas se cifran con la clave pública de respaldo del adulto antes de salir del servidor. El script de respaldo se niega a ejecutarse si encuentra una clave privada de descifrado en el servidor, y las pruebas de restauración vuelven a comprobar la huella del archivo antes de aceptarlo.
+• Espera de 72 horas al eliminar: Programar la eliminación familiar crea de inmediato una entrada de auditoría visible para todos los miembros, incluido el menor. Cancelar dentro de las 72 horas deja el hogar intacto.
+
+4. Comprobar el registro sin conexión
+-------------------------------------
+
+Adultos y menores pueden exportar el paquete de verificación familiar desde la página de Prueba e integridad del portal o desde el teléfono, y comprobarlo sin conexión a internet. El verificador revisa seis enlaces:
+
+1. La cadena de auditoría familiar desde su primera entrada hasta la última.
+2. La cadena de eventos de cada teléfono entre registros activos y archivados.
+3. La huella, el recuento de eventos, la ventana de secuencia y la firma del teléfono en cada lote subido (los lotes sin firma del teléfono se señalan con claridad y nunca se aprueban en silencio).
+4. La firma del servidor en cada revisión de política y la firma del segundo adulto cuando la custodia compartida está activa.
+5. La cadena externa de puntos de control.
+6. Paridad del programa: comparar la huella de compilación que informa cada teléfono con las huellas aprobadas fijadas en la última política firmada.
+
+5. Límites honestos: qué demuestra la verificación y qué no puede demostrar
+---------------------------------------------------------------------------
+
+Toda herramienta de seguridad tiene límites. Si una afirmación en otro lugar promete más que esta lista, trátala como publicidad y no como garantía.
+
+• Una firma demuestra origen, no verdad. Un evento firmado prueba que la clave de ese teléfono firmó esos datos; no puede probar que el teléfono estuviera libre de software malicioso.
+• Una exportación aislada no vence a un servidor que reescribió todas las huellas. Guardar un pin de referencia fuera del servidor, junto con puntos de control independientes en un almacenamiento de solo escritura controlado por los padres, es lo que delata una reescritura completa. Si un servidor nunca envía puntos de control o informes de versión, el verificador los marca como ausentes o caducados, nunca como verificados.
+• La verificación cubre solo la ventana exportada. Los paquetes de exportación cubren una ventana reciente fija (por defecto los 5.000 eventos más recientes por teléfono, 20.000 entradas de auditoría y 10.000 puntos de control); las ventanas recortadas se etiquetan explícitamente.
+• Una página web puede mentir en pantalla. Por eso las aprobaciones conjuntas usan seis palabras comprobadas en una segunda pantalla y por eso existen verificadores sin conexión. Firmar sin comparar las palabras anula la protección.
+• Teléfonos desbloqueados y restablecimientos de fábrica. Quien tenga el teléfono desbloqueado puede leer lo que lee la app, desinstalarla o restablecer el teléfono de fábrica. Los lotes firmados ya enviados permanecen y el portal muestra el teléfono en silencio, pero el control local no sobrevive a un restablecimiento de fábrica.
+• Diferencias entre fabricantes. El comportamiento de propietario del dispositivo varía según el fabricante y la versión de Android; las pruebas reales cubren solo los teléfonos y versiones documentados en los registros de pruebas.
+• Pérdida de claves de recuperación con custodia compartida. Cuando la custodia compartida desactiva los códigos de desvinculación emitidos por el servidor, perder las claves de recuperación y de acceso de ambos adultos significa que no hay un atajo remoto del servidor para retirar la gestión.
+• Los esquemas de pantalla no son capturas de píxeles. Los esquemas consentidos son solo cajas estructurales monocromas. Los lienzos personalizados, vídeos con DRM y vistas web de otro origen aparecen como marcadores rayados, y el esquema no afirma colores ni quién habla.
+• Enlaces al registro público de transparencia. Un ancla en registro público solo se muestra cuando el paquete exportado incluye una; de lo contrario, el verificador indica claramente que no hay ninguna adjunta.
+
+6. Informar de un problema de privacidad o seguridad
+----------------------------------------------------
+
+Si encuentras una fuga de privacidad, una forma de eludir los controles o una función que promete más de lo que aplica, infórmalo en privado mediante el canal de avisos de seguridad del repositorio y nunca en un problema público.

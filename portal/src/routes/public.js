@@ -7,7 +7,7 @@ import { LOCALE_COOKIE, USER_LOCALES, matchLocale } from "../i18n/locale.js";
 import { healthDetailAllowed, publicHealth } from "../lib/http-security.js";
 import { metrics, readBackupStatus, readOpsStatus } from "../lib/metrics.js";
 import { themeBackTarget } from "../lib/portal-controls.js";
-import { DEMO, devicePage, layout, statsPage } from "../views.js";
+import { DEMO, devicePage, layout, privacyPage, securityPage, statsPage, trustPageTitle } from "../views.js";
 import { THEMES, html } from "./page-frame.js";
 import { setCookie } from "hono/cookie";
 
@@ -158,6 +158,28 @@ export function getLanguage(c) {
     });
   }
   return c.redirect(back, 303);
+}
+
+export function getPrivacy(c) {
+  return html(
+    c,
+    layout({
+      title: trustPageTitle("privacy"),
+      current: "privacy",
+      body: privacyPage(),
+    }),
+  );
+}
+
+export function getSecurity(c) {
+  return html(
+    c,
+    layout({
+      title: trustPageTitle("security"),
+      current: "security",
+      body: securityPage(),
+    }),
+  );
 }
 
 export function getDemo(c) {
