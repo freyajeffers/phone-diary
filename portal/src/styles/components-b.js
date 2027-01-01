@@ -258,6 +258,18 @@ export const COMPONENTS_B_CSS = `
   .drill > summary { cursor: pointer; color: var(--muted); }
   .drill-list { margin: .35rem 0 0; padding-inline-start: 1.1rem; font-size: var(--text-xs); color: var(--muted); }
   .drill-list strong { color: var(--fg); font-weight: 600; }
+  /* Progressive disclosure for verified security and storage boundaries: collapsed by
+     default and styled as secondary metadata rather than a warning banner. */
+  .trust-note { margin-block: .75rem .25rem; font-size: var(--text-xs); color: var(--muted); }
+  .trust-note > summary { display: inline-flex; align-items: center; gap: .35rem;
+    cursor: pointer; list-style: none; color: var(--muted); min-height: 2rem; }
+  .trust-note > summary::-webkit-details-marker { display: none; }
+  .trust-note > summary::after { content: "▾"; font-size: .85em; line-height: 1; }
+  .trust-note[open] > summary::after { content: "▴"; }
+  .trust-note > summary:hover { color: var(--fg); }
+  .trust-note-list { margin-block: .35rem 0; padding-inline-start: 1.15rem;
+    border-inline-start: 2px solid var(--line); }
+  .trust-note-list li { margin-block: .25rem; }
   .summary-minutes { font-variant-numeric: tabular-nums; }
 
   .diary-day-heading {

@@ -974,4 +974,32 @@ export default {
   "docs.clFdroidEmpty": "No se encontraron versiones en este repositorio F-Droid.",
   "docs.clNoNotes": "Sin notas de versión para esta compilación.",
   "docs.clVersionCode": "Código de versión {code}",
+
+  // ---------------------------------------------------------------------------
+  // Progressive disclosure trust callouts and sign-in/account copy alignment
+  // ---------------------------------------------------------------------------
+  "trust.sessions.summary": "Cómo se protegen tus sesiones del navegador",
+  "trust.sessions.cookie":
+    "Las cookies de sesión se cifran con AES-256-GCM y se vinculan al nombre de cookie __Host- en despliegues HTTPS.",
+  "trust.sessions.timeouts":
+    "Las sesiones del servidor caducan automáticamente tras 30 minutos de inactividad o 12 horas en total.",
+  "trust.sessions.rls":
+    "Cada solicitud del portal se ejecuta bajo seguridad a nivel de fila (RLS) por usuario con tu sesión activa, sin clave service-role.",
+
+  "trust.sensitive.summary": "Privacidad de almacenamiento y registro de auditoría",
+  "trust.sensitive.plaintext":
+    "Los registros guardados en el servidor (entradas del diario, llamadas, hilos de SMS e instantáneas de pantalla) se almacenan en texto plano en Postgres y no están cifrados de extremo a extremo, a diferencia de los paquetes sin conexión cifrados con frase de paso.",
+  "trust.sensitive.audit":
+    "Abrir esta vista escribe una entrada READ_SENSITIVE_DATA en el registro de auditoría familiar, visible para el menor.",
+
+  "trust.retention.summary": "Privacidad de almacenamiento y caducidad de instantáneas",
+  "trust.retention.snapshotExpiry":
+    "Las instantáneas de pantalla caducan a las 72 horas por defecto (con un límite de 7 días o la ventana de retención del dispositivo), a diferencia de la retención general de eventos de 1 a 90 días.",
+
+  "signIn.googleEmailLinkNote":
+    "¿Te registraste con Google? Un enlace enviado a la misma dirección de correo también inicia sesión en esa misma cuenta cuando el servicio de correo del portal está configurado; no hace falta configurar nada.",
+  "account.emailLink.direct":
+    "Un enlace enviado a {email} inicia sesión en tu cuenta. Necesita el servicio de correo del portal; la página de inicio de sesión indica si está activo.",
+  "account.emailLink.google":
+    "Un enlace enviado a {email} también inicia sesión en esta misma cuenta; no hace falta configurar nada. Necesita el servicio de correo del portal; la página de inicio de sesión indica si está activo.",
 };

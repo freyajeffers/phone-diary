@@ -82,3 +82,18 @@ export function distanceWords(metres) {
   if (m < 1000) return `${Math.round(m / 10) * 10} m`;
   return `${(m / 1000).toFixed(1)} km`;
 }
+
+/**
+ * Collapsed-by-default progressive disclosure for verified security, storage, and audit
+ * boundaries. Pure HTML `<details>`/`<summary>` so it works without JavaScript and stays
+ * keyboard accessible.
+ *
+ * @param {{summary: string, items: string[]}} opts
+ */
+export function trustDisclosure({ summary, items }) {
+  const bullets = items
+    .filter(Boolean)
+    .map((item) => `<li>${escapeHtml(item)}</li>`)
+    .join("");
+  return `<details class="trust-note"><summary>${escapeHtml(summary)}</summary><ul class="trust-note-list">${bullets}</ul></details>`;
+}

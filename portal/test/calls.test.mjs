@@ -51,6 +51,23 @@ test("calls page renders unredacted numbers, full call metadata, and extended ca
   assert.doesNotMatch(html, /<script/i);
 });
 
+test("calls and SMS pages each render a collapsed plaintext and READ_SENSITIVE_DATA disclosure", () => {
+  const pages = [
+    callsPage({ family, device, rows: [], total: 0 }),
+    smsThreadsPage({ family, device, rows: [] }),
+    smsMessagesPage({ family, device, peer: "+17755550199", backHref: "/f/fam1/devices/dev1/sms", rows: [] }),
+  ];
+  for (const html of pages) {
+    const disclosure = html.match(/<details class="trust-note">([\s\S]*?)<\/details>/)?.[0] ?? "";
+    assert.ok(disclosure, "expected collapsed trust disclosure");
+    assert.doesNotMatch(disclosure, /<details[^>]*\bopen\b/);
+    assert.match(disclosure, /plaintext in Postgres/i);
+    assert.match(disclosure, /not end-to-end encrypted/i);
+    assert.match(disclosure, /READ_SENSITIVE_DATA/);
+    assert.doesNotMatch(disclosure, /passkey step-up|key retirement|GET invite/i);
+  }
+});
+
 test("empty calls page provides a status message", () => {
   const html = callsPage({ family, device, rows: [], total: 0 });
   assert.match(html, /No call records have been reported yet/);

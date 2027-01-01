@@ -6,6 +6,7 @@ import { pager, timeZoneBadge } from "../lib/diary-view.js";
 import { emptyState } from "../lib/empty-state.js";
 import { accessibleDuration, absoluteTime, deviceTimezone, escapeHtml, isoDateTime, relativeTime } from "../lib/format.js";
 import { deviceNavigation } from "./frame.js";
+import { trustDisclosure } from "./primitives.js";
 
 const CALL_TYPES = Object.freeze({
   incoming: { icon: "↓", label: "Incoming" },
@@ -53,7 +54,11 @@ export function callsPage({ device, family, rows = [], total = 0, page = 1, page
 ${deviceNavigation(family, device, "calls")}
 <p class="lede">${t("body.w11b.pages-calls.lede")}</p>
 ${timeZoneBadge(zone)}
-${body}`;
+${body}
+${trustDisclosure({
+  summary: t("trust.sensitive.summary"),
+  items: [t("trust.sensitive.plaintext"), t("trust.sensitive.audit")],
+})}`;
 }
 
 /** @param {any} row @param {string} zone */
@@ -185,7 +190,11 @@ ${deviceNavigation(family, device, "sms")}
 <p class="lede">${t("body.w11b.pages-sms.threadsLede")}</p>
 ${timeZoneBadge(deviceTimezone(device))}
 ${body}
-<p class="meta">${t("body.w11b.pages-sms.pageNote", { page: String(page) })}</p>`;
+<p class="meta">${t("body.w11b.pages-sms.pageNote", { page: String(page) })}</p>
+${trustDisclosure({
+  summary: t("trust.sensitive.summary"),
+  items: [t("trust.sensitive.plaintext"), t("trust.sensitive.audit")],
+})}`;
 }
 
 /**
@@ -234,5 +243,9 @@ export function smsMessagesPage({ device, family, peer, rows = [], page = 1, has
   return `<h1>${t("body.w11b.pages-sms.messagesTitle", { peer: escapeHtml(peer) })}</h1>
 <p class="back-link"><a href="${escapeHtml(backHref)}">← ${t("body.w11b.pages-sms.backToThreads")}</a></p>
 ${deviceNavigation(family, device, "sms")}
-${body}`;
+${body}
+${trustDisclosure({
+  summary: t("trust.sensitive.summary"),
+  items: [t("trust.sensitive.plaintext"), t("trust.sensitive.audit")],
+})}`;
 }
