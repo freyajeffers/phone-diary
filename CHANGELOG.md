@@ -5,6 +5,13 @@
 - Weekday, weekend, and per-day Bedtime and Focus routines (`rules.schedules`), an overall daily screen-time cap (`rules.daily_cap_seconds`), and shared app category limits (`rules.categories`) are now editable directly on the Parent Portal Limits page (`/policy`) for any Android phone—managed or unmanaged—without requiring Device Owner mode, while keeping Lock Task and camera bedtime controls on `/policy/advanced`.
 - Extended `contracts/policy.schema.json` and Supabase SQL validators (`20261231120000_routines_daily_cap_categories.sql`, `rpc_validate_policy_v1`, `policy_schedule_span_issues`, plus pgTAP suite `72_routines_daily_cap_categories.sql`) to validate weekday/weekend/per-day non-overlapping windows (14h bedtime / 10h focus ceilings), 0–86400s daily cap, and canonical app category budgets while remaining backward-compatible with legacy `device_owner.bedtime` and `device_owner.focus_lock_task.schedule`.
 - Updated the Android client (`AppCategoryResolver`, `ManagedDevicePolicy`, `PolicyStore`, `DayPlan`, `UsageLedger`, `BlockCause`/`BlockScreenState`/`BlockScreen`/`BlockActivity`, `AppGuardService`, `DeviceOwnerScheduleCoordinator`, `DeviceOwnerGovernance`, and `CameraPause`) to enforce weekday/weekend/per-day routines, overall daily cap, and shared category pools on both Accessibility-only and Device Owner handsets without ever blocking emergency dialers, the home launcher, or exempt packages.
+- `BlockActivity` handles Back as the same dismissal as Close — the launcher, not a silent
+  finish onto the blocked app — and re-reads pairing for each block, so a reused
+  singleInstance instance cannot inherit a stale paired/unpaired answer. A cancelled ask is
+  no longer mapped to `OfflineError`, and an answer from a replaced block is dropped by one
+  pure function (`applyAskResult`) instead of an inline two-condition check. Covered by
+  `BlockActivityStateTest` (four causes, ask transitions, reset, stale answer, back) and the
+  existing rendered `BlockScreenComposeTest` matrix.
 
 ### Removed
 
@@ -23,6 +30,15 @@
   envelope is refused, so the returned text is provably the verified one. Covered by
   `supabase/functions/sign-policy/index_test.mjs`, which drives the real handler under
   Node with a stubbed Deno and mocked PostgREST.
+### Fixed
+
+- The device-management screen now distinguishes a Device Owner from a device administrator. The unenrolment card is drawn when the app holds either role, but the local "Finish managing this phone" action is enabled only for a confirmed owner; an admin-only install says the parent portal must remove the phone instead of offering a control that cannot clear the owner role.
+- The local graduation path asks a confirmation dialog before it runs, and a teardown the system refuses (or one that fails before the owner release) now reports that the phone is still managed. The unenroller tags a failed final `clearDeviceOwnerApp` with `clear_device_owner_rejected`, and the report no longer claims a release from `authorized` alone: `ownerCleared` is what decides the sentence.
+- The update card is an F-Droid card: it is drawn only when the installed app came from the F-Droid client (`org.fdroid.fdroid`). A Play install, an `adb install` or any other installer draws nothing rather than a card for a repository the phone is not using.
+
+### Added
+
+- Tests for the owner-only local release gate, the confirmation-before-action contract, the "still managed" failure sentences, the F-Droid installer decision, and the update prompt's installer gate.
 
 ## [0.78.0] — 2027-01-01
 
