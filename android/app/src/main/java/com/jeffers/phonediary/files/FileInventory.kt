@@ -1,12 +1,8 @@
 package com.jeffers.phonediary.files
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
-import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.StoragePermissions
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CollectionGate
@@ -303,11 +299,6 @@ object FileInventoryCollector {
         if (!CollectionGateStore.isOpen(context)) return false
         if (!CollectionGate.allows(ConsentPreferences.CATEGORY_FILE_SYSTEM)) return false
         if (ConsentPreferences.CATEGORY_FILE_SYSTEM !in PolicyStore(context).requiredCategories()) return false
-        if (!StoragePermissions.isGranted(context)) return false
-        // Below API 30 the media index also needs the legacy read; the walk needs nothing
-        // extra, because all-files access is what covers it on API 30+.
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
+        return StoragePermissions.isGranted(context)
     }
 }

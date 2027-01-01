@@ -3,7 +3,6 @@ package com.jeffers.phonediary.admin
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.Lifecycle
 import com.jeffers.phonediary.data.ManagedDevicePolicy
@@ -362,14 +361,10 @@ object DeviceOwnerStatusReader {
         manager: DevicePolicyManager,
         admin: android.content.ComponentName,
     ): Int? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching {
-                manager
-                    .getFactoryResetProtectionPolicy(admin)
-                    ?.factoryResetProtectionAccounts
-                    ?.size ?: 0
-            }.getOrNull()
-        } else {
-            0
-        }
+        runCatching {
+            manager
+                .getFactoryResetProtectionPolicy(admin)
+                ?.factoryResetProtectionAccounts
+                ?.size ?: 0
+        }.getOrNull()
 }

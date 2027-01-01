@@ -4,8 +4,6 @@ import android.app.admin.DevicePolicyManager
 import android.app.admin.WifiSsidPolicy
 import android.content.Context
 import android.net.wifi.WifiSsid
-import android.os.Build
-import androidx.annotation.RequiresApi
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicyGuardrails.NetworkGuardrails
 import com.jeffers.phonediary.data.ManagedDevicePolicyGuardrails.WifiSecurityFloor
@@ -91,17 +89,6 @@ object WifiGuardrails {
     ): Outcome {
         if (!DeviceOwnerGuard.isOwner(context)) return Outcome.FAILED
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return Outcome.FAILED
-        // The API-level guard is the platform comparison itself, so lint and a reader see the
-        // same fact: every call below arrived in Android 13, which is this build's floor
-        // (`minSdk` 33), so on a supported phone the branch is the platform's own answer
-        // rather than a compatibility path.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            CaptureLog.forContext(context).record(
-                "DO_WIFI_GUARDRAILS_UNSUPPORTED",
-                "This Android release has no Wi-Fi security floor or SSID policy",
-            )
-            return Outcome.UNSUPPORTED
-        }
         val expectedFloor = securityLevel(guardrails.minWifiSecurity)
         return runCatching {
             manager.setMinimumRequiredWifiSecurityLevel(expectedFloor)
@@ -125,7 +112,6 @@ object WifiGuardrails {
     fun clear(context: Context): Boolean {
         if (!DeviceOwnerGuard.isOwner(context)) return false
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
         return runCatching {
             manager.setMinimumRequiredWifiSecurityLevel(DevicePolicyManager.WIFI_SECURITY_OPEN)
             manager.setWifiSsidPolicy(null)
@@ -140,7 +126,6 @@ object WifiGuardrails {
      * `WifiSsid.fromBytes` and the policy object itself are Android 13. The annotation keeps
      * that fact with the function; the only caller has already checked the release.
      */
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun ssidPolicy(allowlist: Set<String>): WifiSsidPolicy? {
         if (allowlist.isEmpty()) return null
         val ssids = allowlist.map { name -> WifiSsid.fromBytes(name.toByteArray(StandardCharsets.UTF_8)) }.toSet()

@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.location.LocationManager
-import android.os.Build
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.GeofencePlace
@@ -158,12 +157,7 @@ object CoarseGeofenceProfileController {
         context: Context,
         placeId: String,
     ): PendingIntent {
-        val flags =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         val intent =
             Intent(context, PlaceGeofenceReceiver::class.java)
                 .setAction(ACTION_GEOFENCE)
