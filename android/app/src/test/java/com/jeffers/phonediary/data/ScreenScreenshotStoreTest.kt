@@ -1,5 +1,7 @@
 package com.jeffers.phonediary.data
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +71,60 @@ class ScreenScreenshotStoreTest {
             assertTrue(store.delete(id2))
             assertNull(store.readBytes(id2))
             assertFalse(store.delete("invalid-id"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `uploadPendingScreenshots retains pending copies until pruned and deletes leftover copies`() {
+        val dir = Files.createTempDirectory("pd-screenshots-upload-test").toFile()
+        try {
+            val store =
+                ScreenScreenshotStore(
+                    directory = dir,
+                    maxFiles = 5,
+                    maxTotalBytes = 10_000L,
+                    sealBytes = { bytes, domain -> "$domain:" + Base64.getEncoder().encodeToString(bytes) },
+                    openBytes = { sealed, domain ->
+                        require(sealed.startsWith("$domain:"))
+                        Base64.getDecoder().decode(sealed.removePrefix("$domain:"))
+                    },
+                    keystoreAvailable = { true },
+                )
+            val familyId = "11111111-1111-4111-8111-111111111111"
+            val deviceId = "22222222-2222-4222-8222-222222222222"
+            val pendingId = "33333333-3333-4333-8333-333333333333"
+            val leftoverId = "44444444-4444-4444-8444-444444444444"
+            val pendingPath = ScreenScreenshotStore.storageObjectPath(familyId, deviceId, pendingId)!!
+
+            assertNotNull(store.save(pendingId, byteArrayOf(1, 2, 3), 480, 960))
+            assertNotNull(store.save(leftoverId, byteArrayOf(4, 5, 6), 480, 960))
+
+            val uploadedPaths = mutableListOf<String>()
+            val pendingEvent =
+                DeviceEvent(
+                    eventId = pendingId,
+                    eventType = "SCREEN_TEXT",
+                    observedAt = "2027-01-01T00:00:00Z",
+                    payload = buildJsonObject { put("screenshot_path", pendingPath) },
+                )
+
+            val uploadedPending =
+                uploadPendingScreenshots(
+                    store = store,
+                    pending = listOf(pendingEvent),
+                    leftoverPathFor = { id -> ScreenScreenshotStore.storageObjectPath(familyId, deviceId, id) },
+                    upload = { path, _ ->
+                        uploadedPaths.add(path)
+                        true
+                    },
+                )
+
+            assertEquals(setOf(pendingId), uploadedPending)
+            assertEquals(2, uploadedPaths.size)
+            assertNotNull("pending screenshot must stay cached until event ingest settles", store.readBytes(pendingId))
+            assertNull("leftover screenshot should be deleted once uploaded", store.readBytes(leftoverId))
         } finally {
             dir.deleteRecursively()
         }

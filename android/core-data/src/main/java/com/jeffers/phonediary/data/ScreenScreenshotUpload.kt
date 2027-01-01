@@ -17,9 +17,10 @@ private const val HTTP_CONFLICT = 409
  * Uploads one low-resolution WebP screenshot to Supabase Storage under the
  * authenticated device's `<family_id>/<device_id>/<event_id>.webp` prefix.
  *
- * Returns true on HTTP 2xx so callers can prune the local cache file; returns
- * false on non-2xx responses without throwing so screenshot upload failures
- * never block structured diary sync.
+ * Returns true on HTTP 2xx or duplicate-object responses so callers know the
+ * object is present in Storage; returns false on other non-2xx responses
+ * without throwing so screenshot upload failures never block structured diary
+ * sync.
  */
 fun PhoneDiaryApi.uploadScreenScreenshot(
     objectPath: String,
@@ -40,7 +41,6 @@ fun PhoneDiaryApi.uploadScreenScreenshot(
     }
     return try {
         connection.requestMethod = "POST"
-        connection.instanceFollowRedirects = false
         connection.instanceFollowRedirects = false
         connection.connectTimeout = timeoutMillis
         connection.readTimeout = timeoutMillis
@@ -70,41 +70,75 @@ private fun isDuplicateStorageObject(
 }
 
 /**
- * Best-effort upload of all locally cached WebP screenshots, including both
- * screenshots referenced by pending SCREEN_TEXT events and any leftover files
- * whose structured event already synced while Storage was transiently unavailable.
+ * Best-effort upload of locally cached WebP screenshots.
+ *
+ * Screenshots referenced by [pending] `SCREEN_TEXT` events are uploaded now but
+ * retained locally until the caller confirms event ingest via
+ * [pruneUploadedScreenshots], so a sync outage longer than the server's orphan
+ * grace period can still re-upload the screenshot on retry. Leftover cached
+ * screenshots whose structured event already synced previously are pruned
+ * immediately once Storage accepts them.
  */
 fun uploadPendingScreenshots(
     context: Context,
     api: PhoneDiaryApi,
     pending: List<DeviceEvent>,
-) {
+): Set<String> {
     val store = ScreenScreenshotStore(context)
-    val pathsByEventId = LinkedHashMap<String, String>()
+    val enrollment = runCatching { DeviceStore(context).load() }.getOrNull()
+    return uploadPendingScreenshots(
+        store = store,
+        pending = pending,
+        leftoverPathFor = { eventId ->
+            enrollment?.let {
+                ScreenScreenshotStore.storageObjectPath(it.familyId, it.deviceId, eventId)
+            }
+        },
+        upload = { path, bytes -> api.uploadScreenScreenshot(path, bytes) },
+    )
+}
+
+fun uploadPendingScreenshots(
+    store: ScreenScreenshotStore,
+    pending: List<DeviceEvent>,
+    leftoverPathFor: (String) -> String?,
+    upload: (String, ByteArray) -> Boolean,
+): Set<String> {
+    val pendingPaths = LinkedHashMap<String, String>()
     pending
         .asSequence()
         .filter { it.eventType == "SCREEN_TEXT" }
         .forEach { event ->
             val path = event.payload["screenshot_path"]?.jsonPrimitive?.contentOrNull
-            if (!path.isNullOrBlank()) pathsByEventId[event.eventId] = path
+            if (!path.isNullOrBlank()) pendingPaths[event.eventId] = path
         }
-    val enrollment = runCatching { DeviceStore(context).load() }.getOrNull()
-    if (enrollment != null) {
-        for (eventId in store.listPendingEventIds()) {
-            if (!pathsByEventId.containsKey(eventId)) {
-                val path =
-                    ScreenScreenshotStore.storageObjectPath(
-                        enrollment.familyId,
-                        enrollment.deviceId,
-                        eventId,
-                    )
-                if (path != null) pathsByEventId[eventId] = path
-            }
-        }
-    }
-    for ((eventId, path) in pathsByEventId) {
+    val uploadedPending = LinkedHashSet<String>()
+    for ((eventId, path) in pendingPaths) {
         val bytes = store.readBytes(eventId) ?: continue
-        val uploaded = runCatching { api.uploadScreenScreenshot(path, bytes) }.getOrDefault(false)
+        val uploaded = runCatching { upload(path, bytes) }.getOrDefault(false)
+        if (uploaded) uploadedPending.add(eventId)
+    }
+    for (eventId in store.listPendingEventIds()) {
+        if (pendingPaths.containsKey(eventId)) continue
+        val path = leftoverPathFor(eventId) ?: continue
+        val bytes = store.readBytes(eventId) ?: continue
+        val uploaded = runCatching { upload(path, bytes) }.getOrDefault(false)
         if (uploaded) store.delete(eventId)
+    }
+    return uploadedPending
+}
+
+/**
+ * Deletes locally cached screenshots after their corresponding structured
+ * events have been acknowledged and removed from the pending sync queue.
+ */
+fun pruneUploadedScreenshots(
+    context: Context,
+    eventIds: Collection<String>,
+) {
+    if (eventIds.isEmpty()) return
+    val store = ScreenScreenshotStore(context)
+    for (eventId in eventIds) {
+        store.delete(eventId)
     }
 }
