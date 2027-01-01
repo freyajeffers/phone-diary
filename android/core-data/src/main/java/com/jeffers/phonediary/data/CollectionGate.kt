@@ -257,10 +257,34 @@ class CollectionGateStore(
 
     /** The record, with the legacy stop folded in. Throws when the file cannot be read. */
     fun verdict(nowMs: Long = System.currentTimeMillis()): StopVerdict {
-        val stored = record.read()
-        val legacy = legacy()
-        val signals = legacy.signals + stored.signals
-        return EmergencyStopCollection.fold(signals, corrupt = stored.corruptLines > 0 || legacy.corrupt)
+        val stamp = record.fileStamp()
+        val legacyState = legacy()
+        if (!stamp.readable) {
+            invalidateCache()
+            val stored = runCatching { record.read() }.onFailure { invalidateCache() }.getOrThrow()
+            return EmergencyStopCollection.fold(
+                legacyState.signals + stored.signals,
+                corrupt = stored.corruptLines > 0 || legacyState.corrupt,
+            )
+        }
+        val key = GateCacheKey(stamp, legacyState)
+        cachedVerdict?.let { entry ->
+            if (entry.key == key) return entry.verdict
+        }
+        val startGen = cacheGeneration
+        val stored = runCatching { record.read() }.onFailure { invalidateCache() }.getOrThrow()
+        val corrupt = stored.corruptLines > 0 || legacyState.corrupt
+        val verdict = EmergencyStopCollection.fold(legacyState.signals + stored.signals, corrupt = corrupt)
+        if (corrupt) {
+            invalidateCache()
+        } else {
+            synchronized(cacheLock) {
+                if (cacheGeneration == startGen) {
+                    cachedVerdict = CachedVerdict(key, verdict)
+                }
+            }
+        }
+        return verdict
     }
 
     /** The gate's answer, failing closed when the record cannot be read. */
@@ -375,6 +399,16 @@ class CollectionGateStore(
         val corrupt: Boolean = false,
     )
 
+    private data class GateCacheKey(
+        val fileStamp: EmergencyStopStore.FileStamp,
+        val legacy: Legacy,
+    )
+
+    private data class CachedVerdict(
+        val key: GateCacheKey,
+        val verdict: StopVerdict,
+    )
+
     companion object {
         private const val PREFS = "collection_gate"
         private const val SCHEMA = 1
@@ -384,6 +418,21 @@ class CollectionGateStore(
         private const val KEY_COMMAND_ID = "command_id"
         private const val KEY_REASON = "reason"
         private const val LEGACY_COMMAND = "legacy-pre-record-stop"
+
+        private val cacheLock = Any()
+
+        @Volatile
+        private var cachedVerdict: CachedVerdict? = null
+
+        @Volatile
+        private var cacheGeneration: Long = 0L
+
+        internal fun invalidateCache() {
+            synchronized(cacheLock) {
+                cacheGeneration++
+                cachedVerdict = null
+            }
+        }
 
         /** The one question a collector asks before it reads anything. */
         fun isOpen(context: Context): Boolean = CollectionGateStore(context).isOpen()

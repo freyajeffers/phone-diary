@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * One line of `EMERGENCY_STOP_COLLECTION`: a stop or a resume, and when.
@@ -251,11 +252,15 @@ class EmergencyStopStore(
     @Synchronized
     fun append(signal: StopSignal) {
         val line = json.encodeToString(StopSignal.serializer(), signal) + "\n"
-        file.parentFile?.mkdirs()
-        FileOutputStream(file, true).use { output ->
-            output.write(line.toByteArray(Charsets.UTF_8))
-            output.flush()
-            output.fd.sync()
+        try {
+            file.parentFile?.mkdirs()
+            FileOutputStream(file, true).use { output ->
+                output.write(line.toByteArray(Charsets.UTF_8))
+                output.flush()
+                output.fd.sync()
+            }
+        } finally {
+            invalidateCache()
         }
     }
 
@@ -271,35 +276,83 @@ class EmergencyStopStore(
      * corruption, counted in [StopRecord.corruptLines] so the gate can fail closed on it.
      */
     @Synchronized
-    fun read(): StopRecord {
-        if (!file.exists()) return StopRecord()
-        val text = file.readText(Charsets.UTF_8)
-        val terminated = text.endsWith("\n")
-        val lines = text.split("\n")
-        val signals = mutableListOf<StopSignal>()
-        var corrupt = 0
-        lines.forEachIndexed { index, line ->
-            if (line.isBlank()) return@forEachIndexed
-            val parsed = EmergencyStopCollection.parse(line, json)
-            if (parsed != null) {
-                signals += parsed
-                return@forEachIndexed
-            }
-            val tornTail = !terminated && index == lines.lastIndex
-            if (tornTail) {
-                Log.w(TAG, "ignoring a torn trailing write in the stop record")
-            } else {
-                corrupt++
-                Log.w(TAG, "unreadable line in the stop record")
-            }
-        }
-        return StopRecord(signals = signals, corruptLines = corrupt)
-    }
+    fun read(): StopRecord = readCached().record
 
     /** The record as the gate reads it. Throws when the file cannot be read at all. */
-    fun verdict(): StopVerdict {
-        val record = read()
-        return EmergencyStopCollection.fold(record.signals, corrupt = record.corruptLines > 0)
+    fun verdict(): StopVerdict = readCached().verdict
+
+    internal fun fileStamp(): FileStamp {
+        val exists = file.exists()
+        val isFile = exists && file.isFile
+        val canRead = isFile && file.canRead()
+        val length = if (isFile) file.length() else 0L
+        val lastModified = if (isFile) file.lastModified() else 0L
+        return FileStamp(
+            path = file.absolutePath,
+            exists = exists,
+            isFile = isFile,
+            canRead = canRead,
+            length = length,
+            lastModified = lastModified,
+        )
+    }
+
+    private fun readCached(): CachedRecord {
+        val stamp = fileStamp()
+        if (!stamp.readable) {
+            invalidateCache()
+            return readUncached(stamp)
+        }
+        cachedRecord?.let { entry ->
+            if (entry.stamp == stamp) return entry
+        }
+        val startGen = cacheGeneration
+        val loaded = readUncached(stamp)
+        if (loaded.record.corruptLines > 0) {
+            invalidateCache()
+        } else {
+            synchronized(cacheLock) {
+                if (cacheGeneration == startGen) {
+                    cachedRecord = loaded
+                }
+            }
+        }
+        return loaded
+    }
+
+    private fun readUncached(stamp: FileStamp): CachedRecord {
+        if (!stamp.exists) {
+            return CachedRecord(stamp = stamp, record = StopRecord(), verdict = StopVerdict())
+        }
+        val record =
+            runCatching {
+                diskReads.incrementAndGet()
+                val text = file.readText(Charsets.UTF_8)
+                val terminated = text.endsWith("\n")
+                val lines = text.split("\n")
+                val signals = mutableListOf<StopSignal>()
+                var corrupt = 0
+                lines.forEachIndexed { index, line ->
+                    if (line.isBlank()) return@forEachIndexed
+                    val parsed = EmergencyStopCollection.parse(line, json)
+                    if (parsed != null) {
+                        signals += parsed
+                        return@forEachIndexed
+                    }
+                    val tornTail = !terminated && index == lines.lastIndex
+                    if (tornTail) {
+                        Log.w(TAG, "ignoring a torn trailing write in the stop record")
+                    } else {
+                        corrupt++
+                        Log.w(TAG, "unreadable line in the stop record")
+                    }
+                }
+                StopRecord(signals = signals, corruptLines = corrupt)
+            }.onFailure {
+                invalidateCache()
+            }.getOrThrow()
+        val verdict = EmergencyStopCollection.fold(record.signals, corrupt = record.corruptLines > 0)
+        return CachedRecord(stamp = stamp, record = record, verdict = verdict)
     }
 
     /** Whether a stop with this command id is anywhere in the record (a duplicate delivery). */
@@ -328,8 +381,43 @@ class EmergencyStopStore(
         return verdict()
     }
 
+    internal data class FileStamp(
+        val path: String,
+        val exists: Boolean,
+        val isFile: Boolean,
+        val canRead: Boolean,
+        val length: Long,
+        val lastModified: Long,
+    ) {
+        val readable: Boolean get() = !exists || (isFile && canRead)
+    }
+
+    private data class CachedRecord(
+        val stamp: FileStamp,
+        val record: StopRecord,
+        val verdict: StopVerdict,
+    )
+
     companion object {
         private const val TAG = "PD_EMERGENCY_STOP"
+
+        private val cacheLock = Any()
+
+        @Volatile
+        private var cachedRecord: CachedRecord? = null
+
+        @Volatile
+        private var cacheGeneration: Long = 0L
+
+        private val diskReads = AtomicLong(0L)
+
+        internal fun invalidateCache() {
+            synchronized(cacheLock) {
+                cacheGeneration++
+                cachedRecord = null
+            }
+            CollectionGateStore.invalidateCache()
+        }
 
         fun forContext(context: Context): EmergencyStopStore {
             val file = EmergencyStopCollection.fileFor(context)
