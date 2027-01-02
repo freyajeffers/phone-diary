@@ -89,10 +89,15 @@ export async function requestLogging(c, next) {
 // ---------------------------------------------------------------------------
 export async function securityHeadersMiddleware(c, next) {
   await next();
+  const routeCsp = c.res.headers.get("content-security-policy");
+  const hasRouteCsp = typeof routeCsp === "string" && routeCsp.trim() !== "";
   for (const [name, value] of Object.entries(securityHeaders({
     secureCookies: config.secureCookies,
     supabaseUrl: config.supabaseUrl,
-  }))) c.header(name, value);
+  }))) {
+    if (hasRouteCsp && name.toLowerCase() === "content-security-policy") continue;
+    c.header(name, value);
+  }
   if (!c.req.path.startsWith("/assets/")) c.header("Cache-Control", "no-store");
 }
 
