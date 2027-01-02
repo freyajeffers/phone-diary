@@ -10,6 +10,10 @@
   `text` or `contentDescription`, `ScreenSnapshot.sanitizeText` returns `null` for
   password nodes while preserving structural `FLAGS.PW` bounds, and
   `portal/src/lib/screen-preview-svg.js` draws redacted bands for password-flagged nodes.
+### Added
+
+- Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
+
 ## [0.89.0] — 2027-01-02
 
 ## [0.88.0] — 2027-01-02
