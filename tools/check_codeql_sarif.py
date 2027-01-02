@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
 """Fail-closed SARIF alert-threshold gate for path-filtered CodeQL runs.
 
-Reads every ``*.sarif`` file written by ``github/codeql-action/analyze`` under
-``--sarif-dir`` and fails if any security or quality finding is present that has
-not been suppressed in SARIF or dismissed on the base branch in GitHub Code
-Scanning.
+Verifies two invariants for every touched CodeQL language in a workflow run:
+1. Local SARIF integrity: ``--sarif-dir`` exists and contains at least one
+   valid, parseable ``*.sarif`` file.
+2. Zero open security or quality findings for the analyzed category:
+   - In CI mode (``--repo`` set), waits for the uploaded ``--sarif-id`` to reach
+     ``processing_status == "complete"`` (when provided) and queries GitHub Code
+     Scanning ``/code-scanning/alerts?state=open&ref=<ref>`` filtered to
+     ``--category``. This uses GitHub's authoritative diffing, fingerprinting,
+     and dismissal state for the touched language without tripping over
+     untouched categories.
+   - In offline mode (no ``--repo``), evaluates the local SARIF findings
+     directly (honoring accepted SARIF suppressions and optional
+     ``--dismissed-json`` / ``--open-alerts-json`` fixtures).
 """
 
 from __future__ import annotations
@@ -16,6 +25,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -152,6 +162,39 @@ def load_sarif_dir(sarif_dir: Path) -> tuple[list[Path], list[SarifFinding]]:
     return sarif_files, findings
 
 
+def parse_open_alerts(
+    raw_alerts: list[dict], category: str | None = None
+) -> list[SarifFinding]:
+    findings: list[SarifFinding] = []
+    for item in raw_alerts:
+        if not isinstance(item, dict):
+            continue
+        if item.get("state") not in (None, "open"):
+            continue
+        instance = item.get("most_recent_instance") or {}
+        if category and instance.get("category") != category:
+            continue
+        rule = item.get("rule") or {}
+        rule_id = str(rule.get("id") or "unknown-rule")
+        level = str(rule.get("security_severity_level") or rule.get("severity") or "warning")
+        location = instance.get("location") or {}
+        path = normalize_path(str(location.get("path") or ""))
+        raw_line = location.get("start_line")
+        start_line = raw_line if isinstance(raw_line, int) and raw_line >= 1 else 1
+        message_obj = instance.get("message") or {}
+        message = str(message_obj.get("text") or rule.get("description") or "")
+        findings.append(
+            SarifFinding(
+                rule_id=rule_id,
+                level=level,
+                path=path,
+                start_line=start_line,
+                message=message,
+            )
+        )
+    return findings
+
+
 def parse_dismissed_alerts(
     raw_alerts: list[dict], category: str | None = None
 ) -> list[DismissedAlert]:
@@ -189,62 +232,86 @@ def parse_dismissed_alerts(
 _NEXT_LINK_RE = re.compile(r'<([^>]+)>;\s*rel="next"')
 
 
-def fetch_dismissed_alerts(
+def _github_get_json(url: str, token: str) -> tuple[object, str]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "phone-diary-codeql-sarif-gate",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+            link_header = resp.headers.get("Link") or ""
+            return payload, link_header
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise ValueError(f"GitHub API request failed for {url}: {exc}") from exc
+
+
+def wait_for_sarif_processing(
+    repo: str,
+    sarif_id: str,
+    token: str,
+    api_base: str = "https://api.github.com",
+    timeout_seconds: int = 120,
+    poll_interval: float = 3.0,
+) -> None:
+    if not token:
+        raise ValueError("GITHUB_TOKEN is required to check SARIF processing status")
+    url = f"{api_base.rstrip('/')}/repos/{repo}/code-scanning/sarifs/{urllib.parse.quote(sarif_id, safe='')}"
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        payload, _ = _github_get_json(url, token)
+        if not isinstance(payload, dict):
+            raise ValueError(f"unexpected sarif status payload type: {type(payload).__name__}")
+        status = str(payload.get("processing_status") or "")
+        if status == "complete":
+            return
+        if status == "failed":
+            errors = payload.get("errors") or []
+            raise ValueError(f"SARIF processing failed for {sarif_id}: {errors}")
+        if time.monotonic() >= deadline:
+            raise ValueError(f"timed out waiting for SARIF {sarif_id} processing (last status={status!r})")
+        time.sleep(poll_interval)
+
+
+def fetch_open_alerts(
     repo: str,
     ref: str,
     token: str,
     api_base: str = "https://api.github.com",
     category: str | None = None,
-) -> list[DismissedAlert]:
+) -> list[SarifFinding]:
     if not token:
-        raise ValueError("GITHUB_TOKEN is required to query dismissed CodeQL alerts")
+        raise ValueError("GITHUB_TOKEN is required to query open CodeQL alerts")
     query = urllib.parse.urlencode(
-        {"state": "dismissed", "ref": ref, "per_page": "100"}
+        {"state": "open", "ref": ref, "tool_name": "CodeQL", "per_page": "100"}
     )
     url: str | None = f"{api_base.rstrip('/')}/repos/{repo}/code-scanning/alerts?{query}"
     raw_alerts: list[dict] = []
 
     while url:
-        req = urllib.request.Request(
-            url,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {token}",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "phone-diary-codeql-sarif-gate",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-                link_header = resp.headers.get("Link") or ""
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise ValueError(f"failed to fetch dismissed CodeQL alerts from {url}: {exc}") from exc
-
+        payload, link_header = _github_get_json(url, token)
         if not isinstance(payload, list):
             raise ValueError(f"unexpected code-scanning alerts payload type: {type(payload).__name__}")
         raw_alerts.extend(item for item in payload if isinstance(item, dict))
-
         match = _NEXT_LINK_RE.search(link_header)
         url = match.group(1) if match else None
 
-    return parse_dismissed_alerts(raw_alerts, category=category)
+    return parse_open_alerts(raw_alerts, category=category)
 
 
 def filter_undismissed_findings(
     findings: list[SarifFinding], dismissed: list[DismissedAlert]
 ) -> tuple[list[SarifFinding], int]:
-    """Return ``(undismissed_findings, matched_dismissed_count)``.
-
-    Uses two-pass 1-for-1 multiset matching so pre-existing dismissed alerts on
-    the base branch do not fail CI, even across pure line-number shifts, while
-    any additional finding in the same file still fails closed.
-    """
+    """Return ``(undismissed_findings, matched_dismissed_count)`` for offline SARIF checks."""
     available = list(range(len(dismissed)))
     unmatched_after_pass1: list[SarifFinding] = []
     matched = 0
 
-    # Pass 1: exact (rule_id, path, start_line) match.
     for finding in findings:
         hit_idx: int | None = None
         for idx in available:
@@ -262,7 +329,6 @@ def filter_undismissed_findings(
         else:
             unmatched_after_pass1.append(finding)
 
-    # Pass 2: line-shifted fallback matching exact (rule_id, path, message).
     undismissed: list[SarifFinding] = []
     for finding in unmatched_after_pass1:
         norm_msg = normalize_message(finding.message)
@@ -299,53 +365,71 @@ def format_annotation(finding: SarifFinding) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sarif-dir", required=True, type=Path, help="Directory containing CodeQL .sarif output")
-    parser.add_argument("--repo", help="GitHub repository (owner/name) for fetching dismissed base-branch alerts")
-    parser.add_argument("--ref", default="refs/heads/master", help="Base ref for dismissed alerts lookup")
+    parser.add_argument("--repo", help="GitHub repository (owner/name) for querying open CodeQL alerts")
+    parser.add_argument("--ref", default="refs/heads/master", help="Git ref to inspect for open CodeQL alerts")
+    parser.add_argument("--sarif-id", help="Uploaded SARIF ID from github/codeql-action/analyze")
     parser.add_argument("--category", help="Optional CodeQL SARIF category filter (e.g. /language:python)")
+    parser.add_argument("--open-alerts-json", type=Path, help="Local JSON file of open alerts (offline/testing)")
     parser.add_argument("--dismissed-json", type=Path, help="Local JSON file of dismissed alerts (offline/testing)")
     args = parser.parse_args(argv)
 
     try:
-        sarif_files, findings = load_sarif_dir(args.sarif_dir)
+        sarif_files, local_findings = load_sarif_dir(args.sarif_dir)
     except ValueError as exc:
         print(f"::error::CodeQL SARIF gate blocked: {exc}", file=sys.stderr)
         return 1
 
-    dismissed: list[DismissedAlert] = []
     try:
-        if args.dismissed_json is not None:
-            raw = json.loads(args.dismissed_json.read_text(encoding="utf-8"))
+        if args.open_alerts_json is not None:
+            raw = json.loads(args.open_alerts_json.read_text(encoding="utf-8"))
             if not isinstance(raw, list):
-                raise ValueError("--dismissed-json must contain a JSON array")
-            dismissed = parse_dismissed_alerts(raw, category=args.category)
+                raise ValueError("--open-alerts-json must contain a JSON array")
+            failing = parse_open_alerts(raw, category=args.category)
+            mode = "api-fixture"
         elif args.repo:
             token = os.environ.get("GITHUB_TOKEN", "")
             api_base = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-            dismissed = fetch_dismissed_alerts(
+            if args.sarif_id:
+                wait_for_sarif_processing(
+                    repo=args.repo,
+                    sarif_id=args.sarif_id,
+                    token=token,
+                    api_base=api_base,
+                )
+            failing = fetch_open_alerts(
                 repo=args.repo,
                 ref=args.ref,
                 token=token,
                 api_base=api_base,
                 category=args.category,
             )
+            mode = f"github-code-scanning({args.ref})"
+        else:
+            dismissed: list[DismissedAlert] = []
+            if args.dismissed_json is not None:
+                raw = json.loads(args.dismissed_json.read_text(encoding="utf-8"))
+                if not isinstance(raw, list):
+                    raise ValueError("--dismissed-json must contain a JSON array")
+                dismissed = parse_dismissed_alerts(raw, category=args.category)
+            failing, _ = filter_undismissed_findings(local_findings, dismissed)
+            mode = "local-sarif"
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         print(f"::error::CodeQL SARIF gate blocked: {exc}", file=sys.stderr)
         return 1
 
-    undismissed, matched_dismissed = filter_undismissed_findings(findings, dismissed)
-    if undismissed:
-        for finding in undismissed:
+    if failing:
+        for finding in failing:
             print(format_annotation(finding), file=sys.stderr)
         print(
-            f"::error::CodeQL SARIF gate failed: {len(undismissed)} undismissed finding(s) "
-            f"(files={len(sarif_files)}, total={len(findings)}, dismissed={matched_dismissed})",
+            f"::error::CodeQL SARIF gate failed ({mode}): {len(failing)} open finding(s) "
+            f"(sarif_files={len(sarif_files)}, category={args.category or 'all'})",
             file=sys.stderr,
         )
         return 1
 
     print(
-        f"CodeQL SARIF gate: PASS (files={len(sarif_files)}, total={len(findings)}, "
-        f"dismissed={matched_dismissed}, undismissed=0)"
+        f"CodeQL SARIF gate: PASS ({mode}, sarif_files={len(sarif_files)}, "
+        f"category={args.category or 'all'}, open_findings=0)"
     )
     return 0
 

@@ -200,6 +200,7 @@ jobs:
         run: ./gradlew clean :app:assembleDebug --no-daemon --no-build-cache --no-configuration-cache --console=plain
 
       - name: Perform CodeQL Analysis
+        id: codeql_analyze
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"
@@ -209,13 +210,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF: ${{ github.ref }}
           CODEQL_LANGUAGE: ${{ matrix.language }}
           CODEQL_SARIF_DIR: ${{ runner.temp }}/codeql-sarif
+          CODEQL_SARIF_ID: ${{ steps.codeql_analyze.outputs.sarif-id }}
         run: |
           python3 tools/check_codeql_sarif.py \
             --sarif-dir "$CODEQL_SARIF_DIR" \
             --repo "$GITHUB_REPOSITORY" \
-            --ref "refs/heads/master" \
+            --ref "$GITHUB_REF" \
+            --sarif-id "$CODEQL_SARIF_ID" \
             --category "/language:${CODEQL_LANGUAGE}"
 
   codeql-gate:

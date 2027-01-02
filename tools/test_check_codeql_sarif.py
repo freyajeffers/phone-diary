@@ -55,6 +55,19 @@ def _result(rule_id: str, path: str, line: int, message: str = "Alert", level: s
     return item
 
 
+def _open_alert(rule_id: str, path: str, line: int, category: str, message: str = "Open alert", severity: str = "high") -> dict:
+    return {
+        "number": 99,
+        "state": "open",
+        "rule": {"id": rule_id, "security_severity_level": severity, "severity": "error"},
+        "most_recent_instance": {
+            "category": category,
+            "location": {"path": path, "start_line": line},
+            "message": {"text": message},
+        },
+    }
+
+
 def _dismissed(rule_id: str, path: str, line: int, message: str = "Alert", category: str = "/language:javascript-typescript") -> dict:
     return {
         "number": 1,
@@ -87,7 +100,54 @@ class CheckCodeqlSarifTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("no .sarif files found", err.getvalue())
 
-    def test_new_finding_fails_with_annotation(self) -> None:
+    def test_open_alerts_filter_by_touched_category(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sarif_dir = root / "sarif"
+            sarif_dir.mkdir()
+            _write_sarif(sarif_dir, "python.sarif", [])
+
+            alerts_path = root / "open_alerts.json"
+            alerts_path.write_text(
+                json.dumps(
+                    [
+                        _open_alert(
+                            "js/xss",
+                            "portal/src/app.js",
+                            19,
+                            "/language:javascript-typescript",
+                            "Reflected XSS",
+                        )
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            # Checking /language:python ignores alerts in an untouched category.
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc_py = gate.main([
+                    "--sarif-dir", str(sarif_dir),
+                    "--open-alerts-json", str(alerts_path),
+                    "--category", "/language:python",
+                ])
+            self.assertEqual(rc_py, 0)
+
+            # Checking /language:javascript-typescript fails closed with annotation.
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc_js = gate.main([
+                    "--sarif-dir", str(sarif_dir),
+                    "--open-alerts-json", str(alerts_path),
+                    "--category", "/language:javascript-typescript",
+                ])
+            self.assertEqual(rc_js, 1)
+            self.assertIn(
+                "::error file=portal/src/app.js,line=19,title=CodeQL (js/xss)::[high] Reflected XSS",
+                err.getvalue(),
+            )
+
+    def test_new_finding_in_local_sarif_fails_with_annotation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             sarif_dir = Path(tmp)
             _write_sarif(
@@ -119,22 +179,6 @@ class CheckCodeqlSarifTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # Exact line match passes.
-            _write_sarif(
-                sarif_dir,
-                "js.sarif",
-                [_result("js/file-access-to-http", "tools/embed-events.mjs", 44, "Network send of file data")],
-            )
-            self.assertEqual(
-                gate.main([
-                    "--sarif-dir", str(sarif_dir),
-                    "--dismissed-json", str(dismissed_path),
-                    "--category", "/language:javascript-typescript",
-                ]),
-                0,
-            )
-
-            # Pure line shift with identical message still matches 1-for-1 and passes.
             _write_sarif(
                 sarif_dir,
                 "js.sarif",
@@ -149,7 +193,6 @@ class CheckCodeqlSarifTests(unittest.TestCase):
                 0,
             )
 
-            # Adding a second finding in the same file must fail closed.
             _write_sarif(
                 sarif_dir,
                 "js.sarif",
