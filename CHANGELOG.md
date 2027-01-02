@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- The Android Home tab now displays a unified, auto-hiding Setup Checklist card directly below the top status banner whenever any required permission or battery exemption is missing (Notifications, Accessibility, Usage Access, Notification Listener, Device Admin on non-Device-Owner devices, Call Log and File System when opted in, and OEM battery optimization). Each row launches the matching Android runtime dialog or Settings screen directly, surfaces the Android 13+ restricted settings guide inline when needed, supports pre-sync opt-in for Usage Access and Notification Listener, refreshes live system state on `ON_RESUME`, and hides automatically once every item is granted.
+
+### Changed
+
+- Reordered the Android Settings tab (`PairedSettingsTab`) so `DeviceOwnerStatusScreen`, `UserSpaceAdminSection`, and `ConsentAccessSection` appear above `BackupSection` and `SneakernetSection`.
+
 ## [0.87.0] — 2027-01-02
 
 ### Added

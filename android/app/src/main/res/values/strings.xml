@@ -35,6 +35,27 @@
     <string name="guard_file_system_all_files_action">Allow all files access</string>
     <string name="guard_file_system_settings_action">Open app settings</string>
 
+    <!-- Unified auto-hiding Home setup checklist. -->
+    <string name="setup_checklist_title">Setup checklist</string>
+    <!-- %1$d is completed items, %2$d is total applicable items. -->
+    <string name="setup_checklist_summary">%1$d of %2$d complete. This card disappears automatically once every item is set up.</string>
+    <string name="setup_checklist_item_done">Granted on this phone.</string>
+    <string name="setup_checklist_notifications_label">Notifications</string>
+    <string name="setup_checklist_accessibility_label">Accessibility (App blocking)</string>
+    <string name="setup_checklist_usage_title">Usage Access</string>
+    <string name="setup_checklist_usage_sentence">Optional opt-in: records which apps are in the foreground and for how long. You can turn this off anytime in Settings.</string>
+    <string name="setup_checklist_usage_status">Not enabled yet. Tap to opt in and open Usage Access settings.</string>
+    <string name="setup_checklist_usage_action">Enable Usage Access</string>
+    <string name="setup_checklist_notification_listener_title">Notification Listener</string>
+    <string name="setup_checklist_notification_listener_sentence">Optional opt-in: records which apps post notifications, without their text. You can turn this off anytime in Settings.</string>
+    <string name="setup_checklist_notification_listener_status">Not enabled yet. Tap to opt in and open Notification Listener settings.</string>
+    <string name="setup_checklist_notification_listener_action">Enable Notification Listener</string>
+    <string name="setup_checklist_device_admin_status">Not active yet. Android can ask before this app is removed or switched off.</string>
+    <string name="setup_checklist_device_admin_done">Active on this phone.</string>
+    <string name="setup_checklist_file_system_label">File access</string>
+    <string name="setup_checklist_battery_label">Background activity</string>
+    <string name="setup_checklist_battery_done">Unrestricted background activity is allowed.</string>
+
     <!-- Android 13's restricted settings (v7 W08-01). The steps are Android's own menu, so
          they are quoted rather than paraphrased; the intro is conditional because the
          platform has no query for "already allowed". -->

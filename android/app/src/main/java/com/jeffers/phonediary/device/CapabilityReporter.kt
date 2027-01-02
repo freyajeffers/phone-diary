@@ -291,7 +291,7 @@ object CapabilityReporter {
      * The usage-access decision. `ops` is passed in rather than read here so the branch is
      * one place: a null service is the same answer as a denied op.
      */
-    private fun hasUsageAccess(context: Context): Boolean {
+    internal fun hasUsageAccess(context: Context): Boolean {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
         val mode =
             runCatching {
@@ -300,7 +300,7 @@ object CapabilityReporter {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    private fun hasNotificationAccess(context: Context): Boolean =
+    internal fun hasNotificationAccess(context: Context): Boolean =
         hasNotificationListener(
             context.packageName,
             Settings.Secure.getString(

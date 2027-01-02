@@ -220,4 +220,151 @@ class PermissionCardsTest {
         assertTrue("the permission banners must be drawn at all", banners >= 0)
         assertTrue("the guide must come before the banners", guide < banners)
     }
+
+    // -----------------------------------------------------------------------
+    // Unified auto-hiding Home Setup Checklist
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `setup checklist hides automatically when every required item is granted`() {
+        val allGranted =
+            HomePermissionState(
+                accessibilityGranted = true,
+                notificationsGranted = true,
+                batteryUnrestricted = true,
+                usageAccessGranted = true,
+                notificationListenerGranted = true,
+                deviceAdminEligible = true,
+                deviceAdminActive = true,
+                fileSystemConsentOn = true,
+                fileSystemGranted = true,
+            )
+
+        assertFalse(shouldShowSetupChecklist(allGranted))
+        assertTrue(setupChecklistEntries(allGranted).all { it.completed })
+    }
+
+    @Test
+    fun `setup checklist re-shows when any single required grant is missing or revoked`() {
+        val allGranted =
+            HomePermissionState(
+                accessibilityGranted = true,
+                notificationsGranted = true,
+                batteryUnrestricted = true,
+                usageAccessGranted = true,
+                notificationListenerGranted = true,
+                deviceAdminEligible = true,
+                deviceAdminActive = true,
+                fileSystemConsentOn = true,
+                fileSystemGranted = true,
+            )
+
+        assertTrue(shouldShowSetupChecklist(allGranted.copy(notificationsGranted = false)))
+        assertTrue(shouldShowSetupChecklist(allGranted.copy(accessibilityGranted = false)))
+        assertTrue(shouldShowSetupChecklist(allGranted.copy(usageAccessGranted = false)))
+        assertTrue(shouldShowSetupChecklist(allGranted.copy(notificationListenerGranted = false)))
+        assertTrue(shouldShowSetupChecklist(allGranted.copy(deviceAdminActive = false)))
+        assertTrue(shouldShowSetupChecklist(allGranted.copy(fileSystemGranted = false)))
+        assertTrue(shouldShowSetupChecklist(allGranted.copy(batteryUnrestricted = false)))
+    }
+
+    @Test
+    fun `setup checklist includes device admin only on non-device-owner phones and file system only when opted in`() {
+        val ownerState =
+            HomePermissionState(
+                accessibilityGranted = false,
+                notificationsGranted = false,
+                deviceAdminEligible = false,
+                fileSystemConsentOn = false,
+            )
+        val ownerItems = setupChecklistEntries(ownerState).map { it.item }
+        assertFalse(ownerItems.contains(SetupChecklistItem.DEVICE_ADMIN))
+        assertFalse(ownerItems.contains(SetupChecklistItem.FILE_SYSTEM))
+        assertEquals(
+            listOf(
+                SetupChecklistItem.NOTIFICATIONS,
+                SetupChecklistItem.ACCESSIBILITY,
+                SetupChecklistItem.USAGE_ACCESS,
+                SetupChecklistItem.NOTIFICATION_LISTENER,
+                SetupChecklistItem.BATTERY_OPTIMIZATION,
+            ),
+            ownerItems,
+        )
+
+        val nonOwnerOptedIn =
+            ownerState.copy(
+                deviceAdminEligible = true,
+                deviceAdminActive = false,
+                callLogConsentOn = true,
+                callLogGranted = false,
+                callLogAvailable = true,
+                fileSystemConsentOn = true,
+                fileSystemGranted = false,
+            )
+        val nonOwnerItems = setupChecklistEntries(nonOwnerOptedIn).map { it.item }
+        assertTrue(nonOwnerItems.contains(SetupChecklistItem.DEVICE_ADMIN))
+        assertTrue(nonOwnerItems.contains(SetupChecklistItem.CALL_LOG))
+        assertTrue(nonOwnerItems.contains(SetupChecklistItem.FILE_SYSTEM))
+
+        val noTelephonyItems =
+            setupChecklistEntries(nonOwnerOptedIn.copy(callLogAvailable = false)).map { it.item }
+        assertFalse(noTelephonyItems.contains(SetupChecklistItem.CALL_LOG))
+    }
+
+    @Test
+    fun `restricted settings guide also shows when notification listener is missing`() {
+        assertTrue(
+            shouldShowRestrictedSettingsGuide(
+                HomePermissionState(
+                    accessibilityGranted = true,
+                    notificationsGranted = true,
+                    notificationListenerGranted = false,
+                    restrictedSettingsMayApply = true,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `home tab renders the setup checklist directly below the top status banner`() {
+        val home =
+            codeOnly(
+                functionBody(
+                    mainSource("java/com/jeffers/phonediary/screens/PairedHomeTab.kt"),
+                    "internal fun PairedHomeTab(",
+                ),
+            )
+        val banner = home.indexOf("PdStatusBanner(")
+        val checklist = home.indexOf("GuardSection()")
+        val sync = home.indexOf("SyncNowSection(")
+        val notices = home.indexOf("PairedNoticeCards(")
+        val limits = home.indexOf("LimitsSection()")
+
+        assertTrue("status banner must be present", banner >= 0)
+        assertTrue("setup checklist must be present", checklist > banner)
+        assertTrue("setup checklist must appear above SyncNowSection", checklist < sync)
+        assertTrue("setup checklist must appear above PairedNoticeCards", checklist < notices)
+        assertTrue("setup checklist must appear above LimitsSection", checklist < limits)
+    }
+
+    @Test
+    fun `settings tab renders management and consent sections above backup and sneakernet`() {
+        val settings =
+            codeOnly(
+                functionBody(
+                    mainSource("java/com/jeffers/phonediary/screens/PairedSettingsTab.kt"),
+                    "internal fun PairedSettingsTab(",
+                ),
+            )
+        val owner = settings.indexOf("DeviceOwnerStatusScreen()")
+        val admin = settings.indexOf("UserSpaceAdminSection()")
+        val consent = settings.indexOf("ConsentAccessSection(")
+        val backup = settings.indexOf("BackupSection()")
+        val sneakernet = settings.indexOf("SneakernetSection()")
+
+        assertTrue("DeviceOwnerStatusScreen must appear above BackupSection", owner in 0 until backup)
+        assertTrue("UserSpaceAdminSection must appear above BackupSection", admin in 0 until backup)
+        assertTrue("ConsentAccessSection must appear above BackupSection", consent in 0 until backup)
+        assertTrue("BackupSection must appear above SneakernetSection", backup in 0 until sneakernet)
+    }
 }
