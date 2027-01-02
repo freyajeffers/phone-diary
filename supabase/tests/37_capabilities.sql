@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(7);
+select extensions.plan(10);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: two families, one device each
@@ -55,8 +55,29 @@ select extensions.is(
   '1',
   're-reporting one capability is accepted');
 
+select extensions.is(
+  (public.rpc_report_capabilities_v1('[
+     {"capability":"sms","state":"granted"},
+     {"capability":"sms_metadata","state":"granted"}
+   ]'::jsonb)) ->> 'reported',
+  '2',
+  'SMS and sms_metadata are accepted together');
 
 reset role;
+select extensions.is(
+  (select count(*)::int from public.device_capabilities
+    where device_id = 'eeeeeeee-0000-0000-0000-0000000000c1'
+      and capability in ('location', 'usage_access')),
+  2,
+  'adding SMS capabilities leaves unrelated capability rows intact');
+
+select extensions.is(
+  (select count(*)::int from public.device_capabilities
+    where device_id = 'eeeeeeee-0000-0000-0000-0000000000c1'
+      and capability in ('sms', 'sms_metadata')),
+  2,
+  'both SMS capability rows are persisted');
+
 select extensions.is(
   (select state from public.device_capabilities
     where device_id = 'eeeeeeee-0000-0000-0000-0000000000c1' and capability = 'location'),
@@ -66,7 +87,7 @@ select extensions.is(
 select extensions.is(
   (select count(*)::int from public.device_capabilities
     where device_id = 'eeeeeeee-0000-0000-0000-0000000000c1'),
-  2,
+  4,
   'the phone holds one row per capability');
 
 -- ---------------------------------------------------------------------------
@@ -93,8 +114,8 @@ set local request.jwt.claims = '{"sub":"66666666-6666-6666-6666-666666666666","r
 select extensions.is(
   (select count(*)::int from public.device_capabilities
     where device_id = 'eeeeeeee-0000-0000-0000-0000000000c1'),
-  2,
-  'the parent sees both capability rows for their own phone');
+  4,
+  'the parent sees all capability rows for their own phone');
 
 select extensions.finish();
 rollback;

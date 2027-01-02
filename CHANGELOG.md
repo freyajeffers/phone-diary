@@ -11,6 +11,9 @@
   dismiss button "Close", `OnboardingScreen` preserves toggle state across rotation via
   `rememberSaveable`, and `BreakGlassFooter` can be collapsed with Cancel inside a
   keyboard-aware scrollable `BlockActivity`.
+### Added
+
+- Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
 
 ## [0.89.0] — 2027-01-02
 
