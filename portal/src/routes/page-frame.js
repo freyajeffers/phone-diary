@@ -2,6 +2,7 @@
 // The page frame every renderer goes through.
 
 import { pendingAsksCount } from "../lib/queries.js";
+import { sameSitePath } from "../lib/portal-controls.js";
 import { t } from "../i18n/index.js";
 import { SIGN_OUT_SLOT, errorPage, layout, signOutForm } from "../views.js";
 import { ensureCsrf } from "./session-cookie.js";
@@ -25,11 +26,30 @@ export function html(c, body, status = 200) {
     painted.includes(SIGN_OUT_SLOT)
       ? painted.replace(SIGN_OUT_SLOT, () => signOutForm(ensureCsrf(c)))
       : painted;
-  const withSelectedTheme = signed.replace(
-    new RegExp(`(<a href="/theme\\?set=${theme}")>`),
-    '$1 data-active="true">',
-  );
-  return c.html(withSelectedTheme, status);
+  // Attach the current GET path as a validated `back` parameter on the header Preferences
+  // link so visitors and parents return directly to the page they came from.
+  const reqUrl = (() => {
+    try {
+      const parsed = new URL(c.req.url);
+      return sameSitePath(`${parsed.pathname}${parsed.search}`);
+    } catch {
+      return "";
+    }
+  })();
+  const reqPath = reqUrl.split(/[?#]/, 1)[0];
+  const withPrefsBack =
+    c.req.method === "GET" &&
+    reqUrl &&
+    reqPath !== "/preferences" &&
+    reqPath !== "/theme" &&
+    reqPath !== "/language" &&
+    reqPath !== "/sign-out"
+      ? signed.replace(
+          'href="/preferences"',
+          () => `href="/preferences?back=${encodeURIComponent(reqUrl)}"`,
+        )
+      : signed;
+  return c.html(withPrefsBack, status);
 }
 
 /**

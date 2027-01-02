@@ -2,8 +2,7 @@
 // The page frame: layout, navigation, sign-out.
 
 import { escapeHtml } from "../lib/format.js";
-import { USER_LOCALES } from "../i18n/locale.js";
-import { currentDirection, currentLocale, t, tp } from "../i18n/index.js";
+import { currentDirection, currentLocale, t } from "../i18n/index.js";
 import { requestsBadge } from "./badges.js";
 
 /**
@@ -105,19 +104,7 @@ export function layout({
      <nav class="bar-nav" aria-label="${t("shell.nav.account")}">${accountLinks}</nav>`
       : "";
 
-  // The language switch is a GET form on purpose: it stores a preference, not a fact.
-  // The theme links beside it are GETs for the same reason, and a prefetcher that flips
-  // the reader's language and back is harmless where one that ended a session was not.
-  // Only real locales are offered; en-XA and ar-XB are verification probes, not choices.
-  const languagePicker = `<details class="picker-menu language-picker">
-      <summary aria-label="${t("shell.languageLabel")}: ${t(`shell.language.${locale}`)}">${t(`shell.language.${locale}`)}</summary>
-      <div class="picker-list">
-        ${USER_LOCALES.map(
-          (code) =>
-            `<a href="/language?set=${escapeHtml(code)}"${code === locale ? ' data-active="true"' : ""}>${t(`shell.language.${code}`)}</a>`,
-        ).join("")}
-      </div>
-    </details>`;
+  const preferencesLink = `<a class="prefs-link" href="/preferences"${current === "preferences" ? ' aria-current="page"' : ""}><span>${t("shell.preferences")}</span></a>`;
 
   return `<!doctype html>
 <html lang="${escapeHtml(locale)}" dir="${dir}">
@@ -151,24 +138,7 @@ ${noindex
   <a class="brand-link" href="${email ? "/" : "/sign-in"}"><strong>${t("shell.brand")}</strong></a>
   ${nav}
   <span class="who">
-    ${languagePicker}
-    <!-- Words, not glyphs. The labels used to be ☀ ☾ ● A with title tooltips, which
-         are invisible on a touch screen and unreadable at 12 px for the parent this is
-         built for; the glyphs survive as decoration only. axe cannot measure the contrast
-         of a symbol character — it reports these two as needing review rather than as
-         violations — which is why Pa11y's "needs review" results are warnings in this
-         repository's gate and not errors. -->
-    <details class="picker-menu theme-picker">
-      <summary aria-label="${t("shell.themeGroup")}">${t("shell.themeGroup")}</summary>
-      <div class="picker-list">
-        <a href="/theme?set=system">${t("shell.theme.auto")}</a>
-        <a href="/theme?set=light">${t("shell.theme.light")}</a>
-        <a href="/theme?set=dark">${t("shell.theme.dark")}</a>
-        <a href="/theme?set=oled">${t("shell.theme.oled")}</a>
-        <a href="/theme?set=hc-light">${t("shell.theme.hcLight")}</a>
-        <a href="/theme?set=hc-dark">${t("shell.theme.hcDark")}</a>
-      </div>
-    </details>
+    ${preferencesLink}
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> ${SIGN_OUT_SLOT}` : ""}
   </span>
 </header>

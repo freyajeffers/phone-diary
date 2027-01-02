@@ -1734,4 +1734,23 @@ export const RENDERS = [
       }),
     }),
   },
+  {
+    name: "preferences",
+    source: "preferencesPage",
+    html: views.layout({
+      title: "Preferences",
+      current: "preferences",
+      body: views.preferencesPage({ theme: "system", back: "/demo" }),
+    }),
+  },
+  {
+    name: "preferences-signed-in",
+    source: "preferencesPage",
+    html: views.layout({
+      title: "Preferences",
+      email,
+      current: "preferences",
+      body: views.preferencesPage({ theme: "hc-dark", back: "/f/fam1" }),
+    }),
+  },
 ];

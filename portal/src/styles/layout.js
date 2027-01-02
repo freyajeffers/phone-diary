@@ -21,20 +21,14 @@ export const LAYOUT_CSS = `
     display: inline-flex; align-items: center; min-height: 1.5rem; }
   header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
   header.bar .who { margin-inline-start: auto; color: var(--muted); font-size: .85rem; }
-  /* The language switcher is a toolbar control, like the theme links: one word of label,
-     a select the width of the longest language name, and a button that names the action.
-     A select whose visible label is only its own value is a control a screen-reader user
-     cannot tell from the theme; the label above is screen-reader-only, so it is announced and the
-     bar stays one line. */
-  header.bar .language { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem;
-    min-width: 0; font-size: var(--text-xs); }
-  header.bar .language select { min-height: 1.5rem; max-width: 100%; min-width: 0;
-    padding: 0 .2rem; font-size: var(--text-xs); }
-  header.bar .language button { min-height: 1.5rem; padding: .15rem .4rem; font-size: var(--text-xs);
-    background: transparent; border: 0; color: inherit; }
-  header.bar .language button:hover { color: var(--fg); background: var(--line); }
-  .who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
-  .theme-group { display: inline-flex; flex-wrap: wrap; gap: .15rem; }
+  .who { display: inline-flex; align-items: center; gap: .55rem; flex-wrap: wrap; max-width: 100%; }
+  header.bar .prefs-link {
+    display: inline-flex; align-items: center; gap: .3rem;
+    min-height: 1.5rem; color: var(--muted); text-decoration: none;
+    font-size: var(--text-xs); white-space: nowrap;
+  }
+  header.bar .prefs-link::before { content: "\\2699\\FE0E"; content: "\\2699\\FE0E" / ""; font-size: .95em; line-height: 1; }
+  header.bar .prefs-link:hover, header.bar .prefs-link[aria-current="page"] { color: var(--fg); }
   /* The signed-in address is one unbreakable token — an email has no spaces to wrap at — so
      at 200% type it was wider than the phone and the whole page scrolled sideways. Anywhere
      is the right break for an address: a hyphen would invent one that is not there. */
@@ -121,30 +115,24 @@ export const LAYOUT_CSS = `
   .chart-key { display: inline-flex; align-items: center; gap: .35rem; }
   header.bar .brand-link { color: inherit; text-decoration: none; }
   header.bar .brand-link:hover { text-decoration: underline; }
-  header.bar .picker-menu { position: relative; display: inline-block; margin: 0; }
-  header.bar .picker-menu > summary {
-    list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .3rem;
-    padding: .25rem .55rem; border: 1px solid var(--line); border-radius: var(--radius-sm);
-    background: var(--card); color: var(--fg); font-size: .85rem; font-weight: 500;
-    min-height: 2rem; white-space: nowrap;
+  /* Dedicated /preferences page: language form and 6-theme grid. */
+  .prefs-section { margin: 0 0 1.25rem; }
+  .prefs-section h2 { margin-top: 0; }
+  .prefs-language-form { display: grid; gap: .45rem; max-width: 28rem; grid-template-columns: minmax(0, 1fr); }
+  .prefs-themes { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr)); }
+  .prefs-theme-option {
+    display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+    min-height: 44px; padding: .6rem .85rem;
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--card); color: var(--fg); text-decoration: none;
+    font-size: var(--text-base); font-weight: 500;
   }
-  header.bar .picker-menu > summary::-webkit-details-marker { display: none; }
-  header.bar .picker-menu > summary::after { content: "▾"; font-size: .75em; line-height: 1; }
-  header.bar .picker-menu[open] > summary { background: var(--sunken); }
-  header.bar .picker-menu[open] > summary::after { content: "▴"; }
-  header.bar .picker-menu .picker-list {
-    position: absolute; inset-inline-end: 0; top: calc(100% + .25rem); min-width: min(10.5rem, calc(100vw - 1.5rem)); max-width: calc(100vw - 1.5rem);
-    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md);
-    padding: .3rem; z-index: 30; display: grid; gap: .1rem;
+  .prefs-theme-option:hover { background: var(--sunken); border-color: var(--muted); }
+  .prefs-theme-option[data-active="true"] {
+    border-color: var(--accent); background: var(--accent-soft); color: var(--on-accent-soft);
+    font-weight: 600;
   }
-  header.bar .picker-menu .picker-list a {
-    display: flex; align-items: center; padding: .4rem .6rem; border-radius: var(--radius-sm);
-    color: var(--fg); text-decoration: none; font-size: .85rem; white-space: nowrap;
-  }
-  header.bar .picker-menu .picker-list a:hover { background: var(--sunken); }
-  header.bar .picker-menu .picker-list a[data-active="true"] {
-    font-weight: 600; background: var(--sunken);
-  }
+  .prefs-theme-active { font-size: var(--text-2xs); font-weight: 600; letter-spacing: .02em; }
 }
 `;
 

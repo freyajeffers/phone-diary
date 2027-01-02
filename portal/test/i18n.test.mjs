@@ -30,7 +30,7 @@ import { expandEnglish, mirrorArabic } from "../src/i18n/pseudo.js";
 import { bidiIsolate, formatDate, formatDateTime, formatNumber } from "../src/i18n/datetime.js";
 import { FORM_ERROR_CODES, NOTICE_KEYS } from "../src/views/copy.js";
 import { CSS } from "../src/styles/sheet.js";
-import { layout } from "../src/views.js";
+import { layout, preferencesPage } from "../src/views.js";
 
 // The i18n gate: the catalog's own parity, the pseudo-locales' expansion and mirroring,
 // CLDR plural selection, the locale-aware date and number formatters, and the stylesheet's
@@ -293,8 +293,12 @@ test("layout writes the locale and direction into the document", () => {
   );
   assert.match(spanish, /<html lang="es" dir="ltr">/);
   assert.match(spanish, />Inicio</);
-  assert.match(spanish, /Idioma/);
+  assert.match(spanish, /Preferencias/);
   assert.doesNotMatch(spanish, />Home</);
+
+  const spanishPrefs = runWithLocale("es", () => preferencesPage({ theme: "system", back: "/demo" }));
+  assert.match(spanishPrefs, /Idioma/);
+  assert.match(spanishPrefs, /Tema de color/);
 
   const mirrored = runWithLocale("ar-XB", () => layout({ title: "Home", body: "<h1>Home</h1>" }));
   assert.match(mirrored, /<html lang="ar-XB" dir="rtl">/);

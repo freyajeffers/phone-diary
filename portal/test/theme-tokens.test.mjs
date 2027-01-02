@@ -25,7 +25,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { CSS, THEME_NAMES, THEME_TOKENS, layout } from "../src/views.js";
+import { CSS, THEME_NAMES, THEME_TOKENS, layout, preferencesPage } from "../src/views.js";
 import { bundle } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -199,13 +199,13 @@ test("both high-contrast themes are selectable and paintable", () => {
     assert.ok(CSS.includes(`html.theme-${name} {`), `the stylesheet cannot paint ${name}`);
   }
 
-  const page = layout({ title: "Home", familyId: "family-1", body: "<h1>Home</h1>" });
+  const page = layout({ title: "Preferences", familyId: "family-1", current: "preferences", body: preferencesPage({ theme: "hc-dark" }) });
   for (const name of ["light", "dark", "oled", "system", "hc-light", "hc-dark"]) {
-    assert.match(page, new RegExp(`<a href="/theme\\?set=${name}">`), `the header offers no ${name} theme`);
+    assert.match(page, new RegExp(`href="/theme\\?set=${name}(?:&amp;back=[^"]*)?"`), `the preferences page offers no ${name} theme`);
   }
-  assert.match(page, />Contrast light<\/a>/);
-  assert.match(page, />Contrast dark<\/a>/);
-  assert.match(page, /<details class="picker-menu theme-picker">/);
+  assert.match(page, />Contrast light<\/span>/);
+  assert.match(page, />Contrast dark<\/span>/);
+  assert.match(page, /href="\/theme\?set=hc-dark[^"]*" aria-current="true" data-active="true"/);
 
   // index.js starts a server at import time, so the cookie contract is pinned as source:
   // every name the stylesheet can paint is a name the /theme route may store.

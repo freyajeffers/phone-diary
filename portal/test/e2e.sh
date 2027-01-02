@@ -1313,7 +1313,8 @@ curl -s -b "pd_theme=oled" "$BASE/demo" | grep -q 'class="theme-oled"' && pass "
 HC_LOC=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/theme?set=hc-dark&back=/demo")
 [ "$HC_LOC" = "303" ] && pass "the high-contrast theme is accepted" || bad "hc-dark switch returned $HC_LOC"
 curl -s -b "pd_theme=hc-light" "$BASE/demo" | grep -q 'class="theme-hc-light"' && pass "the high-contrast theme is painted" || bad "hc-light class missing"
-curl -s "$BASE/demo" | grep -q 'href="/theme?set=hc-dark"' && pass "the header offers the high-contrast modes" || bad "no high-contrast theme option"
+curl -s "$BASE/demo" | grep -q 'href="/preferences' && pass "the header links to preferences" || bad "no preferences link in header"
+curl -s "$BASE/preferences" | grep -q 'href="/theme?set=hc-dark' && pass "the preferences page offers the high-contrast modes" || bad "no high-contrast theme option"
 
 # An open redirect here would be handed to a parent in an email, so it must refuse.
 EVIL=$(curl -s -o /dev/null -D - "$BASE/theme?set=dark&back=//evil.example" | grep -i "^location:" | tr -d '\r' | awk '{print $2}')
