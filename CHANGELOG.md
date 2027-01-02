@@ -1,5 +1,22 @@
 ## [Unreleased]
 
+### Added
+
+- Starter policy templates (Guided, Balanced, and Autonomous) now appear on the Limits page
+  for newly paired phones — expanded when no app limits exist and collapsed into a
+  disclosure when limits are already set. Selecting a template previews suggested daily
+  limits for detected non-system apps, an optional managed bedtime window, and the matching
+  trust level without publishing until the parent submits the Limits form, while preserving
+  exceptions, collection settings, and carried Device Owner blocks (`portal/src/lib/trust-presets.js`,
+  `portal/src/views/trust-presets.js`, `portal/src/views/pages-policy.js`, `portal/src/routes/policy.js`).
+
+### Fixed
+
+- Trust presets now differentiate `balanced` and `autonomous` by relaxing new-app quarantine
+  (`device_owner.quarantine.enabled`) to `false` on `autonomous` while keeping it `true` on
+  `balanced` and `guided`, with plain-text change descriptions and preserved `quarantine.approved`
+  entries (`portal/src/lib/trust-presets.js`).
+
 ## [0.85.0] — 2027-01-02
 
 ## [0.84.0] — 2027-01-01
@@ -10,13 +27,6 @@
 
 ### Added
 
-- Starter policy templates (Guided, Balanced, and Autonomous) now appear on the Limits page
-  for newly paired phones — expanded when no app limits exist and collapsed into a
-  disclosure when limits are already set. Selecting a template previews suggested daily
-  limits for detected non-system apps, an optional managed bedtime window, and the matching
-  trust level without publishing until the parent submits the Limits form, while preserving
-  exceptions, collection settings, and carried Device Owner blocks (`portal/src/lib/trust-presets.js`,
-  `portal/src/views/trust-presets.js`, `portal/src/views/pages-policy.js`, `portal/src/routes/policy.js`).
 - The onboarding accessibility primitives ship previews — the card, the summary and a
   collection row in light, dark and at 200% type — and a summary block can announce
   itself when its sentence changes. The announcement is opt-in, so standing copy is never
@@ -41,13 +51,6 @@
   `[REDACTED_VERIFICATION_CODE]` without changing the raw stored message body; chart and
   meter accessibility coverage now includes forced-colors, print, empty, single-point,
   negative and unsafe-label cases.
-
-### Fixed
-
-- Trust presets now differentiate `balanced` and `autonomous` by relaxing new-app quarantine
-  (`device_owner.quarantine.enabled`) to `false` on `autonomous` while keeping it `true` on
-  `balanced` and `guided`, with plain-text change descriptions and preserved `quarantine.approved`
-  entries (`portal/src/lib/trust-presets.js`).
 
 ## [0.81.0] — 2027-01-01
 
