@@ -14,6 +14,9 @@ internal fun consentActionLabels(
     optedIn: Boolean,
     capabilityState: String,
 ): List<String> {
+    // An unavailable capability has no Android action the screen can fulfill. Keep the status
+    // visible, but do not offer a button that can only fail or accidentally change consent.
+    if (capabilityState == "unavailable") return emptyList()
     if (serverEnabled && optedIn && capabilityState == "granted") return emptyList()
     return listOf(if (capabilityState == "granted") "Enable collection" else "Allow in Android")
 }
