@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -51,6 +52,13 @@ import com.jeffers.phonediary.ui.pdLiveRegion
 // them in one readable file is what makes the source-read contract test meaningful.
 
 /**
+ * Set to true by [BlockActivity] when it wraps [BlockScreen] and [BreakGlassFooter] in a single
+ * outer verticalScroll container, avoiding nested infinite-height scroll crashes while keeping
+ * [BlockScreen]'s four-parameter signature and standalone scrolling intact.
+ */
+internal val LocalBlockScreenHostedInScroll = compositionLocalOf { false }
+
+/**
  * The screen itself: one value in, three answers out.
  *
  * Four parameters, the v7 plan's ceiling: the guard's facts and the ask's progress are two
@@ -69,11 +77,18 @@ fun BlockScreen(
     onAsk: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Column(
-        modifier =
+    val hostedInScroll = LocalBlockScreenHostedInScroll.current
+    val columnModifier =
+        if (hostedInScroll) {
+            Modifier.fillMaxWidth()
+        } else {
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+        }
+    Column(
+        modifier =
+            columnModifier
                 .padding(horizontal = PhoneDiarySpacing.Xl, vertical = PhoneDiarySpacing.Xl),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,

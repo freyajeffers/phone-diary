@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -438,11 +440,13 @@ private fun ExportClearDialog(
             // The list names every local state category [BackupService] clears, so the person
             // can decide with the same information the operation will use.
             SecureDialogWindow()
-            Text(
-                "The backup will be written and registered first. Then this phone will delete " +
-                    "its diary database, settings and preferences, app files and caches, pairing " +
-                    "record, and device wrapping key. If the export fails, nothing is deleted.",
-            )
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "The backup will be written and registered first. Then this phone will delete " +
+                        "its diary database, settings and preferences, app files and caches, pairing " +
+                        "record, and device wrapping key. If the export fails, nothing is deleted.",
+                )
+            }
         },
         confirmButton = dangerButton,
         dismissButton = cancelButton,

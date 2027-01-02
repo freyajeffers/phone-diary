@@ -1,5 +1,8 @@
 package com.jeffers.phonediary.screens
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,16 +76,18 @@ fun PdErrorDialog(
         properties = secureDialogProperties(),
         text = {
             SecureDialogWindow()
-            Text(
-                text = sentence,
-                modifier =
-                    Modifier.semantics {
-                        // Assertive: this arrives in answer to something the person just did,
-                        // and it is the reason nothing else happened.
-                        liveRegion = pdLiveRegion(PdBadgeTone.Bad)
-                    },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = sentence,
+                    modifier =
+                        Modifier.semantics {
+                            // Assertive: this arrives in answer to something the person just did,
+                            // and it is the reason nothing else happened.
+                            liveRegion = pdLiveRegion(PdBadgeTone.Bad)
+                        },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         },
         confirmButton = {
             TextAction(label = actionLabel ?: stringResource(R.string.error_dialog_ok)) {

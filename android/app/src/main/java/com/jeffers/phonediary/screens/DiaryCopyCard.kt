@@ -20,10 +20,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -218,17 +222,21 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
             title = { Text(stringResource(R.string.screen_previews_title)) },
             text = {
                 SecureDialogWindow()
-                when {
-                    previewsLoading -> Text(stringResource(R.string.screen_preview_loading))
-                    previews == null -> Text(stringResource(R.string.screen_previews_empty))
-                    else ->
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    when {
+                        previewsLoading -> Text(stringResource(R.string.screen_preview_loading))
+                        previews == null -> Text(stringResource(R.string.screen_previews_empty))
+                        else -> {
                             Text(stringResource(R.string.screen_previews_heading))
                             PdSecondaryButton(
                                 label = "${previews!!.label} · ${previews!!.packageName}",
                                 onClick = { selectedPreview = previews },
                             )
                         }
+                    }
                 }
             },
             confirmButton = {
@@ -249,26 +257,36 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                 color = MaterialTheme.colorScheme.background,
             ) {
                 SecureDialogWindow()
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextAction(
-                        label = stringResource(R.string.screen_previews_heading),
-                        onClick = { selectedPreview = null },
-                    )
-                    Box(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentAlignment = Alignment.Center,
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val canvasHeight = maxOf(PREVIEW_CANVAS_MIN_HEIGHT, maxHeight * PREVIEW_CANVAS_HEIGHT_FRACTION)
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ScreenPreviewCanvas(
-                            snapshot = selected.schematic,
-                            modifier = Modifier.fillMaxSize(),
+                        TextAction(
+                            label = stringResource(R.string.screen_previews_heading),
+                            onClick = { selectedPreview = null },
                         )
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(canvasHeight),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ScreenPreviewCanvas(
+                                snapshot = selected.schematic,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Text(stringResource(R.string.screen_preview_canvas_description))
                     }
-                    Text(stringResource(R.string.screen_preview_canvas_description))
                 }
             }
         }
     }
 }
+
+private val PREVIEW_CANVAS_MIN_HEIGHT = 240.dp
+private const val PREVIEW_CANVAS_HEIGHT_FRACTION = 0.55f
