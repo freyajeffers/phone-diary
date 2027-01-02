@@ -214,7 +214,7 @@ ${sensitiveReadsSection(bundle)}
 <h2>${t("audit.check.heading")}</h2>
 <ol>
   <li><a href="/f/${escapeHtml(familyId)}/audit/verify-bundle">${t("audit.devices.downloadLink")}</a> — ${t("audit.check.step1")}</li>
-  <li>${t("audit.check.step2")}<pre class="command" tabindex="0"><code>${escapeHtml("node tools/verify-family-chain.mjs bundle.json")}</code></pre>${t("audit.check.step2After")}</li>
+  <li>${t("audit.check.step2")}<pre class="command" tabindex="0"><code>${escapeHtml("node verify-family-chain.mjs bundle.json")}</code></pre>${t("audit.check.step2After")}</li>
   <li>${t("audit.check.standalone")} <a href="/verify.html">/verify.html</a></li>
   <li>${t("audit.check.step3")}</li>
 </ol>

@@ -27,6 +27,7 @@ import { typedConfirmationMatches } from "../lib/portal-controls.js";
 import { readBodyLimited, MAX_JSON_BYTES } from "../lib/body.js";
 import { readWebauthnRegistration } from "../lib/webauthn-key.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
+import { custodyRpcErrorSummary } from "../lib/safe-copy.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import { STEP_UP_COOKIE, STEP_UP_TTL_SECONDS, openStepUp, passkeyEnrolmentDecision } from "../lib/step-up.js";
 import { coSignPage, custodyPage } from "../views.js";
@@ -287,6 +288,7 @@ export async function getCoSignAction(c) {
     p_target_device: deviceId || null,
   });
   if (prepared.error) {
+    console.warn("portal: prepare destructive action failed:", prepared.error.code ?? prepared.error.message ?? "unknown");
     return html(
       c,
       familyLayout(c, {
@@ -298,7 +300,7 @@ export async function getCoSignAction(c) {
           csrf: ensureCsrf(c),
           action,
           title: "Cannot co-sign yet",
-          summary: String(prepared.error.details ?? prepared.error.message ?? ""),
+          summary: custodyRpcErrorSummary(prepared.error, action),
           challenge: "",
           sha256: "",
           offline: "",

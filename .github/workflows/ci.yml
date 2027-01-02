@@ -223,6 +223,12 @@ jobs:
           node tools/governance/check-docs.mjs --self-test
           node tools/governance/check-docs.mjs
 
+      # Static metadata hygiene gate: blocks vendor names, internal repo script/doc paths,
+      # server env var names, developer HTML comments, and live project refs from portal
+      # views, locales, and public docs. Zero npm dependencies; includes negative controls.
+      - name: Metadata hygiene gate (views, locales, public docs)
+        run: node --test portal/test/metadata-hygiene.test.mjs
+
   portal:
     name: Portal
     needs: changes

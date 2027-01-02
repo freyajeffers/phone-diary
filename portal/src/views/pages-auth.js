@@ -52,8 +52,8 @@ ${emailSignIn
   <label for="email">Email</label>
   <input id="email" name="email" type="email" autocomplete="email" required>
   <button type="submit">Send the link</button>
-  <p class="meta">Already signed in with Google? Use Google again. Supabase sends no link
-  for an account created that way, so an email that never arrives is not a fault.</p>
+  <p class="meta">Already signed in with Google? Use Google again. An account created with
+  Google does not receive sign-in links by email, so an email that never arrives is not a fault.</p>
 </form>`
     : `<div class="notice warn" role="status">
   <p><strong>Email sign-in is not available on this portal yet.</strong></p>
@@ -284,5 +284,5 @@ ${deviceNavigation(family, device, "status")}
 <h2>Undoing it</h2>
 <p>${t("body.w11b.pages-auth.36")}</p>
 
-<p class="meta">${t("body.w11b.pages-auth.37")}<code>${t("body.w11b.pages-auth.38")}</code> §24.3.</p>`;
+<p class="meta">${t("body.w11b.pages-auth.37")}${t("body.w11b.pages-auth.38")}.</p>`;
 }

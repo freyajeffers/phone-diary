@@ -1,55 +1,22 @@
-# Supabase project record
+# Supabase backend guide
 
-## Hosted project
+## Operator deployment
 
-| Field | Value |
-|---|---|
-| Name | `phone-diary` |
-| Ref | `raqtetzymzzqskhukgzp` |
-| Region | `us-west-1` |
-| Plan | Free ($0/month) |
-| API URL | `https://raqtetzymzzqskhukgzp.supabase.co` |
-| Organization | `dmmvrnkzfqbdjsrjyudl` (`freyajeffers`) |
-| Created | 2026-11-21 |
-
-The project was created after pausing `freyajeffers's Project` (`qtdxygdyvixedwcseokj`) to free a free-tier slot. That project is paused, not deleted; its data remains.
+Each deployment connects to its own self-hosted or operator-managed Supabase/Postgres project. Instance identifiers (project ref, API URL, organization ID, and region) are deployment-specific configuration held outside this repository in the host environment file (§13.15).
 
 ## Credentials
 
-- The **publishable/anon key** is designed to ship in the client. Retrieve it from the dashboard or `get_publishable_keys`; it is deliberately not committed here.
+- The **publishable/anon key** is designed to ship in the client. Retrieve it from your deployment's dashboard or CLI; it is deliberately not committed here.
 - The **`service_role` key never leaves the server.** It belongs in the host environment file (§13.15) and CI secrets, never in the Android app or portal bundle.
-- The database password is not stored in this repository and is not needed for normal operation: migrations run through the MCP tooling, and the portal connects with the pooler credentials held in the host environment.
+- The database password is not stored in this repository. Migrations are applied by the operator using the Supabase CLI, and the portal connects with the pooler credentials held in the host environment.
 
-## Migrations applied remotely
+## Migrations
 
-The table below is the hosted migration history verified for the project. It is
-not a claim that every newer local migration has been pushed to Supabase.
+The source of truth for the database schema, RPCs, RLS policies, and scheduled jobs is `supabase/migrations/`. Every migration in the directory is applied cleanly in order during local resets and verified by the pgTAP suite (`supabase/tests/`).
 
-| Version | File |
-|---|---|
-| 20261122001346 | `20261122001346_extensions_and_roles.sql` |
-| 20261122001357 | `20261122001357_identity.sql` |
-| 20261122001405 | `20261122001405_devices.sql` |
-| 20261122001514 | `20261122001514_default_privileges.sql` |
-| 20261122015555 | `20261122015555_audit_chain.sql` |
-| 20261122015557 | `20261122015557_policy.sql` |
-| 20261122020130 | `20261122020130_ingest.sql` |
-| 20261122021442 | `20261122021442_commands.sql` |
-| 20261122021850 | `20261122021850_signing_keys.sql` |
-| 20261122025014 | `20261122025014_onboarding.sql` |
-| 20261122031108 | `20261122031108_push_endpoints.sql` |
-| 20261122031519 | `20261122031519_push_dispatch.sql` |
-| 20261122032217 | `20261122032217_scheduling.sql` |
+New migrations are created with `supabase migration new`, and deploying schema changes to a live instance requires an explicit operator review and `supabase db push`.
 
-Local development includes the subsequent schema work and the audit hardening
-migration `20261128140000_harden_audit_chain.sql`. That migration has been reset
-and tested locally only; no hosted migration repair or push was performed.
-
-The source of truth is `supabase/migrations/`. New migrations are created with
-`supabase migration new`, and a hosted apply requires an explicit operational
-decision plus a normal `supabase db push` review.
-
-## Verification performed on the hosted database
+## Security verification invariants
 
 | Check | Result |
 |---|---|
@@ -115,16 +82,16 @@ IMG=firecrawl-nuq-postgres:latest ./tools/migrate/run.sh
 
 The pgTAP files are written to work under `supabase test db`; the fallback runner exercises the same SQL through `psql`, so a failure surfaces either way.
 
-## Linking the hosted project
+## Linking an operator project
 
-**Status: blocked on credentials, not on configuration.** `supabase link` needs two secrets that were never exposed to this session and should not pass through chat:
+Linking a remote project requires two operator credentials kept out of the repository:
 
 | Secret | Where to get it |
 |---|---|
 | `SUPABASE_ACCESS_TOKEN` | `npx supabase login`, or Dashboard → Account → Access Tokens |
-| `SUPABASE_DB_PASSWORD` | Dashboard → Settings → Database (reset it if it was never recorded) |
+| `SUPABASE_DB_PASSWORD` | Dashboard → Settings → Database |
 
-Once both are exported in your shell, linking is one command:
+Once both are exported in your shell, link and inspect migrations with:
 
 ```bash
 read -rs SUPABASE_ACCESS_TOKEN && export SUPABASE_ACCESS_TOKEN
@@ -139,16 +106,13 @@ npx supabase migration list      # local history vs remote
 npx supabase db push --dry-run   # show what would change
 ```
 
-`supabase/types/database.ts` is generated from the linked project and committed, so the portal and Android client code against the real schema rather than a hand-written guess. Regenerate after any migration:
+`supabase/types/database.ts` is generated from the schema and committed, so the portal and Android client code against the real schema rather than a hand-written guess. Regenerate after any migration:
 
 ```bash
 npx supabase gen types typescript --linked > supabase/types/database.ts
 ```
 
-The hosted project must be treated as an external state boundary: local reset,
-local tests, and documentation updates do not apply migrations remotely. The
-historical first migrations were applied through the MCP tool before linking;
-new work remains reviewable in `supabase/migrations/` until an explicit push.
+Treat any remote deployment as an external state boundary: local reset, local tests, and documentation updates never mutate remote state until an explicit operator push.
 
 ## Edge Function browser-origin policy
 

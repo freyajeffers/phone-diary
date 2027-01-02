@@ -61,8 +61,8 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 
 <p class="meta">${hasEmailIdentity
     ? `A link sent to ${escapeHtml(email)} signs you in.`
-    : `A link sent to ${escapeHtml(email)} also signs you in, to this same account — GoTrue
-       matches on the address, so there is nothing to set up. It needs the portal's mail
+    : `A link sent to ${escapeHtml(email)} also signs you in, to this same account — the portal
+       matches on your email address, so there is nothing to set up. It needs the portal's mail
        service; the sign-in page says whether that is working.`}</p>
 
 <h2>Passkeys</h2>

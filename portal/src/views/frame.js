@@ -152,12 +152,6 @@ ${noindex
   ${nav}
   <span class="who">
     ${languagePicker}
-    <!-- Words, not glyphs. The labels used to be ☀ ☾ ● A with title tooltips, which
-         are invisible on a touch screen and unreadable at 12 px for the parent this is
-         built for; the glyphs survive as decoration only. axe cannot measure the contrast
-         of a symbol character — it reports these two as needing review rather than as
-         violations — which is why Pa11y's "needs review" results are warnings in this
-         repository's gate and not errors. -->
     <details class="picker-menu theme-picker">
       <summary aria-label="${t("shell.themeGroup")}">${t("shell.themeGroup")}</summary>
       <div class="picker-list">
