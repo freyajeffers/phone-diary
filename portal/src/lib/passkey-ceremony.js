@@ -21,6 +21,7 @@
  */
 
 import { config } from "../env.js";
+import { tracedSupabaseFetch } from "./tracing.js";
 
 const TIMEOUT_MS = 10_000;
 
@@ -36,7 +37,7 @@ async function gotruePasskey(path, accessToken, body) {
   /** @type {Response} */
   let response;
   try {
-    response = await fetch(`${config.supabaseUrl}/auth/v1${path}`, {
+    response = await tracedSupabaseFetch(`${config.supabaseUrl}/auth/v1${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: {
         apikey: config.anonKey,

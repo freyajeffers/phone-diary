@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+### Added
+
+- Optional direct OTLP/HTTP JSON trace export for the Hono parent portal (`portal/`),
+  recording per-route render/handler spans and Supabase round-trip child spans
+  (PostgREST, RPC, Auth, Edge Functions, Storage) with graceful span flushing on
+  `SIGTERM`/`SIGINT`. Configured via standard OpenTelemetry environment variables
+  (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`,
+  `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`) in `portal/src/env.js` with **no
+  default endpoint** (disabled no-op when unset) and strict zero-PII, bounded-cardinality
+  span attributes (`portal/src/lib/tracing.js`).
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01

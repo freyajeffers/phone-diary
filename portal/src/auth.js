@@ -13,6 +13,7 @@ import { createClient } from "@supabase/supabase-js";
 import { config, isLoopbackUrl } from "./env.js";
 import { validatePublicUrl } from "./lib/public-url.js";
 import { requestIdHeaders } from "./lib/request-context.js";
+import { tracedSupabaseFetch } from "./lib/tracing.js";
 
 export { isLoopbackUrl };
 
@@ -22,7 +23,7 @@ export { isLoopbackUrl };
  */
 export function authClient() {
   return createClient(config.supabaseUrl, config.anonKey, {
-    global: { headers: requestIdHeaders() },
+    global: { fetch: tracedSupabaseFetch, headers: requestIdHeaders() },
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -175,7 +176,7 @@ export async function exchangePkceCode(code, verifier) {
   /** @type {Response} */
   let response;
   try {
-    response = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=pkce`, {
+    response = await tracedSupabaseFetch(`${config.supabaseUrl}/auth/v1/token?grant_type=pkce`, {
       method: "POST",
       headers: { apikey: config.anonKey, "Content-Type": "application/json" },
       body: JSON.stringify({ auth_code: code, code_verifier: verifier }),

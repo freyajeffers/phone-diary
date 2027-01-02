@@ -46,6 +46,39 @@ alongside the upstream status, so "which build is live?" is answerable without
 guessing. It is a readiness probe, not a public diagnostic dump: the upstream
 status and target hostname are the only dependency metadata exposed.
 
+## Observability and OTLP tracing
+
+The portal emits zero-PII NDJSON request logs (`src/lib/logging.js`), bounded-cardinality
+OpenMetrics on `/metrics` (`src/lib/metrics.js`), and optional direct OTLP/HTTP JSON
+trace export (`src/lib/tracing.js`).
+
+Trace export has **no default endpoint** and stays completely disabled (no-op, no timers,
+no network calls) unless explicitly configured with standard OpenTelemetry environment
+variables:
+
+```bash
+# Example: direct OTLP/HTTP JSON export to Axiom
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://us-east-1.aws.edge.axiom.co/v1/traces
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer xaat-...,X-Axiom-Dataset=freyajeffers-traces"
+OTEL_SERVICE_NAME=phone-diary-portal
+```
+
+Supported variables (parsed and validated in `src/env.js`):
+
+- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` — exact OTLP/HTTP JSON traces URL (takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`).
+- `OTEL_EXPORTER_OTLP_ENDPOINT` — base OTLP/HTTP endpoint; `/v1/traces` is appended automatically.
+- `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS` — comma-separated `key=value` headers (values may be percent-encoded; trace-specific headers override base headers).
+- `OTEL_SERVICE_NAME` — optional `service.name` resource attribute (defaults to `phone-diary-portal`).
+- `OTEL_EXPORTER_OTLP_TIMEOUT` / `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` — export timeout in milliseconds (default `10000`, clamped to `100..60000`).
+- `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none` — explicitly disables trace export even if an endpoint is set.
+
+Every route span uses a low-cardinality route template (`http.route`) and route class
+(`portal.route_class`), and every Supabase round-trip (PostgREST, RPC, Auth, Edge
+Functions, Storage) is recorded as a child span carrying only bounded component/operation
+names and HTTP status codes. No PII (emails, tokens, cookies, `Authorization` headers,
+user/family/device IDs, query parameters, request/response bodies, or error messages) is
+ever attached to spans. Buffered spans are flushed cleanly on `SIGTERM`/`SIGINT`.
+
 ## What is implemented
 
 | Route | State |

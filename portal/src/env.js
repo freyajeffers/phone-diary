@@ -172,6 +172,179 @@ export function cookieKey(purpose) {
   return key;
 }
 
+/**
+ * Parses `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS`
+ * (`key=value,key2=value2`, with percent-decoded values per the OpenTelemetry spec).
+ * Invalid header names or control characters are dropped silently.
+ *
+ * @param {unknown} raw
+ * @returns {Record<string, string>}
+ */
+export function parseOtlpHeaders(raw) {
+  /** @type {Record<string, string>} */
+  const headers = {};
+  const text = String(raw ?? "").trim();
+  if (!text) return headers;
+  for (const part of text.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(key)) continue;
+    const rawValue = trimmed.slice(eq + 1).trim();
+    let value = rawValue;
+    try {
+      value = decodeURIComponent(rawValue);
+    } catch {
+      // Keep raw value when not valid percent-encoding (e.g. literal `%` in a token).
+    }
+    if (/[\r\n\u0000]/.test(value)) continue;
+    headers[key] = value;
+  }
+  return headers;
+}
+
+/**
+ * Extracts a safe, bounded `service.name` from `OTEL_SERVICE_NAME` or
+ * `OTEL_RESOURCE_ATTRIBUTES`, defaulting to `"phone-diary-portal"`.
+ *
+ * @param {Record<string, string | undefined>} env
+ * @returns {string}
+ */
+function parseOtlpServiceName(env) {
+  const direct = String(env.OTEL_SERVICE_NAME ?? "").trim();
+  let candidate = direct;
+  if (!candidate) {
+    const resourceAttrs = parseOtlpHeaders(env.OTEL_RESOURCE_ATTRIBUTES);
+    candidate = String(resourceAttrs["service.name"] ?? "").trim();
+  }
+  return /^[A-Za-z0-9._-]{1,64}$/.test(candidate) ? candidate : "phone-diary-portal";
+}
+
+/**
+ * Parses standard OpenTelemetry OTLP trace export configuration.
+ *
+ * There is intentionally NO default endpoint: when neither
+ * `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` nor `OTEL_EXPORTER_OTLP_ENDPOINT` is set,
+ * tracing stays disabled (no-op, no network calls, no startup error).
+ *
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {{
+ *   enabled: boolean,
+ *   endpoint: string,
+ *   headers: Record<string, string>,
+ *   serviceName: string,
+ *   timeoutMs: number,
+ *   protocol: string,
+ *   error: string,
+ * }}
+ */
+export function parseOtlpConfig(env = process.env) {
+  const serviceName = parseOtlpServiceName(env);
+  const rawTimeout = env.OTEL_EXPORTER_OTLP_TRACES_TIMEOUT ?? env.OTEL_EXPORTER_OTLP_TIMEOUT;
+  const parsedTimeout = rawTimeout === undefined || rawTimeout === "" ? 10_000 : Number(rawTimeout);
+  const timeoutMs = Number.isFinite(parsedTimeout)
+    ? Math.min(Math.max(Math.round(parsedTimeout), 100), 60_000)
+    : 10_000;
+
+  const sdkDisabled = String(env.OTEL_SDK_DISABLED ?? "").trim().toLowerCase() === "true";
+  const tracesExporter = String(env.OTEL_TRACES_EXPORTER ?? "").trim().toLowerCase();
+  const rawTracesEndpoint = String(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ?? "").trim();
+  const rawBaseEndpoint = String(env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "").trim();
+
+  if (sdkDisabled || tracesExporter === "none" || (!rawTracesEndpoint && !rawBaseEndpoint)) {
+    return {
+      enabled: false,
+      endpoint: "",
+      headers: {},
+      serviceName,
+      timeoutMs,
+      protocol: "http/json",
+      error: "",
+    };
+  }
+
+  const protocol =
+    String(env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL ?? env.OTEL_EXPORTER_OTLP_PROTOCOL ?? "http/json")
+      .trim()
+      .toLowerCase() || "http/json";
+  if (protocol !== "http/json") {
+    return {
+      enabled: false,
+      endpoint: "",
+      headers: {},
+      serviceName,
+      timeoutMs,
+      protocol,
+      error:
+        "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL / OTEL_EXPORTER_OTLP_PROTOCOL must be http/json",
+    };
+  }
+
+  /** @type {URL} */
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(rawTracesEndpoint || rawBaseEndpoint);
+  } catch {
+    return {
+      enabled: false,
+      endpoint: "",
+      headers: {},
+      serviceName,
+      timeoutMs,
+      protocol: "http/json",
+      error:
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / OTEL_EXPORTER_OTLP_ENDPOINT must be a valid http(s) URL",
+    };
+  }
+
+  if (
+    (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") ||
+    parsedUrl.username ||
+    parsedUrl.password
+  ) {
+    return {
+      enabled: false,
+      endpoint: "",
+      headers: {},
+      serviceName,
+      timeoutMs,
+      protocol: "http/json",
+      error:
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) URL without embedded credentials",
+    };
+  }
+
+  // Per the OTLP/HTTP spec, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is used verbatim, while
+  // OTEL_EXPORTER_OTLP_ENDPOINT is a base URL to which `/v1/traces` is appended.
+  if (!rawTracesEndpoint) {
+    const cleanPath = parsedUrl.pathname.replace(/\/+$/, "");
+    parsedUrl.pathname = cleanPath.endsWith("/v1/traces") ? cleanPath : `${cleanPath}/v1/traces`;
+  }
+
+  // Merge base headers and trace-specific headers case-insensitively (trace-specific wins).
+  const baseHeaders = parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS);
+  const traceHeaders = parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_TRACES_HEADERS);
+  /** @type {Map<string, [string, string]>} */
+  const merged = new Map();
+  for (const [k, v] of Object.entries(baseHeaders)) merged.set(k.toLowerCase(), [k, v]);
+  for (const [k, v] of Object.entries(traceHeaders)) merged.set(k.toLowerCase(), [k, v]);
+  /** @type {Record<string, string>} */
+  const headers = {};
+  for (const [, [k, v]] of merged) headers[k] = v;
+
+  return {
+    enabled: true,
+    endpoint: parsedUrl.toString(),
+    headers,
+    serviceName,
+    timeoutMs,
+    protocol: "http/json",
+    error: "",
+  };
+}
+
 const startedAt = new Date();
 
 export const config = {
@@ -280,6 +453,9 @@ export const config = {
   // Where the SLO watchdog leaves what it measured (storage band, job liveness, client
   // counters). /metrics serves it so the portal needs no service-role key of its own.
   opsStatusPath: process.env.PD_OPS_STATUS ?? "/var/lib/phone-diary/ops-status.json",
+  // Direct OTLP/HTTP JSON trace export. Intentionally has NO default endpoint: unset means
+  // completely disabled (no-op, no network calls, no startup errors).
+  otlp: parseOtlpConfig(process.env),
   version: readVersion(),
   commit: readCommit(),
   startedAt,
@@ -380,6 +556,9 @@ export function assertConfigured() {
           "so every restart signs every parent out.",
       );
     }
+  }
+  if (config.otlp?.error) {
+    problems.push(config.otlp.error);
   }
   if (problems.length) {
     throw new Error(`portal configuration is incomplete:\n  - ${problems.join("\n  - ")}`);

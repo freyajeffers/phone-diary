@@ -7,6 +7,7 @@ import { LOCALE_COOKIE, USER_LOCALES, matchLocale } from "../i18n/locale.js";
 import { healthDetailAllowed, publicHealth } from "../lib/http-security.js";
 import { metrics, readBackupStatus, readOpsStatus } from "../lib/metrics.js";
 import { themeBackTarget } from "../lib/portal-controls.js";
+import { tracedSupabaseFetch } from "../lib/tracing.js";
 import { DEMO, devicePage, layout, statsPage } from "../views.js";
 import { THEMES, html } from "./page-frame.js";
 import { setCookie } from "hono/cookie";
@@ -31,7 +32,7 @@ function loopbackAllowed(c) {
 
 export async function getHealth(c) {
   if (!loopbackAllowed(c)) return c.json({ error: "not_found" }, 404);
-  const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
+  const res = await tracedSupabaseFetch(`${config.supabaseUrl}/auth/v1/health`, {
     headers: { apikey: config.anonKey },
     signal: AbortSignal.timeout(3000),
   }).catch(() => null);
@@ -42,7 +43,7 @@ export async function getHealth(c) {
 
 export async function getHealthDetail(c) {
   if (!loopbackAllowed(c)) return c.json({ error: "not_found" }, 404);
-  const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
+  const res = await tracedSupabaseFetch(`${config.supabaseUrl}/auth/v1/health`, {
     headers: { apikey: config.anonKey },
     signal: AbortSignal.timeout(3000),
   }).catch(() => null);
@@ -75,7 +76,7 @@ export async function getMetrics(c) {
   if (!loopbackAllowed(c)) return c.json({ error: "not_found" }, 404);
 
   const started = process.hrtime.bigint();
-  const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
+  const res = await tracedSupabaseFetch(`${config.supabaseUrl}/auth/v1/health`, {
     headers: { apikey: config.anonKey },
     signal: AbortSignal.timeout(3000),
   }).catch(() => null);

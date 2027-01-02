@@ -23,6 +23,7 @@
 // "attested, believe me".
 
 import { config } from "../env.js";
+import { tracedSupabaseFetch } from "../lib/tracing.js";
 import {
   issueChallenge,
   newTokenId,
@@ -95,6 +96,7 @@ function challengeStore(c) {
   defaultStore ??= createAttestationStore({
     supabaseUrl: config.attestationStoreUrl || config.supabaseUrl,
     anonKey: config.anonKey,
+    fetchImpl: tracedSupabaseFetch,
   });
   return defaultStore;
 }

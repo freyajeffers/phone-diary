@@ -16,6 +16,7 @@ import { config } from "./env.js";
 import { safeInternalFetch } from "./lib/safe-internal-fetch.js";
 import { requestIdHeaders } from "./lib/request-context.js";
 import { openPayload, sealPayload } from "./lib/session-seal.js";
+import { tracedSupabaseFetch } from "./lib/tracing.js";
 
 const enc = new TextEncoder();
 
@@ -154,6 +155,7 @@ export async function refreshSession(refreshToken) {
       method: "POST",
       headers: { apikey: config.anonKey, "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken }),
+      fetchImpl: tracedSupabaseFetch,
       timeoutMs: 8000,
     });
   } catch {
@@ -188,6 +190,7 @@ export async function refreshSession(refreshToken) {
  */
 export async function signInWithPasswordDev(email, password) {
   const client = createClient(config.supabaseUrl, config.anonKey, {
+    global: { fetch: tracedSupabaseFetch },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await client.auth.signInWithPassword({ email, password });
@@ -252,7 +255,7 @@ export async function endPortalSession(session) {
  */
 export function anonClient() {
   return createClient(config.supabaseUrl, config.anonKey, {
-    global: { headers: requestIdHeaders() },
+    global: { fetch: tracedSupabaseFetch, headers: requestIdHeaders() },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
@@ -261,7 +264,10 @@ export function clientFor(session) {
   return createClient(config.supabaseUrl, config.anonKey, {
     // Every backend call carries the request id, so append_audit() can join a
     // READ_SENSITIVE_DATA row to the portal line that caused it.
-    global: { headers: requestIdHeaders({ Authorization: `Bearer ${session.access_token}` }) },
+    global: {
+      fetch: tracedSupabaseFetch,
+      headers: requestIdHeaders({ Authorization: `Bearer ${session.access_token}` }),
+    },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
