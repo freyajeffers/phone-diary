@@ -18,6 +18,7 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.sync.ManualSyncResult
 import com.jeffers.phonediary.sync.SyncWorker
+import com.jeffers.phonediary.ui.PdLiveStatusText
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,7 +85,7 @@ fun SyncNowSection(
             style = MaterialTheme.typography.bodySmall,
         )
         if (receipt.isNotBlank()) {
-            Text(receipt, style = MaterialTheme.typography.bodySmall)
+            PdLiveStatusText(text = receipt, style = MaterialTheme.typography.bodySmall)
         }
     }
     // Outside the Column: a dialog is a window, not a node in the page.

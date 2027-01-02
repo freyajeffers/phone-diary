@@ -28,4 +28,17 @@
     <string name="policy_compliance_pairing_failed">The pairing square could not be used. You can still pair from the app with a code from your family.</string>
 
     <string name="policy_compliance_continue">Continue</string>
+
+    <string name="wipe_cancel_confirm_title">Stop the wipe?</string>
+    <string name="wipe_cancel_confirm_description">Confirm it is your phone to cancel the erase.</string>
+    <string name="wipe_cancel_refused_title">Wipe cannot be cancelled</string>
+    <string name="wipe_cancel_no_lockscreen">This phone has no lockscreen PIN, so the wipe cannot be cancelled.</string>
+    <string name="wipe_cancel_failed_title">Could not verify lockscreen</string>
+    <string name="wipe_cancel_credential_unavailable">This phone could not open the lockscreen check, so the wipe was not cancelled.</string>
+    <string name="wipe_cancel_not_cancelled_title">Wipe not cancelled</string>
+    <string name="wipe_cancel_auth_cancelled">Lockscreen confirmation was not completed, so the wipe countdown is still active.</string>
+    <string name="wipe_cancel_success_title">Wipe cancelled</string>
+    <string name="wipe_cancel_success_message">The pending remote wipe has been cancelled.</string>
+    <string name="wipe_cancel_none_title">No wipe pending</string>
+    <string name="wipe_cancel_none_message">There was no pending remote wipe on this phone.</string>
 </resources>

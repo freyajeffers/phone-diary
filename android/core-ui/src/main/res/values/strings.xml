@@ -72,6 +72,7 @@
     <string name="block_reason_music">Listening to music</string>
     <string name="block_reason_reading">Reading</string>
     <string name="block_reason_almost_done">Almost done</string>
+    <string name="block_continue">Continue</string>
     <!-- The offline break-glass code (v7 W07-02). A parent who cannot reach the server
          reads eight digits out loud; the child types them here and the phone verifies them
          with no network. Kept below the ask flow because asking is what the screen is for

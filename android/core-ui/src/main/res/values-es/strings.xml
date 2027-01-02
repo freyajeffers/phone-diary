@@ -48,6 +48,7 @@
     <string name="block_reason_music">Escuchar música</string>
     <string name="block_reason_reading">Leer</string>
     <string name="block_reason_almost_done">Ya casi termino</string>
+    <string name="block_continue">Continuar</string>
     <string name="break_glass_open">Tengo un código de mi familia</string>
     <string name="break_glass_hint">Código de 8 dígitos</string>
     <string name="break_glass_apply">Usar código</string>

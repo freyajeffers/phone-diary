@@ -1,10 +1,11 @@
 package com.jeffers.phonediary.admin
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
+import android.view.WindowManager
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.security.SecureWindow
 
@@ -23,19 +24,51 @@ import com.jeffers.phonediary.security.SecureWindow
  * cancellation meaningless. The refusal is logged with the same journal entry shape as a
  * cancellation.
  *
+ * Every outcome is shown in a persistent platform [AlertDialog] that closes only when the user
+ * presses OK, so TalkBack users and visual readers alike can read the exact result before the
+ * screen finishes (WCAG 2.2 SC 2.2.1).
+ *
  * A plain `Activity` rather than `ComponentActivity`: `:feature-admin` deliberately does not depend
  * on the AndroidX activity artifact, and this screen needs one system intent, not a framework.
  */
 @Suppress("DEPRECATION") // startActivityForResult is the dependency-free way to ask the keyguard
 class WipeCancelActivity : Activity() {
     private val confirmRequestCode = 4_104
+    private val stateTitleKey = "outcome_title"
+    private val stateMessageKey = "outcome_message"
+
+    private var outcomeTitleRes: Int = 0
+    private var outcomeMessageRes: Int = 0
+    private var outcomeDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Nothing is displayed, and nothing about the countdown should appear in recents.
+        // Keep FLAG_SECURE active while the outcome dialog is visible so countdown details stay
+        // hidden from recents and screenshots.
         SecureWindow.apply(this, secure = true)
-        if (savedInstanceState != null) return
+        if (savedInstanceState != null) {
+            val savedTitle = savedInstanceState.getInt(stateTitleKey, 0)
+            val savedMessage = savedInstanceState.getInt(stateMessageKey, 0)
+            if (savedTitle != 0 && savedMessage != 0) {
+                showOutcomeDialog(savedTitle, savedMessage)
+            }
+            return
+        }
         confirmWithLockscreen()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (outcomeTitleRes != 0 && outcomeMessageRes != 0) {
+            outState.putInt(stateTitleKey, outcomeTitleRes)
+            outState.putInt(stateMessageKey, outcomeMessageRes)
+        }
+    }
+
+    override fun onDestroy() {
+        outcomeDialog?.dismiss()
+        outcomeDialog = null
+        super.onDestroy()
     }
 
     private fun confirmWithLockscreen() {
@@ -45,23 +78,23 @@ class WipeCancelActivity : Activity() {
             // owner, so the wipe cannot be cancelled on its word. Refusing is the only
             // authentication available here; the refusal is journaled so the countdown still runs.
             DeviceOwnerRemoteActions.cancelPendingWipeByLocalAuth(this, verified = false)
-            Toast
-                .makeText(
-                    this,
-                    "This phone has no lockscreen PIN, so the wipe cannot be cancelled.",
-                    Toast.LENGTH_LONG,
-                ).show()
-            finish()
+            showOutcomeDialog(
+                R.string.wipe_cancel_refused_title,
+                R.string.wipe_cancel_no_lockscreen,
+            )
             return
         }
         val intent =
             keyguard.createConfirmDeviceCredentialIntent(
-                "Stop the wipe?",
-                "Confirm it is your phone to cancel the erase.",
+                getString(R.string.wipe_cancel_confirm_title),
+                getString(R.string.wipe_cancel_confirm_description),
             )
         if (intent == null) {
             record("DO_WIPE_CANCEL_DENIED", "no_credential_intent")
-            finish()
+            showOutcomeDialog(
+                R.string.wipe_cancel_failed_title,
+                R.string.wipe_cancel_credential_unavailable,
+            )
             return
         }
         val launched =
@@ -71,7 +104,10 @@ class WipeCancelActivity : Activity() {
             }.getOrDefault(false)
         if (!launched) {
             record("DO_WIPE_CANCEL_DENIED", "credential_activity_unavailable")
-            finish()
+            showOutcomeDialog(
+                R.string.wipe_cancel_failed_title,
+                R.string.wipe_cancel_credential_unavailable,
+            )
         }
     }
 
@@ -82,7 +118,14 @@ class WipeCancelActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != confirmRequestCode) return
-        if (resultCode == RESULT_OK) cancelNow() else finish()
+        if (resultCode == RESULT_OK) {
+            cancelNow()
+        } else {
+            showOutcomeDialog(
+                R.string.wipe_cancel_not_cancelled_title,
+                R.string.wipe_cancel_auth_cancelled,
+            )
+        }
     }
 
     private fun cancelNow() {
@@ -95,7 +138,40 @@ class WipeCancelActivity : Activity() {
             },
         )
         RemoteWipeCountdownWorker.cancel(this)
-        finish()
+        if (cancelled) {
+            showOutcomeDialog(
+                R.string.wipe_cancel_success_title,
+                R.string.wipe_cancel_success_message,
+            )
+        } else {
+            showOutcomeDialog(
+                R.string.wipe_cancel_none_title,
+                R.string.wipe_cancel_none_message,
+            )
+        }
+    }
+
+    private fun showOutcomeDialog(
+        titleRes: Int,
+        messageRes: Int,
+    ) {
+        outcomeTitleRes = titleRes
+        outcomeMessageRes = messageRes
+        outcomeDialog?.dismiss()
+        val dialog =
+            AlertDialog
+                .Builder(this)
+                .setTitle(titleRes)
+                .setMessage(messageRes)
+                .setCancelable(false)
+                .setPositiveButton(android.R.string.ok) { _, _ -> finish() }
+                .create()
+        dialog.window?.let { window ->
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            SecureWindow.apply(window)
+        }
+        outcomeDialog = dialog
+        dialog.show()
     }
 
     private fun record(

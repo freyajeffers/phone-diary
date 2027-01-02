@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.DiaryAudit
 import com.jeffers.phonediary.data.DiaryAuditExport
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.ui.PdLiveStatusText
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -112,7 +113,7 @@ internal fun AuditExport(
             PdSecondaryButton(label = AuditFormat.Text.label, onClick = { start(AuditFormat.Text) })
         }
         if (notice.isNotBlank()) {
-            Text(notice, style = MaterialTheme.typography.bodySmall)
+            PdLiveStatusText(text = notice, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

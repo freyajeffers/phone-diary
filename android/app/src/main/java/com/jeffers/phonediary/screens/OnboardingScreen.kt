@@ -78,6 +78,7 @@ import com.jeffers.phonediary.ui.BulletLine
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdLiveStatusText
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
@@ -529,15 +530,17 @@ fun OnboardingScreen(
 private fun PairStateMessage(state: PairState) {
     when (state) {
         is PairState.Done ->
-            Text(
-                "Paired. This phone is part of the family now, and the parent can see what it records. " +
-                    "Recording starts on the next sync.",
+            PdLiveStatusText(
+                text =
+                    "Paired. This phone is part of the family now, and the parent can see what it records. " +
+                        "Recording starts on the next sync.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         is PairState.Cancelled ->
-            Text(
-                "Cancelled. Nothing on this phone changed, and the code was not used up unless " +
-                    "this phone had already reached the server.",
+            PdLiveStatusText(
+                text =
+                    "Cancelled. Nothing on this phone changed, and the code was not used up unless " +
+                        "this phone had already reached the server.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -97,11 +97,15 @@ class PhoneDiaryBadgesTest {
     @Test
     fun `a badge is one accessibility node whose text is the label`() {
         val source = mainSource(BADGES_PATH)
+        val badge = functionBody(source, "fun PdStatusBadge(")
         assertTrue(
             "the row merges its children so the shape and glyph are not announced",
-            codeOnly(source).contains(".semantics(mergeDescendants = true) {}"),
+            codeOnly(source).contains(".semantics(mergeDescendants = true) {"),
         )
-        val badge = functionBody(source, "fun PdStatusBadge(")
+        assertTrue(
+            "static badges stay silent by default and dynamic callers opt into liveRegion",
+            badge.contains("if (announce) liveRegion = pdLiveRegion(tone)"),
+        )
         assertTrue("the glyph is decorative", badge.contains("contentDescription = null"))
         assertFalse(
             "the label is the text, never a second content description",

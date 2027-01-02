@@ -22,4 +22,16 @@
     <string name="policy_compliance_already_paired">Este teléfono ya está vinculado con tu familia.</string>
     <string name="policy_compliance_pairing_failed">No se pudo usar el código QR de vinculación. Aún puedes vincular desde la app con un código de tu familia.</string>
     <string name="policy_compliance_continue">Continuar</string>
+    <string name="wipe_cancel_confirm_title">¿Detener el borrado?</string>
+    <string name="wipe_cancel_confirm_description">Confirma que es tu teléfono para cancelar el borrado.</string>
+    <string name="wipe_cancel_refused_title">No se puede cancelar el borrado</string>
+    <string name="wipe_cancel_no_lockscreen">Este teléfono no tiene un PIN de bloqueo de pantalla, así que el borrado no se puede cancelar.</string>
+    <string name="wipe_cancel_failed_title">No se pudo verificar el bloqueo de pantalla</string>
+    <string name="wipe_cancel_credential_unavailable">Este teléfono no pudo abrir la verificación de bloqueo de pantalla, así que el borrado no se canceló.</string>
+    <string name="wipe_cancel_not_cancelled_title">Borrado no cancelado</string>
+    <string name="wipe_cancel_auth_cancelled">No se completó la confirmación del bloqueo de pantalla, así que la cuenta regresiva del borrado sigue activa.</string>
+    <string name="wipe_cancel_success_title">Borrado cancelado</string>
+    <string name="wipe_cancel_success_message">Se canceló el borrado remoto pendiente.</string>
+    <string name="wipe_cancel_none_title">No hay ningún borrado pendiente</string>
+    <string name="wipe_cancel_none_message">No había ningún borrado remoto pendiente en este teléfono.</string>
 </resources>

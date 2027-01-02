@@ -9,10 +9,13 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -24,7 +27,10 @@ import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.latestTimeRequestState
 import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
+import com.jeffers.phonediary.ui.PdPrimaryButton
+import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
+import com.jeffers.phonediary.ui.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,6 +68,9 @@ class BlockActivity : ComponentActivity() {
     // replaces them together. See BlockScreenState.forBlock — the earlier split left the
     // reused activity quoting the first block's figures and its "already asked" line.
     private var state by mutableStateOf(BlockScreenState())
+
+    /** True once a parent approved more time while a screen reader is active, waiting for Continue. */
+    private var awaitingApprovedDismiss by mutableStateOf(false)
 
     /**
      * The offline parent code, if a parent has one. A property rather than a local in
@@ -108,6 +117,20 @@ class BlockActivity : ComponentActivity() {
     /** The primary button's action, for a test that has no Compose rule to tap it. */
     @VisibleForTesting
     fun submitAskForTest() = requestMoreTime()
+
+    /** Overrides the local policy check in tests driving [checkAndMaybeFinish]. */
+    @VisibleForTesting
+    var stillBlockedOverride: ((String, BlockCause) -> Boolean)? = null
+
+    /** Whether the screen is held open for a TalkBack user after approval. */
+    @VisibleForTesting
+    val isAwaitingApprovedDismiss: Boolean get() = awaitingApprovedDismiss
+
+    /** Triggers a release re-check directly from unit/Robolectric tests. */
+    @VisibleForTesting
+    fun triggerReleaseCheckForTest() {
+        lifecycleScope.launch { checkAndMaybeFinish() }
+    }
 
     /**
      * The block an intent describes, and nothing else.
@@ -206,6 +229,19 @@ class BlockActivity : ComponentActivity() {
                                 onClose = { goHome() },
                             )
                         }
+                        if (awaitingApprovedDismiss) {
+                            PdPrimaryButton(
+                                label = stringResource(R.string.block_continue),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            horizontal = PhoneDiarySpacing.Xl,
+                                            vertical = PhoneDiarySpacing.Sm,
+                                        ),
+                                onClick = { finish() },
+                            )
+                        }
                         BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
                     }
                 }
@@ -295,6 +331,8 @@ class BlockActivity : ComponentActivity() {
         askJob?.cancel()
         askJob = null
         requestGeneration++
+        awaitingApprovedDismiss = false
+        breakGlass.clearManualDismiss()
         // The recheck throttle belongs to the block that just ended; a new intent must be
         // checked immediately instead of inheriting its timer window.
         lastCheckAt = 0L
@@ -324,7 +362,7 @@ class BlockActivity : ComponentActivity() {
         pkg: String,
         cause: BlockCause,
     ): Boolean =
-        runCatching {
+        stillBlockedOverride?.invoke(pkg, cause) ?: runCatching {
             val store = PolicyStore(applicationContext)
             val rules = store.rules()
             when (cause) {
@@ -380,6 +418,7 @@ class BlockActivity : ComponentActivity() {
      * is to read the request row the device is allowed to see.
      */
     private suspend fun checkAndMaybeFinish() {
+        if (awaitingApprovedDismiss || breakGlass.awaitingManualDismiss) return
         val pkg = state.packageName
         if (pkg.isBlank()) return
         val now = System.currentTimeMillis()
@@ -419,6 +458,10 @@ class BlockActivity : ComponentActivity() {
         if (state.packageName != pkg || !released) return
         if (state.request.status is AskStatus.Sent) {
             state = state.withStatus(AskStatus.Approved("A parent added more time. Returning to ${state.appLabel}…"))
+            if (isScreenReaderActive(this)) {
+                awaitingApprovedDismiss = true
+                return
+            }
             delay(APPROVED_DISMISS_DELAY_MS)
         }
         if (state.packageName == pkg) finish()

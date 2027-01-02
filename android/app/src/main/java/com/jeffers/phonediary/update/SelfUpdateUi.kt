@@ -23,6 +23,7 @@ import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdLiveStatusText
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import kotlinx.coroutines.Dispatchers
@@ -277,8 +278,8 @@ private fun StartingUpdateCard(release: FdroidRelease) {
         modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
         title = "Starting update",
     ) {
-        Text(
-            "Verifying version ${release.versionName} against the signed repository…",
+        PdLiveStatusText(
+            text = "Verifying version ${release.versionName} against the signed repository…",
             style = MaterialTheme.typography.bodySmall,
         )
         PdPrimaryButton(label = "Starting update", enabled = false, loading = true, onClick = {})

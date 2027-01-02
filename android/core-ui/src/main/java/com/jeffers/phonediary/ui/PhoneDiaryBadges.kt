@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
@@ -129,6 +130,10 @@ fun pdBadgeColors(tone: PdBadgeTone): PdBadgeColors =
  *
  * Not interactive, so it is a 24dp row rather than a 48dp target; the padding keeps
  * the text off the pill's edge at the theme's own 4dp step.
+ *
+ * [announce] defaults to false so static badges stay quiet on first composition. Callers
+ * that update a badge asynchronously in response to a user action set [announce] to true so
+ * TalkBack announces the change using the politeness derived from [pdLiveRegion].
  */
 @Composable
 fun PdStatusBadge(
@@ -136,6 +141,7 @@ fun PdStatusBadge(
     modifier: Modifier = Modifier,
     tone: PdBadgeTone = PdBadgeTone.Neutral,
     icon: Int = tone.icon,
+    announce: Boolean = false,
 ) {
     val colors = pdBadgeColors(tone)
     val shape = RoundedCornerShape(PhoneDiaryRadii.Pill)
@@ -146,7 +152,9 @@ fun PdStatusBadge(
                 .background(colors.container, shape)
                 .border(PhoneDiarySpacing.Hairline, colors.border, shape)
                 .padding(horizontal = PhoneDiarySpacing.Sm, vertical = PhoneDiarySpacing.Xs)
-                .semantics(mergeDescendants = true) {},
+                .semantics(mergeDescendants = true) {
+                    if (announce) liveRegion = pdLiveRegion(tone)
+                },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
     ) {
