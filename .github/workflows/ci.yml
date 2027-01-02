@@ -81,6 +81,7 @@ jobs:
                       p.startswith((
                           "portal/",
                           "supabase/",
+                          "compose/",
                           "tools/licensing/",
                           "tools/redteam/",
                           "tools/eval/",
@@ -139,6 +140,7 @@ jobs:
                           "tools/",
                           "portal/test/a11y/",
                           "supabase/functions/",
+                          "supabase/migrations/",
                           ".github/workflows/",
                           "docs/release/",
                           "docs/specs/",
@@ -148,6 +150,7 @@ jobs:
                           "portal/package.json",
                           "portal/package-lock.json",
                           "CHANGELOG.md",
+                          "docs/03-backend-api.md",
                       }
                   )
               ),
