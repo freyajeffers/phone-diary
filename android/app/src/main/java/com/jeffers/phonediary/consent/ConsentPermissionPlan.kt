@@ -78,15 +78,15 @@ object ConsentPermissionPlan {
                     runtimePermissions = listOf("android.permission.READ_CALL_LOG"),
                     capability = "call_log",
                 ),
-            "sms_metadata" to
+            ConsentPreferences.CATEGORY_SMS_METADATA to
                 ConsentPermission(
-                    category = "sms_metadata",
+                    category = ConsentPreferences.CATEGORY_SMS_METADATA,
                     runtimePermissions = listOf("android.permission.READ_SMS"),
                     capability = "sms",
                 ),
-            "sms_text" to
+            ConsentPreferences.CATEGORY_SMS_TEXT to
                 ConsentPermission(
-                    category = "sms_text",
+                    category = ConsentPreferences.CATEGORY_SMS_TEXT,
                     runtimePermissions = listOf("android.permission.READ_SMS"),
                     capability = "sms",
                 ),
