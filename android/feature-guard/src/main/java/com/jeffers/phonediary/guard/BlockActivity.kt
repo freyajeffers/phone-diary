@@ -3,7 +3,6 @@ package com.jeffers.phonediary.guard
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Box
@@ -24,6 +23,7 @@ import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.latestTimeRequestState
 import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
+import com.jeffers.phonediary.ui.PdOverlayScaffold
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -167,15 +167,6 @@ class BlockActivity : ComponentActivity() {
 
         showBlock(readBlock(intent))
 
-        // Back is the same dismissal as Close: leave the blocked app for the launcher. A
-        // silent finish would drop back to the app that is blocked, which re-blocks and
-        // leaves the child where she started without the Close path's home.
-        onBackPressedDispatcher.addCallback(
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() = goHome()
-            },
-        )
-
         // Re-check while she waits, not only when she comes back to the screen.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -193,20 +184,28 @@ class BlockActivity : ComponentActivity() {
                 // rather than one sentence stretched across it. Blocking is still the whole
                 // screen — the paper fills the window, only the words are capped.
                 AppSurface {
-                    // The block screen keeps its own column and scrolling; the footer is a
-                    // sibling so the four-parameter ceiling on BlockScreen does not move.
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            BlockScreen(
-                                state = state,
-                                onSelectReason = { reason ->
-                                    if (state.request.canSubmit) state = state.withReason(reason)
-                                },
-                                onAsk = { requestMoreTime() },
-                                onClose = { goHome() },
-                            )
+                    // Back is the same dismissal as Close: leave the blocked app for the launcher.
+                    // A silent finish would drop back to the app that is blocked, which re-blocks
+                    // and leaves the child where she started without the Close path's home.
+                    PdOverlayScaffold(
+                        onBack = { goHome() },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        // The block screen keeps its own column and scrolling; the footer is a
+                        // sibling so the four-parameter ceiling on BlockScreen does not move.
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                BlockScreen(
+                                    state = state,
+                                    onSelectReason = { reason ->
+                                        if (state.request.canSubmit) state = state.withReason(reason)
+                                    },
+                                    onAsk = { requestMoreTime() },
+                                    onClose = { goHome() },
+                                )
+                            }
+                            BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
                         }
-                        BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
                     }
                 }
             }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,11 +28,12 @@ import com.jeffers.phonediary.security.BreakGlass
 import com.jeffers.phonediary.security.BreakGlassState
 import com.jeffers.phonediary.security.BreakGlassStore
 import com.jeffers.phonediary.security.BreakGlassVerdict
+import com.jeffers.phonediary.ui.PdOverlayScaffold
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
+import com.jeffers.phonediary.ui.PdValidatedTextField
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.R
-import com.jeffers.phonediary.ui.minimumTouchTarget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -68,6 +68,10 @@ class BreakGlassEntry(
     var message by mutableStateOf<String?>(null)
         private set
 
+    /** True when [message] describes a validation or verification failure. */
+    var isError by mutableStateOf(false)
+        private set
+
     var busy by mutableStateOf(false)
         private set
 
@@ -75,6 +79,7 @@ class BreakGlassEntry(
     fun onCodeChange(value: String) {
         code = BreakGlass.digitsOnly(value)
         message = null
+        isError = false
     }
 
     /** Verifies [code] offline and applies the action it names. */
@@ -83,15 +88,18 @@ class BreakGlassEntry(
         val typed = code
         if (typed.length != BreakGlass.DIGITS) {
             message = context.getString(R.string.break_glass_wrong)
+            isError = true
             return
         }
         busy = true
         message = null
+        isError = false
         scope.launch {
             val outcome = withContext(Dispatchers.IO) { attempt(typed, packageName) }
             busy = false
             code = ""
             message = outcome.sentence
+            isError = !outcome.redeemed
             if (outcome.redeemed) {
                 delay(REDEEM_DISMISS_DELAY_MS)
                 onRedeemed()
@@ -219,54 +227,57 @@ fun BreakGlassFooter(
 ) {
     var open by remember { mutableStateOf(false) }
 
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = PhoneDiarySpacing.Xl, vertical = PhoneDiarySpacing.Md),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    PdOverlayScaffold(
+        onBack = { open = false },
+        backEnabled = open,
     ) {
-        if (!open) {
-            PdSecondaryButton(
-                label = stringResource(R.string.break_glass_open),
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { open = true },
-            )
-            return@Column
-        }
-
-        OutlinedTextField(
-            value = entry.code,
-            onValueChange = entry::onCodeChange,
-            label = { Text(stringResource(R.string.break_glass_hint)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .minimumTouchTarget(),
-        )
+                    .padding(horizontal = PhoneDiarySpacing.Xl, vertical = PhoneDiarySpacing.Md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (!open) {
+                PdSecondaryButton(
+                    label = stringResource(R.string.break_glass_open),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { open = true },
+                )
+                return@Column
+            }
 
-        PdPrimaryButton(
-            label = stringResource(R.string.break_glass_apply),
-            modifier = Modifier.fillMaxWidth().padding(top = PhoneDiarySpacing.Md),
-            enabled = !entry.busy && entry.code.length == BreakGlass.DIGITS,
-            loading = entry.busy,
-            onClick = onRedeem,
-        )
-
-        entry.message?.let { sentence ->
-            Text(
-                text = sentence,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = PhoneDiarySpacing.Sm)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
+            PdValidatedTextField(
+                value = entry.code,
+                onValueChange = entry::onCodeChange,
+                label = stringResource(R.string.break_glass_hint),
+                errorText = entry.message.takeIf { entry.isError },
+                enabled = !entry.busy,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                onSubmit = onRedeem,
             )
+
+            PdPrimaryButton(
+                label = stringResource(R.string.break_glass_apply),
+                modifier = Modifier.fillMaxWidth().padding(top = PhoneDiarySpacing.Md),
+                enabled = !entry.busy && entry.code.length == BreakGlass.DIGITS,
+                loading = entry.busy,
+                onClick = onRedeem,
+            )
+
+            entry.message?.let { sentence ->
+                Text(
+                    text = sentence,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = PhoneDiarySpacing.Sm)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         }
     }
 }

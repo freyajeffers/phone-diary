@@ -45,6 +45,7 @@
     <string name="licence_tab_notice">Avisos</string>
     <string name="licence_tab_apache">Apache 2.0</string>
     <string name="error_dialog_ok">Aceptar</string>
+    <string name="error_dialog_dismiss">Cerrar</string>
 
     <!-- Previsualizaciones de pantalla propias del menor. El contenido de la captura permanece en
          la respuesta de la API; estos recursos solo contienen etiquetas, estados y descripciones. -->
