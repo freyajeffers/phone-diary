@@ -38,7 +38,7 @@ import {
   typedConfirmationMatches,
   UNENROLL_CONFIRMATION,
 } from "../src/lib/portal-controls.js";
-import { devicePage, joinPage, overviewPage } from "../src/views.js";
+import { devicePage, deviceSettingsPage, joinPage, overviewPage } from "../src/views.js";
 import { bundle, route as routeSource } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -126,14 +126,14 @@ test("a cookie path is one page, never a route param that escaped", () => {
 });
 
 test("the restore form still posts its own CSRF token, and shows a code only when given one", () => {
-  const common = { ...base, policy: { current_revision: 0 }, revision: null, usageRows: [], commands: [] };
-  const without = devicePage(common);
+  const common = { ...base, policy: { current_revision: 0 }, revision: null, commands: [] };
+  const without = deviceSettingsPage(common);
   const form = without.match(/<form method="post" action="\/f\/family-1\/devices\/device-1\/restore-code">[^]*?<\/form>/)?.[0];
   assert.ok(form, "the restore form should be rendered");
   assert.match(form, /<input type="hidden" name="csrf" value="csrf">/);
   assert.doesNotMatch(without, /7KQ4MN2PXR/, "no code is shown when none was handed over");
 
-  const withCode = devicePage({ ...common, restoreCode: { code: "7KQ4MN2PXR", expiresAt: "2026-12-06T08:15:00Z" } });
+  const withCode = deviceSettingsPage({ ...common, restoreCode: { code: "7KQ4MN2PXR", expiresAt: "2026-12-06T08:15:00Z" } });
   assert.match(withCode, /7KQ4MN2PXR/);
   assert.match(withCode, /It works once/);
 });
@@ -160,13 +160,13 @@ test("a restore code is issued into an HttpOnly cookie and never into the Locati
   assert.match(post, /sameSite: "Lax"/);
   assert.match(post, /maxAge: CONTROL_COOKIE_TTL_SECONDS/);
   assert.match(post, /path,/);
-  assert.match(post, /redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}#device-restore-code`, 303\)/);
+  assert.match(post, /redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}\/settings#device-restore-code`, 303\)/);
   assert.doesNotMatch(post, /encodeURIComponent\(issued\.code\)/);
   assert.doesNotMatch(post, /\?[^`]*issued\.code/, "the code must not be placed in a query parameter");
 
-  // And the device page no longer reads one from the URL either: reading it would keep
+  // And the device settings page no longer reads one from the URL either: reading it would keep
   // the leak alive for every link already in the wild.
-  const get = route('app.get("/f/:familyId/devices/:deviceId"');
+  const get = route('app.get("/f/:familyId/devices/:deviceId/settings"');
   assert.doesNotMatch(get, /req\.query\("restore"\)/);
   assert.match(get, /getCookie\(c, RESTORE_CODE_COOKIE\)/);
   assert.match(get, /deleteCookie\(c, RESTORE_CODE_COOKIE, \{ path \}\)/);

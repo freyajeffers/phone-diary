@@ -48,7 +48,7 @@ import { randomUUID } from "node:crypto";
  * @param {string} heading
  * @param {string} message
  */
-function renderCommandError(c, family, session, deviceId, heading, message) {
+function renderCommandError(c, family, session, deviceId, heading, message, actionHref = `/f/${family.id}/devices/${deviceId}/controls`) {
   return html(
     c,
     familyLayout(c, {
@@ -58,7 +58,7 @@ function renderCommandError(c, family, session, deviceId, heading, message) {
       body: errorPage({
         heading,
         message,
-        actionHref: `/f/${family.id}/devices/${deviceId}`,
+        actionHref,
         actionLabel: "Try again",
       }),
     }),
@@ -191,6 +191,12 @@ export async function postDeviceCommands(c) {
   const kind = String(formValue(c, "kind"));
   const minutes = Number(formValue(c, "minutes") || 15);
   const ttlSeconds = 600;
+  const devicePath = `/f/${family.id}/devices/${deviceId}`;
+  const controlsBack = `${devicePath}/controls`;
+  const settingsBack = `${devicePath}/settings`;
+  const calendarBack = `${devicePath}/calendar`;
+  const isSettingsCommand = kind === "reset_device" || kind === "unenroll_device_owner";
+  const back = kind === "day_override" ? calendarBack : isSettingsCommand ? settingsBack : controlsBack;
 
   // A pause is a length of time, and the phone ends it at the command's own
   // `expires_at` (`CommandApplier.applyPause`), so the TTL *is* the pause. The presets
@@ -204,20 +210,20 @@ export async function postDeviceCommands(c) {
   // and a word true of every handset cannot catch the wrong one.
   const resetName = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.reset);
   if (kind === "reset_device" && !typedConfirmationMatches(formValue(c, "confirm"), resetName)) {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=confirm-reset`, 303);
+    return c.redirect(`${settingsBack}?error=confirm-reset`, 303);
   }
 
   if (kind === "lost_mode" && String(device.info?.device_owner ?? "") !== "true") {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=lost-needs-managed`, 303);
+    return c.redirect(`${controlsBack}?error=lost-needs-managed`, 303);
   }
 
   const isUnenrollment = kind === "unenroll_device_owner";
   if (isUnenrollment) {
     if (String(device.info?.device_owner ?? "") !== "true") {
-      return c.redirect(`/f/${family.id}/devices/${deviceId}?error=not-managed`, 303);
+      return c.redirect(`${settingsBack}?error=not-managed`, 303);
     }
     if (String(formValue(c, "confirmation")).trim().toUpperCase() !== UNENROLL_CONFIRMATION) {
-      return c.redirect(`/f/${family.id}/devices/${deviceId}?error=Type+UNENROLL+to+confirm`, 303);
+      return c.redirect(`${settingsBack}?error=Type+UNENROLL+to+confirm`, 303);
     }
   }
 
@@ -230,7 +236,7 @@ export async function postDeviceCommands(c) {
   if (kind === "override_allow") {
     const valid = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(overridePackage);
     if (!valid || !Number.isFinite(overrideLength) || overrideLength < MIN_OVERRIDE_MINUTES || overrideLength > MAX_OVERRIDE_MINUTES) {
-      return c.redirect(`/f/${family.id}/devices/${deviceId}?error=override-invalid`, 303);
+      return c.redirect(`${controlsBack}?error=override-invalid`, 303);
     }
   }
 
@@ -269,7 +275,6 @@ export async function postDeviceCommands(c) {
   const commandId = isUnenrollment
     ? (String(formValue(c, "pd_command_id") ?? "").trim() || randomUUID())
     : "";
-  const back = `/f/${family.id}/devices/${deviceId}`;
   const preparedExpiresAt = String(formValue(c, "pd_expires_at") ?? "").trim();
   /** @type {Record<string, unknown> | null} */
   let parentCosignature = null;
@@ -294,6 +299,7 @@ export async function postDeviceCommands(c) {
             deviceId,
             "Could not prepare offboarding",
             "The phone was not changed. Try again after checking that the phone is still managed.",
+            settingsBack,
           );
         }
         const mine = (custody.keys ?? []).filter(
@@ -320,7 +326,7 @@ export async function postDeviceCommands(c) {
               returnPath: back,
               // The same route that drew this page finishes the command: it re-verifies the
               // UNENROLL confirmation from the carried field and signs with both keys.
-              postPath: `${back}/commands`,
+              postPath: `${devicePath}/commands`,
               sas: await operationSas("unenroll_device_owner", canonical),
               confirmPhrase,
               consequence: cosignConsequence("unenroll_device_owner"),
@@ -402,6 +408,7 @@ export async function postDeviceCommands(c) {
       deviceId,
       "Could not prepare offboarding",
       "The phone was not changed. Try again after checking that the phone is still managed.",
+      settingsBack,
     );
   }
 
@@ -429,7 +436,7 @@ export async function postDeviceCommands(c) {
         body: errorPage({
           heading: "Could not send command",
           message: "The command could not be sent to the phone. Go back and try again.",
-          actionHref: `/f/${family.id}/devices/${deviceId}`,
+          actionHref: back,
           actionLabel: "Try again",
         }),
       }),
@@ -438,7 +445,7 @@ export async function postDeviceCommands(c) {
   }
 
   return c.redirect(
-    flashPath(dayOverride ? `/f/${family.id}/devices/${deviceId}/calendar` : `/f/${family.id}/devices/${deviceId}`, {
+    flashPath(back, {
       notice: FLASH_KEYS.commandSent,
     }),
     303,

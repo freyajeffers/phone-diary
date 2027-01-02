@@ -9,7 +9,7 @@ const { config } = await import("../src/env.js");
 const { postDeviceCapture, postCaptureReconcile } = await import("../src/routes/device-data.js");
 const { sha256Hex } = await import("../src/lib/policy-signing.js");
 const { capturePolicyEdit } = await import("../src/lib/capture-policy.js");
-const { devicePage } = await import("../src/views.js");
+const { deviceSettingsPage } = await import("../src/views.js");
 const { captureFromSignedRevision } = await import("../src/lib/capture-policy.js");
 
 const FAMILY = "family-1";
@@ -184,7 +184,7 @@ test("a signed-policy block publishes and applies instead of writing the project
     // see that the projection was pushed, not just that a form was accepted.
     assert.equal(
       response.headers.get("location"),
-      `/f/${FAMILY}/devices/${DEVICE}?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=1&removed=0`,
+      `/f/${FAMILY}/devices/${DEVICE}/settings?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=1&removed=0`,
     );
     assert.deepEqual(client.rpcCalls.map((call) => call.name), [
       "rpc_list_parent_keys_v1",
@@ -223,7 +223,7 @@ test("a signed-policy unblock publishes the policy without the package and appli
     // The redirect carries the reconcile counts: removing one app is not a block.
     assert.equal(
       response.headers.get("location"),
-      `/f/${FAMILY}/devices/${DEVICE}?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=0&removed=1`,
+      `/f/${FAMILY}/devices/${DEVICE}/settings?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=0&removed=1`,
     );
     assert.deepEqual(client.rpcCalls.map((call) => call.name), [
       "rpc_list_parent_keys_v1",
@@ -318,7 +318,7 @@ test("the reconcile retry re-runs the projection and reports its counts", async 
   assert.equal(response.status, 303);
   assert.equal(
     response.headers.get("location"),
-    `/f/${FAMILY}/devices/${DEVICE}?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=1&removed=0`,
+    `/f/${FAMILY}/devices/${DEVICE}/settings?notice=capture-reconciled&reconciled=1&revision=3&applied=1&added=1&removed=0`,
   );
   assert.deepEqual(client.rpcCalls.map((call) => call.name), ["rpc_apply_capture_blocks_v1"]);
 });
@@ -598,7 +598,7 @@ function renderDevicePage({ revision = null, capture }) {
   // The route does this transformation before rendering (device.js); the page itself
   // only ever sees the resolved capture, so the test applies the same rule.
   const rendered = captureFromSignedRevision(revision, capture);
-  return devicePage({
+  return deviceSettingsPage({
     device: {
       id: DEVICE,
       nickname: "Test phone",

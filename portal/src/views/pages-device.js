@@ -37,6 +37,33 @@ function liveRefreshNotice() {
 <p id="device-refresh-status" data-refresh-status data-enhance-only class="meta" role="status" aria-live="polite" hidden></p>`;
 }
 
+/**
+ * Recent commands table, shared by Controls & Safety and the demo page.
+ * @param {any[]} commands
+ */
+function recentCommandsTable(commands) {
+  return commands.length
+    ? `<table class="table-cards">
+  <thead><tr><th scope="col">Command</th><th scope="col">Status</th><th scope="col">Issued</th><th scope="col">Result</th></tr></thead>
+  <tbody>${commands
+    .map((/** @type {any} */ command) => {
+      const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
+      const status = offboarding ? unenrollCommandStatus(command) : {
+        label: command.state,
+        tone: command.state === "applied" ? "active" : "",
+        detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
+        retry: false,
+      };
+      return `<tr><td data-label="Command">${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
+      <td data-label="Status">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td data-label="Issued" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
+      <td data-label="Result" class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
+    })
+    .join("")}</tbody>
+</table>`
+    : `<p class="meta">${t("body.w11b.pages-device.7")}</p>`;
+}
+
 /** @param {any} opts */
 export function devicePage({
   device,
@@ -45,21 +72,14 @@ export function devicePage({
   usageRows,
   usageDate = "",
   usageIsToday = true,
-  commands,
+  commands = [],
   family,
   email,
   csrf,
   ack = null,
-  timeRequests = [],
   collectionGaps = null,
   collectionGapsUnavailable = false,
   location = null,
-  restoreCode = null,
-  recoveryCode = null,
-  recoveryState = null,
-  familyDevices = [],
-  capture = null,
-  reconcile = null,
   installedApps = [],
   capabilities = [],
   required = [],
@@ -70,8 +90,7 @@ export function devicePage({
   readOnly = false,
   demo = false,
   liveRefreshUrl = "",
-  breakglass = null,
-  breakglassError = "",
+  otherDevices = [],
 }) {
   // A revoked row remains readable for diary continuity, but it must render as a
   // historical record rather than a live phone with controls that can still target it.
@@ -100,13 +119,6 @@ export function devicePage({
   <p class="meta">${t("body.w11b.pages-device.3")}<a href="/f/${family.id}/devices/${device.id}/managed">${t("body.w11b.pages-device.4")}</a>${t("body.w11b.pages-device.5")}</p>
 </div>`
       : "";
-  // The apps a parent can hand out a window for: those with a limit, because an app with
-  // no limit is already usable and an app with a zero budget is one the family closed.
-  const overridableApps = (policyBody(revision)?.rules?.apps ?? []).filter(
-    (a) => a?.package && Number(a?.daily_budget_seconds) > 0,
-  );
-  const managed = !revoked && String(device.info?.device_owner ?? "") === "true";
-  const managementLinkLabel = managed ? "Management details" : "Make this phone managed";
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
   // The same basis the family card uses. Without it the page said "Today" over
@@ -117,11 +129,6 @@ export function devicePage({
   const usageAge = usageAgeSeconds === null ? ""
     : `Set up ${escapeHtml(duration(usageAgeSeconds))} ago. `;
 
-  // The phone reports a label for every app it lists; the usage rows carry only package
-  // ids. A parent reading "com.jeffers.notimindlite" learns nothing, and the child's own
-  // screen already says "Browser", so the portal was the only place printing ids.
-  // A column of em dashes is noise, but dropping the column would lose the data on the
-  // day a phone starts reporting categories. Show it when there is something to show.
   const hasCategory = usageRows.some((r) => r.category);
   const appLabels = new Map((installedApps ?? []).map((/** @type {any} */ a) => [
     a.package ?? a.package_name,
@@ -149,37 +156,28 @@ export function devicePage({
     ? `<p class="meta">This phone has not reported since ${escapeHtml(dayLabel(usageDate))}, so these are that day's numbers.</p>`
     : "";
 
-  const commandRows = commands.length
-    ? `<table class="table-cards">
-  <thead><tr><th scope="col">Command</th><th scope="col">Status</th><th scope="col">Issued</th><th scope="col">Result</th></tr></thead>
-  <tbody>${commands
-    .map((/** @type {any} */ command) => {
-      const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
-      const status = offboarding ? unenrollCommandStatus(command) : {
-        label: command.state,
-        tone: command.state === "applied" ? "active" : "",
-        detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
-        retry: false,
-      };
-      return `<tr><td data-label="Command">${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
-      <td data-label="Status">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
-      <td data-label="Issued" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
-      <td data-label="Result" class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
-    })
-    .join("")}</tbody>
-</table>`
-    : `<p class="meta">${t("body.w11b.pages-device.7")}</p>`;
+  // The demo is a single self-contained page with no session-guarded sub-pages, so it
+  // keeps its anchor-linked Limits, Location, and Recent commands sections inline.
+  const demoExtras = demo
+    ? `
+<h2 id="limits">Limits</h2>
+<p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
+<p class="meta">In a real family this is where you would change the limits, read the
+diary, or make this phone managed. The last seven days are below.</p>
+<h2>${t("body.w11b.pages-device.8")}</h2>
+<p class="meta">In a real family this is where you would pause the phone, resume it, or grant bonus time.</p>
+${locationSection(location, { locationRequired })}
+<section id="device-live-commands" data-refresh-target="device-live-commands">
+<h2>Recent commands</h2>
+${recentCommandsTable(commands)}
+</section>
+${dangerZone({ device, family, csrf, commands, readOnly: true, otherDevices })}`
+    : "";
 
-  // Ordered the way a parent asks: what happened, what is limited, then the knobs.
-  // The hardware table used to be first — SDK, ABI, density — before anything they
-  // came for, and "Start over" sat among ordinary controls.
-  //
   // The notices sit outside `#device-live-summary` on purpose. That element is replaced
   // wholesale every fifteen seconds by `/live`, and the fragment cannot rebuild a
   // capability warning or a collection gap without re-running the RPCs that produced
-  // them: inside the section they vanished on the first refresh. What the fragment does
-  // own — the facts and the usage table — is rendered by deviceSummarySection() for both
-  // callers, so the two cannot drift apart again.
+  // them: inside the section they vanished on the first refresh.
   return `
 <h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
 ${demo ? demoNavigation() : deviceNavigation(family, device, "status")}
@@ -213,25 +211,61 @@ ${viewReadOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-headi
     <button type="submit">Request a sync now</button>
   </form>
   <p class="meta">This is a request, not proof that the phone received or applied it. Periodic and foreground sync remain active.</p>
-</section>`}
+</section>`}${demoExtras}`;
+}
+
+/**
+ * Controls & Safety sub-page: limits summary, quick commands, location, time requests,
+ * and recent commands.
+ * @param {any} opts
+ */
+export function deviceControlsPage({
+  device,
+  policy,
+  revision,
+  commands = [],
+  family,
+  csrf,
+  ack = null,
+  timeRequests = [],
+  location = null,
+  required = [],
+  flash = "",
+  notice = "",
+  error = "",
+  readOnly = false,
+  liveRefreshUrl = "",
+}) {
+  const revoked = String(device.enrollment_state ?? "") === "revoked";
+  const viewReadOnly = readOnly || revoked;
+  const locationRequired = required.includes("location") || required.includes("location_precise");
+  const overridableApps = (policyBody(revision)?.rules?.apps ?? []).filter(
+    (a) => a?.package && Number(a?.daily_budget_seconds) > 0,
+  );
+  const managed = !revoked && String(device.info?.device_owner ?? "") === "true";
+  const base = `/f/${family.id}/devices/${device.id}`;
+  const refreshAttr = liveRefreshUrl ? ` data-refresh-url="${escapeHtml(liveRefreshUrl)}"` : "";
+
+  return `
+<h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
+${deviceNavigation(family, device, "controls")}
+${liveRefreshUrl ? liveRefreshNotice() : ""}
+${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
+${noticeSentence(notice)}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+${ackNotice(ack)}
 
 <h2 id="limits">Limits</h2>
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
-${demo
-      // Every one of these is a real route in a real family, and every one of them is
-      // behind the session guard: on `/demo` they were four links to a sign-in page, which
-      // reads as "the demo is broken" rather than "the demo is a demo".
-      ? `<p class="meta">In a real family this is where you would change the limits, read the
-diary, or make this phone managed. The last seven days are below.</p>`
-      : `<p><a href="/f/${family.id}/devices/${device.id}/policy">Change the limits</a> ·
-<a href="/f/${family.id}/devices/${device.id}/diary">Diary</a> ·
-<a href="/f/${family.id}/devices/${device.id}/owner">${managementLinkLabel}</a> ·
-<a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>`}
+<p><a href="${base}/policy">Change the limits</a> ·
+<a href="${base}/policy/advanced">${t("shell.nav.advanced")}</a> ·
+<a href="${base}/calendar">${t("shell.nav.calendar")}</a> ·
+<a href="${base}/updates">${t("shell.nav.updates")}</a></p>
 
 <h2>${t("body.w11b.pages-device.8")}</h2>
 ${viewReadOnly
-      ? `<p class="meta">In a real family this is where you would pause the phone, resume it, or grant bonus time.</p>`
-      : `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+    ? `<p class="meta">In a real family this is where you would pause the phone, resume it, or grant bonus time.</p>`
+    : `<form class="row" method="post" action="${base}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="pause">
   <fieldset class="chips" id="pause_minutes">
@@ -245,12 +279,12 @@ ${viewReadOnly
   </fieldset>
   <button type="submit">Pause the phone</button>
 </form>
-<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+<form class="row" method="post" action="${base}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="resume">
   <button type="submit" class="secondary">Resume now</button>
 </form>
-<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+<form class="row" method="post" action="${base}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="lost_mode">
   <button type="submit" name="lost" value="on" class="secondary">Mark as lost (locks now)</button>
@@ -258,7 +292,7 @@ ${viewReadOnly
 </form>
 <p class="meta">Lost mode locks the phone now and leaves a return instruction on its lock screen.
 It does not erase anything; the phone still unlocks with its usual PIN.</p>
-<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+<form class="row" method="post" action="${base}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="bonus_time">
   <label for="minutes">Bonus minutes</label>
@@ -266,7 +300,7 @@ It does not erase anything; the phone still unlocks with its usual PIN.</p>
   <button type="submit" class="secondary">Grant bonus time</button>
 </form>
 ${overridableApps.length > 0
-        ? `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+      ? `<form class="row" method="post" action="${base}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="override_allow">
   <label for="override_package">${t("body.w11b.pages-device.9")}</label>
@@ -277,19 +311,67 @@ ${overridableApps.length > 0
   <input id="override_minutes" name="override_minutes" type="number" inputmode="numeric" min="5" max="1440" step="5" value="60">
   <button type="submit" class="secondary">Allow for now</button>
 </form>`
-        : ""}
+      : ""}
 ${managed
-        ? `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+      ? `<form class="row" method="post" action="${base}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="check_update">
   <button type="submit" class="secondary">${t("body.w11b.pages-device.10")}</button>
 </form>`
-        : ""}`}
+      : ""}`}
 <p class="meta">${t("body.w11b.pages-device.11")}</p>
 ${managed ? `<p class="meta">The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.</p>` : ""}
 
 ${locationSection(location, { locationRequired })}
-${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
+${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly, `${base}/controls`)}
+
+<section id="device-live-commands" data-refresh-target="device-live-commands"${refreshAttr}>
+<h2>Recent commands</h2>
+${recentCommandsTable(commands)}
+</section>`;
+}
+
+/**
+ * Device & Danger Zone sub-page: management links, phone details & capture controls,
+ * restore/recovery/break-glass codes, offline sneakernet bundles, and danger zone.
+ * @param {any} opts
+ */
+export function deviceSettingsPage({
+  device,
+  family,
+  csrf,
+  restoreCode = null,
+  recoveryCode = null,
+  recoveryState = null,
+  familyDevices = [],
+  capture = null,
+  reconcile = null,
+  installedApps = [],
+  flash = "",
+  notice = "",
+  error = "",
+  readOnly = false,
+  demo = false,
+  breakglass = null,
+  breakglassError = "",
+}) {
+  const revoked = String(device.enrollment_state ?? "") === "revoked";
+  const viewReadOnly = readOnly || revoked;
+  const managed = !revoked && String(device.info?.device_owner ?? "") === "true";
+  const managementLinkLabel = managed ? "Management details" : "Make this phone managed";
+  const base = `/f/${family.id}/devices/${device.id}`;
+
+  return `
+<h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
+${deviceNavigation(family, device, "settings")}
+${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
+${noticeSentence(notice)}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+
+<section class="panel" aria-labelledby="device-management-heading">
+  <h2 id="device-management-heading">${t("shell.nav.managedPhone")}</h2>
+  <p><a href="${base}/owner">${managementLinkLabel}</a> · <a href="${base}/managed">${t("shell.nav.managedGuide")}</a></p>
+</section>
 
 <details class="panel">
   <summary>Phone details</summary>
@@ -308,12 +390,7 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
 ${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}
 
 ${sneakernetSection({ device, family, csrf, readOnly: viewReadOnly, demo })}
-${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly, familyDevices })}
-
-<section id="device-live-commands" data-refresh-target="device-live-commands">
-<h2>Recent commands</h2>
-${commandRows}
-</section>`;
+${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly, familyDevices })}`;
 }
 
 // ---------------------------------------------------------------------------

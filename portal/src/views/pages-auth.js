@@ -250,7 +250,7 @@ export function familyUnavailablePage({ email = "", state = "missing" } = {}) {
 export function managedPhonePage({ device, family, email = "" }) {
   const component = "com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
   return `<h1>${t("body.w11b.pages-auth.20")}</h1>
-${deviceNavigation(family, device, "status")}
+${deviceNavigation(family, device, "managed")}
 <p class="lede">Optional. ${escapeHtml(device.nickname)} keeps working without this.</p>
 
 <div class="notice bad" role="alert">

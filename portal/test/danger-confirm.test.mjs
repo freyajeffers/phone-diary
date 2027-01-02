@@ -6,7 +6,7 @@ import { Window } from "happy-dom";
 import { DANGER_CONFIRM_JS } from "../src/assets/danger-confirm.js";
 import { typedConfirmationMatches } from "../src/lib/portal-controls.js";
 import { dangerConfirmationScript } from "../src/views/danger-confirm.js";
-import { devicePage } from "../src/views.js";
+import { deviceSettingsPage } from "../src/views.js";
 
 const base = (overrides = {}) => ({
   device: {
@@ -35,9 +35,9 @@ const base = (overrides = {}) => ({
 });
 
 function mount(overrides = {}) {
-  const window = new Window({ url: "http://localhost/f/f1/devices/d1" });
+  const window = new Window({ url: "http://localhost/f/f1/devices/d1/settings" });
   // This is trusted HTML produced by the renderer under test, not user-controlled markup.
-  window.document.body.innerHTML = devicePage(base(overrides));
+  window.document.body.innerHTML = deviceSettingsPage(base(overrides));
   vm.runInNewContext(DANGER_CONFIRM_JS, { document: window.document });
   return window;
 }

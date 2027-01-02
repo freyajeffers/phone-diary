@@ -123,13 +123,11 @@ test("the device page without scripts is complete, and says how to update it", {
   const state = await page.evaluate((marker) => {
     const status = document.querySelector("[data-refresh-status]");
     const summary = document.querySelector("#device-live-summary");
-    const commands = document.querySelector("#device-live-commands");
     return {
       statusText: status ? status.textContent : null,
       statusHidden: status ? getComputedStyle(status).display === "none" : null,
       statusClaim: status ? /Live updates are on/.test(status.textContent || "") : true,
       summaryText: summary ? summary.textContent : "",
-      commandsText: commands ? commands.textContent : "",
       noscript: document.querySelector("noscript")?.textContent ?? "",
       refreshMarker: document.querySelector("[data-refresh-url]")?.getAttribute("data-refresh-url") ?? "",
       markers: document.body.textContent.split(marker).length - 1,
@@ -142,9 +140,8 @@ test("the device page without scripts is complete, and says how to update it", {
   assert.equal(state.refreshMarker, "/f/fam1/devices/dev1/live", "the opt-in marker is in the markup");
   assert.match(state.noscript, /does not update itself/i);
   assert.match(state.noscript, /Reload/i);
-  // Complete on its own: the summary and the commands section both carry server content.
+  // Complete on its own: the summary section carries server content.
   assert.ok(state.summaryText.length > 40, `summary reads: ${state.summaryText}`);
-  assert.match(state.commandsText, /Recent commands/);
   assert.equal(state.markers, 0, "nothing was fetched, because nothing ran");
 });
 
@@ -192,11 +189,11 @@ test("with scripts on, the enhancement updates the page and the page says so", {
   const refreshed = await page.evaluate(() => ({
     status: document.querySelector("[data-refresh-status]")?.textContent ?? "",
     summary: document.querySelector("#device-live-summary")?.textContent ?? "",
-    stillComplete: (document.querySelector("#device-live-commands")?.textContent ?? "").includes("Recent commands"),
+    syncFormPresent: Boolean(document.querySelector('form[action$="/sync"]')),
   }));
   assert.match(refreshed.summary, /com\.example\.live/, "the fetched fragment was swapped in");
   assert.match(refreshed.status, /Updated just now/);
-  assert.equal(refreshed.stillComplete, true, "the other refreshed region kept its content");
+  assert.equal(refreshed.syncFormPresent, true, "the rest of the overview page kept its content");
 
   assert.equal(requests.length, 1, "one request for one refresh");
   assert.match(requests[0].url, /^http:\/\/127\.0\.0\.1:\d+\/f\/fam1\/devices\/dev1\/live$/);

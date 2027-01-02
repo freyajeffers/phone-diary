@@ -10,7 +10,7 @@ export const LAYOUT_CSS = `
     position: relative;
     padding: .85rem 1.25rem; border-bottom: 1px solid var(--card-edge); background: var(--card); }
   header.bar strong { font-size: var(--text-base); letter-spacing: .01em; }
-  header.bar nav { display: flex; gap: .9rem; font-size: var(--text-xs); }
+  header.bar nav { display: flex; flex-wrap: wrap; gap: .25rem .9rem; max-width: 100%; font-size: var(--text-xs); }
   /* One link per line's worth of words: a count pill that wrapped away from its label
      would read as a number belonging to nothing. The nav scrolls sideways on a narrow
      screen rather than breaking a link in half. */
@@ -51,8 +51,18 @@ export const LAYOUT_CSS = `
      the padding is inside each link, so wrapping happens between them as before. */
   .subnav { display: flex; flex-wrap: wrap; gap: .25rem; margin: -.35rem 0 1rem; font-size: var(--text-xs); }
   .subnav a { display: inline-flex; align-items: center; min-height: 1.5rem; min-width: 1.5rem;
-    padding: .25rem .5rem; border-radius: 6px; color: var(--muted); }
+    padding: .25rem .5rem; border-radius: 6px; color: var(--muted); text-decoration: none; }
+  .subnav a:hover { color: var(--fg); }
   .subnav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
+  /* Four-tab device navigation bar: matches the clean horizontal underline bar without
+     requiring client JavaScript. Active tab carries a 2px bottom rule on the container border. */
+  .subnav.device-tabs { gap: .25rem 1.25rem; margin: .25rem 0 1rem; padding: 0;
+    border-bottom: 1px solid var(--line); font-size: .9rem; }
+  .subnav.device-tabs a { padding: .45rem .15rem .55rem; border-radius: 0;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .subnav.device-tabs a[aria-current="page"] { color: var(--fg); font-weight: 600;
+    border-bottom-color: var(--fg); }
+  .subnav.device-subnav { margin: -.5rem 0 1rem; }
   main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
   /* Every list of cards is the same grid until it is not: one track per 17rem that fits,
      then the leftover divided evenly. The family page adds .dashboard-grid and counts its

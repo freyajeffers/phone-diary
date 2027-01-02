@@ -29,6 +29,7 @@ import { policyProblemsSentence } from "../src/lib/policy-errors.js";
 import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../src/lib/ux-helpers.js";
 import {
   advancedPolicyPage,
+  deviceControlsPage,
   devicePage,
   formErrorSentence,
   policyPage,
@@ -303,8 +304,16 @@ test("the Requests form says it came from Requests", () => {
 });
 
 test("the phone's own ask form says it came from the phone's page", () => {
-  const html = devicePageOf({ timeRequests: asks });
-  assert.match(html, /name="return_to" value="\/f\/f1\/devices\/d1"/);
+  const html = deviceControlsPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: null,
+    commands: [],
+    family,
+    csrf: "csrf",
+    timeRequests: asks,
+  });
+  assert.match(html, /name="return_to" value="\/f\/f1\/devices\/d1\/controls"/);
 });
 
 test("an answered request comes back with the answer it got", () => {

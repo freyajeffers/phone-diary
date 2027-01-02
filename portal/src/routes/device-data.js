@@ -562,7 +562,7 @@ export async function postDeviceCapture(c) {
   const client = c.get("client");
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
-  const back = `/f/${family.id}/devices/${deviceId}`;
+  const back = `/f/${family.id}/devices/${deviceId}/settings`;
 
   if (!(await deviceInFamily(client, family, deviceId))) {
     return c.redirect(back, 303);
@@ -642,7 +642,7 @@ export async function postCaptureReconcile(c) {
   const client = c.get("client");
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
-  const back = `/f/${family.id}/devices/${deviceId}`;
+  const back = `/f/${family.id}/devices/${deviceId}/settings`;
 
   if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
 
@@ -828,13 +828,13 @@ export async function postDeviceRestoreCode(c) {
       secure: config.secureCookies,
       maxAge: CONTROL_COOKIE_TTL_SECONDS,
     });
-    return c.redirect(`/f/${family.id}/devices/${device.id}#device-restore-code`, 303);
+    return c.redirect(`/f/${family.id}/devices/${device.id}/settings#device-restore-code`, 303);
   } catch (err) {
     // A viewer's refusal must not leave the database's word in the redirect: the parent
     // comes back to the phone's page with a sentence that says what happened and that
     // nothing was issued. The code, not the error text, is the only part of the failure
     // that travels — an error message is not a contract and may hold a value.
-    return c.redirect(`/f/${family.id}/devices/${device.id}?error=${restoreErrorCode(err)}`, 303);
+    return c.redirect(`/f/${family.id}/devices/${device.id}/settings?error=${restoreErrorCode(err)}`, 303);
   }
 }
 
@@ -885,7 +885,7 @@ export async function postDeviceRecoveryCode(c) {
       : await deviceInFamily(client, family, targetId)
     : device;
   if (!target) {
-    return c.redirect(`/f/${family.id}/devices/${device.id}?state=refused#device-recovery-code`, 303);
+    return c.redirect(`/f/${family.id}/devices/${device.id}/settings?state=refused#device-recovery-code`, 303);
   }
 
   const replace = String(formValue(c, "replace") ?? "") === "1";
@@ -899,12 +899,12 @@ export async function postDeviceRecoveryCode(c) {
       maxAge: CONTROL_COOKIE_TTL_SECONDS,
     });
     return c.redirect(
-      `/f/${family.id}/devices/${device.id}${replace ? "?notice=recovery-superseded" : ""}#device-recovery-code`,
+      `/f/${family.id}/devices/${device.id}/settings${replace ? "?notice=recovery-superseded" : ""}#device-recovery-code`,
       303,
     );
   } catch (error) {
     return c.redirect(
-      `/f/${family.id}/devices/${device.id}?state=${recoveryErrorState(error)}#device-recovery-code`,
+      `/f/${family.id}/devices/${device.id}/settings?state=${recoveryErrorState(error)}#device-recovery-code`,
       303,
     );
   }
@@ -926,14 +926,14 @@ export async function postDeviceRecoveryRevoke(c) {
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
   if (!device) return c.notFound();
   if (String(formValue(c, "confirm") ?? "") !== "revoke") {
-    return c.redirect(`/f/${family.id}/devices/${device.id}?error=session#device-recovery-code`, 303);
+    return c.redirect(`/f/${family.id}/devices/${device.id}/settings?error=session#device-recovery-code`, 303);
   }
   try {
     await revokeDeviceRecoveryCode(client, family.id, device.id, "parent-revoked");
-    return c.redirect(`/f/${family.id}/devices/${device.id}?notice=recovery-revoked#device-recovery-code`, 303);
+    return c.redirect(`/f/${family.id}/devices/${device.id}/settings?notice=recovery-revoked#device-recovery-code`, 303);
   } catch (error) {
     return c.redirect(
-      `/f/${family.id}/devices/${device.id}?state=${recoveryErrorState(error)}#device-recovery-code`,
+      `/f/${family.id}/devices/${device.id}/settings?state=${recoveryErrorState(error)}#device-recovery-code`,
       303,
     );
   }

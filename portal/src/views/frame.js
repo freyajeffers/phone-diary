@@ -78,6 +78,8 @@ export function layout({
          <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>${t("shell.nav.requests")}${requestsBadge(pendingAsksCount)}</a>
          <a href="/f/${familyId}/household" ${current === "household" ? 'aria-current="page"' : ""}>${t("shell.nav.household")}</a>
          <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>${t("shell.nav.reports")}</a>
+         <a href="/f/${familyId}/autonomy" ${current === "autonomy" ? 'aria-current="page"' : ""}>${t("shell.nav.autonomy")}</a>
+         <a href="/f/${familyId}/audit" ${current === "integrity" || current === "audit" ? 'aria-current="page"' : ""}>${t("shell.nav.integrity")}</a>
          <a href="/account">${t("shell.nav.accountPage")}</a>
          <a href="/docs" ${current === "docs" ? 'aria-current="page"' : ""}>${t("shell.nav.docs")}</a>
        `
@@ -182,25 +184,67 @@ ${scripts}
 /** @param {{id: string}} family @param {{id: string}} device @param {string} current */
 export function deviceNavigation(family, device, current) {
   const base = `/f/${family.id}/devices/${device.id}`;
-  const links = [
-    [t("shell.nav.home"), `/f/${family.id}`, ""],
-    [t("shell.nav.deviceStatus"), base, "status"],
-    [t("shell.nav.limits"), `${base}/policy`, "limits"],
-    [t("shell.nav.stats"), `${base}/stats`, "stats"],
-    [t("shell.nav.advanced"), `${base}/policy/advanced`, "advanced"],
-    [t("shell.nav.calendar"), `${base}/calendar`, "calendar"],
-    [t("shell.nav.diary"), `${base}/diary`, "diary"],
-    // The call log and the SMS threads are both device-local records the diary feed does
-    // not carry, so they need a door of their own: a parent who lands on this phone has to
-    // find them without knowing the URL. They sit after the diary because that is the page
-    // a parent reads first.
-    [t("shell.nav.calls"), `${base}/calls`, "calls"],
-    [t("shell.nav.sms"), `${base}/sms`, "sms"],
-    [t("shell.nav.files"), `${base}/files`, "files"],
+  const activityKeys = new Set(["activity", "diary", "stats", "calls", "sms", "files"]);
+  const controlsKeys = new Set(["controls", "limits", "advanced", "calendar", "updates"]);
+  const settingsKeys = new Set(["settings", "owner", "managed"]);
+
+  const activeGroup = activityKeys.has(current)
+    ? "activity"
+    : controlsKeys.has(current)
+      ? "controls"
+      : settingsKeys.has(current)
+        ? "settings"
+        : current === "status" || current === "overview"
+          ? "overview"
+          : "";
+
+  const tabs = [
+    [t("shell.nav.overview"), base, "overview"],
+    [t("shell.nav.activityDiary"), `${base}/diary`, "activity"],
+    [t("shell.nav.controlsSafety"), `${base}/controls`, "controls"],
+    [t("shell.nav.deviceDanger"), `${base}/settings`, "settings"],
   ];
-  return `<nav class="subnav" aria-label="${t("shell.nav.phone")}">${links
-    .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
+
+  const primary = `<nav class="subnav device-tabs" aria-label="${escapeHtml(t("shell.nav.phone"))}">${tabs
+    .map(([label, href, key]) => `<a href="${href}"${activeGroup === key ? ' aria-current="page"' : ""}>${escapeHtml(label)}</a>`)
+    .join("")}</nav>`;
+
+  let subLinks = null;
+  let subLabel = "";
+  if (activeGroup === "activity") {
+    subLabel = t("shell.nav.activitySections");
+    subLinks = [
+      [t("shell.nav.diary"), `${base}/diary`, "diary"],
+      [t("shell.nav.stats"), `${base}/stats`, "stats"],
+      [t("shell.nav.calls"), `${base}/calls`, "calls"],
+      [t("shell.nav.sms"), `${base}/sms`, "sms"],
+      [t("shell.nav.files"), `${base}/files`, "files"],
+    ];
+  } else if (activeGroup === "controls") {
+    subLabel = t("shell.nav.controlsSections");
+    subLinks = [
+      [t("shell.nav.quickControls"), `${base}/controls`, "controls"],
+      [t("shell.nav.limits"), `${base}/policy`, "limits"],
+      [t("shell.nav.advanced"), `${base}/policy/advanced`, "advanced"],
+      [t("shell.nav.calendar"), `${base}/calendar`, "calendar"],
+      [t("shell.nav.updates"), `${base}/updates`, "updates"],
+    ];
+  } else if (activeGroup === "settings") {
+    subLabel = t("shell.nav.deviceSections");
+    subLinks = [
+      [t("shell.nav.phoneSettings"), `${base}/settings`, "settings"],
+      [t("shell.nav.managedPhone"), `${base}/owner`, "owner"],
+      [t("shell.nav.managedGuide"), `${base}/managed`, "managed"],
+    ];
+  }
+
+  if (!subLinks) return primary;
+
+  const secondary = `<nav class="subnav device-subnav" aria-label="${subLabel}">${subLinks
+    .map(([label, href, key]) => `<a href="${href}"${current === key ? ' aria-current="page"' : ""}>${label}</a>`)
     .join(" · ")}</nav>`;
+
+  return `${primary}\n${secondary}`;
 }
 
 /**

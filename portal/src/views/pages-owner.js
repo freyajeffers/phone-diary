@@ -16,19 +16,19 @@ import { deviceNavigation } from "./frame.js";
 export function deviceOwnerPage({ device, family, email, isOwner }) {
   if (isOwner) {
     return `<h1>Managed phone · ${escapeHtml(device.nickname)}</h1>
-${deviceNavigation(family, device, "status")}
+${deviceNavigation(family, device, "owner")}
 <div class="notice ok" role="status">
   <p><strong>${t("body.w11b.pages-owner.1")}</strong></p>
   <p class="meta">${t("body.w11b.pages-owner.2")}</p>
 </div>
 <p>${t("body.w11b.pages-owner.3")}</p>
-<p><a class="button" href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}#unenroll">${t("body.w11b.pages-owner.4")}</a></p>
+<p><a class="button" href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}/settings#unenroll">${t("body.w11b.pages-owner.4")}</a></p>
 <p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">Back to the phone</a></p>`;
   }
 
   const command = "adb shell dpm set-device-owner com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
   return `<h1>Make limits enforceable · ${escapeHtml(device.nickname)}</h1>
-${deviceNavigation(family, device, "status")}
+${deviceNavigation(family, device, "owner")}
 <p class="lede">${t("body.w11b.pages-owner.5")}</p>
 
 <h2>${t("body.w11b.pages-owner.6")}</h2>

@@ -35,7 +35,7 @@ export { integrityPage } from "./views/pages-audit.js";
 export { schoolCalendarPage } from "./views/pages-calendar.js";
 export { callsPage, smsThreadsPage, smsMessagesPage } from "./views/pages-calls.js";
 export { filesPage } from "./views/pages-files.js";
-export { devicePage } from "./views/pages-device.js";
+export { deviceControlsPage, devicePage, deviceSettingsPage } from "./views/pages-device.js";
 export { householdPage } from "./views/pages-household.js";
 export { coSignPage, custodyPage } from "./views/pages-custody.js";
 export { deletionReceiptPage, deletionScheduleBanner, familyDeletionPanel } from "./views/pages-deletion.js";

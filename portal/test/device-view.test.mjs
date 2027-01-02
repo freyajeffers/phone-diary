@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { deviceLiveFragment, devicePage } from "../src/views.js";
+import { deviceControlsPage, deviceLiveFragment, devicePage, deviceSettingsPage } from "../src/views.js";
 
 // The bug this file exists for: a family published a one-minute limit, the portal said
 // "policy active" and "in force", and the browser opened normally because the
@@ -105,7 +105,7 @@ test("a phone that has never reported capabilities is not accused", () => {
 });
 
 test("a managed phone is not offered a link to become managed again", () => {
-  const html = devicePage(
+  const html = deviceSettingsPage(
     base({
       device: { ...base().device, info: { device_owner: "true" } },
     }),
@@ -115,7 +115,7 @@ test("a managed phone is not offered a link to become managed again", () => {
 });
 
 test("a managed phone exposes hardening, affiliation, and update state in its identity section", () => {
-  const html = devicePage(
+  const html = deviceSettingsPage(
     base({
       device: {
         ...base().device,
@@ -151,7 +151,7 @@ test("a revoked phone remains readable but has no management or command controls
 });
 
 test("a revoked phone shows pending requests without an approval form", () => {
-  const html = devicePage(
+  const html = deviceControlsPage(
     base({
       device: { ...base().device, enrollment_state: "revoked" },
       timeRequests: [{ id: "r1", package_name: "com.example.app", minutes_requested: 15, note: "please" }],

@@ -48,10 +48,12 @@ import {
 } from "./routes/deletion.js";
 import { errorHandler, notFoundHandler } from "./routes/errors.js";
 import {
+  getDeviceControlsPage,
   getDeviceLive,
   getDeviceManaged,
   getDeviceOwner,
   getDevicePage,
+  getDeviceSettingsPage,
   postDeviceBreakglass,
 } from "./routes/device.js";
 import {
@@ -312,6 +314,8 @@ app.post("/f/:familyId/devices/provision-qr", postProvisionQr);
 app.post("/f/:familyId/devices/provision-qr/revoke", postProvisionQrRevoke);
 app.get("/f/:familyId/devices/:deviceId/managed", getDeviceManaged);
 app.get("/f/:familyId/devices/:deviceId/live", getDeviceLive);
+app.get("/f/:familyId/devices/:deviceId/controls", getDeviceControlsPage);
+app.get("/f/:familyId/devices/:deviceId/settings", getDeviceSettingsPage);
 app.get("/f/:familyId/devices/:deviceId", getDevicePage);
 // ---------------------------------------------------------------------------
 // Diary: what was recorded
