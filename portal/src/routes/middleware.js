@@ -4,7 +4,7 @@
 import { publicBaseUrl } from "../auth.js";
 import { config } from "../env.js";
 import { isAllowedHost } from "../lib/public-url.js";
-import { runWithLocale } from "../i18n/index.js";
+import { runWithLocale, t } from "../i18n/index.js";
 import { LOCALE_COOKIE, negotiateLocale } from "../i18n/locale.js";
 import { MAX_FORM_BYTES, MAX_MULTIPART_BYTES, fieldOf, readBodyLimited, readMultipart } from "../lib/body.js";
 import { CSRF_EXEMPT, csrfVerdict, formErrorTarget, formRefusalPath } from "../lib/csrf.js";
@@ -332,9 +332,10 @@ function wantsJson(c) {
  * @param {string} sentence
  */
 function refusalPage(c, status, sentence) {
+  const lang = String(c.get("locale") ?? "en");
   return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Request refused</title></head>` +
-      `<body><main><h1>Request refused</h1><p>${sentence}</p><p><a href="/">Go to the start</a></p></main></body></html>`,
+    `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t("error.refused.title")}</title></head>` +
+      `<body><main><h1>${t("error.refused.title")}</h1><p>${sentence}</p><p><a href="/">${t("error.refused.goToStart")}</a></p></main></body></html>`,
     status,
   );
 }
@@ -407,13 +408,15 @@ export async function authRateGuard(c, next) {
     route: c.req.routePath,
   });
   c.header("Retry-After", String(verdict.retryAfterSeconds));
-  const sentence = `Too many attempts in a short time. Try again in ${Math.ceil(verdict.retryAfterSeconds / 60)} minute(s).`;
+  const minutes = String(Math.ceil(verdict.retryAfterSeconds / 60));
+  const sentence = t("error.rateLimit.body", { minutes });
   if ((c.req.header("accept") ?? "").includes("application/json") || c.req.header("x-csrf") !== undefined) {
     return c.json({ error: "rate_limited", retry_after_seconds: verdict.retryAfterSeconds }, 429);
   }
+  const lang = String(c.get("locale") ?? "en");
   return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Please wait</title></head>` +
-      `<body><main><h1>Please wait a moment</h1><p>${sentence}</p><p><a href="/sign-in">Back to sign in</a></p></main></body></html>`,
+    `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t("error.rateLimit.title")}</title></head>` +
+      `<body><main><h1>${t("error.rateLimit.heading")}</h1><p>${sentence}</p><p><a href="/sign-in">${t("error.rateLimit.backToSignIn")}</a></p></main></body></html>`,
     429,
   );
 }

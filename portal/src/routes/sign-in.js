@@ -9,6 +9,7 @@ import {
   verifyTokenHash,
 } from "../auth.js";
 import { config } from "../env.js";
+import { t } from "../i18n/index.js";
 import { MAX_JSON_BYTES, readBodyLimited } from "../lib/body.js";
 import {
   callbackErrorKey,
@@ -235,11 +236,11 @@ export async function getAuthCallback(c) {
   deleteCookie(c, OAUTH_FLOW_COOKIE, { path: "/", secure: config.secureCookies });
   if (!flow) {
     console.warn("portal: OAuth callback with no pending flow");
+    const lang = String(c.get("locale") ?? "en");
     return c.html(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign-in link not valid</title></head>` +
-        `<body><main><h1>That sign-in did not start here</h1>` +
-        `<p>Sign-in links work once, in the browser that asked for them. ` +
-        `<a href="/sign-in">Start again</a>.</p></main></body></html>`,
+      `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${t("signIn.invalidFlow.title")}</title></head>` +
+        `<body><main><h1>${t("signIn.invalidFlow.heading")}</h1>` +
+        `<p>${t("signIn.invalidFlow.body", { link: `<a href="/sign-in">${t("signIn.invalidFlow.startAgainLink")}</a>` })}</p></main></body></html>`,
       403,
     );
   }

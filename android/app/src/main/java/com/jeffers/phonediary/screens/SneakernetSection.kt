@@ -16,7 +16,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.sneakernet.SneakernetCopy
 import com.jeffers.phonediary.sneakernet.SneakernetFormat
 import com.jeffers.phonediary.sneakernet.SneakernetTransfer
@@ -99,19 +101,13 @@ fun SneakernetSection() {
         }
 
     PdCard(title = "Offline bundle") {
-        Text(
-            "When this phone has no signal, carry the diary as a file. Both directions are " +
-                "encrypted with a passphrase you type here and on the portal.",
-        )
+        Text(stringResource(R.string.sneakernet_intro))
         OutlinedSecureTextField(
             state = passphraseState,
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Bundle passphrase") },
+            label = { Text(stringResource(R.string.sneakernet_passphrase_label)) },
             supportingText = {
-                Text(
-                    "At least ${SneakernetFormat.MIN_PASSPHRASE_LENGTH} characters. " +
-                        "Use the same one on the portal.",
-                )
+                Text(stringResource(R.string.sneakernet_passphrase_hint, SneakernetFormat.MIN_PASSPHRASE_LENGTH))
             },
             textObfuscationMode = TextObfuscationMode.Hidden,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

@@ -381,7 +381,10 @@ class ComposeSemanticsContractTest {
         assertTrue("a tab is selectable with the Tab role", strip.contains("role = Role.Tab"))
         assertTrue("and says whether it is the selected one", strip.contains("selected = isSelected"))
         assertTrue("a finger presses a tab, so it carries the 48dp floor", strip.contains("minimumTouchTarget()"))
-        assertTrue("each icon tab announces its destination label to TalkBack", strip.contains("contentDescription = tab.label"))
+        assertTrue(
+            "each icon tab announces its destination label to TalkBack",
+            strip.contains("contentDescription = stringResource(tab.labelRes)"),
+        )
         assertFalse("no fixed-width row of tabs", strip.contains("TabRow("))
         assertTrue(
             "selected state uses a pill indicator container as well as tint",

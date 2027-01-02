@@ -13,10 +13,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.device.InstallSource
 import com.jeffers.phonediary.ui.PdActionFlow
@@ -249,12 +251,11 @@ private fun UpdateAvailableCard(
         modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
         title = "Update available",
     ) {
-        Text("Version ${release.versionName} is ready to install.")
+        Text(stringResource(R.string.self_update_ready, release.versionName))
         releaseFacts(release).forEach { fact -> Text(fact, style = MaterialTheme.typography.bodySmall) }
         Text(installSentence(managed), style = MaterialTheme.typography.bodySmall)
         Text(
-            "These are the values the installer checks against the signed repository before " +
-                "Android receives the file.",
+            stringResource(R.string.self_update_verify_values_note),
             style = MaterialTheme.typography.bodySmall,
         )
         PdActionFlow {
@@ -278,7 +279,7 @@ private fun StartingUpdateCard(release: FdroidRelease) {
         title = "Starting update",
     ) {
         Text(
-            "Verifying version ${release.versionName} against the signed repository…",
+            stringResource(R.string.self_update_verifying, release.versionName),
             style = MaterialTheme.typography.bodySmall,
         )
         PdPrimaryButton(label = "Starting update", enabled = false, loading = true, onClick = {})

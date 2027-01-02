@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Textos de la pantalla de bloqueo (feature-guard). Lenguaje claro y sereno para un menor. -->
+    <string name="block_close_button">Cerrar</string>
+
+    <!-- Etiquetas de motivo -->
+    <string name="block_cause_daily_limit">Límite diario</string>
+    <string name="block_cause_bedtime_downtime">Hora de dormir</string>
+    <string name="block_cause_parent_pause">En pausa por un padre</string>
+    <string name="block_cause_always_blocked">No disponible</string>
+
+    <!-- Titulares por motivo (%1$s es el nombre de la app) -->
+    <string name="block_headline_daily_limit">Se acabó el tiempo de %1$s</string>
+    <string name="block_headline_bedtime_downtime">%1$s está en pausa por la hora de dormir</string>
+    <string name="block_headline_parent_pause">%1$s está en pausa por ahora</string>
+    <string name="block_headline_always_blocked">%1$s no está disponible</string>
+
+    <!-- Progreso del límite diario (%1$s es el tiempo formateado en minutos) -->
+    <string name="block_progress_used">Usado: %1$s</string>
+    <string name="block_progress_limit">Límite: %1$s</string>
+
+    <!-- Franja de fin de pausa (%1$s es la hora formateada) -->
+    <string name="block_window_quiet_hours">Horas tranquilas hasta las %1$s</string>
+    <string name="block_window_paused_until">En pausa hasta las %1$s</string>
+
+    <!-- Texto explicativo por motivo -->
+    <string name="block_body_daily_limit">El límite para hoy era de %1$s y has usado %2$s.</string>
+    <string name="block_body_daily_limit_with_grant">El límite para hoy era de %1$s, incluidos %2$s que añadió un padre, y has usado %3$s.</string>
+    <string name="block_body_bedtime_until">Las horas tranquilas están activas ahora, así que %1$s volverá a abrirse a las %2$s.</string>
+    <string name="block_body_bedtime_morning">Las horas tranquilas están activas ahora, así que %1$s no estará disponible hasta la mañana.</string>
+    <string name="block_body_pause_until">Un padre ha pausado esta app hasta las %1$s.</string>
+    <string name="block_body_pause_now">Un padre ha pausado esta app por ahora.</string>
+    <string name="block_body_always_blocked">Esta app está configurada como siempre bloqueada en el plan familiar, así que no se puede abrir en este teléfono.</string>
+
+    <!-- Pie de página por motivo -->
+    <string name="block_footer_daily_limit">Un padre puede cambiar esto en el portal familiar. Las llamadas de emergencia siempre funcionan.</string>
+    <string name="block_footer_bedtime_downtime">Un padre puede ajustar la hora de dormir en el portal familiar. Las llamadas de emergencia siempre funcionan.</string>
+    <string name="block_footer_parent_pause">Vuelve sola cuando termina la pausa. Las llamadas de emergencia siempre funcionan.</string>
+    <string name="block_footer_always_blocked">Un padre puede cambiar las reglas de apps en el portal familiar. Las llamadas de emergencia siempre funcionan.</string>
+
+    <!-- Botón principal de solicitud -->
+    <string name="block_ask_button_idle">Pedir %1$d minutos más</string>
+    <string name="block_ask_button_sending">Enviando…</string>
+    <string name="block_ask_button_sent">Solicitud enviada</string>
+    <string name="block_ask_button_approved">Tiempo añadido</string>
+    <string name="block_ask_button_denied">Solicitud respondida</string>
+    <string name="block_ask_button_retry">Intentar de nuevo</string>
+
+    <!-- Prefijos de estado de solicitud -->
+    <string name="block_status_sending">Enviando</string>
+    <string name="block_status_sent">Enviada</string>
+    <string name="block_status_approved">Aprobada</string>
+    <string name="block_status_denied">No aprobada</string>
+    <string name="block_status_offline">Sin conexión</string>
+    <string name="block_status_not_sent">No enviada</string>
+
+    <!-- Formato de anuncio (%1$s es el prefijo, %2$s es el mensaje) -->
+    <string name="block_status_announcement">%1$s: %2$s</string>
+
+    <plurals name="block_minutes">
+        <item quantity="one">%d minuto</item>
+        <item quantity="other">%d minutos</item>
+    </plurals>
+</resources>

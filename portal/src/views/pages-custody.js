@@ -54,19 +54,19 @@ export function custodyPage({
     .map((/** @type {any} */ key) => {
       const active = key.status === "active";
       const canRetire = canManage && active && (key.mine === true || listing?.isOwner === true);
-      const added = key.created_at ? timeElement(key.created_at) : "Not recorded";
+      const added = key.created_at ? timeElement(key.created_at) : t("custody.notRecorded");
       const status = active
-        ? `<span class="pill">Active</span>`
-        : `<span class="pill">${escapeHtml(key.status === "revoked" ? "Revoked" : "Retired")}</span>`;
+        ? `<span class="pill">${t("custody.status.active")}</span>`
+        : `<span class="pill">${escapeHtml(key.status === "revoked" ? t("custody.status.revoked") : t("custody.status.retired"))}</span>`;
       return `<tr>
-  <td>${escapeHtml(keyDescription(key))}${key.mine ? " <span class=\"pill\">Yours</span>" : ""}</td>
+  <td>${escapeHtml(keyDescription(key))}${key.mine ? ` <span class="pill">${t("custody.yoursPill")}</span>` : ""}</td>
   <td>${status}</td>
   <td class="meta">${added}</td>
   <td>${
     canRetire
       ? `<form method="post" action="/f/${family.id}/custody/keys/${encodeURIComponent(key.parent_key_id)}/retire" class="inline">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <button type="submit" class="link">Retire this key</button>
+    <button type="submit" class="link">${t("custody.retireButton")}</button>
   </form>`
       : ""
   }</td>
@@ -76,12 +76,14 @@ export function custodyPage({
 
   // The standing sentence is the thing a parent actually needs: not "you have two keys"
   // but "this household needs a second person's key, and it does/does not have one".
+  const standingParts = [
+    t("custody.standing.needsSecond"),
+    standing.missingHolders === 1 ? t("custody.standing.oneMoreParent") : "",
+    standing.active > standing.holders ? t("custody.standing.samePersonOnce") : "",
+  ].filter(Boolean);
   const standingSentence = standing.ready
-    ? `Two parents hold active keys, so this household needs both of them for a policy, an
-       unenrollment or a deletion.`
-    : `This household needs a second parent's key before split custody protects it.
-       ${standing.missingHolders === 1 ? "One more parent needs a key." : ""}
-       ${standing.active > standing.holders ? "Keys held by the same person count once." : ""}`;
+    ? t("custody.standing.ready")
+    : standingParts.join(" ");
 
   const latchNote = standing.latched
     ? `<div class="notice warn" role="status">
@@ -90,13 +92,12 @@ export function custodyPage({
     : `<p class="meta">${t("body.w11b.pages-custody.3")}</p>`;
 
   const stepUp = stepUpSecondsLeft > 0
-    ? `<p class="meta">Confirmed with a passkey. You can add or retire a key for the next
-       ${Math.max(1, Math.round(stepUpSecondsLeft / 60))} minutes.</p>`
+    ? `<p class="meta">${t("custody.stepUpConfirmed", { minutes: String(Math.max(1, Math.round(stepUpSecondsLeft / 60))) })}</p>`
     : `<p class="meta">${t("body.w11b.pages-custody.4")}</p>
        <p><a href="/account/passkeys">${t("body.w11b.pages-custody.5")}</a></p>`;
 
   return `
-<h1>Custody keys</h1>
+<h1>${t("custody.heading")}</h1>
 <p class="lede">${escapeHtml(family.name)}</p>
 ${
     error
@@ -106,41 +107,35 @@ ${
         : ""
   }
 <div class="notice" role="status">
-  <p><strong>${standing.holders} of 2 parents hold a key.</strong> ${standingSentence}</p>
+  <p><strong>${t("custody.holdersCount", { count: String(standing.holders) })}</strong> ${standingSentence}</p>
 </div>
 ${latchNote}
-<h2>Keys</h2>
+<h2>${t("custody.keysHeading")}</h2>
 ${
     rows
       ? `<table>
-  <thead><tr><th>Key</th><th>Status</th><th>Added</th><th><span class="sr-only">Actions</span></th></tr></thead>
+  <thead><tr><th>${t("custody.colKey")}</th><th>${t("custody.colStatus")}</th><th>${t("custody.colAdded")}</th><th><span class="sr-only">${t("custody.colActions")}</span></th></tr></thead>
   <tbody>${rows}</tbody>
 </table>`
-      : `<p class="meta">No keys yet. Each parent who should be able to authorise a
-         destructive action adds one below.</p>`
+      : `<p class="meta">${t("custody.noKeysYet")}</p>`
   }
 
-<h2>Add a hardware key</h2>
+<h2>${t("custody.addHardwareHeading")}</h2>
 ${
     canManage
       ? `<div id="pd-cosign-panel" aria-busy="false">
-  <p class="meta">Your browser creates the key on this device and asks for your fingerprint,
-  face or PIN. Only the public half reaches this server, and the key never leaves the
-  authenticator.</p>
+  <p class="meta">${t("custody.addHardwareHint")}</p>
   ${stepUp}
-  <button type="button" id="pd-custody-register">Create a hardware key</button>
+  <button type="button" id="pd-custody-register">${t("custody.createHardwareButton")}</button>
   <p class="meta" id="pd-custody-status" data-enhance-only role="status"></p>
   <div class="notice bad" id="pd-custody-error" data-enhance-only hidden></div>
 </div>
 <noscript>
   <div class="notice warn" role="status">
-    <p><strong>Creating a hardware key needs JavaScript</strong>, because the browser runs
-    the ceremony. An offline key card works with scripts switched off: use the form below,
-    and make the card with <code>tools/signing/cosign-offline.mjs keygen</code>.</p>
+    <p>${t("custody.noscriptHardware", { lead: `<strong>${t("custody.noscriptHardwareLead")}</strong>`, cmd: `<code>tools/signing/cosign-offline.mjs keygen</code>` })}</p>
   </div>
 </noscript>`
-      : `<p class="meta">An owner or a parent adds keys here. You can see which keys this
-  household is protected by, and what they are for.</p>`
+      : `<p class="meta">${t("custody.readOnlyHint")}</p>`
   }
 
 <h2>${t("body.w11b.pages-custody.6")}</h2>
@@ -149,14 +144,13 @@ ${
       ? `<form method="post" action="/f/${family.id}/custody/keys" class="stack">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="scheme" value="ed25519">
-  <label for="key-label">What to call it</label>
-  <input id="key-label" name="label" maxlength="60" placeholder="Kitchen drawer card" autocomplete="off">
-  <label for="key-pem">The public key from the card</label>
+  <label for="key-label">${t("custody.keyLabel")}</label>
+  <input id="key-label" name="label" maxlength="60" placeholder="${escapeHtml(t("custody.keyLabelPlaceholder"))}" autocomplete="off">
+  <label for="key-pem">${t("custody.keyPemLabel")}</label>
   <textarea id="key-pem" name="public_key_pem" rows="4" required
     aria-describedby="key-pem-help" spellcheck="false"></textarea>
-  <p class="meta" id="key-pem-help">One block, beginning <code>-----BEGIN PUBLIC KEY-----</code>.
-  The private half stays on the printed card.</p>
-  <button type="submit">Register this card</button>
+  <p class="meta" id="key-pem-help">${t("custody.keyPemHelp", { header: `<code>-----BEGIN PUBLIC KEY-----</code>` })}</p>
+  <button type="submit">${t("custody.registerCardButton")}</button>
 </form>
 
 <script type="application/json" id="pd-custody-config">${jsonBlock({
@@ -241,7 +235,7 @@ export function coSignPage({
   // caption says what it is: a code with no explanation is a code nobody scans.
   let challengeQr = "";
   try {
-    challengeQr = qrSvg(challenge, { label: "Co-sign challenge for this action" });
+    challengeQr = qrSvg(challenge, { label: t("custody.cosign.qrLabel") });
   } catch {
     challengeQr = "";
   }
@@ -274,11 +268,11 @@ ${confirmPhrase ? `<p class="consequence" id="cosign-consequence">${escapeHtml(c
   <p class="meta">${t("cosign.confirm.hint")}</p>`
       : ""
   }
-  <label for="pd-cosign-key">Which of your keys</label>
+  <label for="pd-cosign-key">${t("custody.cosign.whichKeyLabel")}</label>
   <select id="pd-cosign-key" name="cosign_key_id">
     ${keyOptions}
   </select>
-  <button type="button" id="pd-cosign-button" ${confirmPhrase ? "disabled" : ""}>Sign with this key</button>
+  <button type="button" id="pd-cosign-button" ${confirmPhrase ? "disabled" : ""}>${t("custody.cosign.signButton")}</button>
   <p class="meta" id="pd-cosign-status" data-enhance-only role="status"></p>
   <div class="notice bad" id="pd-cosign-error" data-enhance-only hidden></div>
 </div>
@@ -287,9 +281,9 @@ ${confirmPhrase ? `<p class="consequence" id="cosign-consequence">${escapeHtml(c
 <details>
   <summary>${t("body.w11b.pages-custody.11")}</summary>
   ${challengeQr ? `<div class="cosign-qr">${challengeQr}</div>` : ""}
-  <p class="meta">${t("body.w11b.pages-custody.12")}<code class="break">${escapeHtml(sha256)}</code>.</p>
+  <p class="meta">${t("custody.cosign.sha256Line", { sha256: `<code class="break">${escapeHtml(sha256)}</code>` })}</p>
   <pre id="pd-cosign-canonical">${escapeHtml(offline)}</pre>
-  <p class="meta">${t("body.w11b.pages-custody.13")}<code>${t("body.w11b.pages-custody.14")}</code>${t("body.w11b.pages-custody.15")}</p>
+  <p class="meta">${t("custody.cosign.offlineCommandHint", { cmd: `<code>${t("body.w11b.pages-custody.14")}</code>` })}</p>
 </details>
 
 <form method="post" action="${escapeHtml(postPath)}" class="stack">
@@ -299,7 +293,7 @@ ${confirmPhrase ? `<p class="consequence" id="cosign-consequence">${escapeHtml(c
   <input type="hidden" name="pd_challenge" value="${escapeHtml(challenge)}">
   ${challengeId ? `<input type="hidden" name="pd_challenge_id" value="${escapeHtml(challengeId)}">` : ""}
   ${intentFields}
-  <label for="cosign_key_id">Your key</label>
+  <label for="cosign_key_id">${t("custody.cosign.yourKeyLabel")}</label>
   <select id="cosign_key_id" name="cosign_key_id" required>
     <option value="">${t("body.w11b.pages-custody.16")}</option>
     ${keyOptions}
@@ -307,7 +301,7 @@ ${confirmPhrase ? `<p class="consequence" id="cosign-consequence">${escapeHtml(c
   <input type="hidden" name="cosign_scheme" id="cosign_scheme" value="ed25519">
   <input type="hidden" name="cosign_authenticator_data" id="cosign_authenticator_data" value="">
   <input type="hidden" name="cosign_client_data" id="cosign_client_data" value="">
-  <label for="cosign_signature">Signature</label>
+  <label for="cosign_signature">${t("custody.cosign.signatureLabel")}</label>
   <textarea id="cosign_signature" name="cosign_signature" rows="3" required spellcheck="false"
     aria-describedby="cosign-signature-help"></textarea>
   <p class="meta" id="cosign-signature-help">${t("body.w11b.pages-custody.17")}</p>

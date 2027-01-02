@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.PairingCancelled
@@ -110,6 +112,7 @@ internal fun PairingActions(
         )
         if (state is PairState.Working) {
             val active = run.active
+            val cancelDescription = stringResource(R.string.pairing_cancel_description)
             PdSecondaryButton(
                 label = "Cancel",
                 enabled = active?.canCancel ?: false,
@@ -118,7 +121,7 @@ internal fun PairingActions(
                 },
                 modifier =
                     Modifier.semantics {
-                        contentDescription = "Cancel this attempt. Nothing on this phone changes."
+                        contentDescription = cancelDescription
                     },
             )
         }

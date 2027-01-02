@@ -1,7 +1,7 @@
 // @ts-check
 // The phone page.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 import { packageDisplayLabel } from "../lib/usage.js";
 import { PAUSE_PRESETS } from "../lib/portal-controls.js";
@@ -94,10 +94,8 @@ export function devicePage({
     capabilities.some((/** @type {any} */ c) => c.capability === "accessibility" && c.state !== "granted")
       ? `<div class="notice bad" role="alert">
   <p><strong>${t("body.w11b.pages-device.2")}</strong></p>
-  <p>The accessibility service is switched off on this phone, so nothing stops a limited
-  app from opening. Turn it on in Settings → Accessibility → Phone Diary time limits.
-  ${limitedApps === 1 ? "One app is" : `${limitedApps} apps are`} waiting on it.</p>
-  <p class="meta">${t("body.w11b.pages-device.3")}<a href="/f/${family.id}/devices/${device.id}/managed">${t("body.w11b.pages-device.4")}</a>${t("body.w11b.pages-device.5")}</p>
+  <p>${tp("device.enforcementBody", limitedApps)}</p>
+  <p class="meta">${t("device.enforcementManagedHint", { link: `<a href="/f/${family.id}/devices/${device.id}/managed">${t("body.w11b.pages-device.4")}</a>` })}</p>
 </div>`
       : "";
   // The apps a parent can hand out a window for: those with a limit, because an app with
@@ -106,7 +104,7 @@ export function devicePage({
     (a) => a?.package && Number(a?.daily_budget_seconds) > 0,
   );
   const managed = !revoked && String(device.info?.device_owner ?? "") === "true";
-  const managementLinkLabel = managed ? "Management details" : "Make this phone managed";
+  const managementLinkLabel = managed ? t("device.managementDetails") : t("device.makeManaged");
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
   // The same basis the family card uses. Without it the page said "Today" over
@@ -114,8 +112,6 @@ export function devicePage({
   const usagePairedAt = usage?.paired_at ? new Date(usage.paired_at).getTime() : null;
   const usageAgeSeconds = usagePairedAt === null ? null
     : Math.max(0, Math.floor((Date.now() - usagePairedAt) / 1000));
-  const usageAge = usageAgeSeconds === null ? ""
-    : `Set up ${escapeHtml(duration(usageAgeSeconds))} ago. `;
 
   // The phone reports a label for every app it lists; the usage rows carry only package
   // ids. A parent reading "com.jeffers.notimindlite" learns nothing, and the child's own
@@ -129,42 +125,50 @@ export function devicePage({
   ]));
   const prettyName = (pkg) => appLabels.get(pkg) || humanPackage(pkg);
 
+  const colApp = escapeHtml(t("deviceSummary.colApp"));
+  const colCategory = escapeHtml(t("deviceSummary.colCategory"));
+  const colForeground = escapeHtml(t("deviceSummary.colForeground"));
+  const colReported = escapeHtml(t("deviceSummary.colReported"));
   const usageTable = usageRows.length
     ? `<table class="table-cards">
-  <thead><tr><th scope="col">App</th>${hasCategory ? "<th scope=\"col\">Category</th>" : ""}<th scope="col">Foreground</th><th scope="col">Reported</th></tr></thead>
+  <thead><tr><th scope="col">${colApp}</th>${hasCategory ? `<th scope="col">${colCategory}</th>` : ""}<th scope="col">${colForeground}</th><th scope="col">${colReported}</th></tr></thead>
   <tbody>${usageRows
     .sort((a, b) => Number(b.foreground_seconds) - Number(a.foreground_seconds))
     .map(
-      (/** @type {any} */ r) => `<tr><td data-label="App">${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td data-label="Category" class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
-      <td data-label="Foreground">${escapeHtml(duration(r.foreground_seconds))}</td><td data-label="Reported" class="meta">${escapeHtml(r.completeness)}</td></tr>`,
+      (/** @type {any} */ r) => `<tr><td data-label="${colApp}">${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td data-label="${colCategory}" class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
+      <td data-label="${colForeground}">${escapeHtml(duration(r.foreground_seconds))}</td><td data-label="${colReported}" class="meta">${escapeHtml(r.completeness)}</td></tr>`,
     )
     .join("")}</tbody>
 </table>
-<p class="meta">Total ${escapeHtml(duration(total))} ${usageIsToday ? "today" : `on ${escapeHtml(dayLabel(usageDate))}`}.</p>`
+<p class="meta">${usageIsToday ? t("deviceSummary.totalToday", { duration: escapeHtml(duration(total)) }) : t("deviceSummary.totalOnDay", { duration: escapeHtml(duration(total)), day: escapeHtml(dayLabel(usageDate)) })}</p>`
     : `<p class="meta">${t("body.w11b.pages-device.6")}</p>`;
 
   // A table of yesterday's numbers under a "Today" heading is the same lie the family
   // card used to tell, one level down. Name the day whenever it is not today.
   const usageDayNotice = !usageIsToday && usageRows.length
-    ? `<p class="meta">This phone has not reported since ${escapeHtml(dayLabel(usageDate))}, so these are that day's numbers.</p>`
+    ? `<p class="meta">${t("deviceSummary.notReportedSince", { day: escapeHtml(dayLabel(usageDate)) })}</p>`
     : "";
 
+  const colCommand = escapeHtml(t("deviceSummary.colCommand"));
+  const colStatus = escapeHtml(t("deviceSummary.colStatus"));
+  const colIssued = escapeHtml(t("deviceSummary.colIssued"));
+  const colResult = escapeHtml(t("deviceSummary.colResult"));
   const commandRows = commands.length
     ? `<table class="table-cards">
-  <thead><tr><th scope="col">Command</th><th scope="col">Status</th><th scope="col">Issued</th><th scope="col">Result</th></tr></thead>
+  <thead><tr><th scope="col">${colCommand}</th><th scope="col">${colStatus}</th><th scope="col">${colIssued}</th><th scope="col">${colResult}</th></tr></thead>
   <tbody>${commands
     .map((/** @type {any} */ command) => {
       const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
       const status = offboarding ? unenrollCommandStatus(command) : {
         label: command.state,
         tone: command.state === "applied" ? "active" : "",
-        detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
+        detail: command.applied_at ? t("deviceSummary.commandAppliedAt", { time: relativeTime(command.applied_at) }) : t("deviceSummary.commandPending"),
         retry: false,
       };
-      return `<tr><td data-label="Command">${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
-      <td data-label="Status">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
-      <td data-label="Issued" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
-      <td data-label="Result" class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
+      return `<tr><td data-label="${colCommand}">${escapeHtml(offboarding ? t("deviceSummary.stopManaging") : command.kind)}</td>
+      <td data-label="${colStatus}">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td data-label="${colIssued}" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
+      <td data-label="${colResult}" class="meta">${offboarding && status.retry ? t("deviceSummary.commandRetry") : escapeHtml(command.applied_at ? t("deviceSummary.commandAppliedResult", { time: relativeTime(command.applied_at) }) : "—")}</td></tr>`;
     })
     .join("")}</tbody>
 </table>`
@@ -197,45 +201,46 @@ ${deviceSummarySection({
     demo,
     refreshUrl: liveRefreshUrl,
     capabilities,
-    body: `<h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
+    body: `<h2>${usage?.basis === "since_pairing" ? t("deviceSummary.sinceSetup") : t("deviceSummary.today")}</h2>
 ${usage?.basis === "since_pairing"
-      ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`
+      ? `<p class="meta">${usageAgeSeconds !== null ? t("deviceSummary.sincePairingWithAge", { age: escapeHtml(duration(usageAgeSeconds)) }) : t("deviceSummary.sincePairing")}</p>`
       : ""}
 ${usageDayNotice}
 ${usageTable}`,
   })}
 
 ${viewReadOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-heading">
-  <h2 id="manual-sync-heading">Check in now</h2>
-  <p>Ask this phone to sync as soon as it can. The request contains no diary data; the phone fetches its data through its normal authenticated connection.</p>
+  <h2 id="manual-sync-heading">${t("device.checkInNow")}</h2>
+  <p>${t("device.checkInNowBody")}</p>
   <form method="post" action="/f/${family.id}/devices/${device.id}/sync">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <button type="submit">Request a sync now</button>
+    <button type="submit">${t("device.requestSyncButton")}</button>
   </form>
-  <p class="meta">This is a request, not proof that the phone received or applied it. Periodic and foreground sync remain active.</p>
+  <p class="meta">${t("device.requestSyncHint")}</p>
 </section>`}
 
-<h2 id="limits">Limits</h2>
-<p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
+<h2 id="limits">${t("device.limitsHeading")}</h2>
+<p class="meta">${revision
+  ? t("device.revisionWithMeta", { revision: String(policy?.current_revision ?? 0), published: escapeHtml(relativeTime(revision.published_at)), signer: escapeHtml(revision.signing_key_id) })
+  : t("device.revision", { revision: String(policy?.current_revision ?? 0) })}</p>
 ${demo
       // Every one of these is a real route in a real family, and every one of them is
       // behind the session guard: on `/demo` they were four links to a sign-in page, which
       // reads as "the demo is broken" rather than "the demo is a demo".
-      ? `<p class="meta">In a real family this is where you would change the limits, read the
-diary, or make this phone managed. The last seven days are below.</p>`
-      : `<p><a href="/f/${family.id}/devices/${device.id}/policy">Change the limits</a> ·
-<a href="/f/${family.id}/devices/${device.id}/diary">Diary</a> ·
+      ? `<p class="meta">${t("device.demoLimitsNote")}</p>`
+      : `<p><a href="/f/${family.id}/devices/${device.id}/policy">${t("device.changeLimitsLink")}</a> ·
+<a href="/f/${family.id}/devices/${device.id}/diary">${t("device.diaryLink")}</a> ·
 <a href="/f/${family.id}/devices/${device.id}/owner">${managementLinkLabel}</a> ·
-<a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>`}
+<a href="/f/${family.id}/devices/${device.id}/stats">${t("device.last7DaysLink")}</a></p>`}
 
 <h2>${t("body.w11b.pages-device.8")}</h2>
 ${viewReadOnly
-      ? `<p class="meta">In a real family this is where you would pause the phone, resume it, or grant bonus time.</p>`
+      ? `<p class="meta">${t("device.readOnlyControlsNote")}</p>`
       : `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="pause">
   <fieldset class="chips" id="pause_minutes">
-    <legend class="sr-only">Pause for</legend>
+    <legend class="sr-only">${t("device.pauseForLegend")}</legend>
     <div class="chips-row">
       ${PAUSE_PRESETS.map(
         (preset) =>
@@ -243,27 +248,26 @@ ${viewReadOnly
       ).join("\n      ")}
     </div>
   </fieldset>
-  <button type="submit">Pause the phone</button>
+  <button type="submit">${t("device.pauseButton")}</button>
 </form>
 <form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="resume">
-  <button type="submit" class="secondary">Resume now</button>
+  <button type="submit" class="secondary">${t("device.resumeButton")}</button>
 </form>
 <form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="lost_mode">
-  <button type="submit" name="lost" value="on" class="secondary">Mark as lost (locks now)</button>
-  <button type="submit" name="lost" value="off" class="secondary">Clear lost mode</button>
+  <button type="submit" name="lost" value="on" class="secondary">${t("device.lostOnButton")}</button>
+  <button type="submit" name="lost" value="off" class="secondary">${t("device.lostOffButton")}</button>
 </form>
-<p class="meta">Lost mode locks the phone now and leaves a return instruction on its lock screen.
-It does not erase anything; the phone still unlocks with its usual PIN.</p>
+<p class="meta">${t("device.lostModeHint")}</p>
 <form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="bonus_time">
-  <label for="minutes">Bonus minutes</label>
+  <label for="minutes">${t("device.bonusMinutesLabel")}</label>
   <input id="minutes" name="minutes" type="number" inputmode="numeric" min="5" max="240" step="5" value="15">
-  <button type="submit" class="secondary">Grant bonus time</button>
+  <button type="submit" class="secondary">${t("device.grantBonusButton")}</button>
 </form>
 ${overridableApps.length > 0
         ? `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
@@ -273,9 +277,9 @@ ${overridableApps.length > 0
   <select id="override_package" name="override_package">${overridableApps
     .map((app) => `<option value="${escapeHtml(app.package)}">${escapeHtml(humanPackage(app.package))}</option>`)
     .join("")}</select>
-  <label for="override_minutes">Minutes</label>
+  <label for="override_minutes">${t("device.overrideMinutesLabel")}</label>
   <input id="override_minutes" name="override_minutes" type="number" inputmode="numeric" min="5" max="1440" step="5" value="60">
-  <button type="submit" class="secondary">Allow for now</button>
+  <button type="submit" class="secondary">${t("device.allowForNowButton")}</button>
 </form>`
         : ""}
 ${managed
@@ -286,20 +290,20 @@ ${managed
 </form>`
         : ""}`}
 <p class="meta">${t("body.w11b.pages-device.11")}</p>
-${managed ? `<p class="meta">The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.</p>` : ""}
+${managed ? `<p class="meta">${t("device.managedUpdateHint")}</p>` : ""}
 
 ${locationSection(location, { locationRequired })}
 ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
 
 <details class="panel">
-  <summary>Phone details</summary>
+  <summary>${t("device.phoneDetailsSummary")}</summary>
   ${deviceIdentitySection(device)}
   ${captureSection(device, family, csrf, capture, installedApps, viewReadOnly, reconcile)}
 </details>
 
 <details class="panel" id="device-restore"${restoreCode ? " open" : ""}>
   <summary>${t("body.w11b.pages-device.12")}</summary>
-  ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
+  ${viewReadOnly ? `<p class="meta">${t("device.restoreReadOnlyNote")}</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
 <details class="panel" id="device-recovery"${recoveryCode ? " open" : ""}>
   <summary>${t("body.w11b.device-danger.12")}</summary>
@@ -311,7 +315,7 @@ ${sneakernetSection({ device, family, csrf, readOnly: viewReadOnly, demo })}
 ${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly, familyDevices })}
 
 <section id="device-live-commands" data-refresh-target="device-live-commands">
-<h2>Recent commands</h2>
+<h2>${t("deviceSummary.recentCommands")}</h2>
 ${commandRows}
 </section>`;
 }

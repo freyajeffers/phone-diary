@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.security.SecureWindow
@@ -27,9 +28,9 @@ class CaptureLogActivity : ComponentActivity() {
             AppSurface {
                 val records = remember { CaptureLog.forContext(this@CaptureLogActivity).all() }
                 Column(Modifier.fillMaxSize().padding(24.dp)) {
-                    Text("What this phone has recorded", style = MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.capture_log_title), style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "This list shows categories and times only. It never shows message words, calls, or numbers.",
+                        stringResource(R.string.capture_log_intro),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                     )
@@ -37,8 +38,9 @@ class CaptureLogActivity : ComponentActivity() {
                         items(records.take(30)) { record ->
                             val label = record.label.ifBlank { CaptureLog.word(record.type) }
                             val verb = CaptureLog.verb(record.type)
+                            val detail = if (verb.isBlank()) label else "$verb $label"
                             Text(
-                                "${LocaleTime.short(record.at)}  ${if (verb.isBlank()) label else "$verb $label"}",
+                                stringResource(R.string.capture_log_row, LocaleTime.short(record.at), detail),
                                 modifier = Modifier.padding(vertical = 6.dp),
                             )
                         }

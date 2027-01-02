@@ -23,7 +23,7 @@ export function breakGlassSection({ device, family, csrf, status, error = "", re
 
   if (readOnly) {
     return `<details class="panel">
-  <summary>Offline parent code</summary>
+  <summary>${t("breakglass.summary")}</summary>
   <p class="meta">${t("body.breakglass.1")}</p>
 </details>`;
   }
@@ -36,18 +36,18 @@ export function breakGlassSection({ device, family, csrf, status, error = "", re
       (scope) => `<option value="${escapeHtml(scope.id)}">${escapeHtml(scope.label)}</option>`,
     ).join("\n    ")}
   </select>
-  <button type="submit">Get a code</button>
+  <button type="submit">${t("breakglass.getCodeButton")}</button>
 </form>
 <p class="meta">${t("body.breakglass.3")}</p>`;
 
   return `<details class="panel" id="breakglass">
-  <summary>Offline parent code</summary>
+  <summary>${t("breakglass.summary")}</summary>
   ${error ? `<div class="notice bad" role="alert"><p>${escapeHtml(error)}</p></div>` : ""}
   ${
     registered
       ? `<p>${t("body.breakglass.4")}</p>
 ${form}
-${since ? `<p class="meta">The phone registered its code on ${escapeHtml(since)}.</p>` : ""}`
+${since ? `<p class="meta">${t("breakglass.registeredOn", { date: escapeHtml(since) })}</p>` : ""}`
       : `<p class="meta">${t("body.breakglass.5")}</p>`
   }
 </details>`;
@@ -68,20 +68,20 @@ export function breakglassPage({ device, family, csrf, scope, code, expiresAt, d
   const label = breakGlassScopeLabel(scope) || scope;
   const left = breakGlassSecondsLeft(expiresAt);
 
-  return `<p class="meta"><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">← Back to ${escapeHtml(device.nickname ?? "this phone")}</a></p>
-<h1>Parent code for ${escapeHtml(device.nickname ?? "this phone")}</h1>
+  const phoneName = escapeHtml(device.nickname ?? t("breakglass.thisPhone"));
+  return `<p class="meta"><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">${t("breakglass.backTo", { name: phoneName })}</a></p>
+<h1>${t("breakglass.pageHeading", { name: phoneName })}</h1>
 ${
   error
     ? `<div class="notice bad" role="alert"><p>${escapeHtml(error)}</p></div>`
-    : `<p>For: <strong>${escapeHtml(label)}</strong></p>
-<p class="breakglass-code" aria-label="Parent code, ${escapeHtml(String(digits))} digits">${escapeHtml(String(code ?? ""))}</p>
-<p class="meta">Expires in about ${escapeHtml(String(left))} seconds. Read it to whoever is holding the phone;
-it is checked there, so the phone does not need the internet.</p>`
+    : `<p>${t("breakglass.forScope", { label: `<strong>${escapeHtml(label)}</strong>` })}</p>
+<p class="breakglass-code" aria-label="${escapeHtml(t("breakglass.codeAria", { digits: String(digits) }))}">${escapeHtml(String(code ?? ""))}</p>
+<p class="meta">${t("breakglass.expiresHint", { seconds: escapeHtml(String(left)) })}</p>`
 }
 <form class="row" method="post" action="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}/breakglass">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="scope" value="${escapeHtml(scope)}">
-  <button type="submit" class="secondary">Get a fresh code</button>
+  <button type="submit" class="secondary">${t("breakglass.freshCodeButton")}</button>
 </form>
 <p class="meta">${t("body.breakglass.6")}</p>`;
 }

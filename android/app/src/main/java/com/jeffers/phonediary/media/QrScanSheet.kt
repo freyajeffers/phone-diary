@@ -29,10 +29,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.screens.SecureDialogWindow
 import com.jeffers.phonediary.screens.secureDialogProperties
 import java.util.concurrent.Executors
@@ -94,14 +96,11 @@ fun QrScanSheet(
         AlertDialog(
             onDismissRequest = onDismiss,
             properties = secureDialogProperties(),
-            title = { Text("Camera access is off") },
+            title = { Text(stringResource(R.string.qr_camera_off_title)) },
             text = {
-                Text(
-                    "The app can't open the camera to scan a code. Allow camera access for " +
-                        "Phone Diary in Settings, or type the code instead.",
-                )
+                Text(stringResource(R.string.qr_camera_off_body))
             },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("Type the code instead") } },
+            confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.qr_type_code_instead)) } },
         )
         SecureDialogWindow()
         return
@@ -159,7 +158,7 @@ fun QrScanSheet(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "Point the camera at the code on the parent's screen.",
+                    stringResource(R.string.qr_point_camera),
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
@@ -176,7 +175,7 @@ fun QrScanSheet(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                TextButton(onClick = onDismiss) { Text("Type the code instead") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.qr_type_code_instead)) }
             }
         }
     }

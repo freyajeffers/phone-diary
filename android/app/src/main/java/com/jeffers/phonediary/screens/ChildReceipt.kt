@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.ui.LocaleTime
 import com.jeffers.phonediary.ui.PdCard
@@ -78,11 +80,12 @@ internal fun ChildReceipt(active: Boolean) {
                 } + " today",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            val parentSeesSame = stringResource(R.string.receipt_parent_sees_same)
             Text(
-                "Your parent sees the same things. None of it is hidden from you.",
+                parentSeesSame,
                 modifier =
                     Modifier.clearAndSetSemantics {
-                        contentDescription = "Your parent sees the same things. None of it is hidden from you."
+                        contentDescription = parentSeesSame
                     },
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -120,6 +123,13 @@ internal fun ChildReceipt(active: Boolean) {
                         val verb = CaptureLog.verb(record.type)
                         val spoken =
                             "${LocaleTime.short(record.at)}  ${if (verb.isBlank()) what else "$verb $what"}"
+                        val itemDescription =
+                            stringResource(
+                                R.string.receipt_item_position,
+                                spoken,
+                                index + 1,
+                                records.take(30).size,
+                            )
                         Text(
                             spoken,
                             modifier =
@@ -127,14 +137,14 @@ internal fun ChildReceipt(active: Boolean) {
                                     // Identical events are valid, but duplicate speakable text
                                     // makes TalkBack's focus order ambiguous. Keep the visible
                                     // receipt unchanged and give each row its stable position.
-                                    contentDescription = "$spoken, item ${index + 1} of ${records.take(30).size}"
+                                    contentDescription = itemDescription
                                 },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
                 Text(
-                    "Words from notifications and screens are kept only if you agreed to them.",
+                    stringResource(R.string.receipt_words_consent_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

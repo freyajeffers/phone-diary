@@ -14,7 +14,9 @@ package com.jeffers.phonediary.screens
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import com.jeffers.phonediary.ConsentAccessSection
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.ui.PrimaryAction
@@ -70,13 +72,10 @@ internal fun PairedSettingsTab(
         AlertDialog(
             onDismissRequest = { confirmingState.dismiss() },
             properties = secureDialogProperties(),
-            title = { Text("Pair this phone again?") },
+            title = { Text(stringResource(R.string.paired_repair_title)) },
             text = {
                 SecureDialogWindow()
-                Text(
-                    "This forgets what is stored on this phone and takes you back to " +
-                        "setup, where you enter a new code. Anything not exported is lost.",
-                )
+                Text(stringResource(R.string.paired_repair_body))
             },
             confirmButton = {
                 TextAction(label = "Pair again") {

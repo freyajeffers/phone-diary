@@ -11,7 +11,7 @@
 // limit summary and nothing else. The controls are not hidden by CSS — a tier that cannot
 // change a role is not sent a form that posts one, and the database refuses it anyway.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { duration, escapeHtml } from "../lib/format.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { badNotice, noticeSentence } from "./copy.js";
@@ -38,22 +38,29 @@ export function householdPage({
   const activeOwners = members.filter((m) => m.role === "owner" && m.status === "active");
 
   return `
-<h1>Household · ${escapeHtml(family.name)}</h1>
+<h1>${t("household.heading", { family: escapeHtml(family.name) })}</h1>
 ${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
-<p class="lede">${members.length === 1 ? "One adult" : `${members.length} adults`} · ${
-    children.length === 1 ? "1 child" : `${children.length} children`
-  } · ${devices.length === 1 ? "1 screen" : `${devices.length} screens`}.</p>
+<p class="lede">${t("household.lede", {
+    adults: tp("household.adultsCount", members.length),
+    children: tp("household.childrenCount", children.length),
+    screens: tp("household.screensCount", devices.length),
+  })}</p>
 <p class="meta"><a href="/f/${family.id}">${t("body.w11b.pages-household.1")}</a></p>
 
-<p class="meta">${t("body.w11b.pages-household.2")}<strong>owner</strong>${t("body.w11b.pages-household.3")}<strong>parent</strong>${t("body.w11b.pages-household.4")}<strong>viewer</strong>${t("body.w11b.pages-household.5")}<strong>${escapeHtml(role)}</strong>.</p>
+<p class="meta">${t("household.rolesSummary", {
+    owner: `<strong>${t("household.roleWord.owner")}</strong>`,
+    parent: `<strong>${t("household.roleWord.parent")}</strong>`,
+    viewer: `<strong>${t("household.roleWord.viewer")}</strong>`,
+    role: `<strong>${escapeHtml(role)}</strong>`,
+  })}</p>
 
 ${
     role === "owner" || role === "parent"
-      ? `<p class="meta"><a href="/f/${family.id}/custody/keys">Custody keys</a> — the two
-         parents' keys that a policy, an offboarding, a reset or a deletion has to carry once
-         this household is in split custody.</p>`
+      ? `<p class="meta">${t("household.custodyKeysNote", {
+          link: `<a href="/f/${family.id}/custody/keys">${t("household.custodyKeysLink")}</a>`,
+        })}</p>`
       : ""
   }
 
@@ -73,38 +80,38 @@ function membersSection({ family, members, csrf, canManageAdults, activeOwners }
       // timeElement() already emits the <time> element with an exact title.
       const expiry = member.expires_at
         ? timeElement(member.expires_at)
-        : "No end date";
+        : t("household.noEndDate");
       const controls =
         canManageAdults && member.status === "active"
           ? `<form method="post" action="/f/${family.id}/household/members/${member.user_id}/role" class="row">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-      <label class="sr-only" for="role-${member.user_id}">Role for ${escapeHtml(member.display_name)}</label>
+      <label class="sr-only" for="role-${member.user_id}">${t("household.roleForLabel", { name: escapeHtml(member.display_name) })}</label>
       <select id="role-${member.user_id}" name="role">
-        <option value="owner"${member.role === "owner" ? " selected" : ""}>Owner</option>
-        <option value="parent"${member.role === "parent" ? " selected" : ""}>Parent</option>
-        <option value="viewer"${member.role === "viewer" ? " selected" : ""}>Viewer</option>
+        <option value="owner"${member.role === "owner" ? " selected" : ""}>${t("household.role.owner")}</option>
+        <option value="parent"${member.role === "parent" ? " selected" : ""}>${t("household.role.parent")}</option>
+        <option value="viewer"${member.role === "viewer" ? " selected" : ""}>${t("household.role.viewer")}</option>
       </select>
-      <label class="sr-only" for="expires-${member.user_id}">Access ends (optional) for ${escapeHtml(member.display_name)}</label>
+      <label class="sr-only" for="expires-${member.user_id}">${t("household.accessEndsForLabel", { name: escapeHtml(member.display_name) })}</label>
       <input id="expires-${member.user_id}" name="expires_at" type="date" value="${escapeHtml(dateValue(member.expires_at))}">
-      <button type="submit"${onlyOwner ? ' disabled aria-describedby="last-owner-hint"' : ""}>Save role</button>
+      <button type="submit"${onlyOwner ? ' disabled aria-describedby="last-owner-hint"' : ""}>${t("household.saveRoleButton")}</button>
     </form>
     ${
       member.is_self
-        ? `<p class="meta">That is you. Leaving is on the <a href="/sign-out">account page</a>.</p>`
+        ? `<p class="meta">${t("household.selfLeavingHint", { link: `<a href="/sign-out">${t("household.accountPageLink")}</a>` })}</p>`
         : `<form method="post" action="/f/${family.id}/household/members/${member.user_id}/remove" class="row">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-      <button type="submit"${onlyOwner ? ' disabled aria-describedby="last-owner-hint"' : ""}>Remove ${escapeHtml(member.display_name)}</button>
+      <button type="submit"${onlyOwner ? ' disabled aria-describedby="last-owner-hint"' : ""}>${t("household.removeMemberButton", { name: escapeHtml(member.display_name) })}</button>
     </form>`
     }`
           : canManageAdults
-            ? `<p class="meta">No longer a member.</p>`
+            ? `<p class="meta">${t("household.noLongerMember")}</p>`
             : "";
 
       return `<tr>
-      <td data-label="Adult">${escapeHtml(member.display_name)}${member.is_self ? ` <span class="pill">you</span>` : ""}</td>
-      <td data-label="Role"><span class="pill">${escapeHtml(member.role)}</span></td>
-      <td data-label="Access ends">${expiry}</td>
-      <td data-label="Change">${controls}</td>
+      <td data-label="${escapeHtml(t("household.colAdult"))}">${escapeHtml(member.display_name)}${member.is_self ? ` <span class="pill">${t("household.youPill")}</span>` : ""}</td>
+      <td data-label="${escapeHtml(t("household.colRole"))}"><span class="pill">${escapeHtml(member.role)}</span></td>
+      <td data-label="${escapeHtml(t("household.colAccessEnds"))}">${expiry}</td>
+      <td data-label="${escapeHtml(t("household.colChange"))}">${controls}</td>
     </tr>`;
     })
     .join("");
@@ -113,13 +120,11 @@ function membersSection({ family, members, csrf, canManageAdults, activeOwners }
   <h2 id="members-heading">${t("body.w11b.pages-household.6")}</h2>
   ${
     canManageAdults
-      ? `<p class="meta" id="last-owner-hint">A family always keeps one owner, so the last
-  one cannot be demoted or removed. Give somebody else the owner role first.</p>`
-      : `<p class="meta">Only an owner can change these. Roles are enforced by the database,
-  not by this page.</p>`
+      ? `<p class="meta" id="last-owner-hint">${t("household.lastOwnerHint")}</p>`
+      : `<p class="meta">${t("household.ownerOnlyHint")}</p>`
   }
   <table class="table-cards">
-    <thead><tr><th scope="col">Adult</th><th scope="col">Role</th><th scope="col">Access ends</th><th scope="col">Change</th></tr></thead>
+    <thead><tr><th scope="col">${t("household.colAdult")}</th><th scope="col">${t("household.colRole")}</th><th scope="col">${t("household.colAccessEnds")}</th><th scope="col">${t("household.colChange")}</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>
 </section>`;
@@ -131,7 +136,7 @@ function membersSection({ family, members, csrf, canManageAdults, activeOwners }
 function childrenSection({ family, children, devices, csrf, canManageChildren }) {
   if (children.length === 0) {
     return `<section class="panel" aria-labelledby="children-heading">
-  <h2 id="children-heading">Children</h2>
+  <h2 id="children-heading">${t("household.childrenHeading")}</h2>
   <p class="meta">${t("body.w11b.pages-household.7")}</p>
   ${canManageChildren ? createChildForm({ family, csrf }) : ""}
 </section>`;
@@ -140,7 +145,7 @@ function childrenSection({ family, children, devices, csrf, canManageChildren })
   const cards = children.map((child) => childCard({ family, child, devices, csrf, canManageChildren })).join("");
 
   return `<section class="panel" aria-labelledby="children-heading">
-  <h2 id="children-heading">Children</h2>
+  <h2 id="children-heading">${t("household.childrenHeading")}</h2>
   <p class="meta">${t("body.w11b.pages-household.8")}</p>
   <div class="cards dashboard-grid">${cards}</div>
   ${canManageChildren ? createChildForm({ family, csrf }) : ""}
@@ -162,21 +167,30 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
   const figure =
     budget === 0
       ? `<p class="meta">${t("body.w11b.pages-household.9")}</p>`
-      : `<p class="meta">${escapeHtml(duration(used))} of ${escapeHtml(duration(budget))} used today${
-          overshoot > 0 ? ` · <strong>${escapeHtml(duration(overshoot))} past the shared limit</strong>` : ""
-        }.</p>`;
+      : `<p class="meta">${
+          overshoot > 0
+            ? t("household.childUsageOver", {
+                used: escapeHtml(duration(used)),
+                budget: escapeHtml(duration(budget)),
+                over: `<strong>${t("household.pastSharedLimit", { overshoot: escapeHtml(duration(overshoot)) })}</strong>`,
+              })
+            : t("household.childUsage", {
+                used: escapeHtml(duration(used)),
+                budget: escapeHtml(duration(budget)),
+              })
+        }</p>`;
 
   const appRows = apps.length
     ? `<table class="table-cards">
-    <thead><tr><th scope="col">App</th><th scope="col">Used</th><th scope="col">Limit</th></tr></thead>
+    <thead><tr><th scope="col">${t("household.colApp")}</th><th scope="col">${t("household.colUsed")}</th><th scope="col">${t("household.colLimit")}</th></tr></thead>
     <tbody>${apps
       .map((/** @type {any} */ app) => {
         const over = Number(app.overshoot_seconds ?? 0) > 0;
         return `<tr>
-        <td data-label="App">${escapeHtml(prettifyPackage(app.package))}<br><span class="meta">${escapeHtml(app.package)}</span></td>
-        <td data-label="Used">${escapeHtml(duration(Number(app.used_seconds ?? 0)))}</td>
-        <td data-label="Limit">${escapeHtml(duration(Number(app.budget_seconds ?? 0)))}${
-          over ? ` <span class="pill warn">over by ${escapeHtml(duration(Number(app.overshoot_seconds)))}</span>` : ""
+        <td data-label="${escapeHtml(t("household.colApp"))}">${escapeHtml(prettifyPackage(app.package))}<br><span class="meta">${escapeHtml(app.package)}</span></td>
+        <td data-label="${escapeHtml(t("household.colUsed"))}">${escapeHtml(duration(Number(app.used_seconds ?? 0)))}</td>
+        <td data-label="${escapeHtml(t("household.colLimit"))}">${escapeHtml(duration(Number(app.budget_seconds ?? 0)))}${
+          over ? ` <span class="pill warn">${t("household.overBy", { overshoot: escapeHtml(duration(Number(app.overshoot_seconds))) })}</span>` : ""
         }</td>
       </tr>`;
       })
@@ -188,8 +202,8 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
         .map(
           (/** @type {any} */ device) => `<li>${escapeHtml(device.nickname)}${
             device.stale
-              ? ` <span class="pill warn">quiet since ${timeElement(device.last_seen_at, "before this device ever checked in")}</span>`
-              : ` <span class="meta">checked in ${timeElement(device.last_seen_at, "recently")}</span>`
+              ? ` <span class="pill warn">${t("household.quietSince", { time: timeElement(device.last_seen_at, t("household.neverCheckedIn")) })}</span>`
+              : ` <span class="meta">${t("household.checkedIn", { time: timeElement(device.last_seen_at, t("household.recently")) })}</span>`
           }</li>`,
         )
         .join("")}</ul>`
@@ -197,7 +211,7 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
 
   const splitNotice = child.split_brain
     ? `<div class="notice warn" role="status">
-    <p><strong>${t("body.w11b.pages-household.12")}</strong>${t("body.w11b.pages-household.13")}</p>
+    <p>${t("household.splitBrainNotice", { lead: `<strong>${t("body.w11b.pages-household.12")}</strong>` })}</p>
   </div>`
     : "";
 
@@ -205,13 +219,13 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
     canManageChildren && elsewhere.length
       ? `<form method="post" action="/f/${family.id}/household/children/${child.profile_id}/devices" class="row">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <label for="device-${child.profile_id}">Move a screen here</label>
+    <label for="device-${child.profile_id}">${t("household.moveScreenLabel")}</label>
     <select id="device-${child.profile_id}" name="device_id">
       ${elsewhere
         .map((/** @type {any} */ device) => `<option value="${device.id}">${escapeHtml(device.nickname)}</option>`)
         .join("")}
     </select>
-    <button type="submit">Move</button>
+    <button type="submit">${t("household.moveButton")}</button>
   </form>`
       : "";
 
@@ -220,14 +234,14 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
     <summary>${t("body.w11b.pages-household.14")}</summary>
     <form method="post" action="/f/${family.id}/household/children/${child.profile_id}" class="stack">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-      <label class="block"><span>Name</span>
+      <label class="block"><span>${t("household.nameLabel")}</span>
         <input name="name" value="${escapeHtml(child.name)}" maxlength="60" required></label>
-      <label class="block"><span>Timezone</span>
+      <label class="block"><span>${t("household.timezoneLabel")}</span>
         <input name="timezone" value="${escapeHtml(child.timezone)}" autocomplete="off"></label>
       <label class="block"><span>${t("body.w11b.pages-household.15")}</span>
         <input name="offline_grace_seconds" type="number" inputmode="numeric" min="0" max="900" step="30" value="${escapeHtml(child.offline_grace_margin_seconds)}"></label>
       <p class="meta">${t("body.w11b.pages-household.16")}</p>
-      <button type="submit">Save child</button>
+      <button type="submit">${t("household.saveChildButton")}</button>
     </form>
   </details>`
     : "";
@@ -237,7 +251,7 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
   ${splitNotice}
   ${figure}
   ${appRows}
-  <h4>Screens</h4>
+  <h4>${t("household.screensHeading")}</h4>
   ${screenRows}
   ${assign}
   ${edit}
@@ -249,15 +263,15 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
  */
 function createChildForm({ family, csrf }) {
   return `<details>
-  <summary>Add a child</summary>
+  <summary>${t("household.addChildSummary")}</summary>
   <form method="post" action="/f/${family.id}/household/children" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <label class="block"><span>Name</span>
+    <label class="block"><span>${t("household.nameLabel")}</span>
       <input name="name" maxlength="60" required></label>
-    <label class="block"><span>Timezone (optional)</span>
-      <input name="timezone" autocomplete="off" placeholder="Same as the household"></label>
+    <label class="block"><span>${t("household.timezoneOptionalLabel")}</span>
+      <input name="timezone" autocomplete="off" placeholder="${escapeHtml(t("household.timezonePlaceholder"))}"></label>
     <p class="meta">${t("body.w11b.pages-household.17")}</p>
-    <button type="submit">Add child</button>
+    <button type="submit">${t("household.addChildButton")}</button>
   </form>
 </details>`;
 }

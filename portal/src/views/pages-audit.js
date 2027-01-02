@@ -158,7 +158,10 @@ ${devices
 }
 <p class="meta">${
   rekor
-    ? `<a href="https://search.sigstore.dev/?logIndex=${escapeHtml(rekor)}" rel="noopener noreferrer">${t("audit.rekor.link")}</a> — logIndex ${escapeHtml(rekor)}.`
+    ? t("audit.rekor.anchored", {
+        link: `<a href="https://search.sigstore.dev/?logIndex=${escapeHtml(rekor)}" rel="noopener noreferrer">${t("audit.rekor.link")}</a>`,
+        index: escapeHtml(rekor),
+      })
     : t("audit.rekor.none")
 }</p>
 <p class="meta"><a href="/f/${escapeHtml(familyId)}/audit/verify-bundle">${t("audit.devices.downloadLink")}</a> ${t("audit.devices.downloadHint")}</p>`;
@@ -215,7 +218,7 @@ ${sensitiveReadsSection(bundle)}
 <ol>
   <li><a href="/f/${escapeHtml(familyId)}/audit/verify-bundle">${t("audit.devices.downloadLink")}</a> — ${t("audit.check.step1")}</li>
   <li>${t("audit.check.step2")}<pre class="command" tabindex="0"><code>${escapeHtml("node tools/verify-family-chain.mjs bundle.json")}</code></pre>${t("audit.check.step2After")}</li>
-  <li>${t("audit.check.standalone")} <a href="/verify.html">/verify.html</a></li>
+  <li>${t("audit.check.standalone")} <a href="/verify.html"><code>/verify.html</code></a></li>
   <li>${t("audit.check.step3")}</li>
 </ol>
 

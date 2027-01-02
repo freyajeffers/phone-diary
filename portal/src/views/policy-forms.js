@@ -7,8 +7,8 @@ import { escapeHtml } from "../lib/format.js";
 import { managedDevicePolicyDefaults, policyEditorDefaults } from "../lib/policy-editor.js";
 import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "../lib/policy-errors.js";
 import {
-  CAPTURE_FIELD_LABELS,
   bedtimeBar,
+  captureFieldLabel,
   dayWindowSentence,
   draftValue,
   draftValues,
@@ -36,10 +36,10 @@ export function captureFieldsHtml(body, { draft = null, problems = [] } = {}) {
     const shown = draftValue(draft, name) ?? String(capture[item.key] ?? "");
     const hint = `${name}-hint`;
     return `<label class="block" for="${name}">
-        <span class="meta">${escapeHtml(CAPTURE_FIELD_LABELS[name] ?? item.label)}</span>
+        <span class="meta">${escapeHtml(captureFieldLabel(name, item.label))}</span>
         <input id="${name}" name="${name}" type="number" inputmode="numeric" min="${item.min}" max="${item.max}" step="1" value="${escapeHtml(shown)}"${fieldAria(problem, name, [hint])}>
         ${fieldErrorHtml(problem, name)}
-        ${hintHtml(hint, `Between ${item.min} and ${item.max} ${item.unit}.`)}
+        ${hintHtml(hint, t("policyForms.rangeHint", { min: item.min, max: item.max, unit: item.unit }))}
       </label>`;
   }).join("");
 }
@@ -59,6 +59,13 @@ export function collectionBoxesHtml(body) {
   const required = new Set(Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : []);
   /** @type {Record<string, [string, string]>} */
   const i18nCategoryKeys = {
+    usage: ["policyForms.cat.usage.label", "policyForms.cat.usage.mirror"],
+    screen: ["policyForms.cat.screen.label", "policyForms.cat.screen.mirror"],
+    notifications: ["policyForms.cat.notifications.label", "policyForms.cat.notifications.mirror"],
+    notification_text: ["policyForms.cat.notificationText.label", "policyForms.cat.notificationText.mirror"],
+    location: ["policyForms.cat.location.label", "policyForms.cat.location.mirror"],
+    screen_text: ["policyForms.cat.screenText.label", "policyForms.cat.screenText.mirror"],
+    location_precise: ["policyForms.cat.locationPrecise.label", "policyForms.cat.locationPrecise.mirror"],
     call_log: ["body.w11b.policy-forms.call-log-label", "body.w11b.policy-forms.call-log-mirror"],
     file_system: ["body.w11b.policy-forms.file-system-label", "body.w11b.policy-forms.file-system-mirror"],
     sms_metadata: ["body.w11b.policy-forms.sms-metadata-label", "body.w11b.policy-forms.sms-metadata-mirror"],
@@ -79,7 +86,7 @@ export function collectionBoxesHtml(body) {
   return `<div class="collection-editor">
       <div class="stack">${switches}</div>
       <aside class="mirror" aria-labelledby="mirror-heading">
-        <h3 id="mirror-heading">On the phone</h3>
+        <h3 id="mirror-heading">${t("policyForms.onThePhone")}</h3>
         <ul>${mirrorLines}<li class="mirror-none">${t("body.w11b.policy-forms.1")}</li></ul>
       </aside>
     </div>`;
@@ -102,10 +109,10 @@ export function locationFieldsHtml(body, { draft = null, problems = [] } = {}) {
       : Array.isArray(capture.location_providers) ? capture.location_providers : ["gps", "network"],
   );
   const boxes = [
-    ["gps", "GPS — accurate, costs battery"],
-    ["network", "Network — coarse, cheap"],
-    ["passive", "Passive — only when something else asks"],
-    ["fused", "Fused — only on devices with Play services"],
+    ["gps", t("policyForms.locProviderGps")],
+    ["network", t("policyForms.locProviderNetwork")],
+    ["passive", t("policyForms.locProviderPassive")],
+    ["fused", t("policyForms.locProviderFused")],
   ]
     .map(
       ([value, label]) => `<label class="check">
@@ -117,10 +124,10 @@ export function locationFieldsHtml(body, { draft = null, problems = [] } = {}) {
   const problem = fieldProblem(problems, LOCATION_INTERVAL_FIELD.field);
   const shown = draftValue(draft, LOCATION_INTERVAL_FIELD.field) ?? String(minutes);
   return `<label class="block" for="${LOCATION_INTERVAL_FIELD.field}">
-    <span class="meta">Every how many minutes (${LOCATION_INTERVAL_FIELD.min}–${LOCATION_INTERVAL_FIELD.max})</span>
+    <span class="meta">${t("policyForms.locIntervalLabel", { min: LOCATION_INTERVAL_FIELD.min, max: LOCATION_INTERVAL_FIELD.max })}</span>
     <input id="${LOCATION_INTERVAL_FIELD.field}" name="${LOCATION_INTERVAL_FIELD.field}" type="number" inputmode="numeric" min="${LOCATION_INTERVAL_FIELD.min}" max="${LOCATION_INTERVAL_FIELD.max}" step="1" value="${escapeHtml(shown)}"${fieldAria(problem, LOCATION_INTERVAL_FIELD.field, ["capture_location_minutes-hint"])}>
     ${fieldErrorHtml(problem, LOCATION_INTERVAL_FIELD.field)}
-    ${hintHtml("capture_location_minutes-hint", "How often the phone reads its location. A shorter interval shows more and costs more battery.")}
+    ${hintHtml("capture_location_minutes-hint", t("policyForms.locIntervalHint"))}
   </label>
   <p class="meta field-hint" id="location-provider-hint">${t("body.w11b.policy-forms.2")}</p>
   <div class="stack">${boxes}</div>`;
@@ -155,21 +162,22 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
   const updateStartProblem = fieldProblem(problems, "device_owner_os_update_start");
   const updateEndProblem = fieldProblem(problems, "device_owner_os_update_end");
   return `<fieldset class="stack">
-    <legend>Managed device controls</legend>
+    <legend>${t("policyForms.managedLegend")}</legend>
     <p class="meta">${t("body.w11b.policy-forms.3")}</p>
     ${owner
-      ? `<div class="notice ok" role="status">This phone reports itself as fully managed.</div>`
-      : `<div class="notice warn" role="status">This phone is not fully managed yet. Saving these settings records them safely,
-         but Android will not apply Device Owner controls until the lifecycle gate and provisioning steps are complete.</div>`}
+      ? `<div class="notice ok" role="status">${t("policyForms.managedActive")}</div>`
+      : `<div class="notice warn" role="status">${t("policyForms.managedInactive")}</div>`}
     <label class="check">
       <input type="checkbox" name="managed_device_owner" value="on" ${checked(managed.enabled)}>
       <span>${t("body.w11b.policy-forms.4")}</span>
     </label>
     <p class="meta">${owner
-      ? `Unchecking this changes the policy controls only; it does not remove Android Device Owner management. To stop managing this phone, use <a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}#unenroll">Stop managing this phone</a>. The diary stays intact.`
-      : "Leave this unchecked to remove the managed-device block without changing limits or collection."}</p>
+      ? t("policyForms.managedUncheckOwner", {
+          link: `<a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}#unenroll">${t("policyForms.stopManagingLink")}</a>`,
+        })
+      : t("policyForms.managedUncheckOther")}</p>
 
-    <label class="block" for="device_owner_hardening_profile"><span class="meta">Hardening profile</span>
+    <label class="block" for="device_owner_hardening_profile"><span class="meta">${t("policyForms.hardeningProfile")}</span>
       <select id="device_owner_hardening_profile" name="device_owner_hardening_profile">
         <option value="dev" ${managed.hardening_profile === "dev" ? "selected" : ""}>${t("body.w11b.policy-forms.5")}</option>
         <option value="standard" ${managed.hardening_profile === "standard" ? "selected" : ""}>${t("body.w11b.policy-forms.6")}</option>
@@ -181,41 +189,41 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
       <input id="device_owner_update_repository_url" name="device_owner_update_repository_url" type="url" value="${escapeHtml(managed.update_repository_url || "https://fdroid.freyajeffers.rocks/repo/")}" readonly>
     </label>
     <label class="block" for="device_owner_curated_update_packages"><span class="meta">${t("body.w11b.policy-forms.10")}</span>
-      <textarea id="device_owner_curated_update_packages" name="device_owner_curated_update_packages" rows="2" placeholder="com.jeffers.pantrycraft">${text(managed.curated_update_packages)}</textarea>
+      <textarea id="device_owner_curated_update_packages" name="device_owner_curated_update_packages" rows="2" placeholder="${escapeHtml(t("policyForms.placeholderCuratedPkg"))}">${text(managed.curated_update_packages)}</textarea>
     </label>
-    <label class="check"><input type="checkbox" name="device_owner_lock_debugging" value="on" ${checked(managed.lock_debugging)}><span>Block debugging features</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_debugging" value="on" ${checked(managed.lock_debugging)}><span>${t("policyForms.blockDebugging")}</span></label>
     <label class="check"><input type="checkbox" name="device_owner_lock_factory_reset" value="on" ${checked(managed.lock_factory_reset)}><span>${t("body.w11b.policy-forms.11")}</span></label>
     <label class="check"><input type="checkbox" name="device_owner_lock_tethering" value="on" ${checked(managed.lock_tethering)}><span>${t("body.w11b.policy-forms.12")}</span></label>
-    <label class="block" for="device_owner_enforcement_mode"><span class="meta">App enforcement mode</span>
+    <label class="block" for="device_owner_enforcement_mode"><span class="meta">${t("policyForms.enforcementMode")}</span>
       <select id="device_owner_enforcement_mode" name="device_owner_enforcement_mode">
         <option value="overlay" ${managed.enforcement_mode === "overlay" ? "selected" : ""}>${t("body.w11b.policy-forms.13")}</option>
-        <option value="suspend" ${managed.enforcement_mode === "suspend" ? "selected" : ""}>Android package suspension</option>
+        <option value="suspend" ${managed.enforcement_mode === "suspend" ? "selected" : ""}>${t("policyForms.enforcementSuspend")}</option>
         <option value="hybrid" ${managed.enforcement_mode === "hybrid" ? "selected" : ""}>${t("body.w11b.policy-forms.14")}</option>
       </select>
     </label>
 
     <label class="block" for="device_owner_ice_contact"><span class="meta">${t("body.w11b.policy-forms.15")}</span>
-      <input id="device_owner_ice_contact" name="device_owner_ice_contact" type="text" maxlength="80" value="${escapeHtml(managed.ice_contact)}" placeholder="Parent, 555-0100">
+      <input id="device_owner_ice_contact" name="device_owner_ice_contact" type="text" maxlength="80" value="${escapeHtml(managed.ice_contact)}" placeholder="${escapeHtml(t("policyForms.placeholderIceContact"))}">
     </label>
 
-    <h3>New apps</h3>
+    <h3>${t("policyForms.newAppsHeading")}</h3>
     <p class="meta">${t("body.w11b.policy-forms.16")}</p>
     <label class="check"><input type="checkbox" name="device_owner_quarantine_enabled" value="on" ${checked(managed.quarantine_enabled)}><span>${t("body.w11b.policy-forms.17")}</span></label>
     <label class="block" for="device_owner_quarantine_approved"><span class="meta">${t("body.w11b.policy-forms.18")}</span>
-      <textarea id="device_owner_quarantine_approved" name="device_owner_quarantine_approved" rows="3" placeholder="com.example.reader">${text(managed.quarantine_approved)}</textarea>
+      <textarea id="device_owner_quarantine_approved" name="device_owner_quarantine_approved" rows="3" placeholder="${escapeHtml(t("policyForms.placeholderQuarantinePkg"))}">${text(managed.quarantine_approved)}</textarea>
     </label>
 
     <h3>${t("body.w11b.policy-forms.19")}</h3>
     <label class="check"><input type="checkbox" name="device_owner_restore_system_apps" value="on" ${checked(managed.restore_system_apps)}><span>${t("body.w11b.policy-forms.20")}</span></label>
     <label class="block" for="device_owner_allowed_system_apps"><span class="meta">${t("body.w11b.policy-forms.21")}</span>
-      <textarea id="device_owner_allowed_system_apps" name="device_owner_allowed_system_apps" rows="3" placeholder="com.android.camera">${text(managed.allowed_system_apps)}</textarea>
+      <textarea id="device_owner_allowed_system_apps" name="device_owner_allowed_system_apps" rows="3" placeholder="${escapeHtml(t("policyForms.placeholderAllowedSystemPkg"))}">${text(managed.allowed_system_apps)}</textarea>
     </label>
     <label class="block" for="device_owner_hidden_system_apps"><span class="meta">${t("body.w11b.policy-forms.22")}</span>
-      <textarea id="device_owner_hidden_system_apps" name="device_owner_hidden_system_apps" rows="3" placeholder="com.example.package">${text(managed.hidden_system_apps)}</textarea>
+      <textarea id="device_owner_hidden_system_apps" name="device_owner_hidden_system_apps" rows="3" placeholder="${escapeHtml(t("policyForms.placeholderHiddenSystemPkg"))}">${text(managed.hidden_system_apps)}</textarea>
     </label>
     <label class="check"><input type="checkbox" name="device_owner_focus_enabled" value="on" ${checked(managed.focus_enabled)}><span>${t("body.w11b.policy-forms.23")}</span></label>
     <label class="block" for="device_owner_focus_packages"><span class="meta">${t("body.w11b.policy-forms.24")}</span>
-      <textarea id="device_owner_focus_packages" name="device_owner_focus_packages" rows="3" placeholder="com.example.study">${text(managed.focus_packages)}</textarea>
+      <textarea id="device_owner_focus_packages" name="device_owner_focus_packages" rows="3" placeholder="${escapeHtml(t("policyForms.placeholderFocusPkg"))}">${text(managed.focus_packages)}</textarea>
     </label>
     <p class="meta field-hint" id="focus-window-hint">${t("body.w11b.policy-forms.25")}</p>
     <div class="row">
@@ -227,7 +235,7 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
       </label>
     </div>
     <fieldset class="stack">
-      <legend>Bedtime</legend>
+      <legend>${t("policyForms.bedtimeLegend")}</legend>
       <p class="meta field-hint" id="bedtime-hint">${t("body.w11b.policy-forms.28")}</p>
       <div class="row">
         <label class="block" for="device_owner_bedtime_start"><span class="meta">${t("body.w11b.policy-forms.29")}</span>
@@ -240,27 +248,27 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
         </label>
       </div>
       ${bedtimeBar({ start: bedtimeStart, end: bedtimeEnd })}
-      ${dayWindowSentence({ start: bedtimeStart, end: bedtimeEnd }, "Bedtime", "bedtime-window")}
+      ${dayWindowSentence({ start: bedtimeStart, end: bedtimeEnd }, t("policyForms.bedtimeLegend"), "bedtime-window")}
       <label class="check"><input type="checkbox" name="device_owner_camera_bedtime" value="on" ${checked(managed.camera_bedtime)}><span>${t("body.w11b.policy-forms.31")}</span></label>
       <p class="meta">${t("body.w11b.policy-forms.32")}</p>
     </fieldset>
 
-    <h3>Network and recovery</h3>
+    <h3>${t("policyForms.networkHeading")}</h3>
     <label class="block" for="device_owner_private_dns_host"><span class="meta">${t("body.w11b.policy-forms.33")}</span>
-      <input id="device_owner_private_dns_host" name="device_owner_private_dns_host" type="text" inputmode="url" value="${escapeHtml(managed.private_dns_host)}" placeholder="dns.example.test" autocomplete="off">
+      <input id="device_owner_private_dns_host" name="device_owner_private_dns_host" type="text" inputmode="url" value="${escapeHtml(managed.private_dns_host)}" placeholder="${escapeHtml(t("policyForms.placeholderDnsHost"))}" autocomplete="off">
     </label>
     <label class="block" for="device_owner_vpn_package"><span class="meta">${t("body.w11b.policy-forms.34")}</span>
-      <input id="device_owner_vpn_package" name="device_owner_vpn_package" type="text" value="${escapeHtml(managed.vpn_package)}" placeholder="com.example.vpn" autocomplete="off">
+      <input id="device_owner_vpn_package" name="device_owner_vpn_package" type="text" value="${escapeHtml(managed.vpn_package)}" placeholder="${escapeHtml(t("policyForms.placeholderVpnPkg"))}" autocomplete="off">
     </label>
     <label class="block" for="device_owner_vpn_signer_sha256"><span class="meta">${t("body.w11b.policy-forms.60")}</span>
-      <input id="device_owner_vpn_signer_sha256" name="device_owner_vpn_signer_sha256" type="text" value="${escapeHtml(managed.vpn_signer_sha256)}" placeholder="AA:BB:CC:…" autocomplete="off" spellcheck="false">
+      <input id="device_owner_vpn_signer_sha256" name="device_owner_vpn_signer_sha256" type="text" value="${escapeHtml(managed.vpn_signer_sha256)}" placeholder="${escapeHtml(t("policyForms.placeholderVpnSha"))}" autocomplete="off" spellcheck="false">
     </label>
     <label class="check"><input type="checkbox" name="device_owner_vpn_lockdown" value="on" ${checked(managed.vpn_lockdown)}><span>${t("body.w11b.policy-forms.35")}</span></label>
     <label class="block" for="device_owner_vpn_allowlist"><span class="meta">${t("body.w11b.policy-forms.36")}</span>
-      <textarea id="device_owner_vpn_allowlist" name="device_owner_vpn_allowlist" rows="3" placeholder="com.jeffers.phonediary">${text(managed.vpn_allowlist)}</textarea>
+      <textarea id="device_owner_vpn_allowlist" name="device_owner_vpn_allowlist" rows="3" placeholder="${escapeHtml(t("policyForms.placeholderVpnAllowlist"))}">${text(managed.vpn_allowlist)}</textarea>
     </label>
     <label class="block" for="device_owner_frp_accounts"><span class="meta">${t("body.w11b.policy-forms.37")}</span>
-      <textarea id="device_owner_frp_accounts" name="device_owner_frp_accounts" rows="2" placeholder="parent@example.test">${text(managed.frp_account_ids)}</textarea>
+      <textarea id="device_owner_frp_accounts" name="device_owner_frp_accounts" rows="2" placeholder="${escapeHtml(t("policyForms.placeholderFrpAccount"))}">${text(managed.frp_account_ids)}</textarea>
     </label>
 
     <h3>${t("body.w11b.policy-forms.38")}</h3>
@@ -270,9 +278,9 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
       <span>${t("body.w11b.policy-forms.40")}</span>
     </label>
     <label class="block" for="device_owner_browser_packages"><span class="meta">${t("body.w11b.policy-forms.41")}</span>
-      <textarea id="device_owner_browser_packages" name="device_owner_browser_packages" rows="2" placeholder="com.android.chrome" aria-describedby="browser-policy-hint">${text(managed.browser_packages)}</textarea>
+      <textarea id="device_owner_browser_packages" name="device_owner_browser_packages" rows="2" placeholder="${escapeHtml(t("policyForms.placeholderBrowserPkg"))}" aria-describedby="browser-policy-hint">${text(managed.browser_packages)}</textarea>
     </label>
-    <label class="check"><input type="checkbox" name="device_owner_browser_safe_search" value="on" ${checked(managed.browser_safe_search)}><span>Force Google SafeSearch</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_browser_safe_search" value="on" ${checked(managed.browser_safe_search)}><span>${t("policyForms.forceSafeSearch")}</span></label>
     <label class="check"><input type="checkbox" name="device_owner_browser_youtube_restricted" value="on" ${checked(managed.browser_youtube_restricted)}><span>${t("body.w11b.policy-forms.42")}</span></label>
 
     <p class="meta field-hint" id="wifi-floor-hint">${t("body.w11b.policy-forms.43")}</p>
@@ -284,16 +292,16 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
       </select>
     </label>
     <label class="block" for="device_owner_wifi_ssids"><span class="meta">${t("body.w11b.policy-forms.48")}</span>
-      <textarea id="device_owner_wifi_ssids" name="device_owner_wifi_ssids" rows="2" placeholder="Home Wi-Fi" aria-describedby="wifi-floor-hint">${text(managed.wifi_ssids)}</textarea>
+      <textarea id="device_owner_wifi_ssids" name="device_owner_wifi_ssids" rows="2" placeholder="${escapeHtml(t("policyForms.placeholderWifiSsid"))}" aria-describedby="wifi-floor-hint">${text(managed.wifi_ssids)}</textarea>
     </label>
     <label class="check"><input type="checkbox" name="device_owner_lock_wifi_config" value="on" ${checked(managed.lock_wifi_config)}><span>${t("body.w11b.policy-forms.49")}</span></label>
-    <label class="check"><input type="checkbox" name="device_owner_lock_airplane_mode" value="on" ${checked(managed.lock_airplane_mode)}><span>Block airplane mode</span></label>
-    <label class="check"><input type="checkbox" name="device_owner_lock_data_roaming" value="on" ${checked(managed.lock_data_roaming)}><span>Block data roaming</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_airplane_mode" value="on" ${checked(managed.lock_airplane_mode)}><span>${t("policyForms.blockAirplaneMode")}</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_data_roaming" value="on" ${checked(managed.lock_data_roaming)}><span>${t("policyForms.blockDataRoaming")}</span></label>
     <label class="check"><input type="checkbox" name="device_owner_lock_mobile_network_config" value="on" ${checked(managed.lock_mobile_network_config)}><span>${t("body.w11b.policy-forms.50")}</span></label>
     <label class="check"><input type="checkbox" name="device_owner_lock_location_config" value="on" ${checked(managed.lock_location_config)}><span>${t("body.w11b.policy-forms.51")}</span></label>
 
     <p class="meta field-hint" id="os-update-hint">${t("body.w11b.policy-forms.52")}</p>
-    <label class="block" for="device_owner_os_update_mode"><span class="meta">Android system updates</span>
+    <label class="block" for="device_owner_os_update_mode"><span class="meta">${t("policyForms.osUpdatesLabel")}</span>
       <select id="device_owner_os_update_mode" name="device_owner_os_update_mode" aria-describedby="os-update-hint">
         <option value="automatic" ${managed.os_update_mode === "automatic" ? "selected" : ""}>${t("body.w11b.policy-forms.53")}</option>
         <option value="windowed" ${managed.os_update_mode === "windowed" ? "selected" : ""}>${t("body.w11b.policy-forms.54")}</option>
@@ -310,7 +318,7 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
         ${fieldErrorHtml(updateEndProblem, "device_owner_os_update_end")}
       </label>
     </div>
-    ${dayWindowSentence({ start: updateStart, end: updateEnd }, "The update window", "update-window")}
+    ${dayWindowSentence({ start: updateStart, end: updateEnd }, t("policyForms.updateWindowName"), "update-window")}
     <label class="block" for="device_owner_os_update_stale_days"><span class="meta">${t("body.w11b.policy-forms.58")}</span>
       <input id="device_owner_os_update_stale_days" name="device_owner_os_update_stale_days" type="number" inputmode="numeric" min="1" max="90" step="1" value="${escapeHtml(String(managed.os_update_stale_days))}" aria-describedby="os-update-hint">
     </label>

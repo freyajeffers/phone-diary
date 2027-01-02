@@ -25,7 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.DiaryAudit
 import com.jeffers.phonediary.data.DiaryAuditExport
 import com.jeffers.phonediary.data.Enrollment
@@ -42,7 +44,7 @@ private enum class AuditFormat(
     val mime: String,
 ) {
     Json("Save as JSON", "json", "application/json"),
-    Text("Save as text", "txt", "text/plain"),
+    PlainText("Save as text", "txt", "text/plain"),
 }
 
 @Composable
@@ -85,7 +87,7 @@ internal fun AuditExport(
                 withContext(Dispatchers.IO) {
                     when (format) {
                         AuditFormat.Json -> DiaryAuditExport.json(report, enrollment.deviceId)
-                        AuditFormat.Text -> DiaryAuditExport.text(report, enrollment.deviceId)
+                        AuditFormat.PlainText -> DiaryAuditExport.text(report, enrollment.deviceId)
                     }
                 }
             pending = format to text
@@ -102,14 +104,12 @@ internal fun AuditExport(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "The export holds every row with the hash that was stored and the one this phone " +
-                "computed, what each hash covers, and the chain link of each event -- so " +
-                "someone outside this family can check it without this app.",
+            stringResource(R.string.audit_export_intro),
             style = MaterialTheme.typography.bodySmall,
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PdSecondaryButton(label = AuditFormat.Json.label, onClick = { start(AuditFormat.Json) })
-            PdSecondaryButton(label = AuditFormat.Text.label, onClick = { start(AuditFormat.Text) })
+            PdSecondaryButton(label = AuditFormat.PlainText.label, onClick = { start(AuditFormat.PlainText) })
         }
         if (notice.isNotBlank()) {
             Text(notice, style = MaterialTheme.typography.bodySmall)

@@ -82,4 +82,124 @@
     <string name="consent_permission_unavailable">Este acceso de Android no está disponible en este dispositivo, por lo que no se abrió ninguna solicitud de permiso.</string>
     <string name="consent_call_log_request_failed">Android no pudo abrir la solicitud de permiso del registro de llamadas. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
     <string name="consent_permission_request_failed">Android no pudo abrir la solicitud de permiso. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
+
+    <!-- Pestañas de navegación inferior -->
+    <string name="paired_tab_home">Inicio</string>
+    <string name="paired_tab_diary">Diario</string>
+    <string name="paired_tab_recorded">Registrado</string>
+    <string name="paired_tab_settings">Ajustes</string>
+    <string name="paired_tab_about">Acerca de</string>
+    <string name="paired_home_tabs_pointer">Lo que se ha registrado está en Diario; lo que este teléfono puede probar está en Registrado; su nombre, consentimiento y copia de seguridad están en Ajustes.</string>
+
+    <!-- Actividad de registro de capturas -->
+    <string name="capture_log_title">Lo que este teléfono ha registrado</string>
+    <string name="capture_log_intro">Esta lista muestra solo categorías y horas. Nunca muestra palabras de mensajes, llamadas ni números.</string>
+    <string name="capture_log_row">%1$s  %2$s</string>
+
+    <!-- Sección de acceso y consentimiento -->
+    <string name="consent_access_heading">Acceso de recopilación</string>
+    <string name="consent_access_intro">Una política familiar puede solicitar una categoría, pero este teléfono solo la registra después de que el menor acepte y Android informe de que el acceso correspondiente está concedido. Los metadatos de los mensajes SMS y el contenido del mensaje son decisiones separadas; el contenido es la opción más sensible. El texto de las notificaciones y la ubicación precisa están desactivados de forma predeterminada, y el consentimiento puede retirarse en este teléfono en cualquier momento.</string>
+    <string name="consent_access_empty">El padre o madre todavía no ha pedido que este teléfono recopile ninguna categoría opcional.</string>
+
+    <!-- Escaneo de código QR -->
+    <string name="qr_camera_off_title">El acceso a la cámara está desactivado</string>
+    <string name="qr_camera_off_body">La app no puede abrir la cámara para escanear un código. Permite el acceso a la cámara para Phone Diary en Ajustes o escribe el código manualmente.</string>
+    <string name="qr_type_code_instead">Escribir el código</string>
+    <string name="qr_point_camera">Apunta la cámara al código en la pantalla del padre o madre.</string>
+
+    <!-- Tarjeta de recibo del menor -->
+    <string name="receipt_parent_sees_same">Tu padre o madre ve lo mismo. Nada de esto se te oculta.</string>
+    <string name="receipt_item_position">%1$s, elemento %2$d de %3$d</string>
+    <string name="receipt_words_consent_note">Las palabras de notificaciones y pantallas solo se guardan si diste tu consentimiento.</string>
+
+    <!-- Tarjeta de nombre del dispositivo -->
+    <string name="device_name_label">Nombre que verá tu familia</string>
+
+    <!-- Estado de Device Owner -->
+    <string name="owner_partial_management_note">La administración está presente, pero no se pudo leer por completo, así que este teléfono aún no puede liberarse. Vuelve a comprobarlo en unos momentos.</string>
+    <string name="owner_device_admin_note">Este teléfono se administra como administrador de dispositivo, no como propietario del dispositivo (Device Owner). Este teléfono no puede quitarlo desde aquí; solo la persona o el portal que lo administra puede retirar ese rol.</string>
+    <string name="owner_unavailable_checks">Comprobaciones no disponibles: %1$s</string>
+
+    <!-- Auditoría del diario -->
+    <string name="audit_problem_line">! %1$s</string>
+    <string name="audit_key_line">clave: %1$s</string>
+    <string name="audit_every_column">Cada columna</string>
+    <string name="audit_every_payload_key">Cada clave de contenido</string>
+    <string name="audit_covers_line">cubre: %1$s</string>
+    <string name="audit_export_intro">La exportación incluye cada fila con el hash guardado y el que calculó este teléfono, lo que cubre cada hash y el enlace de cadena de cada evento, para que alguien ajeno a esta familia pueda comprobarlo sin esta app.</string>
+    <string name="audit_intro">Cada fila que guarda este teléfono —los eventos pendientes de envío, los apartados, tu recibo, la política y las notas— se lee aquí y se comprueba consigo misma. No se compara nada con un servidor ni sale nada del teléfono.</string>
+    <string name="audit_full_hashes_note">Cada hash en esta página se muestra completo debajo de su fila y la exportación los conserva completos: nadie puede verificar un hash acortado.</string>
+    <string name="audit_no_rows_match">Ninguna fila coincide con esta vista.</string>
+    <string name="audit_row_id_line">%1$s %2$s</string>
+
+    <!-- Copia del diario -->
+    <string name="diary_copy_what_sent">Qué apps están abiertas y durante cuánto tiempo, pantalla encendida y apagada, desbloqueos, apps instaladas y notificaciones —y ubicación o texto de pantalla solo cuando tu familia lo pide. Nada se te oculta: este teléfono puede mostrar todo lo que ha enviado.</string>
+    <string name="diary_copy_family_sees">Tu familia también puede ver esto. Aquí nada se registra en secreto.</string>
+    <string name="diary_copy_file_note">Un archivo con el diario de este teléfono —todo lo que ha enviado, o las primeras %1$d entradas si hay más— con el mismo formato que puede descargar tu familia. La primera línea es una huella de verificación para que puedas saber si alguien modificó el archivo después de guardarlo.</string>
+
+    <!-- Historial completo del diario -->
+    <string name="diary_history_intro">Explora todo lo sincronizado desde este teléfono —incluidos los días archivados— agrupado día por día.</string>
+    <string name="diary_history_loading">Cargando historial del diario…</string>
+    <string name="diary_history_empty">Aún no hay eventos sincronizados en este periodo. Toca Cargar días anteriores para ver el historial archivado.</string>
+    <string name="diary_history_day_heading">%1$s (%2$d)</string>
+    <string name="diary_history_row_summary">%1$s · %2$s (%3$s)</string>
+
+    <!-- Pantalla de incorporación y vinculación -->
+    <string name="onboarding_subtitle">Este teléfono lleva un diario de lo que ocurre en él y lo comparte con un padre o madre.</string>
+    <string name="onboarding_retention_days">El diario guarda %1$d días de actividad.</string>
+    <string name="onboarding_consent_required">Marca primero la casilla de arriba. Al vincular se inicia el diario y no se registra nada hasta que aceptes lo que registra.</string>
+    <string name="onboarding_no_backend">Esta compilación no tiene un servidor configurado, por lo que la vinculación está desactivada.</string>
+    <string name="onboarding_nothing_uploaded_note">No se sube nada hasta que lo vincules y no se registra nada antes de que aceptes.</string>
+    <string name="onboarding_state_paired">Vinculado. Este teléfono ya forma parte de la familia y el padre o madre puede ver lo que registra. El registro comienza en la próxima sincronización.</string>
+    <string name="onboarding_state_cancelled">Cancelado. No ha cambiado nada en este teléfono y el código no se ha gastado salvo que este teléfono ya hubiera llegado al servidor.</string>
+    <string name="onboarding_state_working">Trabajando. Esto se puede cancelar.</string>
+    <string name="pairing_cancel_description">Cancelar este intento. No cambiará nada en este teléfono.</string>
+
+    <!-- Pestaña de ajustes -->
+    <string name="paired_repair_title">¿Volver a vincular este teléfono?</string>
+    <string name="paired_repair_body">Esto borra lo guardado en este teléfono y te devuelve a la configuración para introducir un código nuevo. Todo lo que no se haya exportado se perderá.</string>
+
+    <!-- Tarjeta de prueba y privacidad -->
+    <string name="proof_intro">Esto es lo que tu teléfono puede demostrar por sí mismo. Nada aquí te pide que confíes solo en lo que dice una pantalla.</string>
+    <string name="proof_checking">Comprobando la prueba de este teléfono…</string>
+    <string name="proof_export_note">El archivo contiene estos mismos datos —la clave de tu teléfono, la compilación de la app, quién ha abierto tus registros y cualquier eliminación programada— para que puedas guardarlo o mostrárselo a alguien ajeno a esta familia.</string>
+    <string name="proof_security_chip_key">Clave del chip de seguridad: %1$s</string>
+    <string name="proof_hardware">Hardware: %1$s</string>
+    <string name="proof_running_build">Compilación en ejecución: %1$s…</string>
+    <string name="proof_public_log_entry">Entrada en el registro público: search.sigstore.dev/?logIndex=%1$s</string>
+    <string name="proof_no_public_log">Aún no hay entrada en el registro público.</string>
+    <string name="proof_who_opened_heading">Quién ha abierto tus registros</string>
+    <string name="proof_no_reads_yet">Nadie ha abierto todavía tu diario, ubicación o texto de pantalla desde el portal.</string>
+    <string name="proof_read_row">%1$s · %2$d filas · %3$s</string>
+    <string name="proof_waiting_second_sig">Tu familia está esperando una segunda firma para %1$s.</string>
+    <string name="proof_pending_deletion">Tu familia está programada para eliminarse. Los registros se borran el %1$s.</string>
+
+    <!-- Formato de pasos de ajustes restringidos -->
+    <string name="restricted_settings_step">%1$d. %2$s</string>
+
+    <!-- Sección de paquete sin conexión -->
+    <string name="sneakernet_intro">Cuando este teléfono no tenga señal, lleva el diario en un archivo. Ambos sentidos se cifran con una frase de contraseña que escribes aquí y en el portal.</string>
+    <string name="sneakernet_passphrase_label">Frase de contraseña del paquete</string>
+    <string name="sneakernet_passphrase_hint">Al menos %1$d caracteres. Usa la misma en el portal.</string>
+
+    <!-- Sección de sincronizar ahora -->
+    <string name="sync_now_description">Envía ahora mismo lo que este teléfono ha registrado, en lugar de esperar al próximo registro automático.</string>
+
+    <!-- Flujo de transferencia y copia de seguridad -->
+    <string name="transfer_intro">Restaura los ajustes de este teléfono desde otro teléfono o exporta este antes de desinstalar.</string>
+    <string name="transfer_restore_code_note">Restaurar requiere un código de un solo uso del portal familiar. Se consume al usarlo y no se guarda nada en este teléfono: no hay ningún PIN que reutilizar.</string>
+    <string name="transfer_build_note">Una compilación de depuración y una de lanzamiento no pueden instalarse una sobre otra, y desinstalar borra todo. Exporta aquí primero, instala la otra compilación y luego importa con un código emitido por un padre en el portal. El archivo está cifrado con una clave que guarda el servidor de esta familia, y el servidor rechaza cualquier archivo que no haya visto escribir a este teléfono.</string>
+    <string name="transfer_already_paired_note">Este teléfono ya está configurado, por lo que no se ofrece restaurar aquí. Para trasladar ajustes a este teléfono, desinstala y vuelve a instalar primero: restaurar es un paso de configuración inicial, y sobrescribir un dispositivo activo lo dejaría a medias.</string>
+    <string name="transfer_export_clears_note">Exportar borra este teléfono: el diario se elimina y el teléfono se desvincula en cuanto se escribe el archivo. Es intencionado: un teléfono que sigue registrando después de copiar su diario se convierte en un segundo dispositivo divergente.</string>
+    <string name="transfer_export_dialog_title">¿Exportar y borrar este teléfono?</string>
+    <string name="transfer_export_dialog_body">Primero se escribirá y registrará la copia de seguridad. Después este teléfono borrará su base de datos del diario, ajustes y preferencias, archivos y cachés de la app, registro de vinculación y clave de cifrado del dispositivo. Si la exportación falla, no se borra nada.</string>
+
+    <!-- Diálogo de confirmación de desvincular administración -->
+    <string name="unenroll_dialog_title">¿Dejar de administrar este teléfono?</string>
+    <string name="unenroll_dialog_body">Esto quita las reglas, los bloqueos de apps y las apps ocultas que este teléfono ha aplicado, y libera el teléfono de la administración. No se puede deshacer desde este teléfono: un padre o madre tendría que volver a configurarlo.</string>
+
+    <!-- Interfaz de actualización automática -->
+    <string name="self_update_ready">La versión %1$s está lista para instalar.</string>
+    <string name="self_update_verify_values_note">Estos son los valores que el instalador comprueba contra el repositorio firmado antes de que Android reciba el archivo.</string>
+    <string name="self_update_verifying">Verificando la versión %1$s contra el repositorio firmado…</string>
 </resources>

@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -44,6 +45,7 @@ import com.jeffers.phonediary.ui.R
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.pdBadgeColors
 import com.jeffers.phonediary.ui.pdLiveRegion
+import com.jeffers.phonediary.guard.R as GuardR
 
 // The block screen's drawing. It lives beside the activity rather than inside it because
 // Detekt allows eleven functions per file and the activity already owns its lifecycle; the
@@ -108,7 +110,7 @@ fun BlockScreen(
             // The sole filled action on the screen: asking a parent is the point, and Close
             // stays outlined so a child can tell which one the app is offering.
             PdPrimaryButton(
-                label = state.request.primaryButtonLabel,
+                label = localizedPrimaryButtonLabel(state.request.status),
                 modifier = Modifier.fillMaxWidth().padding(top = PhoneDiarySpacing.Xl),
                 enabled = state.request.canSubmit,
                 loading = state.request.status is AskStatus.Sending,
@@ -121,7 +123,7 @@ fun BlockScreen(
         }
 
         PdSecondaryButton(
-            label = "Close",
+            label = stringResource(GuardR.string.block_close_button),
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -154,7 +156,7 @@ private fun BlockSummaryCard(state: BlockScreenState) {
         }
 
         SectionHeading(
-            text = headlineFor(state),
+            text = localizedHeadlineFor(state),
             style = MaterialTheme.typography.headlineSmall,
             modifier =
                 Modifier
@@ -166,24 +168,28 @@ private fun BlockSummaryCard(state: BlockScreenState) {
         // all, and an always-blocked app would show 0/0 — a bar that measures nothing is a
         // worse lie than no bar.
         if (state.cause == BlockCause.DAILY_LIMIT && state.budgetSeconds > 0) {
+            val usedSpan =
+                pluralStringResource(GuardR.plurals.block_minutes, state.usedMinutes, state.usedMinutes)
+            val budgetSpan =
+                pluralStringResource(GuardR.plurals.block_minutes, state.budgetMinutes, state.budgetMinutes)
             PdLimitProgressRow(
-                sentence = "Used: ${minutesText(state.usedMinutes)}",
+                sentence = stringResource(GuardR.string.block_progress_used, usedSpan),
                 fraction = state.progressFraction,
                 announced =
                     ProgressBarRangeInfo(
                         current = state.usedMinutes.toFloat(),
                         range = 0f..state.budgetMinutes.coerceAtLeast(1).toFloat(),
                     ),
-                note = "Limit: ${minutesText(state.budgetMinutes)}",
+                note = stringResource(GuardR.string.block_progress_limit, budgetSpan),
             )
         }
 
         if (windowEnd != null) {
             val pill =
                 if (state.cause == BlockCause.BEDTIME_DOWNTIME) {
-                    "Quiet hours until $windowEnd"
+                    stringResource(GuardR.string.block_window_quiet_hours, windowEnd)
                 } else {
-                    "Paused until $windowEnd"
+                    stringResource(GuardR.string.block_window_paused_until, windowEnd)
                 }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -205,7 +211,7 @@ private fun BlockSummaryCard(state: BlockScreenState) {
         }
 
         Text(
-            text = bodyCopyFor(state, windowEnd),
+            text = localizedBodyCopyFor(state, windowEnd),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
@@ -213,7 +219,7 @@ private fun BlockSummaryCard(state: BlockScreenState) {
         )
 
         Text(
-            text = footerCopyFor(state.cause),
+            text = localizedFooterCopyFor(state.cause),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -242,7 +248,7 @@ private fun CauseBadge(cause: BlockCause) {
             )
             Spacer(modifier = Modifier.width(PhoneDiarySpacing.Xs))
             Text(
-                text = cause.badgeLabel,
+                text = stringResource(cause.badgeLabelRes),
                 style = MaterialTheme.typography.labelMedium,
             )
         }
@@ -262,7 +268,12 @@ private fun CauseBadge(cause: BlockCause) {
 private fun AskStatusBanner(status: AskStatus) {
     val tone = toneFor(status)
     val colors = pdBadgeColors(tone)
-    val announcement = "${status.statusPrefix}: ${status.statusMessage}"
+    val announcement =
+        stringResource(
+            GuardR.string.block_status_announcement,
+            localizedStatusPrefix(status),
+            status.statusMessage,
+        )
     Surface(
         shape = RoundedCornerShape(PhoneDiaryRadii.Lg),
         color = colors.container,

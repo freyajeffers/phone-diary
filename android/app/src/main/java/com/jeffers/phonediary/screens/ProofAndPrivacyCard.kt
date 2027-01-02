@@ -17,8 +17,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PhoneDiaryApi
@@ -90,13 +92,12 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
     PdCard(title = "My proof & privacy") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                "This is what your phone can show for itself. Nothing here asks you to take a " +
-                    "screen's word for it.",
+                stringResource(R.string.proof_intro),
                 style = MaterialTheme.typography.bodySmall,
             )
             val proof = summary
             when {
-                loading -> Text("Checking this phone's proof…", style = MaterialTheme.typography.bodyMedium)
+                loading -> Text(stringResource(R.string.proof_checking), style = MaterialTheme.typography.bodyMedium)
                 proof == null ->
                     Text(
                         failure.ifBlank { "This phone has no proof to show yet." },
@@ -135,9 +136,7 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
                     },
                 )
                 Text(
-                    "The file holds these same facts — your phone's key, the app build, who has " +
-                        "opened your records and any scheduled deletion — so you can keep it or " +
-                        "show it to someone outside this family.",
+                    stringResource(R.string.proof_export_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -163,10 +162,19 @@ private fun ProofFacts(
             null -> "No approved app version is pinned yet, so there is nothing to compare."
         }
     Text(paritySentence, style = MaterialTheme.typography.bodyMedium)
-    Text("Security chip key: ${proof.keyFingerprint}", style = MaterialTheme.typography.bodySmall)
-    Text("Hardware: ${attestationWords(proof.attestationLevel)}", style = MaterialTheme.typography.bodySmall)
+    Text(
+        stringResource(R.string.proof_security_chip_key, proof.keyFingerprint),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        stringResource(R.string.proof_hardware, attestationWords(proof.attestationLevel)),
+        style = MaterialTheme.typography.bodySmall,
+    )
     if (proof.apkSha256.isNotBlank()) {
-        Text("Running build: ${proof.apkSha256.take(16)}…", style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(R.string.proof_running_build, proof.apkSha256.take(16)),
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
     val rekorIndex = proof.rekorLogIndex
     if (rekorIndex != null) {
@@ -174,35 +182,35 @@ private fun ProofFacts(
             runCatching { uriHandler.openUri("https://search.sigstore.dev/?logIndex=$rekorIndex") }
         }
         Text(
-            "Public log entry: search.sigstore.dev/?logIndex=$rekorIndex",
+            stringResource(R.string.proof_public_log_entry, rekorIndex.toString()),
             style = MaterialTheme.typography.bodySmall,
         )
     } else {
-        Text("No public log entry yet.", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.proof_no_public_log), style = MaterialTheme.typography.bodySmall)
     }
-    Text("Who has opened your records", style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.proof_who_opened_heading), style = MaterialTheme.typography.titleSmall)
     if (proof.reads.isEmpty()) {
         Text(
-            "No one has opened your diary, location or screen text through the portal yet.",
+            stringResource(R.string.proof_no_reads_yet),
             style = MaterialTheme.typography.bodySmall,
         )
     } else {
         proof.reads.forEach { read ->
             Text(
-                "${read.category} · ${read.rows} rows · ${read.createdAt}",
+                stringResource(R.string.proof_read_row, read.category, read.rows, read.createdAt),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
     }
     proof.pending?.let { waiting ->
         Text(
-            "Your family is waiting on a second signature for ${waiting.action}.",
+            stringResource(R.string.proof_waiting_second_sig, waiting.action),
             style = MaterialTheme.typography.bodyMedium,
         )
     }
     if (proof.deletionState == "pending_deletion") {
         Text(
-            "Your family is scheduled for deletion. Records are erased at ${proof.deletionExecuteAfter}.",
+            stringResource(R.string.proof_pending_deletion, proof.deletionExecuteAfter.orEmpty()),
             style = MaterialTheme.typography.bodyMedium,
         )
     }

@@ -94,7 +94,7 @@ test("the route is registered separately from restore and pairing", () => {
 
 test("the recovery renderer uses the shared time element contract", () => {
   const view = source("views/device-danger.js");
-  assert.match(view, /timeElement\(expires, "exact expiry"\)/);
+  assert.match(view, /timeElement\(expires, t\("deviceDanger\.exactExpiry"\)\)/);
   assert.match(view, /timeUntil\(expires\)/);
 });
 

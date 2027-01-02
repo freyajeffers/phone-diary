@@ -17,9 +17,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.DiaryExport
 import com.jeffers.phonediary.data.Enrollment
@@ -142,7 +144,7 @@ internal fun DiaryHistoryCard(enrollment: Enrollment) {
 
     PdCard(title = "Full diary history (by day)") {
         Text(
-            "Browse everything synced from this phone — including archived days — grouped day by day.",
+            stringResource(R.string.diary_history_intro),
             style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm)) {
@@ -175,14 +177,14 @@ internal fun DiaryHistoryCard(enrollment: Enrollment) {
             }
         }
         if (loading) {
-            Text("Loading diary history…", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.diary_history_loading), style = MaterialTheme.typography.bodySmall)
         }
         error?.let { msg ->
             Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         if (loaded && rows.isEmpty() && !loading) {
             Text(
-                "No synced events in this window yet. Tap Load earlier days to inspect archived history.",
+                stringResource(R.string.diary_history_empty),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -194,7 +196,7 @@ internal fun DiaryHistoryCard(enrollment: Enrollment) {
             ) {
                 dayGroups.forEach { group ->
                     Text(
-                        text = "${group.heading} (${group.rows.size})",
+                        text = stringResource(R.string.diary_history_day_heading, group.heading, group.rows.size),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = PhoneDiarySpacing.Xs),
@@ -204,7 +206,7 @@ internal fun DiaryHistoryCard(enrollment: Enrollment) {
                         val subject = row.label ?: row.packageName ?: row.title ?: row.eventType
                         val timeText = formatHistoryTime(row.observedAt, zoneId)
                         Text(
-                            text = "$timeText · $subject (${row.eventType})",
+                            text = stringResource(R.string.diary_history_row_summary, timeText, subject, row.eventType),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         val preview = row.text?.trim().orEmpty()

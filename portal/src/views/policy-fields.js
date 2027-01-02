@@ -53,14 +53,13 @@ export function inForceSentence(policy, revision, ack) {
   if (ack && Number(ack.revision) >= current && ack.result === "applied") {
     // The human sentence leads; the revision stays in the line because a parent may be
     // asked "which one?" by support, and because the device page's own test reads it.
-    return `<p class="meta" role="status">${statusBadge({ tone: "ok", label: "in force" })} The phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
+    return `<p class="meta" role="status">${statusBadge({ tone: "ok", label: t("policyFields.status.inForce") })} ${t("policyFields.inForce.applied", { time: escapeHtml(relativeTime(ack.acknowledged_at)), revision: String(current) })}</p>`;
   }
   if (ack && Number(ack.revision) >= current && ack.result === "rejected") {
     const why = rejectionSentence(ack.reason_code);
-    return `<p class="meta" role="status">${statusBadge({ tone: "bad", label: "rejected" })} The phone refused these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}: ${escapeHtml(why)}. They are not in force.</p>`;
+    return `<p class="meta" role="status">${statusBadge({ tone: "bad", label: t("policyFields.status.rejected") })} ${t("policyFields.inForce.rejected", { time: escapeHtml(relativeTime(ack.acknowledged_at)), reason: escapeHtml(why) })}</p>`;
   }
-  const sent = revision?.published_at ? ` (published ${escapeHtml(relativeTime(revision.published_at))})` : "";
-  return `<p class="meta" role="status">${statusBadge({ tone: "warn", label: "not on the phone yet" })} Published here first as revision ${current}${sent}. The phone confirms it when it next connects — usually within 15 minutes.</p>`;
+  return `<p class="meta" role="status">${statusBadge({ tone: "warn", label: t("policyFields.status.pending") })} ${revision?.published_at ? t("policyFields.inForce.pendingWithTime", { revision: String(current), time: escapeHtml(relativeTime(revision.published_at)) }) : t("policyFields.inForce.pending", { revision: String(current) })}</p>`;
 }
 
 /**
@@ -141,12 +140,18 @@ export function hintHtml(id, text) {
 
 /** How the advanced page words each interval: the unit is part of the question. */
 /** @type {Readonly<Record<string, string>>} */
-export const CAPTURE_FIELD_LABELS = Object.freeze({
-  capture_screen_text: "Screen text every (seconds)",
-  capture_app_open: "App opens every (seconds)",
-  capture_usage_reseed: "Re-read usage every (seconds)",
-  capture_sync: "Sync every (minutes)",
+const CAPTURE_FIELD_LABEL_KEYS = Object.freeze({
+  capture_screen_text: "policyFields.capture.screenText",
+  capture_app_open: "policyFields.capture.appOpen",
+  capture_usage_reseed: "policyFields.capture.usageReseed",
+  capture_sync: "policyFields.capture.sync",
 });
+
+/** @param {string} name @param {string} fallback */
+export function captureFieldLabel(name, fallback) {
+  const key = CAPTURE_FIELD_LABEL_KEYS[name];
+  return key ? t(key) : fallback;
+}
 
 /**
  * What a pair of clock times adds up to, in words.
@@ -166,7 +171,9 @@ export function dayWindowSentence(window, label, id) {
   if (minutes === null) return "";
   const crossing = dailyWindowCrossesMidnight(window);
   const span = accessibleDuration(minutes * 60).label;
-  return `<p class="meta" id="${id}">${escapeHtml(label)} runs from ${escapeHtml(window.start)} to ${escapeHtml(window.end)}${crossing ? ", crossing midnight" : ""} — ${escapeHtml(span)}.</p>`;
+  return `<p class="meta" id="${id}">${crossing
+    ? t("policyFields.dayWindowCrossing", { label: escapeHtml(label), start: escapeHtml(window.start), end: escapeHtml(window.end), span: escapeHtml(span) })
+    : t("policyFields.dayWindow", { label: escapeHtml(label), start: escapeHtml(window.start), end: escapeHtml(window.end), span: escapeHtml(span) })}</p>`;
 }
 
 /**
@@ -195,11 +202,11 @@ export function bedtimeBar(window) {
   });
   const cells = hours.map(({ inside }) => (inside ? `<span class="night"></span>` : `<span></span>`)).join("");
   const schedule = hours
-    .map(({ inside, startLabel, endLabel }) => `<li>${startLabel}–${endLabel}: ${inside ? "bedtime" : "daytime"}</li>`)
+    .map(({ inside, startLabel, endLabel }) => `<li>${startLabel}–${endLabel}: ${inside ? t("policyFields.bedtimeBar.bedtime") : t("policyFields.bedtimeBar.daytime")}</li>`)
     .join("");
   return `<figure class="bedtime-figure" aria-describedby="bedtime-window">
       <div class="bedtime-bar" aria-hidden="true">${cells}</div>
       <p class="bedtime-axis" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></p>
-      <ol class="sr-only" aria-label="Bedtime hours">${schedule}</ol>
+      <ol class="sr-only" aria-label="${escapeHtml(t("policyFields.bedtimeBar.ariaLabel"))}">${schedule}</ol>
     </figure>`;
 }

@@ -1,7 +1,7 @@
 // @ts-check
 // The policy editor and its advanced half.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 import { APP_BUDGET_EXACT, APP_BUDGET_PRESETS, appBudgetPreset } from "../lib/policy-editor.js";
 import { lintPolicyChange } from "../lib/policy-linter.js";
@@ -102,8 +102,11 @@ export function policyPage({
   const limitedMinutes = limited.reduce((total, a) => total + Math.round(Number(a.daily_budget_seconds) / 60), 0);
   const limitsCount = limited.length === 0
     ? ""
-    : `<p class="meta" id="limits-count" role="status">${limited.length === 1 ? "1 app limit" : `${limited.length} app limits`} set: ${limitedMinutes === 1 ? "1 minute" : `${limitedMinutes} minutes`} a day${limited.length === 1 ? "" : " in total"}.</p>`;
+    : `<p class="meta" id="limits-count" role="status">${tp("policy.limitsCount", limited.length, { minutes: tp("policy.minutesCount", limitedMinutes) })}</p>`;
 
+  const colInclude = escapeHtml(t("policy.colInclude"));
+  const colApp = escapeHtml(t("policy.colApp"));
+  const colMinutesPerDay = escapeHtml(t("policy.colMinutesPerDay"));
   const row = (a) => {
     const k = key(a.package);
     const posted = draftValue(draft, `minutes_${k}`);
@@ -131,12 +134,12 @@ export function policyPage({
       (preset) => `<label class="chip"><input type="radio" name="minutes_${k}" value="${preset.value}"${chosen === preset.value ? " checked" : ""}><span>${escapeHtml(preset.label)}</span></label>`,
     ).join("");
     return `<tr id="app-${escapeHtml(k)}">
-      <td data-label="Include"><label class="check"><input type="checkbox" name="pick_${k}" ${ticked ? "checked" : ""}>
+      <td data-label="${colInclude}"><label class="check"><input type="checkbox" name="pick_${k}" ${ticked ? "checked" : ""}>
         <span>${escapeHtml(name)}</span></label></td>
-      <td data-label="App" class="meta">${escapeHtml(a.package)}${a.quarantined ? `<br><span class="pill warn">Waiting for approval</span> <button type="submit" name="approve" value="${escapeHtml(a.package)}" class="link">Approve</button>` : ""}${a.usedOnly ? `<br><span class="pill warn" title="The phone reports which apps are installed; this one appears only in its usage totals, which happens when the phone cannot see it as installed. It can still be limited.">used, not listed</span>` : ""}</td>
-      <td data-label="Minutes per day"><fieldset class="chips" aria-label="Minutes a day for ${escapeHtml(name)}"${fieldAria(problem, `minutes_${k}`, ["daily-limits-hint"])}>
-        <div class="chips-row">${chips}<label class="chip"><input type="radio" name="minutes_${k}" value="${APP_BUDGET_EXACT}"${chosen === APP_BUDGET_EXACT ? " checked" : ""}><span>Exact</span></label>
-          <label class="chip-exact"><span class="sr-only">Exact minutes a day for ${escapeHtml(name)}</span>
+      <td data-label="${colApp}" class="meta">${escapeHtml(a.package)}${a.quarantined ? `<br><span class="pill warn">${t("policy.waitingApproval")}</span> <button type="submit" name="approve" value="${escapeHtml(a.package)}" class="link">${t("policy.approveButton")}</button>` : ""}${a.usedOnly ? `<br><span class="pill warn" title="${escapeHtml(t("policy.usedNotListedTitle"))}">${t("policy.usedNotListed")}</span>` : ""}</td>
+      <td data-label="${colMinutesPerDay}"><fieldset class="chips" aria-label="${escapeHtml(t("policy.minutesForAria", { name }))}"${fieldAria(problem, `minutes_${k}`, ["daily-limits-hint"])}>
+        <div class="chips-row">${chips}<label class="chip"><input type="radio" name="minutes_${k}" value="${APP_BUDGET_EXACT}"${chosen === APP_BUDGET_EXACT ? " checked" : ""}><span>${t("policy.exactChip")}</span></label>
+          <label class="chip-exact"><span class="sr-only">${t("policy.exactMinutesForSr", { name: escapeHtml(name) })}</span>
             <input name="minutes_exact_${k}" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${escapeHtml(exactShown)}" aria-describedby="daily-limits-hint"></label>
         </div>
       </fieldset>${fieldErrorHtml(problem, `minutes_${k}`)}</td>
@@ -145,7 +148,7 @@ export function policyPage({
 
   /** @param {string} rows */
   const table = (rows) => `<table class="table-cards">
-    <thead><tr><th scope="col">Include</th><th scope="col">App</th><th scope="col">Minutes per day</th></tr></thead>
+    <thead><tr><th scope="col">${colInclude}</th><th scope="col">${colApp}</th><th scope="col">${colMinutesPerDay}</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>`;
 
@@ -153,16 +156,14 @@ export function policyPage({
   // the POST form below. Only the tables move into it.
   const appSearch = present.length
     ? `<form method="get" action="/f/${family.id}/devices/${device.id}/policy" class="row">
-  <label for="q">Find an app</label>
-  <input id="q" name="q" value="${escapeHtml(q)}" placeholder="name or package" autocomplete="off">
-  <button type="submit">Search</button>
-  ${needle ? `<a href="/f/${family.id}/devices/${device.id}/policy">Clear</a>` : ""}
+  <label for="q">${t("policy.findAppLabel")}</label>
+  <input id="q" name="q" value="${escapeHtml(q)}" placeholder="${escapeHtml(t("policy.findAppPlaceholder"))}" autocomplete="off">
+  <button type="submit">${t("policy.searchButton")}</button>
+  ${needle ? `<a href="/f/${family.id}/devices/${device.id}/policy">${t("policy.clearLink")}</a>` : ""}
 </form>
-${needle && found.length === 0 ? `<div class="notice warn">Nothing on this phone matches “${escapeHtml(q)}”.</div>` : ""}
-${offPhone.length ? `<div class="notice warn">Already limited, but this phone has not reported them: ${offPhone
-        .map((a) => `<strong>${escapeHtml(a.package)}</strong>`)
-        .join(", ")}. Those limits are kept.</div>` : ""}`
-    : `<h2>Apps on this phone</h2>
+${needle && found.length === 0 ? `<div class="notice warn">${t("policy.noSearchMatch", { query: escapeHtml(q) })}</div>` : ""}
+${offPhone.length ? `<div class="notice warn">${t("policy.offPhoneNotice", { apps: offPhone.map((a) => `<strong>${escapeHtml(a.package)}</strong>`).join(", ") })}</div>` : ""}`
+    : `<h2>${t("policy.appsOnPhoneHeading")}</h2>
   <p class="meta">${t("body.w11b.pages-policy.1")}</p>`;
 
   // These rows must be inside the publish form. They were rendered beside it, so their
@@ -171,11 +172,11 @@ ${offPhone.length ? `<div class="notice warn">Already limited, but this phone ha
   // many times a parent tried. An e2e that posts the fields directly cannot see this.
   const appTables = present.length
     ? `${ordinary.length ? table(ordinary.map(row).join("")) : ""}
-${system.length ? `<details><summary class="meta">System apps (${system.length})</summary>${table(system.map(row).join(""))}</details>` : ""}`
+${system.length ? `<details><summary class="meta">${t("policy.systemAppsSummary", { count: String(system.length) })}</summary>${table(system.map(row).join(""))}</details>` : ""}`
     : "";
 
   return `
-<h1>Limits · ${escapeHtml(device.nickname)}</h1>
+<h1>${t("policy.limitsTitle", { name: escapeHtml(device.nickname) })}</h1>
 ${deviceNavigation(family, device, "limits")}
 ${inForceSentence(policy, revision, ack)}
 ${limitsCount}
@@ -195,14 +196,14 @@ ${appSearch}
   <input type="hidden" name="expected_revision" value="${escapeHtml(String(revision?.revision ?? policy?.current_revision ?? 0))}">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
   <fieldset class="stack">
-    <legend>Daily limits</legend>
+    <legend>${t("policy.dailyLimitsLegend")}</legend>
     <p class="meta field-hint" id="daily-limits-hint">${t("body.w11b.pages-policy.4")}</p>
     ${appTables}
   </fieldset>
   <div class="row policy-actions">
-    <button type="submit">Publish these limits</button>
-    <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced settings</a>
-    <a href="/f/${family.id}/devices/${device.id}">Cancel</a>
+    <button type="submit">${t("policy.publishLimitsButton")}</button>
+    <a href="/f/${family.id}/devices/${device.id}/policy/advanced">${t("policy.advancedSettingsLink")}</a>
+    <a href="/f/${family.id}/devices/${device.id}">${t("policy.cancelLink")}</a>
   </div>
 </form>
 
@@ -233,7 +234,7 @@ export function advancedPolicyPage({
   const lint = lintPolicyChange(body, policyBody(revision));
 
   return `
-<h1>Advanced collection · ${escapeHtml(device.nickname)}</h1>
+<h1>${t("policy.advancedTitle", { name: escapeHtml(device.nickname) })}</h1>
 ${deviceNavigation(family, device, "advanced")}
 ${inForceSentence(policy, revision, ack)}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
@@ -241,7 +242,7 @@ ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">${t("body.w11b.pages-policy.6")}</a>` : ""}</div>` : ""}
 <p class="lede">${t("body.w11b.pages-policy.7")}</p>
 
-${preset ? `<div class="notice" role="status"><p>A trust level is previewed below and in the editor. Nothing has been published yet — press Publish to make it real.</p></div>` : ""}
+${preset ? `<div class="notice" role="status"><p>${t("policy.presetPreviewNotice")}</p></div>` : ""}
 
 ${trustLevelSection({
   familyId: family.id,
@@ -273,7 +274,7 @@ ${policyLintSection(lint)}
   </fieldset>
 
   <fieldset class="stack">
-    <legend>Location</legend>
+    <legend>${t("policy.locationLegend")}</legend>
     <p class="meta">${t("body.w11b.pages-policy.12")}</p>
     ${locationFieldsHtml(body, { draft, problems })}
   </fieldset>
@@ -283,16 +284,16 @@ ${policyLintSection(lint)}
   <details>
     <summary class="meta">${t("body.w11b.pages-policy.13")}</summary>
     <p class="meta" id="raw-body-hint">${t("body.w11b.pages-policy.14")}</p>
-    <label class="block"><span class="meta">Policy document</span>
-      <textarea name="raw_body" spellcheck="false" aria-describedby="raw-body-hint" placeholder="Leave blank to use the fields above">${escapeHtml(draftValue(draft, "raw_body") ?? "")}</textarea>
+    <label class="block"><span class="meta">${t("policy.rawBodyLabel")}</span>
+      <textarea name="raw_body" spellcheck="false" aria-describedby="raw-body-hint" placeholder="${escapeHtml(t("policy.rawBodyPlaceholder"))}">${escapeHtml(draftValue(draft, "raw_body") ?? "")}</textarea>
     </label>
-    <p class="meta">Current document:</p>
+    <p class="meta">${t("policy.currentDocumentLabel")}</p>
     <pre class="meta pre">${escapeHtml(JSON.stringify(body, null, 2))}</pre>
   </details>
 
   <div class="row policy-actions">
-    <button type="submit">Publish</button>
-    <a href="/f/${family.id}/devices/${device.id}/policy">Back to limits</a>
+    <button type="submit">${t("policy.publishButton")}</button>
+    <a href="/f/${family.id}/devices/${device.id}/policy">${t("policy.backToLimitsLink")}</a>
   </div>
 </form>`;
 }

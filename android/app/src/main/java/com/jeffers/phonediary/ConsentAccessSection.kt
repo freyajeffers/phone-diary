@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -318,13 +319,9 @@ fun ConsentAccessSection(enrollment: Enrollment) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeading(text = "Collection access")
+        SectionHeading(text = stringResource(R.string.consent_access_heading))
         Text(
-            "A family policy can ask for a category, but this phone records it only after " +
-                "the child opts in and Android reports the matching access as granted. SMS " +
-                "envelope metadata and message body content are separate decisions; the body " +
-                "is the more sensitive choice. Notification text and precise location are off " +
-                "by default, and opting in can be taken back on this phone at any time.",
+            stringResource(R.string.consent_access_intro),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -347,7 +344,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         }
         if (state.rows.isEmpty() && state.error == null) {
             Text(
-                "The parent has not asked this phone to collect an optional category yet.",
+                stringResource(R.string.consent_access_empty),
                 style = MaterialTheme.typography.bodySmall,
             )
         }

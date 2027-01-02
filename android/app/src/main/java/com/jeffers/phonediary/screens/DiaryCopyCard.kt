@@ -119,14 +119,11 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
 
     PdCard(title = "Your copy of this diary") {
         Text(
-            "Which apps are open and for how long, screen on and off, unlocks, what is " +
-                "installed, and notifications — and location or screen text only when your " +
-                "family asks for it. Nothing is hidden from you: this phone can show " +
-                "everything it has sent.",
+            stringResource(R.string.diary_copy_what_sent),
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
-            "Your family can see this too. Nothing here is recorded secretly.",
+            stringResource(R.string.diary_copy_family_sees),
             style = MaterialTheme.typography.bodySmall,
         )
         PrimaryAction(
@@ -201,10 +198,7 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
         Text(
             // "checksum" is a word for the person who writes the file, not the one holding
             // the phone: say what it does instead of what it is called.
-            "A file with this phone's diary — everything it has sent, or the first " +
-                "${DiaryExport.MAX_LIMIT} entries if there are more — in the same shape " +
-                "your family can download. The first line is a kind of fingerprint, so you can " +
-                "tell whether anyone changed the file after you saved it.",
+            stringResource(R.string.diary_copy_file_note, DiaryExport.MAX_LIMIT),
             style = MaterialTheme.typography.bodySmall,
         )
         // The child's copy is a transfer like any other: a failure has to be heard rather

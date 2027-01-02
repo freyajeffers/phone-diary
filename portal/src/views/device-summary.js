@@ -32,48 +32,48 @@ export function unenrollCommandStatus(command, now = Date.now()) {
   const expiresAt = Date.parse(command?.expires_at ?? "");
   if ((state === "queued" || state === "delivered") && Number.isFinite(expiresAt) && expiresAt <= now) {
     return {
-      label: "Request expired",
+      label: t("deviceSummary.unenroll.expired.label"),
       tone: "bad",
-      detail: "The phone did not check in before the one-use authorization expired. Submit a new request while the phone is online.",
+      detail: t("deviceSummary.unenroll.expired.detail"),
       retry: true,
     };
   }
   if (state === "queued") {
     return {
-      label: "Waiting for this phone to check in",
+      label: t("deviceSummary.unenroll.queued.label"),
       tone: "warn",
-      detail: `Management is still active. The phone must connect before this authorization expires ${timeUntil(command.expires_at)}.`,
+      detail: t("deviceSummary.unenroll.queued.detail", { time: timeUntil(command.expires_at) }),
       retry: false,
     };
   }
   if (state === "delivered") {
     return {
-      label: "Request received by the phone",
+      label: t("deviceSummary.unenroll.delivered.label"),
       tone: "warn",
-      detail: "Management is still active. The phone is restoring its recorded settings and will report whether removal was safe.",
+      detail: t("deviceSummary.unenroll.delivered.detail"),
       retry: false,
     };
   }
   if (state === "applied") {
     return {
-      label: "Management removed",
+      label: t("deviceSummary.unenroll.applied.label"),
       tone: "active",
-      detail: "The phone reported that its recorded settings were restored before Device Owner management was removed.",
+      detail: t("deviceSummary.unenroll.applied.detail"),
       retry: false,
     };
   }
   if (state === "rejected") {
     return {
-      label: "Management kept in place",
+      label: t("deviceSummary.unenroll.rejected.label"),
       tone: "bad",
-      detail: "The phone could not verify a safe restoration, so it stayed managed. Review the phone and submit a new request.",
+      detail: t("deviceSummary.unenroll.rejected.detail"),
       retry: true,
     };
   }
   return {
-    label: "Offboarding needs review",
+    label: t("deviceSummary.unenroll.review.label"),
     tone: "warn",
-    detail: "The phone has not confirmed a safe change to management. Wait for its next check-in or submit a new request.",
+    detail: t("deviceSummary.unenroll.review.detail"),
     retry: false,
   };
 }
@@ -98,34 +98,33 @@ export function formFactorFact(device) {
   const info = device?.info ?? {};
   const form = String(info.form_factor ?? "").trim();
   /** @type {Record<string, string>} */
-  const formLabels = { phone: "Phone", tablet: "Tablet", desktop: "Desktop" };
-  const label = formLabels[form];
-  if (!label) return null;
+  const formLabelKeys = {
+    phone: "deviceSummary.formFactor.phone",
+    tablet: "deviceSummary.formFactor.tablet",
+    desktop: "deviceSummary.formFactor.desktop",
+  };
+  const labelKey = formLabelKeys[form];
+  if (!labelKey) return null;
+  const label = t(labelKey);
 
   const telephony = String(info.telephony_capabilities ?? "").trim();
   const multiUser = String(info.multi_user_posture ?? "").trim();
 
   const sentences = [];
   if (form === "tablet" && telephony === "none") {
-    sentences.push(
-      "It has no SIM, so there are no calls or texts to record — that gap is the hardware, not a setting.",
-    );
+    sentences.push(t("deviceSummary.formFactor.tabletNoSim"));
   } else if (telephony === "voice_sms" || telephony === "voice_sms_data") {
-    sentences.push("It can place calls and send texts, so those rows can appear.");
+    sentences.push(t("deviceSummary.formFactor.telephony"));
   } else if (form === "tablet") {
-    sentences.push("It is a tablet; its size is why the pages here are laid out in two columns.");
+    sentences.push(t("deviceSummary.formFactor.tabletTwoColumns"));
   }
 
   if (multiUser === "primary_of_many") {
-    sentences.push(
-      "More than one person can sign in on this device. Limits apply to the profile Phone Diary runs in, not to the others.",
-    );
+    sentences.push(t("deviceSummary.formFactor.primaryOfMany"));
   } else if (multiUser === "secondary_user") {
-    sentences.push(
-      "Phone Diary is running in a secondary profile, so limits do not follow the device's main user.",
-    );
+    sentences.push(t("deviceSummary.formFactor.secondaryUser"));
   } else if (multiUser === "managed_profile") {
-    sentences.push("Phone Diary is running in a work profile, and limits stay inside it.");
+    sentences.push(t("deviceSummary.formFactor.managedProfile"));
   }
 
   return { label, detail: sentences.join(" ") };
@@ -159,7 +158,7 @@ export function deviceSummaryFacts(device, family, demo = false, capabilities = 
   const lastSeen = device.last_seen_at
     ? `<time datetime="${escapeHtml(device.last_seen_at)}">${escapeHtml(relativeTime(device.last_seen_at))}</time><br>
    <span class="meta">${escapeHtml(absoluteTime(device.last_seen_at, zone))}</span>`
-    : `Not yet — this phone has not checked in since it was paired.`;
+    : t("deviceSummary.notCheckedInYet");
   const adminFact = deviceAdminFact(capabilities);
   // Omitted entirely when the phone has not reported a form factor: an older client, a
   // phone that has never synced, and the demo page all render the facts they always did
@@ -168,7 +167,7 @@ export function deviceSummaryFacts(device, family, demo = false, capabilities = 
   const kind = formFactorFact(device);
   const kindFact = kind
     ? `<div>
-    <dt>What it runs on</dt>
+    <dt>${t("deviceSummary.whatItRunsOn")}</dt>
     <dd>${escapeHtml(kind.label)}<br>
    <span class="meta">${escapeHtml(kind.detail)}</span></dd>
   </div>`
@@ -176,19 +175,19 @@ export function deviceSummaryFacts(device, family, demo = false, capabilities = 
 
   return `<dl class="facts">
   <div>
-    <dt>Last check-in</dt>
+    <dt>${t("deviceSummary.lastCheckIn")}</dt>
     <dd>${lastSeen}</dd>
   </div>
   <div>
-    <dt>Its own time zone</dt>
+    <dt>${t("deviceSummary.itsOwnTimeZone")}</dt>
     <dd>${zoneReported
       ? `${escapeHtml(zone)}<br>
-   <span class="meta">The day below is this phone's own, not the server's.</span>`
-      : `Not reported yet<br>
-   <span class="meta">Until the phone says, days are counted in UTC and can be a day out.</span>`}</dd>
+   <span class="meta">${t("deviceSummary.zoneReportedHint")}</span>`
+      : `${t("deviceSummary.zoneNotReported")}<br>
+   <span class="meta">${t("deviceSummary.zoneNotReportedHint")}</span>`}</dd>
   </div>
   <div>
-    <dt>Will a limit hold?</dt>
+    <dt>${t("deviceSummary.willLimitHold")}</dt>
     <dd>${guardStanding(device, family, demo)}</dd>
   </div>
   ${adminFact}
@@ -209,10 +208,10 @@ export function deviceSummaryFacts(device, family, demo = false, capabilities = 
  * @param {{device: any, family: any, refreshUrl?: string, body?: string, demo?: boolean, capabilities?: any[]}} opts
  */
 export function deviceSummarySection({ device, family, refreshUrl = "", body = "", demo = false, capabilities = [] }) {
-  const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
+  const [label, tone] = policyLabel[device.policy_state] ?? [t("deviceSummary.policyUnknown"), ""];
   const refresh = refreshUrl ? ` data-refresh-url="${escapeHtml(refreshUrl)}"` : "";
-  return `<section id="device-live-summary" data-refresh-target="device-live-summary" aria-label="This phone at a glance"${refresh}>
-<p class="lede">${escapeHtml(device.model ?? "Android device")} · ${pillBadge(label, tone)}</p>
+  return `<section id="device-live-summary" data-refresh-target="device-live-summary" aria-label="${escapeHtml(t("deviceSummary.atAGlanceAria"))}"${refresh}>
+<p class="lede">${escapeHtml(device.model ?? t("deviceSummary.androidDevice"))} · ${pillBadge(label, tone)}</p>
 ${deviceSummaryFacts(device, family, demo, capabilities)}
 ${body}
 </section>`;
@@ -240,17 +239,21 @@ export function deviceLiveFragment({
   );
   const hasCategory = rows.some((r) => r.category);
   const total = rows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
+  const colApp = escapeHtml(t("deviceSummary.colApp"));
+  const colCategory = escapeHtml(t("deviceSummary.colCategory"));
+  const colForeground = escapeHtml(t("deviceSummary.colForeground"));
+  const colReported = escapeHtml(t("deviceSummary.colReported"));
   const usageTable = rows.length
     ? `<table class="table-cards">
-  <thead><tr><th scope="col">App</th>${hasCategory ? "<th scope=\"col\">Category</th>" : ""}<th scope="col">Foreground</th><th scope="col">Reported</th></tr></thead>
+  <thead><tr><th scope="col">${colApp}</th>${hasCategory ? `<th scope="col">${colCategory}</th>` : ""}<th scope="col">${colForeground}</th><th scope="col">${colReported}</th></tr></thead>
   <tbody>${rows
     .map(
-      (r) => `<tr><td data-label="App">${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td data-label="Category" class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
-      <td data-label="Foreground">${escapeHtml(duration(r.foreground_seconds))}</td><td data-label="Reported" class="meta">${escapeHtml(r.completeness ?? "—")}</td></tr>`,
+      (r) => `<tr><td data-label="${colApp}">${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td data-label="${colCategory}" class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
+      <td data-label="${colForeground}">${escapeHtml(duration(r.foreground_seconds))}</td><td data-label="${colReported}" class="meta">${escapeHtml(r.completeness ?? "—")}</td></tr>`,
     )
     .join("")}</tbody>
 </table>
-<p class="meta">Total ${escapeHtml(duration(total))} ${usageIsToday ? "today" : `on ${escapeHtml(dayLabel(usageDate))}`}.</p>`
+<p class="meta">${usageIsToday ? t("deviceSummary.totalToday", { duration: escapeHtml(duration(total)) }) : t("deviceSummary.totalOnDay", { duration: escapeHtml(duration(total)), day: escapeHtml(dayLabel(usageDate)) })}</p>`
     : "";
 
   let usageState;
@@ -261,31 +264,34 @@ export function deviceLiveFragment({
   } else if (usageStatus === "empty") {
     usageState = `<p class="meta">${t("body.w11b.device-summary.5")}</p>`;
   } else {
-    usageState = `${!usageIsToday ? `<p class="meta">This phone has not reported since ${escapeHtml(dayLabel(usageDate))}, so these are that day's numbers.</p>` : ""}${usageTable}`;
+    usageState = `${!usageIsToday ? `<p class="meta">${t("deviceSummary.notReportedSince", { day: escapeHtml(dayLabel(usageDate)) })}</p>` : ""}${usageTable}`;
   }
 
-  const usageHeading = usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today";
-  const usageAge = usage?.paired_at ? `Set up ${escapeHtml(duration(Math.max(0, (Date.now() - Date.parse(usage.paired_at)) / 1000)))} ago. ` : "";
+  const usageHeading = usage?.basis === "since_pairing" ? t("deviceSummary.sinceSetup") : t("deviceSummary.today");
   const usageBasis = usage?.basis === "since_pairing"
-    ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`
+    ? `<p class="meta">${usage?.paired_at ? t("deviceSummary.sincePairingWithAge", { age: escapeHtml(duration(Math.max(0, (Date.now() - Date.parse(usage.paired_at)) / 1000))) }) : t("deviceSummary.sincePairing")}</p>`
     : "";
 
+  const colCommand = escapeHtml(t("deviceSummary.colCommand"));
+  const colStatus = escapeHtml(t("deviceSummary.colStatus"));
+  const colIssued = escapeHtml(t("deviceSummary.colIssued"));
+  const colResult = escapeHtml(t("deviceSummary.colResult"));
   const commandRows = (commands ?? []).length
     ? `<table class="table-cards">
-  <thead><tr><th scope="col">Command</th><th scope="col">Status</th><th scope="col">Issued</th><th scope="col">Result</th></tr></thead>
+  <thead><tr><th scope="col">${colCommand}</th><th scope="col">${colStatus}</th><th scope="col">${colIssued}</th><th scope="col">${colResult}</th></tr></thead>
   <tbody>${commands
     .map((command) => {
       const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
       const status = offboarding ? unenrollCommandStatus(command) : {
         label: command.state,
         tone: command.state === "applied" ? "active" : "",
-        detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
+        detail: command.applied_at ? t("deviceSummary.commandAppliedAt", { time: relativeTime(command.applied_at) }) : t("deviceSummary.commandPending"),
         retry: false,
       };
-      return `<tr><td data-label="Command">${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
-      <td data-label="Status">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
-      <td data-label="Issued" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
-      <td data-label="Result" class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
+      return `<tr><td data-label="${colCommand}">${escapeHtml(offboarding ? t("deviceSummary.stopManaging") : command.kind)}</td>
+      <td data-label="${colStatus}">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td data-label="${colIssued}" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
+      <td data-label="${colResult}" class="meta">${offboarding && status.retry ? t("deviceSummary.commandRetry") : escapeHtml(command.applied_at ? t("deviceSummary.commandAppliedResult", { time: relativeTime(command.applied_at) }) : "—")}</td></tr>`;
     })
     .join("")}</tbody>
 </table>`
@@ -301,7 +307,7 @@ export function deviceLiveFragment({
   ${usageState}`,
   })}
 <section${target("device-live-commands")}>
-  <h2>Recent commands</h2>
+  <h2>${t("deviceSummary.recentCommands")}</h2>
   ${commandRows}
 </section>`;
 }

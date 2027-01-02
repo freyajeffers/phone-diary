@@ -9,14 +9,14 @@ import { redactVerificationCodes } from "../lib/verification-code.js";
 import { deviceNavigation } from "./frame.js";
 
 const CALL_TYPES = Object.freeze({
-  incoming: { icon: "↓", label: "Incoming" },
-  outgoing: { icon: "↑", label: "Outgoing" },
-  missed: { icon: "×", label: "Missed" },
-  voicemail: { icon: "◎", label: "Voicemail" },
-  rejected: { icon: "!", label: "Rejected" },
-  blocked: { icon: "⊘", label: "Blocked" },
-  answered_externally: { icon: "↗", label: "Answered externally" },
-  other: { icon: "•", label: "Other" },
+  incoming: { icon: "↓", key: "calls.type.incoming" },
+  outgoing: { icon: "↑", key: "calls.type.outgoing" },
+  missed: { icon: "×", key: "calls.type.missed" },
+  voicemail: { icon: "◎", key: "calls.type.voicemail" },
+  rejected: { icon: "!", key: "calls.type.rejected" },
+  blocked: { icon: "⊘", key: "calls.type.blocked" },
+  answered_externally: { icon: "↗", key: "calls.type.answeredExternally" },
+  other: { icon: "•", key: "calls.type.other" },
 });
 
 /**
@@ -33,36 +33,40 @@ export function callsPage({ device, family, rows = [], total = 0, page = 1, page
   /** @param {number} n */
   const href = (n) => `${action}?page=${encodeURIComponent(String(n))}`;
   const navigation = pager({
-    label: "Call log pages",
+    label: t("calls.pagerLabel"),
     page: current,
     hasPrev,
     hasNext,
     prevHref: href(current - 1),
     nextHref: href(current + 1),
   });
+  const colWhen = escapeHtml(t("calls.colWhen"));
+  const colType = escapeHtml(t("calls.colType"));
+  const colNumber = escapeHtml(t("calls.colNumber"));
+  const colDuration = escapeHtml(t("calls.colDuration"));
   const body = rows.length
     ? `<div class="table-scroll"><table class="table-cards calls-table">
-      <caption class="sr-only">Call records for ${escapeHtml(device.nickname)}</caption>
-      <thead><tr><th scope="col">When</th><th scope="col">Type</th><th scope="col">Number</th><th scope="col">Duration</th></tr></thead>
-      <tbody>${rows.map((row) => callRow(row, zone)).join("")}</tbody>
+      <caption class="sr-only">${t("calls.tableCaption", { name: escapeHtml(device.nickname) })}</caption>
+      <thead><tr><th scope="col">${colWhen}</th><th scope="col">${colType}</th><th scope="col">${colNumber}</th><th scope="col">${colDuration}</th></tr></thead>
+      <tbody>${rows.map((row) => callRow(row, zone, { colWhen, colType, colNumber, colDuration })).join("")}</tbody>
     </table></div>${navigation}`
     : current > 1
-      ? `<div class="notice" role="status">${t("body.w11b.pages-calls.no-page")} <a href="${escapeHtml(action)}">${t("body.w11b.pages-calls.first-page")}</a>.</div>`
+      ? `<div class="notice" role="status">${t("calls.noPageWithLink", { link: `<a href="${escapeHtml(action)}">${t("body.w11b.pages-calls.first-page")}</a>` })}</div>`
       : emptyState({ illustration: "quiet_day", html: `<div class="notice" role="status">${t("body.w11b.pages-calls.empty")}</div>` });
 
-  return `<h1>Call log · ${escapeHtml(device.nickname)}</h1>
+  return `<h1>${t("calls.heading", { name: escapeHtml(device.nickname) })}</h1>
 ${deviceNavigation(family, device, "calls")}
 <p class="lede">${t("body.w11b.pages-calls.lede")}</p>
 ${timeZoneBadge(zone)}
 ${body}`;
 }
 
-/** @param {any} row @param {string} zone */
-function callRow(row, zone) {
-  /** @type {{icon: string, label: string}} */
-  const type = CALL_TYPES[String(row?.call_type)] ?? { icon: "?", label: "Unknown" };
+/** @param {any} row @param {string} zone @param {{colWhen: string, colType: string, colNumber: string, colDuration: string}} cols */
+function callRow(row, zone, cols) {
+  /** @type {{icon: string, key: string}} */
+  const type = CALL_TYPES[String(row?.call_type)] ?? { icon: "?", key: "calls.type.unknown" };
   const when = isoDateTime(row?.observed_at);
-  const shown = absoluteTime(row?.observed_at, zone) || "Unknown time";
+  const shown = absoluteTime(row?.observed_at, zone) || t("calls.unknownTime");
   const duration = accessibleDuration(row?.duration_seconds);
   const peer = row?.number ? String(row.number) : t("body.w11b.pages-calls.unknown-number");
   const contactName = row?.cached_name ? String(row.cached_name) : "";
@@ -77,10 +81,10 @@ function callRow(row, zone) {
     ? `${escapeHtml(peer)}<div class="meta">${metaBits.join(" · ")}</div>`
     : escapeHtml(peer);
   return `<tr>
-    <td data-label="When">${when ? `<time datetime="${escapeHtml(when)}">${escapeHtml(shown)}</time>` : escapeHtml(shown)}</td>
-    <td data-label="Type"><span class="pill call-type call-${escapeHtml(String(row?.call_type ?? "unknown"))}"><span aria-hidden="true">${type.icon}</span> ${escapeHtml(type.label)}</span></td>
-    <td data-label="Number">${peerCell}</td>
-    <td data-label="Duration"><span aria-label="${escapeHtml(duration.label)}">${escapeHtml(duration.text)}</span></td>
+    <td data-label="${cols.colWhen}">${when ? `<time datetime="${escapeHtml(when)}">${escapeHtml(shown)}</time>` : escapeHtml(shown)}</td>
+    <td data-label="${cols.colType}"><span class="pill call-type call-${escapeHtml(String(row?.call_type ?? "unknown"))}"><span aria-hidden="true">${type.icon}</span> ${escapeHtml(t(type.key))}</span></td>
+    <td data-label="${cols.colNumber}">${peerCell}</td>
+    <td data-label="${cols.colDuration}"><span aria-label="${escapeHtml(duration.label)}">${escapeHtml(duration.text)}</span></td>
   </tr>`;
 }
 

@@ -4,6 +4,7 @@ package com.jeffers.phonediary.screens
 // request that can choose one for the reader.
 
 import android.content.Intent
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,8 +34,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
@@ -45,13 +48,14 @@ import com.jeffers.phonediary.ui.minimumTouchTarget
  */
 enum class PairedTab(
     val label: String,
+    @StringRes val labelRes: Int,
     val icon: ImageVector,
 ) {
-    Home("Home", PairedTabIcons.Home),
-    Diary("Diary", PairedTabIcons.Diary),
-    Recorded("Recorded", PairedTabIcons.Recorded),
-    Settings("Settings", PairedTabIcons.Settings),
-    About("About", PairedTabIcons.About),
+    Home("Home", R.string.paired_tab_home, PairedTabIcons.Home),
+    Diary("Diary", R.string.paired_tab_diary, PairedTabIcons.Diary),
+    Recorded("Recorded", R.string.paired_tab_recorded, PairedTabIcons.Recorded),
+    Settings("Settings", R.string.paired_tab_settings, PairedTabIcons.Settings),
+    About("About", R.string.paired_tab_about, PairedTabIcons.About),
 }
 
 private const val ICON_VIEWPORT = 24f
@@ -236,7 +240,7 @@ fun PairedTabStrip(
                     ) {
                         Icon(
                             imageVector = tab.icon,
-                            contentDescription = tab.label,
+                            contentDescription = stringResource(tab.labelRes),
                             tint = iconTint,
                         )
                     }

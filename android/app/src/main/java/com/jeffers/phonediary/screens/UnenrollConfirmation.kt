@@ -17,6 +17,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.ui.TextAction
 
 @Composable
@@ -27,13 +29,11 @@ internal fun UnenrollConfirmationDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = secureDialogProperties(),
-        title = { Text("Finish managing this phone?") },
+        title = { Text(stringResource(R.string.unenroll_dialog_title)) },
         text = {
             SecureDialogWindow()
             Text(
-                "This removes the rules, the app blocks and the hidden apps this phone has " +
-                    "applied, and releases the phone from management. It cannot be undone from " +
-                    "this phone: a parent would have to set it up again.",
+                stringResource(R.string.unenroll_dialog_body),
                 style = MaterialTheme.typography.bodyMedium,
             )
         },

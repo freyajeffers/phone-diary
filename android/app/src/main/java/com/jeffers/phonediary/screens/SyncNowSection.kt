@@ -12,8 +12,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.work.ListenableWorker
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.sync.ManualSyncResult
@@ -79,8 +81,7 @@ fun SyncNowSection(
             onClick = { checkIn() },
         )
         Text(
-            "Sends what this phone has recorded right now, instead of waiting for the next " +
-                "automatic check-in.",
+            stringResource(R.string.sync_now_description),
             style = MaterialTheme.typography.bodySmall,
         )
         if (receipt.isNotBlank()) {

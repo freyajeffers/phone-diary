@@ -38,7 +38,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  * the JVM does not have), so what is asserted about it is the data it selects from.
  */
 class I18nContractTest {
-    private val modules = listOf("app", "core-ui", "feature-admin")
+    private val modules = listOf("app", "core-ui", "feature-admin", "feature-guard")
     private val zone = ZoneId.of("America/Los_Angeles")
 
     // -----------------------------------------------------------------------
@@ -158,6 +158,21 @@ class I18nContractTest {
     }
 
     @Test
+    fun `no Compose screen hardcodes Text or contentDescription literals`() {
+        val offenders =
+            allMainSources()
+                .filter { it.extension == "kt" && !it.name.endsWith("Previews.kt") }
+                .flatMap { file ->
+                    hardcodedComposeStrings(codeOnly(file.readText())).map { hit -> "${file.path}: $hit" }
+                }.sorted()
+        assertEquals(
+            "Compose Text(...) and contentDescription literals must come from stringResource(...)",
+            emptyList<String>(),
+            offenders,
+        )
+    }
+
+    @Test
     fun `the same instant reads differently in two languages`() {
         val instant = 1796598900000L // 2026-12-06 15:15 in Pacific
 
@@ -197,7 +212,7 @@ class I18nContractTest {
             val raised = Regex("<issue id=\"$id\" severity=\"error\"").containsMatchIn(text)
             assertTrue("lint.xml does not raise $id to an error", raised)
         }
-        for (module in modules + listOf("core-data", "core-security", "feature-guard")) {
+        for (module in modules + listOf("core-data", "core-security")) {
             val build = File("../$module/build.gradle.kts").readText()
             assertTrue("$module does not use the shared lint config", build.contains("lintConfig = rootProject.file(\"lint.xml\")"))
         }
@@ -222,6 +237,31 @@ class I18nContractTest {
             PHYSICAL_DIRECTION.containsMatchIn("Modifier.padding(start = 4.dp)"),
         )
         assertFalse(PHYSICAL_DIRECTION.containsMatchIn("textAlign = TextAlign.Start"))
+    }
+
+    @Test
+    fun `the Compose hardcoded-string guard can fail`() {
+        assertTrue(hardcodedComposeStrings("""Text("Save")""").isNotEmpty())
+        assertTrue(hardcodedComposeStrings("""Text(text = "Hello world")""").isNotEmpty())
+        assertTrue(hardcodedComposeStrings("""contentDescription = "Close"""").isNotEmpty())
+        assertEquals(emptyList<String>(), hardcodedComposeStrings("""Text(stringResource(R.string.app_name))"""))
+        assertEquals(
+            emptyList<String>(),
+            hardcodedComposeStrings("""contentDescription = stringResource(R.string.app_name)"""),
+        )
+        assertEquals(emptyList<String>(), hardcodedComposeStrings("""Text("•")"""))
+        assertEquals(
+            emptyList<String>(),
+            hardcodedComposeStrings(
+                """
+                @Preview
+                @Composable
+                private fun SamplePreview() {
+                    Text("Preview only")
+                }
+                """.trimIndent(),
+            ),
+        )
     }
 
     @Test
@@ -321,7 +361,60 @@ class I18nContractTest {
             .map { file -> file.path }
             .sorted()
 
+    /**
+     * Finds hardcoded `Text("...")`, `Text(text = "...")`, and `contentDescription = "..."`
+     * literals containing words outside `@Preview` functions.
+     */
+    private fun hardcodedComposeStrings(source: String): List<String> {
+        val withoutPreviews = stripPreviewFunctions(source)
+        val findings = mutableListOf<String>()
+        for (match in COMPOSE_HARDCODED_STRING.findAll(withoutPreviews)) {
+            val literal = match.groupValues[1]
+            if (HAS_WORD.containsMatchIn(literal)) {
+                findings.add(literal.take(80))
+            }
+        }
+        return findings
+    }
+
+    /** Strips `@Preview`-annotated functions (including their bodies) from Kotlin source. */
+    private fun stripPreviewFunctions(source: String): String {
+        val out = StringBuilder(source.length)
+        var i = 0
+        while (i < source.length) {
+            if (source.startsWith("@Preview", i)) {
+                val brace = source.indexOf('{', i)
+                if (brace == -1) break
+                var depth = 0
+                var j = brace
+                while (j < source.length) {
+                    when (source[j]) {
+                        '{' -> depth++
+                        '}' -> {
+                            depth--
+                            if (depth == 0) {
+                                j++
+                                break
+                            }
+                        }
+                    }
+                    j++
+                }
+                i = j
+            } else {
+                out.append(source[i++])
+            }
+        }
+        return out.toString()
+    }
+
     private companion object {
+        /** Hardcoded Compose `Text("...")`, `Text(text = "...")`, or `contentDescription = "..."`. */
+        val COMPOSE_HARDCODED_STRING =
+            Regex("""(?:\bText\s*\(\s*(?:text\s*=\s*)?|\bcontentDescription\s*=\s*)"([^"\\]*(?:\\.[^"\\]*)*)"""")
+
+        val HAS_WORD = Regex("[A-Za-z]{2,}")
+
         /** A clock time written with a pattern: the decision this card moved into the locale. */
         val TIME_MASK = Regex("SimpleDateFormat|\"[Hh]{1,2}:mm")
 

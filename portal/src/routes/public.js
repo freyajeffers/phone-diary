@@ -3,6 +3,7 @@
 
 import { publicBaseUrl } from "../auth.js";
 import { config } from "../env.js";
+import { t } from "../i18n/index.js";
 import { LOCALE_COOKIE, USER_LOCALES, matchLocale } from "../i18n/locale.js";
 import { healthDetailAllowed, publicHealth } from "../lib/http-security.js";
 import { metrics, readBackupStatus, readOpsStatus } from "../lib/metrics.js";
@@ -161,19 +162,17 @@ export function getLanguage(c) {
 }
 
 export function getDemo(c) {
+  const signInLink = `<a href="/sign-in">${t("demo.noticeSignInLink")}</a>`;
   return html(
     c,
     layout({
-      title: "Demo",
+      title: t("demo.title"),
       // Invented names and numbers in a search result would look like a page about a real
       // child. This one is for a parent deciding whether to install anything at all.
       noindex: true,
       body: `<div class="notice" role="note">
-  <p><strong>A demo with invented data.</strong></p>
-  <p>Everything on this page is illustrative — the household, the phone, the apps and every
-  number. Nothing here is recorded, nothing here is written anywhere, and no account is
-  involved. In your own family these controls would work:
-  <a href="/sign-in">sign in and set one up</a>.</p>
+  <p><strong>${t("demo.noticeTitle")}</strong></p>
+  <p>${t("demo.noticeBody", { link: signInLink })}</p>
 </div>
 ${devicePage({
         device: DEMO.device,

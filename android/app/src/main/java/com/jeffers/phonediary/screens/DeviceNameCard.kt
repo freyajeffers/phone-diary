@@ -27,7 +27,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
@@ -59,7 +61,7 @@ internal fun DeviceNameCard(enrollment: Enrollment) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(60) },
-            label = { Text("Name your family will see") },
+            label = { Text(stringResource(R.string.device_name_label)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )

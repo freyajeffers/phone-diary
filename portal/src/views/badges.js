@@ -171,7 +171,9 @@ export function namedByPill(device) {
 export function guardStanding(device, family, demo = false) {
   const revoked = String(device.enrollment_state ?? "") === "revoked";
   if (revoked) {
-    return `${statusBadge({ tone: "bad", label: "removed" })} This phone was removed from the family. Its synced history remains readable, but it no longer receives commands.`;
+    return t("badge.guard.revoked", {
+      badge: statusBadge({ tone: "bad", label: t("badge.guard.removedLabel") }),
+    });
   }
   const managed = String(device.info?.device_owner ?? "") === "true";
   const href = `/f/${family.id}/devices/${device.id}/owner`;
@@ -181,11 +183,11 @@ export function guardStanding(device, family, demo = false) {
   const details = demo
     ? ""
     : managed
-      ? ` <a href="${href}">Details</a>`
-      : ` <a href="${href}">Make limits enforceable</a>`;
+      ? ` <a href="${href}">${t("badge.guard.detailsLink")}</a>`
+      : ` <a href="${href}">${t("badge.guard.makeEnforceableLink")}</a>`;
   return managed
-    ? `${statusBadge({ tone: "active", label: "managed phone" })} Limits that are switched off are switched back on by the app, and the child sees that it happened.${details}`
-    : `${statusBadge({ tone: "warn", label: "not managed" })} Anyone can switch time limits off in Settings, and the app can only report it.${details}`;
+    ? `${t("badge.guard.managed", { badge: statusBadge({ tone: "active", label: t("badge.guard.managedLabel") }) })}${details}`
+    : `${t("badge.guard.notManaged", { badge: statusBadge({ tone: "warn", label: t("badge.guard.notManagedLabel") }) })}${details}`;
 }
 
 /** @type {Record<string, [string, string]>} */

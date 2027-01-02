@@ -108,4 +108,124 @@
     <string name="consent_permission_unavailable">This Android access is unavailable on this device, so no permission request was opened.</string>
     <string name="consent_call_log_request_failed">Android could not open the call log permission prompt. Try again from this screen or open the app\'s settings.</string>
     <string name="consent_permission_request_failed">Android could not open the permission prompt. Try again from this screen or open the app\'s settings.</string>
+
+    <!-- Paired bottom navigation tabs -->
+    <string name="paired_tab_home">Home</string>
+    <string name="paired_tab_diary">Diary</string>
+    <string name="paired_tab_recorded">Recorded</string>
+    <string name="paired_tab_settings">Settings</string>
+    <string name="paired_tab_about">About</string>
+    <string name="paired_home_tabs_pointer">What was recorded is on Diary; what this phone can prove is on Recorded; its name, consent and backup are on Settings.</string>
+
+    <!-- Capture log activity -->
+    <string name="capture_log_title">What this phone has recorded</string>
+    <string name="capture_log_intro">This list shows categories and times only. It never shows message words, calls, or numbers.</string>
+    <string name="capture_log_row">%1$s  %2$s</string>
+
+    <!-- Consent access section -->
+    <string name="consent_access_heading">Collection access</string>
+    <string name="consent_access_intro">A family policy can ask for a category, but this phone records it only after the child opts in and Android reports the matching access as granted. SMS envelope metadata and message body content are separate decisions; the body is the more sensitive choice. Notification text and precise location are off by default, and opting in can be taken back on this phone at any time.</string>
+    <string name="consent_access_empty">The parent has not asked this phone to collect an optional category yet.</string>
+
+    <!-- QR scan sheet -->
+    <string name="qr_camera_off_title">Camera access is off</string>
+    <string name="qr_camera_off_body">The app can\'t open the camera to scan a code. Allow camera access for Phone Diary in Settings, or type the code instead.</string>
+    <string name="qr_type_code_instead">Type the code instead</string>
+    <string name="qr_point_camera">Point the camera at the code on the parent\'s screen.</string>
+
+    <!-- Child receipt card -->
+    <string name="receipt_parent_sees_same">Your parent sees the same things. None of it is hidden from you.</string>
+    <string name="receipt_item_position">%1$s, item %2$d of %3$d</string>
+    <string name="receipt_words_consent_note">Words from notifications and screens are kept only if you agreed to them.</string>
+
+    <!-- Device name card -->
+    <string name="device_name_label">Name your family will see</string>
+
+    <!-- Device Owner status screen -->
+    <string name="owner_partial_management_note">Management is present, but it could not be read completely, so this phone cannot release itself yet. Check again shortly.</string>
+    <string name="owner_device_admin_note">This phone is managed as a device administrator, not as Device Owner. This phone cannot release it from here; only the person or portal that manages it can remove that role.</string>
+    <string name="owner_unavailable_checks">Unavailable checks: %1$s</string>
+
+    <!-- Diary audit details, export, and parts -->
+    <string name="audit_problem_line">! %1$s</string>
+    <string name="audit_key_line">key: %1$s</string>
+    <string name="audit_every_column">Every column</string>
+    <string name="audit_every_payload_key">Every payload key</string>
+    <string name="audit_covers_line">covers: %1$s</string>
+    <string name="audit_export_intro">The export holds every row with the hash that was stored and the one this phone computed, what each hash covers, and the chain link of each event -- so someone outside this family can check it without this app.</string>
+    <string name="audit_intro">Every row this phone keeps -- the events waiting to be sent, the ones set aside, your receipt, the policy and the notes -- is read here and checked against itself. Nothing is compared against a server and nothing leaves the phone.</string>
+    <string name="audit_full_hashes_note">Every hash on this page is shown in full under its row, and the export keeps them in full: a shortened hash cannot be checked by anyone.</string>
+    <string name="audit_no_rows_match">No rows match this view.</string>
+    <string name="audit_row_id_line">%1$s %2$s</string>
+
+    <!-- Diary copy card -->
+    <string name="diary_copy_what_sent">Which apps are open and for how long, screen on and off, unlocks, what is installed, and notifications — and location or screen text only when your family asks for it. Nothing is hidden from you: this phone can show everything it has sent.</string>
+    <string name="diary_copy_family_sees">Your family can see this too. Nothing here is recorded secretly.</string>
+    <string name="diary_copy_file_note">A file with this phone\'s diary — everything it has sent, or the first %1$d entries if there are more — in the same shape your family can download. The first line is a kind of fingerprint, so you can tell whether anyone changed the file after you saved it.</string>
+
+    <!-- Diary history card -->
+    <string name="diary_history_intro">Browse everything synced from this phone — including archived days — grouped day by day.</string>
+    <string name="diary_history_loading">Loading diary history…</string>
+    <string name="diary_history_empty">No synced events in this window yet. Tap Load earlier days to inspect archived history.</string>
+    <string name="diary_history_day_heading">%1$s (%2$d)</string>
+    <string name="diary_history_row_summary">%1$s · %2$s (%3$s)</string>
+
+    <!-- Onboarding screen & pairing actions -->
+    <string name="onboarding_subtitle">This phone keeps a diary of what happens on it, and shares it with a parent.</string>
+    <string name="onboarding_retention_days">The diary keeps %1$d days of activity.</string>
+    <string name="onboarding_consent_required">Tick the box above first. Pairing starts the diary, and nothing is recorded until you agree to what it records.</string>
+    <string name="onboarding_no_backend">This build has no backend configured, so pairing is disabled.</string>
+    <string name="onboarding_nothing_uploaded_note">Nothing is uploaded until you pair, and nothing is recorded before you agree.</string>
+    <string name="onboarding_state_paired">Paired. This phone is part of the family now, and the parent can see what it records. Recording starts on the next sync.</string>
+    <string name="onboarding_state_cancelled">Cancelled. Nothing on this phone changed, and the code was not used up unless this phone had already reached the server.</string>
+    <string name="onboarding_state_working">Working. This can be cancelled.</string>
+    <string name="pairing_cancel_description">Cancel this attempt. Nothing on this phone changes.</string>
+
+    <!-- Paired settings tab -->
+    <string name="paired_repair_title">Pair this phone again?</string>
+    <string name="paired_repair_body">This forgets what is stored on this phone and takes you back to setup, where you enter a new code. Anything not exported is lost.</string>
+
+    <!-- Proof and privacy card -->
+    <string name="proof_intro">This is what your phone can show for itself. Nothing here asks you to take a screen\'s word for it.</string>
+    <string name="proof_checking">Checking this phone\'s proof…</string>
+    <string name="proof_export_note">The file holds these same facts — your phone\'s key, the app build, who has opened your records and any scheduled deletion — so you can keep it or show it to someone outside this family.</string>
+    <string name="proof_security_chip_key">Security chip key: %1$s</string>
+    <string name="proof_hardware">Hardware: %1$s</string>
+    <string name="proof_running_build">Running build: %1$s…</string>
+    <string name="proof_public_log_entry">Public log entry: search.sigstore.dev/?logIndex=%1$s</string>
+    <string name="proof_no_public_log">No public log entry yet.</string>
+    <string name="proof_who_opened_heading">Who has opened your records</string>
+    <string name="proof_no_reads_yet">No one has opened your diary, location or screen text through the portal yet.</string>
+    <string name="proof_read_row">%1$s · %2$d rows · %3$s</string>
+    <string name="proof_waiting_second_sig">Your family is waiting on a second signature for %1$s.</string>
+    <string name="proof_pending_deletion">Your family is scheduled for deletion. Records are erased at %1$s.</string>
+
+    <!-- Restricted settings step format -->
+    <string name="restricted_settings_step">%1$d. %2$s</string>
+
+    <!-- Sneakernet section -->
+    <string name="sneakernet_intro">When this phone has no signal, carry the diary as a file. Both directions are encrypted with a passphrase you type here and on the portal.</string>
+    <string name="sneakernet_passphrase_label">Bundle passphrase</string>
+    <string name="sneakernet_passphrase_hint">At least %1$d characters. Use the same one on the portal.</string>
+
+    <!-- Sync now section -->
+    <string name="sync_now_description">Sends what this phone has recorded right now, instead of waiting for the next automatic check-in.</string>
+
+    <!-- Transfer and backup flow -->
+    <string name="transfer_intro">Restore this phone\'s settings from another phone, or export this one before you uninstall.</string>
+    <string name="transfer_restore_code_note">Restoring needs a one-time code from the parent portal. It is spent on use, and nothing about it is stored on this phone — there is no PIN to reuse.</string>
+    <string name="transfer_build_note">A debug and a release build cannot install over each other, and uninstalling erases everything. Export here first, install the other build, then import with a code a parent issues from the portal. The file is encrypted with a key this family\'s server holds, and the server refuses any file it did not see this phone write.</string>
+    <string name="transfer_already_paired_note">This phone is already set up, so restore is not offered here. To move settings onto this phone, uninstall and reinstall it first: restore is an onboarding step, and overwriting a live device is how it ends up half one thing and half another.</string>
+    <string name="transfer_export_clears_note">Exporting clears this phone: the diary is erased and the phone is unpaired as soon as the file is written. That is deliberate — a phone that keeps recording after its diary was copied becomes a second, divergent device.</string>
+    <string name="transfer_export_dialog_title">Export and clear this phone?</string>
+    <string name="transfer_export_dialog_body">The backup will be written and registered first. Then this phone will delete its diary database, settings and preferences, app files and caches, pairing record, and device wrapping key. If the export fails, nothing is deleted.</string>
+
+    <!-- Unenroll confirmation dialog -->
+    <string name="unenroll_dialog_title">Finish managing this phone?</string>
+    <string name="unenroll_dialog_body">This removes the rules, the app blocks and the hidden apps this phone has applied, and releases the phone from management. It cannot be undone from this phone: a parent would have to set it up again.</string>
+
+    <!-- Self update UI -->
+    <string name="self_update_ready">Version %1$s is ready to install.</string>
+    <string name="self_update_verify_values_note">These are the values the installer checks against the signed repository before Android receives the file.</string>
+    <string name="self_update_verifying">Verifying version %1$s against the signed repository…</string>
 </resources>

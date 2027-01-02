@@ -16,10 +16,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerStatus
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReadState
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReader
@@ -299,15 +301,12 @@ private fun GuardedUnenrollCard(
                 // so the card must not call it a non-owner, and the action must not claim
                 // to work while the state it depends on is still unknown.
                 Text(
-                    "Management is present, but it could not be read completely, so this " +
-                        "phone cannot release itself yet. Check again shortly.",
+                    stringResource(R.string.owner_partial_management_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
             else ->
                 Text(
-                    "This phone is managed as a device administrator, not as Device Owner. " +
-                        "This phone cannot release it from here; only the person or portal that " +
-                        "manages it can remove that role.",
+                    stringResource(R.string.owner_device_admin_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
         }
@@ -520,7 +519,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                 OwnerStatusDetails(status)
             } else if (status.readState == DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL) {
                 Text(
-                    "Unavailable checks: ${unavailableChecksLabel(status.readErrors)}",
+                    stringResource(R.string.owner_unavailable_checks, unavailableChecksLabel(status.readErrors)),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

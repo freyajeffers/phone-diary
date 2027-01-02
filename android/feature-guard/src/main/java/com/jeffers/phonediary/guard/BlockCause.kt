@@ -1,7 +1,9 @@
 package com.jeffers.phonediary.guard
 
+import androidx.annotation.StringRes
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import java.time.ZonedDateTime
+import com.jeffers.phonediary.guard.R as GuardR
 
 /**
  * Why an app is blocked — the four causes this phone actually enforces.
@@ -23,12 +25,33 @@ import java.time.ZonedDateTime
 enum class BlockCause(
     val wireValue: String,
     val badgeLabel: String,
+    @StringRes val badgeLabelRes: Int,
     val allowsTimeRequest: Boolean,
 ) {
-    DAILY_LIMIT("daily_limit", "Daily limit", allowsTimeRequest = true),
-    BEDTIME_DOWNTIME("bedtime_downtime", "Bedtime", allowsTimeRequest = false),
-    PARENT_PAUSE("parent_pause", "Paused by parent", allowsTimeRequest = false),
-    ALWAYS_BLOCKED("always_blocked", "Not available", allowsTimeRequest = false),
+    DAILY_LIMIT(
+        wireValue = "daily_limit",
+        badgeLabel = "Daily limit",
+        badgeLabelRes = GuardR.string.block_cause_daily_limit,
+        allowsTimeRequest = true,
+    ),
+    BEDTIME_DOWNTIME(
+        wireValue = "bedtime_downtime",
+        badgeLabel = "Bedtime",
+        badgeLabelRes = GuardR.string.block_cause_bedtime_downtime,
+        allowsTimeRequest = false,
+    ),
+    PARENT_PAUSE(
+        wireValue = "parent_pause",
+        badgeLabel = "Paused by parent",
+        badgeLabelRes = GuardR.string.block_cause_parent_pause,
+        allowsTimeRequest = false,
+    ),
+    ALWAYS_BLOCKED(
+        wireValue = "always_blocked",
+        badgeLabel = "Not available",
+        badgeLabelRes = GuardR.string.block_cause_always_blocked,
+        allowsTimeRequest = false,
+    ),
     ;
 
     companion object {
