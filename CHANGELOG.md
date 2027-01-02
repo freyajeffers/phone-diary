@@ -27,6 +27,8 @@
   into `BlockScreen`'s scrollable layout inside `AppSurface`, and set
   `android:windowSoftInputMode="adjustResize"` on `BlockActivity`.
 
+## [0.88.0] — 2027-01-02
+
 ## [0.87.0] — 2027-01-02
 
 ### Added
