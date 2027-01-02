@@ -9,6 +9,7 @@
   (`contracts/plain-language-copy.json`, mirrored in Android assets) and enforced by
   automated jargon-lint test suites with negative controls (`portal/test/jargon-lint.test.mjs`
   and `JargonLintTest.kt`).
+## [0.89.0] — 2027-01-02
 
 ## [0.88.0] — 2027-01-02
 
