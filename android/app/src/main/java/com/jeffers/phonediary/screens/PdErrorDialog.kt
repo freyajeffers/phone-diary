@@ -72,7 +72,7 @@ fun PdErrorDialog(
         modifier = modifier,
         properties = secureDialogProperties(),
         text = {
-            SecureDialogWindow()
+            SecureDialogWindow(onSecurityFailure = onDismiss)
             Text(
                 text = sentence,
                 modifier =
@@ -89,6 +89,17 @@ fun PdErrorDialog(
                 if (onAction != null) onAction() else onDismiss()
             }
         },
+        dismissButton =
+            if (onAction != null) {
+                {
+                    TextAction(
+                        label = stringResource(R.string.error_dialog_dismiss),
+                        onClick = onDismiss,
+                    )
+                }
+            } else {
+                null
+            },
     )
 }
 

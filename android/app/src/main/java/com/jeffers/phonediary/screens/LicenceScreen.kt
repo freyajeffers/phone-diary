@@ -125,7 +125,7 @@ private fun LicenceDialog(
         properties = secureDialogProperties(),
         title = { Text(stringResource(R.string.licence_dialog_title)) },
         text = {
-            SecureDialogWindow()
+            SecureDialogWindow(onSecurityFailure = onDismiss)
             Column {
                 LicenceTabStrip(
                     selectedTab = selectedTab,

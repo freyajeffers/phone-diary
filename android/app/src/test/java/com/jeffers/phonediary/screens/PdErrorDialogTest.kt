@@ -156,6 +156,7 @@ class PdErrorDialogTest {
 
         compose.onNodeWithText("OK").performClick()
         assertEquals("the action dismisses", 1, dismissed)
+        compose.onNodeWithText("Dismiss").assertDoesNotExist()
     }
 
     @Test
@@ -176,6 +177,10 @@ class PdErrorDialogTest {
         compose.onNodeWithText("Retry").performClick()
         assertEquals("Retry runs the attempt again", 1, retried)
         assertEquals("and does not also dismiss", 0, dismissed)
+
+        compose.onNodeWithText("Dismiss").performClick()
+        assertEquals("Dismiss closes the retryable dialog", 1, dismissed)
+        assertEquals("and does not trigger Retry", 1, retried)
     }
 
     // --------------------------------------------------------------- 3. the four screens

@@ -29,7 +29,7 @@ internal fun UnenrollConfirmationDialog(
         properties = secureDialogProperties(),
         title = { Text("Finish managing this phone?") },
         text = {
-            SecureDialogWindow()
+            SecureDialogWindow(onSecurityFailure = onDismiss)
             Text(
                 "This removes the rules, the app blocks and the hidden apps this phone has " +
                     "applied, and releases the phone from management. It cannot be undone from " +

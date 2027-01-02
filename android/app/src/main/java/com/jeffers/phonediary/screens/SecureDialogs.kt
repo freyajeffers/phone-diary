@@ -4,7 +4,9 @@ import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -34,10 +36,11 @@ import com.jeffers.phonediary.security.SecureWindow
  * dialog's own decor view, which is what [DialogWindowProvider] needs to reach.
  */
 @Composable
-fun SecureDialogWindow() {
+fun SecureDialogWindow(onSecurityFailure: (() -> Unit)? = null) {
     val view = LocalView.current
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
+    val latestOnSecurityFailure by rememberUpdatedState(onSecurityFailure)
     DisposableEffect(view, lifecycle, context) {
         val window = (view.parent as? DialogWindowProvider)?.window
         if (window != null) {
@@ -48,10 +51,17 @@ fun SecureDialogWindow() {
             if (verdict == DialogWindowGuard.Verdict.HARDENED) {
                 SecureWindow.apply(window)
             } else {
-                // Nothing at this depth can dismiss the dialog, and a window an overlay may
-                // own must not be left visible: hiding the content is the one action that
-                // fails closed. The verdict is not logged with the dialog's text.
-                window.decorView.post { window.decorView.rootView.visibility = View.GONE }
+                // Fail closed by dismissing the dialog cleanly so focus returns to the parent
+                // screen instead of leaving an invisible modal window trapping input. Fall back
+                // to hiding the decor view only if a caller did not supply a dismiss callback.
+                window.decorView.post {
+                    val dismiss = latestOnSecurityFailure
+                    if (dismiss != null) {
+                        dismiss()
+                    } else {
+                        window.decorView.rootView.visibility = View.GONE
+                    }
+                }
             }
         }
         onDispose { }
