@@ -77,29 +77,119 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function launch(chrome, profile) {
-  const child = spawn(
-    chrome,
-    [
-      "--headless=new",
-      "--no-sandbox",
-      "--disable-gpu",
-      "--remote-debugging-port=0",
-      `--user-data-dir=${profile}`,
-      "about:blank"
-    ],
-    { stdio: ["ignore", "ignore", "pipe"] }
-  );
-  const portFile = join(profile, "DevToolsActivePort");
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (existsSync(portFile)) {
-      const [port, path] = readFileSync(portFile, "utf8").split("\n");
-      if (port && path) return { child, port: Number(port), path };
+const MAX_LAUNCH_ATTEMPTS = Math.max(1, Number(process.env.PD_CHROME_LAUNCH_ATTEMPTS || 3));
+const PORT_POLL_ATTEMPTS = Math.max(1, Number(process.env.PD_CHROME_PORT_POLLS || 150));
+const RETRY_BACKOFF_MS = Math.max(0, Number(process.env.PD_CHROME_RETRY_BACKOFF_MS ?? 500));
+
+async function removeProfile(dir, logFailure = false) {
+  // The browser is still flushing its profile when it is signalled; a removal that
+  // throws here would mask the case results above.
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (logFailure && attempt === 19) console.error(`browser_check: could not remove ${dir}: ${error.code}`);
+      await sleep(100);
     }
-    await sleep(100);
   }
-  child.kill();
-  throw new Error("the browser did not report a DevTools port");
+}
+
+async function launchBrowser(chrome) {
+  let lastError = null;
+  for (let launchAttempt = 1; launchAttempt <= MAX_LAUNCH_ATTEMPTS; launchAttempt += 1) {
+    const profile = mkdtempSync(join(tmpdir(), "pd-verify-browser-"));
+    const child = spawn(
+      chrome,
+      [
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--remote-debugging-port=0",
+        `--user-data-dir=${profile}`,
+        "about:blank"
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] }
+    );
+    let stderrTail = "";
+    child.stderr.on("data", (chunk) => {
+      stderrTail = (stderrTail + chunk.toString("utf8")).slice(-2048);
+    });
+    let exitInfo = null;
+    let spawnError = null;
+    child.once("exit", (code, signal) => {
+      exitInfo = `code=${code} signal=${signal}`;
+    });
+    child.once("error", (error) => {
+      spawnError = error;
+    });
+    const portFile = join(profile, "DevToolsActivePort");
+    let port = null;
+    let cdp = null;
+    try {
+      for (let poll = 0; poll < PORT_POLL_ATTEMPTS; poll += 1) {
+        if (existsSync(portFile)) {
+          const [value] = readFileSync(portFile, "utf8").split("\n");
+          const parsed = Number(value);
+          if (Number.isInteger(parsed) && parsed > 0) {
+            port = parsed;
+            break;
+          }
+        }
+        if (spawnError !== null || exitInfo !== null) break;
+        await sleep(100);
+      }
+      if (spawnError !== null) throw spawnError;
+      if (port === null) {
+        throw new Error(
+          `no DevTools port (attempt ${launchAttempt}/${MAX_LAUNCH_ATTEMPTS}` +
+            `${exitInfo ? `, exited ${exitInfo}` : ""}` +
+            `${stderrTail.trim() ? `, stderr: ${stderrTail.trim().slice(-300)}` : ""})`
+        );
+      }
+      let pageTarget = null;
+      let listError = null;
+      for (let poll = 0; poll < 20; poll += 1) {
+        try {
+          const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+          if (response.ok) {
+            const targets = await response.json();
+            pageTarget = targets.find((info) => info.type === "page") || null;
+            if (pageTarget && pageTarget.webSocketDebuggerUrl) break;
+          }
+        } catch (error) {
+          listError = error;
+        }
+        if (exitInfo !== null) break;
+        await sleep(100);
+      }
+      if (!pageTarget || !pageTarget.webSocketDebuggerUrl) {
+        throw new Error(
+          `no DevTools page target on port ${port} (attempt ${launchAttempt}/${MAX_LAUNCH_ATTEMPTS}` +
+            `${listError ? `, ${listError.message}` : ""})`
+        );
+      }
+      // Talk to the page target's own endpoint rather than multiplexing a browser
+      // session: the page socket speaks the Page/DOM/Runtime domains directly.
+      cdp = new Cdp(pageTarget.webSocketDebuggerUrl);
+      await cdp.connect();
+      return { profile, child, cdp };
+    } catch (error) {
+      lastError = error;
+      if (cdp) {
+        try { cdp.close(); } catch {}
+      }
+      try { child.kill("SIGKILL"); } catch {}
+      await removeProfile(profile);
+      if (launchAttempt < MAX_LAUNCH_ATTEMPTS && RETRY_BACKOFF_MS > 0) {
+        await sleep(RETRY_BACKOFF_MS * launchAttempt);
+      }
+    }
+  }
+  throw lastError || new Error("no DevTools port");
 }
 
 class Cdp {
@@ -203,20 +293,10 @@ async function main() {
     return 0;
   }
   // Under the workspace scratch dir: the system temp dir is not this host's TMPDIR.
-  const profile = mkdtempSync(join(tmpdir(), "pd-verify-browser-"));
-  const { child, port, path } = await launch(options.chrome, profile);
-  let cdp;
+  const { profile, child, cdp } = await launchBrowser(options.chrome);
   let failures = 0;
   let cases = 0;
   try {
-    // Talk to the page target's own endpoint rather than multiplexing a browser
-    // session: the page socket speaks the Page/DOM/Runtime domains directly.
-    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    const pageTarget = targets.find((info) => info.type === "page");
-    if (!pageTarget || !pageTarget.webSocketDebuggerUrl) throw new Error("no page target to drive");
-    cdp = new Cdp(pageTarget.webSocketDebuggerUrl);
-    await cdp.connect();
-    void path;
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
     await cdp.send("DOM.enable");
@@ -304,17 +384,7 @@ async function main() {
     if (cdp) cdp.close();
     child.kill();
     if (!options.keep) {
-      // The browser is still flushing its profile when it is signalled; a removal that
-      // throws here would mask the case results above.
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        try {
-          rmSync(profile, { recursive: true, force: true });
-          break;
-        } catch (error) {
-          if (attempt === 19) console.error(`browser_check: could not remove ${profile}: ${error.code}`);
-          await sleep(100);
-        }
-      }
+      await removeProfile(profile, true);
     }
   }
   return failures ? 1 : 0;
