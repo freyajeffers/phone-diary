@@ -114,6 +114,30 @@ class ConsentAccessSectionTest {
     }
 
     @Test
+    fun `an unavailable capability has no action that can only fail`() {
+        assertEquals(
+            emptyList<String>(),
+            consentActionLabels(
+                serverEnabled = false,
+                optedIn = false,
+                capabilityState = "unavailable",
+            ),
+        )
+    }
+
+    @Test
+    fun `call log runtime access is platform state and remains separate from consent`() {
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
+        assertTrue(source.contains("Manifest.permission.READ_CALL_LOG"))
+        assertTrue(source.contains("val callLogState"))
+        assertTrue(source.contains("permissionLauncher.launch(missing)"))
+        val request = source.indexOf("launchPermission(missing.toTypedArray())")
+        val optIn = source.indexOf("preferences.setCategoryOptedIn(category, source = \"settings\")")
+        assertTrue("the runtime request must occur before the opt-in write", request >= 0 && request < optIn)
+        assertTrue(source.contains("val request = runCatching { launchPermission(missing.toTypedArray()) }"))
+    }
+
+    @Test
     fun `a category can be stopped on the phone and the disclosure still cannot be taken back`() {
         val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
         // The row was split out of the section, so the stop is wired in two places: the
@@ -299,6 +323,7 @@ class ConsentAccessSectionTest {
         ).forEach { key ->
             assertTrue("CONSENT_LABELS must describe $key", labelsBlock.contains(key))
         }
+        assertTrue("call_log uses its first-class category constant", source.contains("ConsentPreferences.CATEGORY_CALL_LOG"))
         assertTrue("call_log uses localized string resources", source.contains("R.string.consent_call_log_label"))
 
         val settingNames = functionBody(source, "private fun capabilitySettingName(")
