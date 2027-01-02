@@ -239,7 +239,7 @@ class GuardDialerHeadsUpAndScreenTextTest {
             capture.contains("private val lastCaptureHash = mutableMapOf<String, String>()") ||
                 service.contains("private val lastCaptureHash = mutableMapOf<String, String>()"),
         )
-        assertTrue(capture.contains("val hash = sha256(result.text + "))
+        assertTrue(capture.contains("val hash = Sha256.hex(result.text + "))
         assertTrue(capture.contains("if (lastCaptureHash[packageName] == hash) return@execute"))
         assertTrue(capture.indexOf("if (lastCaptureHash[packageName] == hash)") < capture.indexOf("events.append"))
 

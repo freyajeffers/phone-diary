@@ -16,11 +16,10 @@ import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.security.Sha256
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
-import java.security.DigestInputStream
-import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -137,12 +136,7 @@ class VoiceCheckInService : Service() {
         outputFile = null
         try {
             if (file != null && file.exists() && file.length() > 0) {
-                val md = MessageDigest.getInstance("SHA-256")
-                DigestInputStream(file.inputStream(), md).use { dis ->
-                    val buf = ByteArray(8192)
-                    while (dis.read(buf) != -1) { /* stream hash */ }
-                }
-                val sha256 = md.digest().joinToString("") { "%02x".format(it) }
+                val sha256 = Sha256.hex(file)
                 val bytes = file.length()
                 val now = Instant.now().toString()
                 CaptureLog.forContext(this).record("VOICE_NOTE", "User-initiated voice note recorded")

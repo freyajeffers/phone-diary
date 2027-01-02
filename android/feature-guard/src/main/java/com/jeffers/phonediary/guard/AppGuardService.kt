@@ -27,6 +27,7 @@ import com.jeffers.phonediary.limits.AccessibilitySettingsRegistration
 import com.jeffers.phonediary.limits.AndroidContentObserverRegistrar
 import com.jeffers.phonediary.limits.LimitsWatchdog
 import com.jeffers.phonediary.screen.ScreenText
+import com.jeffers.phonediary.security.Sha256
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -35,7 +36,6 @@ import pd.screen_snapshot.v1.CaptureEnv
 import pd.screen_snapshot.v1.MAX_SNAPSHOT_BYTES
 import pd.screen_snapshot.v1.capture
 import pd.screen_snapshot.v1.fromAccessibility
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.util.UUID
@@ -471,7 +471,7 @@ class AppGuardService : AccessibilityService() {
                 bundle
                     ?.snapshotJson
                     ?.takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES }
-            val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
+            val hash = Sha256.hex(result.text + "\u0000" + (snapshotJson ?: ""))
             lastCaptureAt[packageName] = now
             persistScreenSchematicIfStale(packageName, hash, snapshotJson)
             if (lastCaptureHash[packageName] == hash) return@execute
@@ -1048,9 +1048,6 @@ class AppGuardService : AccessibilityService() {
         if (packageName == applicationContext.packageName) return
         tickHandler.postDelayed(screenCaptureTick, ScreenCaptureTick.delayMillis(policy.capture().screenTextSeconds))
     }
-
-    private fun sha256(value: String): String =
-        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /**
      * Screen, lock, and unlock are implicit broadcasts: Android blocks them for

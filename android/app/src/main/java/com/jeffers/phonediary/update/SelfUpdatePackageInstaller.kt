@@ -10,8 +10,8 @@ import android.os.Build
 import android.util.Log
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.security.Sha256
 import java.io.File
-import java.security.MessageDigest
 
 private const val TAG = "PD_UPDATE"
 
@@ -23,14 +23,8 @@ private fun signingCertificateDigests(info: PackageInfo): Set<String> {
             @Suppress("DEPRECATION")
             info.signatures.orEmpty()
         }
-    return signatures.map(::certificateDigest).toSet()
+    return signatures.map { Sha256.hex(it.toByteArray()) }.toSet()
 }
-
-private fun certificateDigest(signature: android.content.pm.Signature): String =
-    MessageDigest
-        .getInstance("SHA-256")
-        .digest(signature.toByteArray())
-        .joinToString("") { byte -> "%02x".format(byte) }
 
 private fun requireArchive(info: PackageInfo?): PackageInfo =
     info ?: throw SecurityException(

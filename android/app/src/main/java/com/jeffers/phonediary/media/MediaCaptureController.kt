@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.media
 
 import android.content.Intent
+import com.jeffers.phonediary.security.Sha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -10,7 +11,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
-import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -111,7 +111,7 @@ class MediaCaptureController(
                 }
                 encrypt(plain, encrypted)
                 val stoppedAt = nowMillis()
-                val digest = sha256(encrypted)
+                val digest = Sha256.hex(encrypted)
                 val receipt =
                     MediaCaptureGuard.receiptFor(
                         request = request,
@@ -200,11 +200,6 @@ class MediaCaptureController(
             cipher.doFinal(input.readBytes()).also(stream::write)
         }
     }
-
-    private fun sha256(file: File): String =
-        MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") {
-            "%02x".format(it)
-        }
 
     private fun contentType(kind: MediaCaptureGuard.Kind): String =
         when (kind) {

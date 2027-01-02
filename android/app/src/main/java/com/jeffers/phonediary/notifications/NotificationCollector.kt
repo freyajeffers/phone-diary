@@ -13,10 +13,10 @@ import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncJson
+import com.jeffers.phonediary.security.Sha256
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 
@@ -137,12 +137,7 @@ class NotificationCollector : NotificationListenerService() {
 
         // A short content hash makes "did this actually change?" answerable, so
         // an unchanged re-post does not churn the record.
-        val hash =
-            MessageDigest
-                .getInstance("SHA-256")
-                .digest(payload.toString().toByteArray())
-                .joinToString("") { "%02x".format(it) }
-                .take(16)
+        val hash = Sha256.hex(payload.toString()).take(16)
 
         val event =
             DeviceEvent(

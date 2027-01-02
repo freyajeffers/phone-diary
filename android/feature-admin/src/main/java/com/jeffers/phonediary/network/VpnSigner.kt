@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.util.Log
+import com.jeffers.phonediary.security.Sha256
 
 /**
  * The certificate an always-on VPN package has to be signed by, before the phone is locked
@@ -146,11 +147,7 @@ object VpnSigner {
         }
 
     /** The SHA-256 of a certificate's encoded bytes, in the form [normalise] produces. */
-    fun sha256(bytes: ByteArray): String =
-        java.security.MessageDigest
-            .getInstance("SHA-256")
-            .digest(bytes)
-            .joinToString("") { byte -> "%02x".format(byte) }
+    fun sha256(bytes: ByteArray): String = Sha256.hex(bytes)
 
     private const val DIGEST_HEX_LENGTH = 64
     private const val TAG = "PD_VPN"
