@@ -144,8 +144,8 @@ test("domainsFieldsHtml and advancedPolicyPage render Domains section, checkboxe
   assert.match(html, /name="web_filter_enabled"[^>]*checked/);
   assert.match(html, /name="web_filter_category" value="adult"[^>]*checked/);
   assert.match(html, /name="web_filter_category" value="gaming"[^>]*checked/);
-  assert.match(html, /wikipedia\.org/);
-  assert.match(html, /blocked\.example/);
+  assert.ok(html.includes("wikipedia.org"));
+  assert.ok(html.includes("blocked.example"));
   assert.match(html, /name="web_filter_action" value="restore_defaults"/);
   assert.match(html, /Restore defaults/);
   assert.match(html, /Default domain filter settings are previewed below/);
@@ -255,7 +255,7 @@ test("timeRequestTriage renders website unblock requests alongside app time requ
     returnTo: "/f/fam-1/requests",
   });
 
-  assert.match(html, /science\.example\.org/);
+  assert.ok(html.includes("science.example.org"));
   assert.match(html, /Website access/);
   assert.match(html, /value="allow_site"/);
   assert.match(html, /Allow site/);
