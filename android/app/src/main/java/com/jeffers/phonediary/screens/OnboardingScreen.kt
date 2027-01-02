@@ -82,6 +82,7 @@ import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
 import com.jeffers.phonediary.ui.minimumTouchTarget
+import com.jeffers.phonediary.update.SelfUpdatePrompt
 
 /**
  * The consent a child ticks before pairing. It states the agreement rather than asking
@@ -291,6 +292,7 @@ fun OnboardingScreen(
                 .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        SelfUpdatePrompt(context.applicationContext)
         SectionHeading(
             "Phone Diary",
             style = MaterialTheme.typography.headlineSmall,

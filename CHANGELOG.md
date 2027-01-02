@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Changed
+
+- Simplified the paired Android app to four task-based tabs (`Home`, `Diary`, `Privacy & Consent`,
+  and `Settings`), replacing `Recorded` and `About`. Consent controls and cryptographic proof now
+  live together on `Privacy & Consent`, daily app limits appear above optional push wake-up
+  notices on `Home`, open-source licences sit under `About & Licences` in `Settings`, and the
+  F-Droid self-update banner now scrolls inside the page with verification digests collapsed
+  behind a `Verification details` toggle.
 ### Added
 
 - Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.

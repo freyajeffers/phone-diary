@@ -9,10 +9,10 @@ package com.jeffers.phonediary.screens
 //
 // This file is now the host and nothing else: it owns which page is showing, it takes the page
 // a launch intent asked for, and it hands each page its own cards. Each page is a file of its
-// own under this package (`PairedHomeTab.kt`, `PairedDiaryTab.kt`, `PairedRecordedTab.kt`,
-// `PairedSettingsTab.kt`, `PairedAboutTab.kt`), the strip and the page frame are in
-// `PairedTabs.kt`, and `PairedTabsContractTest` holds the set together: every card the old
-// screen drew is drawn on exactly one page.
+// own under this package (`PairedHomeTab.kt`, `PairedDiaryTab.kt`, `PairedPrivacyConsentTab.kt`,
+// `PairedSettingsTab.kt`), the strip and the page frame are in `PairedTabs.kt`, and
+// `PairedTabsContractTest` holds the set together: every card the old screen drew is drawn on
+// exactly one page.
 //
 // The diary page is the one page that must exist and the one a notice opens on: it is what
 // this phone recorded, which is what a notification about the diary is about.
@@ -36,16 +36,15 @@ import com.jeffers.phonediary.data.Enrollment
  * It exists because the alternative was a lie: the app used to render onboarding forever, so
  * a phone that was reporting to a family looked exactly like one that had never been set up.
  *
- * Five pages, each one a question:
+ * Four pages, each one a clear task:
  *
  * - **Home** — what state this phone is in, whether a limit can stop anything, what is left
- *   today, and the one action that sends a pass now;
+ *   today, the check-in action, and optional push wake-up controls;
  * - **Diary** — what has been recorded, and this child's own copy of it;
- * - **Recorded** — what the phone can prove about itself: its key, its build, who read its
- *   records, and a proof export;
- * - **Settings** — the name the family sees, device management, consent, re-pairing, the
- *   backup/transfer flow and the sneakernet;
- * - **About** — the licences the app owes attribution for.
+ * - **Privacy & Consent** — consent access controls and what the phone can prove about itself:
+ *   its key, its build, who read its records, and a proof export;
+ * - **Settings** — the name the family sees, backup/transfer, sneakernet, device management,
+ *   licences, and re-pairing.
  *
  * @param tabRequest a page a launch intent asked for (a notice tapped in the shade). It is
  *   applied once per request, not once per composition: the request carries a serial so a
@@ -78,18 +77,17 @@ fun PairedScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when (selected) {
-                PairedTab.Home -> PairedHomeTab(enrollment, onPairAgain, onCheckedIn)
-                PairedTab.Diary -> PairedDiaryTab(enrollment)
-                PairedTab.Recorded -> PairedRecordedTab(enrollment)
-                PairedTab.Settings -> PairedSettingsTab(enrollment, onPairAgain)
-                PairedTab.About -> PairedAboutTab()
-            }
-        }
         PairedTabStrip(
             selected = selected,
             onSelect = { selected = it },
         )
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (selected) {
+                PairedTab.Home -> PairedHomeTab(enrollment, onPairAgain, onCheckedIn)
+                PairedTab.Diary -> PairedDiaryTab(enrollment)
+                PairedTab.PrivacyConsent -> PairedPrivacyConsentTab(enrollment)
+                PairedTab.Settings -> PairedSettingsTab(enrollment, onPairAgain)
+            }
+        }
     }
 }

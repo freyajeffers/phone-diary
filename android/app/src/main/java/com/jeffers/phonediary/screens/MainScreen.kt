@@ -36,7 +36,6 @@ import com.jeffers.phonediary.data.EnrollmentLoad
 import com.jeffers.phonediary.data.PairLinkRequest
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.sync.SyncScheduler
-import com.jeffers.phonediary.update.SelfUpdatePrompt
 import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -65,8 +64,6 @@ fun MainScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        SelfUpdatePrompt(appContext)
-
         // A sync runs in the background, so the screen has to notice when it fails: otherwise
         // a phone the server no longer knows keeps showing "This phone is set up" until the
         // parent happens to reopen it.

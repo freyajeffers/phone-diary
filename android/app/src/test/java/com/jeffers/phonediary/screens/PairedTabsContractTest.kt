@@ -27,11 +27,15 @@ class PairedTabsContractTest {
     private fun sourceOf(relativePath: String): String = codeOnly(mainSource("java/com/jeffers/phonediary/$relativePath"))
 
     @Test
-    fun `the tab set is the five pages, and the diary is one of them`() {
+    fun `the tab set is the four task pages, and the diary is one of them`() {
         val tabs = PairedTab.entries
         assertEquals(
-            listOf(PairedTab.Home, PairedTab.Diary, PairedTab.Recorded, PairedTab.Settings, PairedTab.About),
+            listOf(PairedTab.Home, PairedTab.Diary, PairedTab.PrivacyConsent, PairedTab.Settings),
             tabs,
+        )
+        assertEquals(
+            listOf("Home", "Diary", "Privacy & Consent", "Settings"),
+            tabs.map { it.label },
         )
         assertTrue("the diary tab is mandatory", tabs.contains(PairedTab.Diary))
         assertEquals("every tab has its own word", tabs.size, tabs.map { it.label }.toSet().size)
@@ -86,6 +90,57 @@ class PairedTabsContractTest {
         val page = functionBody(sourceOf("screens/PairedTabs.kt"), "fun PairedTabPage(")
         assertTrue("each page scrolls on its own, under a strip that stays put", page.contains("verticalScroll("))
         assertTrue("and fills the space the page has", page.contains("fillMaxSize()"))
+    }
+
+    @Test
+    fun `the home page shows status, check-in, limits, guard, and then push notices without a tab-pointer sentence`() {
+        val home = functionBody(sourceOf("screens/PairedHomeTab.kt"), "internal fun PairedHomeTab(")
+        val order =
+            listOf(
+                "SelfUpdatePrompt(",
+                "PdStatusBanner(",
+                "SyncNowSection(",
+                "LimitsSection(",
+                "GuardSection(",
+                "PairedNoticeCards(",
+            )
+        val positions = order.map { item -> home.indexOf(item) }
+        assertTrue(
+            "Home is missing ${order.filterIndexed { index, _ -> positions[index] < 0 }}",
+            positions.none { it < 0 },
+        )
+        assertEquals("Home renders sections in task-priority order", positions.sorted(), positions)
+        assertFalse(
+            "Home no longer carries the compensating tab-pointer sentence",
+            home.contains("What was recorded is on Diary"),
+        )
+    }
+
+    @Test
+    fun `the privacy and consent page draws consent above proof`() {
+        val privacyConsent = functionBody(sourceOf("screens/PairedPrivacyConsentTab.kt"), "internal fun PairedPrivacyConsentTab(")
+        val consent = privacyConsent.indexOf("ConsentAccessSection(")
+        val proof = privacyConsent.indexOf("ProofAndPrivacyCard(")
+        assertTrue("ConsentAccessSection is drawn on Privacy & Consent", consent >= 0)
+        assertTrue("ProofAndPrivacyCard is drawn on Privacy & Consent", proof >= 0)
+        assertTrue("ConsentAccessSection appears above ProofAndPrivacyCard", consent < proof)
+    }
+
+    @Test
+    fun `the settings page keeps device controls and licences without duplicating consent`() {
+        val settings = functionBody(sourceOf("screens/PairedSettingsTab.kt"), "internal fun PairedSettingsTab(")
+        listOf(
+            "DeviceNameCard(",
+            "BackupSection(",
+            "SneakernetSection(",
+            "DeviceOwnerStatusScreen(",
+            "UserSpaceAdminSection(",
+            "About & Licences",
+            "LicenceCard(",
+        ).forEach { expected ->
+            assertTrue("Settings must include $expected", settings.contains(expected))
+        }
+        assertFalse("Settings must not duplicate ConsentAccessSection", settings.contains("ConsentAccessSection("))
     }
 
     @Test

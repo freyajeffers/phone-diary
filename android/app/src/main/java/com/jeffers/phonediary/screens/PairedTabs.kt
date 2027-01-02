@@ -1,40 +1,28 @@
 package com.jeffers.phonediary.screens
 
-// The pages of a paired phone's home, the bottom icon bar that chooses between them, and the
+// The pages of a paired phone's home, the wrapping tab strip that chooses between them, and the
 // request that can choose one for the reader.
 
 import android.content.Intent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathBuilder
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
@@ -45,117 +33,11 @@ import com.jeffers.phonediary.ui.minimumTouchTarget
  */
 enum class PairedTab(
     val label: String,
-    val icon: ImageVector,
 ) {
-    Home("Home", PairedTabIcons.Home),
-    Diary("Diary", PairedTabIcons.Diary),
-    Recorded("Recorded", PairedTabIcons.Recorded),
-    Settings("Settings", PairedTabIcons.Settings),
-    About("About", PairedTabIcons.About),
-}
-
-private const val ICON_VIEWPORT = 24f
-private const val ICON_STROKE = 1.75f
-
-private object PairedTabIcons {
-    private fun strokeIcon(
-        name: String,
-        draw: PathBuilder.() -> Unit,
-    ): ImageVector =
-        ImageVector
-            .Builder(
-                name = name,
-                defaultWidth = ICON_VIEWPORT.dp,
-                defaultHeight = ICON_VIEWPORT.dp,
-                viewportWidth = ICON_VIEWPORT,
-                viewportHeight = ICON_VIEWPORT,
-            ).path(
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = ICON_STROKE,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-                pathBuilder = draw,
-            ).build()
-
-    val Home: ImageVector by lazy {
-        strokeIcon("PairedTabHome") {
-            moveTo(3f, 10.5f)
-            lineTo(12f, 3.5f)
-            lineTo(21f, 10.5f)
-            moveTo(5.5f, 9f)
-            verticalLineTo(20f)
-            horizontalLineTo(18.5f)
-            verticalLineTo(9f)
-            moveTo(9.5f, 20f)
-            verticalLineTo(14f)
-            horizontalLineTo(14.5f)
-            verticalLineTo(20f)
-        }
-    }
-
-    val Diary: ImageVector by lazy {
-        strokeIcon("PairedTabDiary") {
-            moveTo(5f, 4f)
-            horizontalLineTo(19f)
-            verticalLineTo(20f)
-            horizontalLineTo(5f)
-            close()
-            moveTo(8.5f, 9f)
-            horizontalLineTo(15.5f)
-            moveTo(8.5f, 13f)
-            horizontalLineTo(15.5f)
-            moveTo(8.5f, 17f)
-            horizontalLineTo(12.5f)
-        }
-    }
-
-    val Recorded: ImageVector by lazy {
-        strokeIcon("PairedTabRecorded") {
-            moveTo(12f, 3f)
-            arcTo(9f, 9f, 0f, true, true, 11.99f, 3f)
-            close()
-            moveTo(8.5f, 12.2f)
-            lineTo(10.8f, 14.5f)
-            lineTo(15.8f, 9.5f)
-        }
-    }
-
-    val Settings: ImageVector by lazy {
-        strokeIcon("PairedTabSettings") {
-            moveTo(12f, 8.5f)
-            arcTo(3.5f, 3.5f, 0f, true, true, 11.99f, 8.5f)
-            close()
-            moveTo(12f, 3f)
-            verticalLineTo(5.5f)
-            moveTo(12f, 18.5f)
-            verticalLineTo(21f)
-            moveTo(3f, 12f)
-            horizontalLineTo(5.5f)
-            moveTo(18.5f, 12f)
-            horizontalLineTo(21f)
-            moveTo(5.6f, 5.6f)
-            lineTo(7.4f, 7.4f)
-            moveTo(16.6f, 16.6f)
-            lineTo(18.4f, 18.4f)
-            moveTo(18.4f, 5.6f)
-            lineTo(16.6f, 7.4f)
-            moveTo(7.4f, 16.6f)
-            lineTo(5.6f, 18.4f)
-        }
-    }
-
-    val About: ImageVector by lazy {
-        strokeIcon("PairedTabAbout") {
-            moveTo(12f, 3f)
-            arcTo(9f, 9f, 0f, true, true, 11.99f, 3f)
-            close()
-            moveTo(12f, 11f)
-            verticalLineTo(16.5f)
-            moveTo(12f, 7.8f)
-            verticalLineTo(8.2f)
-        }
-    }
+    Home("Home"),
+    Diary("Diary"),
+    PrivacyConsent("Privacy & Consent"),
+    Settings("Settings"),
 }
 
 /**
@@ -185,8 +67,10 @@ data class PairedTabRequest(
 }
 
 /**
- * Bottom icon navigation bar: one selectable icon tab per page, keeping the 48dp touch floor,
- * Role.Tab semantics, and TalkBack contentDescription for every destination.
+ * Top wrapping tab strip: one selectable control per page, wrapping cleanly in a [FlowRow]
+ * instead of clipping at 200% font scale on narrow displays. Keeps the 48dp touch floor,
+ * [Role.Tab] semantics, and multi-channel selection cues (weight, underline, colour, and spoken
+ * selected state).
  */
 @Composable
 fun PairedTabStrip(
@@ -194,55 +78,39 @@ fun PairedTabStrip(
     onSelect: (PairedTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 3.dp,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                modifier =
+    Column(modifier = modifier.fillMaxWidth()) {
+        FlowRow(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .selectableGroup()
+                    .padding(horizontal = PhoneDiarySpacing.Md, vertical = PhoneDiarySpacing.Xs),
+            horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
+        ) {
+            PairedTab.entries.forEach { tab ->
+                val isSelected = tab == selected
+                val tabTarget =
                     Modifier
-                        .fillMaxWidth()
-                        .selectableGroup()
-                        .padding(horizontal = PhoneDiarySpacing.Sm, vertical = PhoneDiarySpacing.Xs),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PairedTab.entries.forEach { tab ->
-                    val isSelected = tab == selected
-                    val indicatorColor =
+                        .minimumTouchTarget()
+                        .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(tab) })
+                        .padding(horizontal = PhoneDiarySpacing.Md, vertical = PhoneDiarySpacing.Sm)
+                Text(
+                    text = tab.label,
+                    modifier = tabTarget,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    textDecoration = if (isSelected) TextDecoration.Underline else null,
+                    color =
                         if (isSelected) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        }
-                    val iconTint =
-                        if (isSelected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
+                            MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    Box(
-                        modifier =
-                            Modifier
-                                .minimumTouchTarget()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(indicatorColor)
-                                .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(tab) })
-                                .padding(horizontal = PhoneDiarySpacing.Md, vertical = PhoneDiarySpacing.Sm),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = iconTint,
-                        )
-                    }
-                }
+                        },
+                )
             }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

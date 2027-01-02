@@ -295,9 +295,8 @@ class ComposeSemanticsContractTest {
             listOf(
                 "PairedHomeTab.kt",
                 "PairedDiaryTab.kt",
-                "PairedRecordedTab.kt",
+                "PairedPrivacyConsentTab.kt",
                 "PairedSettingsTab.kt",
-                "PairedAboutTab.kt",
             )
         val cards =
             listOf(
@@ -310,16 +309,15 @@ class ComposeSemanticsContractTest {
                 // Diary: what has been recorded, and the child's copy of it.
                 "ChildReceipt(",
                 "DiaryCopyCard(",
-                // Recorded: what the phone can prove about it.
+                // Privacy & Consent: consent controls and what the phone can prove about itself.
+                "ConsentAccessSection(",
                 "ProofAndPrivacyCard(",
-                // Settings: the name, the transfer flow, the sneakernet, management, consent.
+                // Settings: the name, the transfer flow, the sneakernet, management, and licences.
                 "DeviceNameCard(",
                 "BackupSection(",
                 "SneakernetSection(",
                 "DeviceOwnerStatusScreen(",
                 "UserSpaceAdminSection(",
-                "ConsentAccessSection(",
-                // About: the attribution.
                 "LicenceCard(",
             )
         val sources = files.associateWith { file -> sourceOf("screens/$file") }
@@ -334,9 +332,8 @@ class ComposeSemanticsContractTest {
             listOf(
                 "PairedTab.Home ->",
                 "PairedTab.Diary ->",
-                "PairedTab.Recorded ->",
+                "PairedTab.PrivacyConsent ->",
                 "PairedTab.Settings ->",
-                "PairedTab.About ->",
             )
         val positions = order.map { page -> strip.indexOf(page) }
         assertTrue(
@@ -377,19 +374,19 @@ class ComposeSemanticsContractTest {
     @Test
     fun `the tab strip is a selectable group of tabs that wraps and keeps the floor`() {
         val strip = functionBody(sourceOf("screens/PairedTabs.kt"), "fun PairedTabStrip(")
-        assertTrue("TalkBack has to hear a tab list, not five texts", strip.contains("selectableGroup()"))
+        assertTrue("tabs wrap in a FlowRow instead of clipping at 200% font scale", strip.contains("FlowRow("))
+        assertTrue("TalkBack has to hear a tab list, not plain texts", strip.contains("selectableGroup()"))
         assertTrue("a tab is selectable with the Tab role", strip.contains("role = Role.Tab"))
         assertTrue("and says whether it is the selected one", strip.contains("selected = isSelected"))
         assertTrue("a finger presses a tab, so it carries the 48dp floor", strip.contains("minimumTouchTarget()"))
-        assertTrue("each icon tab announces its destination label to TalkBack", strip.contains("contentDescription = tab.label"))
         assertFalse("no fixed-width row of tabs", strip.contains("TabRow("))
         assertTrue(
-            "selected state uses a pill indicator container as well as tint",
-            strip.contains("RoundedCornerShape(16.dp)") && strip.contains("secondaryContainer"),
+            "selected state uses weight and underline as well as colour",
+            strip.contains("FontWeight.SemiBold") && strip.contains("TextDecoration.Underline"),
         )
         assertEquals(
-            "the tab set is the five pages, and Diary is one of them",
-            listOf("Home", "Diary", "Recorded", "Settings", "About"),
+            "the tab set is the four task pages, and Diary is one of them",
+            listOf("Home", "Diary", "Privacy & Consent", "Settings"),
             PairedTab.entries.map { it.label },
         )
     }
