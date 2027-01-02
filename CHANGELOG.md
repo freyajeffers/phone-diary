@@ -10,6 +10,8 @@
   `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`) in `portal/src/env.js` with **no
   default endpoint** (disabled no-op when unset) and strict zero-PII, bounded-cardinality
   span attributes (`portal/src/lib/tracing.js`).
+## [0.89.0] — 2027-01-02
+
 ## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
