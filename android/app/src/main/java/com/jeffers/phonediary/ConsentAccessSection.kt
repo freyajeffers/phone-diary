@@ -132,7 +132,7 @@ private val CONSENT_LABELS =
         "screen_text" to
             (
                 "Text and still screenshots of the screen" to
-                    "A short unredacted text excerpt (including visible password fields) and a " +
+                    "A short text excerpt (password fields are skipped) and a " +
                     "low-resolution still WebP screenshot, never continuous video."
             ),
         "sms_metadata" to

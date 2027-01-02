@@ -411,13 +411,15 @@ export const COMPONENTS_A_CSS = `
   }
   .screen-preview-svg .screen-preview-band,
   .screen-preview-svg .screen-preview-band-sys,
-  .screen-preview-svg .screen-preview-band-ime {
+  .screen-preview-svg .screen-preview-band-ime,
+  .screen-preview-svg .screen-preview-band-password {
     fill: var(--screen-preview-webview);
     stroke: var(--screen-preview-stroke);
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
   }
-  .screen-preview-svg .screen-preview-band-ime {
+  .screen-preview-svg .screen-preview-band-ime,
+  .screen-preview-svg .screen-preview-band-password {
     stroke-dasharray: 4 3;
   }
   .screen-preview-svg .screen-preview-band-label {

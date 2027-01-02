@@ -44,12 +44,54 @@ class ScreenSnapshotTest {
     }
 
     @Test
-    fun `password input types preserve unredacted text`() {
-        val secret = "plain-password-unredacted"
-        listOf(0x80, 0xE0, 0x90, 0x10).forEach { inputType ->
-            val preserved = sanitizeText(secret, 500, inputType = inputType, explicitPassword = true)
-            assertEquals(secret, preserved)
+    fun `password input types and explicit password flag return null`() {
+        val secret = "plain-password-that-must-not-appear"
+        listOf(0x80, 0xE0, 0x90, 0x10, 0x81, 0xE1, 0x91, 0x12).forEach { inputType ->
+            assertNull(sanitizeText(secret, 500, inputType = inputType, explicitPassword = false))
+            assertNull(sanitizeText(secret, 500, inputType = inputType, explicitPassword = true))
         }
+        assertNull(sanitizeText(secret, 500, inputType = 0, explicitPassword = true))
+        assertEquals("visible-label", sanitizeText("visible-label", 500, inputType = 0x01, explicitPassword = false))
+    }
+
+    @Test
+    fun `password nodes omit text fields while keeping structural bounds`() {
+        val passwordBounds = Rect(16, 120, 280, 176)
+        val passwordNode =
+            RawNode(
+                bounds = passwordBounds,
+                className = "android.view.View",
+                packageName = "com.example.login",
+                text = sanitizeText("s3cr3t!", 500, inputType = 0x81, explicitPassword = true),
+                contentDesc = sanitizeText("Password value", 160, inputType = 0x81, explicitPassword = true),
+                hint = sanitizeText("Enter password", 160, inputType = 0x81, explicitPassword = true),
+                error = sanitizeText("Wrong password", 160, inputType = 0x81, explicitPassword = true),
+                flags = FLAGS.PW,
+                inputType = 0x81,
+            )
+        val root =
+            node(
+                className = "android.widget.FrameLayout",
+                children = listOf(node(text = "Sign in"), passwordNode),
+            )
+        val pruned = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
+        val all =
+            pruned.windows
+                .single()
+                .root!!
+                .allNodes()
+        val keptPassword = all.singleOrNull { (it.flags and FLAGS.PW) != 0 }
+        assertNotNull("password node structural bounds must be retained", keptPassword)
+        assertEquals(passwordBounds, keptPassword!!.bounds)
+        assertNull(keptPassword.text)
+        assertNull(keptPassword.contentDesc)
+        assertNull(keptPassword.hint)
+        assertNull(keptPassword.error)
+        val json = pruned.toCanonicalJson()
+        assertFalse(json.contains("s3cr3t!"))
+        assertFalse(json.contains("Password value"))
+        assertFalse(json.contains("Enter password"))
+        assertFalse(json.contains("Wrong password"))
     }
 
     @Test

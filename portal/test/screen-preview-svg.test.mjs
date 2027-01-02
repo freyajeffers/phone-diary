@@ -215,10 +215,11 @@ test("a button is a control, never a card surface, however padded it is", () => 
   assert.doesNotMatch(svg, /aria-label="Go"/);
 });
 
-test("renders password fields unredacted with their source text", () => {
+test("renders password fields as redacted bands rather than source text", () => {
   const svg = render();
-  assert.match(svg, />s3cr3t!<\/text>/);
-  assert.doesNotMatch(svg, />••••••<\/text>/);
+  assert.match(svg, /class="screen-preview-band screen-preview-band-password"[^>]*role="img" aria-label="PASSWORD"/);
+  assert.match(svg, /class="screen-preview-band-label"[^>]*>PASSWORD<\/text>/);
+  assert.doesNotMatch(svg, /s3cr3t!/);
 });
 
 test("is deterministic for the same snapshot and options", () => {
@@ -337,7 +338,7 @@ test("wide 1080x2400 wire snapshots preserve exact source bounds and draw sys/im
   assert.match(svg, />Algebra Notes</);
 });
 
-test("JSON wire WebView restores parent links, clips children, keeps passwords unredacted, and avoids duplicate title", () => {
+test("JSON wire WebView restores parent links, clips children, redacts passwords as bands, and avoids duplicate title", () => {
   const svg = renderScreenPreviewSvg({
     v: "pd.screen_snapshot.v1",
     windows: [
@@ -358,8 +359,9 @@ test("JSON wire WebView restores parent links, clips children, keeps passwords u
   });
   assert.match(svg, /screen-preview-webview-surface/);
   assert.equal((svg.match(/Web Heading/g) || []).length, 1, "child text is not duplicated on the WebView");
-  assert.match(svg, />hunter2<\/text>/, "password inside WebView renders unredacted");
-  assert.doesNotMatch(svg, /••••••/);
+  assert.doesNotMatch(svg, /hunter2/, "password inside WebView is redacted");
+  assert.match(svg, /class="screen-preview-band screen-preview-band-password"[^>]*role="img" aria-label="PASSWORD"/);
+  assert.match(svg, /class="screen-preview-band-label"[^>]*>PASSWORD<\/text>/);
   assert.ok((svg.match(/clip-path="url\(#sp-web-clip-0\)"/g) || []).length >= 3, "WebView and children share clipPath");
 });
 

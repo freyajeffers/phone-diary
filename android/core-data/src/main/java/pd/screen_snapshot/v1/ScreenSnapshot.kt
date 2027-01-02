@@ -248,7 +248,7 @@ private const val TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 0x00000090
 private const val TYPE_TEXT_VARIATION_WEB_PASSWORD = 0x000000E0
 private const val TYPE_NUMBER_VARIATION_PASSWORD = 0x00000010
 
-internal fun isPasswordInputType(inputType: Int): Boolean {
+fun isPasswordInputType(inputType: Int): Boolean {
     val klass = inputType and TYPE_MASK_CLASS
     val variation = inputType and TYPE_MASK_VARIATION
     return when (klass) {
@@ -266,13 +266,13 @@ internal fun isPasswordInputType(inputType: Int): Boolean {
     }
 }
 
-@Suppress("UNUSED_PARAMETER")
 fun sanitizeText(
     value: CharSequence?,
     limit: Int,
     inputType: Int = 0,
     explicitPassword: Boolean = false,
 ): String? {
+    if (explicitPassword || isPasswordInputType(inputType)) return null
     val text = value?.toString()?.takeIf { it.isNotEmpty() } ?: return null
     if (text.length <= limit) return text
     val end = if (limit > 0 && Character.isHighSurrogate(text[limit - 1])) limit - 1 else limit
@@ -346,6 +346,7 @@ private fun screenText(windows: List<RawWindow>): String =
     windows
         .asSequence()
         .flatMap { it.root?.allNodes()?.asSequence() ?: emptySequence() }
+        .filter { (it.flags and FLAGS.PW) == 0 && !isPasswordInputType(it.inputType) }
         .flatMap { sequenceOf(it.text, it.contentDesc).filterNotNull() }
         .map { it.trim() }
         .filter { it.isNotEmpty() }
@@ -410,6 +411,7 @@ private fun isTinyEmpty(
     node: RawNode,
     dp: Float,
 ): Boolean {
+    if ((node.flags and FLAGS.PW) != 0) return false
     val empty =
         node.text.isNullOrBlank() &&
             node.contentDesc.isNullOrBlank() &&
@@ -479,6 +481,7 @@ private fun RawNode.interactiveOnly(): RawNode =
     )
 
 private fun isInteractive(node: RawNode): Boolean {
+    if ((node.flags and FLAGS.PW) != 0) return true
     val value = "${node.className.orEmpty()} ${node.resourceId.orEmpty()}".lowercase()
     return listOf("button", "checkbox", "radio", "switch", "edittext", "textfield", "link", "clickable")
         .any { value.contains(it) }
@@ -611,6 +614,7 @@ private fun isComposeRoleShadow(node: RawNode): Boolean {
 }
 
 private fun isEmptyNonSemantic(node: RawNode): Boolean {
+    if ((node.flags and FLAGS.PW) != 0) return false
     if (node.text != null || node.contentDesc != null || node.hint != null || node.error != null) return false
     if (node.children.any(::isEditNode)) return false
     val value = node.className.orEmpty().lowercase()

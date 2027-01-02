@@ -551,6 +551,8 @@ export default {
   "body.w11b.pages-policy.12": "La ubicación aproximada es un área amplia. La ubicación precisa ofrece detalle a nivel de GPS.\n    Ambas requieren el consentimiento del niño y el permiso correspondiente de Android.",
   "body.w11b.pages-policy.13": "Editar el documento de política directamente",
   "body.w11b.pages-policy.14": "Si se completa, reemplaza todo lo anterior.",
+  "body.w11b.policy-forms.screen-text-label": "Texto de pantalla (requiere el consentimiento del niño) — omite los campos de contraseña",
+  "body.w11b.policy-forms.screen-text-mirror": "las palabras en la pantalla (se omiten los campos de contraseña)",
   "body.w11b.policy-forms.call-log-label": "Historial de llamadas (requiere el consentimiento del niño)",
   "body.w11b.policy-forms.call-log-mirror": "historial completo de llamadas, incluidos números de teléfono, nombres de contacto, tipos de llamada y duración",
   "body.w11b.policy-forms.file-system-label": "Nombres de archivos y detalles de almacenamiento (requiere el consentimiento del niño)",

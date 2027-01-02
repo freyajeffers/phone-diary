@@ -574,6 +574,8 @@ export default {
   "body.w11b.pages-policy.12": "Approximate location is a broad area. Precise location is GPS-level detail.\n    Both require the child's consent and the matching Android permission.",
   "body.w11b.pages-policy.13": "Edit the policy document directly",
   "body.w11b.pages-policy.14": "If this is filled in, it replaces everything above.",
+  "body.w11b.policy-forms.screen-text-label": "Screen text (needs the child's consent) — skips password fields",
+  "body.w11b.policy-forms.screen-text-mirror": "the words on the screen (password fields are skipped)",
   "body.w11b.policy-forms.call-log-label": "Call history (needs the child's consent)",
   "body.w11b.policy-forms.call-log-mirror": "full call history including phone numbers, contact names, call types, and duration",
   "body.w11b.policy-forms.file-system-label": "File names and storage details (needs the child's consent)",
