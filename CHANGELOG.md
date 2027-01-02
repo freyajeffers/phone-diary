@@ -3,6 +3,24 @@
 ### Changed
 
 - Event ingest now caches each device's latest hash-chain head in a private `public.devices.last_entry_hash` column and uses a narrow `(device_id, received_at DESC)` index (`device_events_device_received_idx`) for the 1-hour event budget count. `chain_device_events()` reads and updates the cached head by primary key (skipping `ON CONFLICT` duplicate retries via unique-index probe), eliminating quadratic per-row scans of `public.device_events` under the device sync lock while keeping index storage minimal under the 500 MB free-tier ceiling.
+## [0.87.0] — 2027-01-02
+
+### Added
+
+- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
+- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
+### Fixed
+
+- Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
+### Fixed
+
+- Call-log collection now shows the phone's actual Android access state and keeps the child's
+  collection choice separate from the `READ_CALL_LOG` prompt; retry and unavailable-device
+  paths fail closed without crashing. `PermissionCards` and `ConsentAccessSection` use the
+  established activity-result launchers, with unit/source-contract coverage for consent gating,
+  denial retry and telephony-unavailable devices.
+
+## [0.86.0] — 2027-01-02
 
 ## [0.85.0] — 2027-01-02
 

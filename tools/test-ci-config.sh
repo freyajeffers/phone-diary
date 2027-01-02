@@ -893,6 +893,24 @@ if "--no-renames" not in codeql_changes:
     raise SystemExit("codeql.yml:changes must pass --no-renames to git diff")
 if "    needs: changes" not in codeql_analyze or "    if: needs.changes.outputs.any == 'true'" not in codeql_analyze:
     raise SystemExit("codeql.yml:analyze must depend on changes and gate on needs.changes.outputs.any == 'true'")
+codeql_gate = "\n".join(block_for_job("codeql-gate", codeql))
+if "name: CodeQL gate (required)" not in codeql_gate:
+    raise SystemExit("missing required CodeQL gate check name")
+if (
+    "if: ${{ !cancelled() && always() }}" not in codeql_gate
+    or "needs: [changes, analyze]" not in codeql_gate
+):
+    raise SystemExit(
+        "codeql.yml:codeql-gate must use if: ${{ !cancelled() && always() }} "
+        "and needs: [changes, analyze]"
+    )
+for token in (
+    "needs.changes.result",
+    "needs.changes.outputs.any",
+    "needs.analyze.result",
+):
+    if token not in codeql_gate:
+        raise SystemExit(f"codeql.yml:codeql-gate must check {token}")
 
 if f"group: witness-integration-${{{{ {MASTER_SHA_EXPR} }}}}" not in witness_text:
     raise SystemExit("witness-integration.yml concurrency must isolate master commits by github.sha")
