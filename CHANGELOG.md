@@ -5,6 +5,8 @@
 - Shared async UI state (`UiAsyncState<T>`, `AsyncStateContainer`), guarded action button
   (`AsyncActionButton`), and safe error mapping (`UserErrorMapper`) primitives in
   `:core-ui`, backed by `ErrorText` in `:core-data` via `ErrorTextUserErrorMapper`.
+- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
+- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
 
 ### Fixed
 
@@ -26,6 +28,14 @@
 - Added a Cancel control and `rememberSaveable` open state to `BreakGlassFooter`, moved it
   into `BlockScreen`'s scrollable layout inside `AppSurface`, and set
   `android:windowSoftInputMode="adjustResize"` on `BlockActivity`.
+- Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
+- Call-log collection now shows the phone's actual Android access state and keeps the child's
+  collection choice separate from the `READ_CALL_LOG` prompt; retry and unavailable-device
+  paths fail closed without crashing. `PermissionCards` and `ConsentAccessSection` use the
+  established activity-result launchers, with unit/source-contract coverage for consent gating,
+  denial retry and telephony-unavailable devices.
+
+## [0.86.0] — 2027-01-02
 
 ## [0.85.0] — 2027-01-02
 
