@@ -61,8 +61,8 @@ object SmsLogCollector {
     ): Int =
         synchronized(lock) {
             if (emergencyStopActive || !CollectionGateStore.isOpen(context)) return 0
-            val wantMeta = mayCollect(context, "sms_metadata")
-            val wantBody = mayCollect(context, "sms_text")
+            val wantMeta = mayCollect(context, ConsentPreferences.CATEGORY_SMS_METADATA)
+            val wantBody = mayCollect(context, ConsentPreferences.CATEGORY_SMS_TEXT)
             if (!wantMeta && !wantBody) return 0
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) !=
                 PackageManager.PERMISSION_GRANTED
@@ -151,15 +151,22 @@ object SmsLogCollector {
         category: String,
     ): Boolean {
         val required = PolicyStore(context).requiredCategories()
+        val preferences = ConsentPreferences(context)
+        val optedIn =
+            when (category) {
+                ConsentPreferences.CATEGORY_SMS_METADATA -> preferences.smsMetadataOptedIn()
+                ConsentPreferences.CATEGORY_SMS_TEXT -> preferences.smsTextOptedIn()
+                else -> preferences.categoryOptedIn(category)
+            }
         // Metadata is the carrier for message text: wanting text implies reading metadata.
         val needed =
             when (category) {
-                "sms_metadata" -> "sms_metadata" in required || "sms_text" in required
+                ConsentPreferences.CATEGORY_SMS_METADATA ->
+                    ConsentPreferences.CATEGORY_SMS_METADATA in required ||
+                        ConsentPreferences.CATEGORY_SMS_TEXT in required
                 else -> category in required
             }
-        return needed &&
-            ConsentPreferences(context).categoryOptedIn(category) &&
-            CollectionGate.allows(category)
+        return needed && optedIn && CollectionGate.allows(category)
     }
 
     /** One diary row for a single SMS, capturing unredacted body (when consented) and full metadata. */
