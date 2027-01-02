@@ -16,6 +16,7 @@ import {
   postPasskeyRegistrationOptions,
   postPasskeyRegistrationVerify,
   postPasskeyStepUp,
+  postPasskeyStepUpOptions,
   postSessionEnd,
   postSessionsEndAll,
   postSessionsEndOthers,
@@ -232,8 +233,10 @@ app.get("/account/passkeys", getAccountPasskeys);
 // bearer credential to page JavaScript just so the SDK could start the same ceremony.
 app.post("/account/passkeys/registration", postPasskeyRegistrationOptions);
 app.post("/account/passkeys/registration/verify", postPasskeyRegistrationVerify);
-// Split custody: an existing passkey re-asserted here mints the five-minute ticket that lets
-// the two routes above proceed in a latched household (`lib/step-up.js`).
+// Split custody: an existing passkey re-asserted via server-proxied WebAuthn options +
+// verify mints the five-minute ticket that lets the two routes above proceed in a latched
+// household (`lib/step-up.js`).
+app.post("/account/passkeys/step-up/options", postPasskeyStepUpOptions);
 app.post("/account/passkeys/step-up", postPasskeyStepUp);
 app.get("/verify.html", getStandaloneVerifier);
 app.get("/assets/portal-auth.js", getPortalAuthJs);

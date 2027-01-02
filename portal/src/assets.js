@@ -145,6 +145,41 @@ export const PORTAL_AUTH_JS = `
     };
   };
 
+  /**
+   * The server's JSON authentication options, as the dictionary navigator.credentials.get() takes.
+   */
+  const requestOptions = (options) => {
+    if (typeof PublicKeyCredential !== "undefined" &&
+        typeof PublicKeyCredential.parseRequestOptionsFromJSON === "function") {
+      return PublicKeyCredential.parseRequestOptionsFromJSON(options);
+    }
+    const publicKey = Object.assign({}, options);
+    publicKey.challenge = toBuffer(options.challenge);
+    if (Array.isArray(options.allowCredentials)) {
+      publicKey.allowCredentials = options.allowCredentials.map((entry) =>
+        Object.assign({}, entry, { id: toBuffer(entry.id) }));
+    }
+    return publicKey;
+  };
+
+  /** The authentication assertion, in the JSON shape GoTrue verifies. */
+  const assertion = (credential) => {
+    if (typeof credential.toJSON === "function") return credential.toJSON();
+    return {
+      id: credential.id,
+      rawId: toBase64Url(credential.rawId),
+      type: credential.type,
+      response: {
+        authenticatorData: toBase64Url(credential.response.authenticatorData),
+        clientDataJSON: toBase64Url(credential.response.clientDataJSON),
+        signature: toBase64Url(credential.response.signature),
+        userHandle: credential.response.userHandle ? toBase64Url(credential.response.userHandle) : null,
+      },
+      clientExtensionResults: credential.getClientExtensionResults(),
+      authenticatorAttachment: credential.authenticatorAttachment || undefined,
+    };
+  };
+
   const actions = {
     "passkey-signin": () => {
       const button = document.getElementById("passkey-signin");
@@ -176,22 +211,32 @@ export const PORTAL_AUTH_JS = `
       });
     },
 
-    // Split custody: assert a passkey the account already has, so the server can mint the
-    // five-minute ticket that unlocks adding another one. The assertion is a sign-in for a
-    // moment, and the server only mints a ticket if the account it resolves to is the one
-    // already signed in — so this cannot be used to switch accounts.
+    // Split custody: assert a passkey the account already has via a server-proxied WebAuthn
+    // ceremony so the server verifies a fresh assertion directly (never an arbitrary
+    // refresh token) and receives no bearer token in page memory.
     "passkey-stepup": () => {
       const button = document.getElementById("passkey-stepup");
       if (!button) return;
+      if (typeof window.PublicKeyCredential !== "function") {
+        showWebAuthnFallback(button);
+        return;
+      }
       button.addEventListener("click", async () => {
         const originalLabel = button.textContent || "Confirm it's you with a passkey";
         button.disabled = true;
         button.textContent = "Waiting for passkey confirmation…";
         setBusy(true, WAITING);
         try {
-          const { data, error } = await client().auth.signInWithPasskey();
-          if (error || !data?.session) throw new Error(error?.message || "No passkey was used.");
-          await post("/account/passkeys/step-up", { refresh_token: data.session.refresh_token }, cfg.csrf);
+          const response = await post("/account/passkeys/step-up/options", {}, cfg.csrf);
+          const started = await response.json();
+          const credential = await navigator.credentials.get({
+            publicKey: requestOptions(started.options),
+          });
+          if (!credential) throw new Error("No passkey was used.");
+          await post("/account/passkeys/step-up", {
+            challenge_id: started.challenge_id,
+            credential: assertion(credential),
+          }, cfg.csrf);
           location.reload();
         } catch (err) {
           button.disabled = false;

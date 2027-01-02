@@ -3,26 +3,36 @@
 
 import { config } from "../env.js";
 import { loadPasskeys } from "../lib/passkeys.js";
-import { startPasskeyRegistration, verifyPasskeyRegistration } from "../lib/passkey-ceremony.js";
+import {
+  passkeyRelyingParty,
+  startPasskeyAuthentication,
+  startPasskeyRegistration,
+  verifyPasskeyAuthentication,
+  verifyPasskeyRegistration,
+} from "../lib/passkey-ceremony.js";
 import { MAX_JSON_BYTES, readBodyLimited } from "../lib/body.js";
 import { formErrorPath, sessionId } from "../lib/portal-controls.js";
 import {
+  STEP_UP_CHALLENGE_COOKIE,
+  STEP_UP_CHALLENGE_COOKIE_ATTRIBUTES,
   STEP_UP_COOKIE,
   STEP_UP_COOKIE_ATTRIBUTES,
   STEP_UP_TTL_SECONDS,
+  hasFreshWebAuthnAmr,
   openStepUp,
+  openStepUpChallenge,
   passkeyEnrolmentDecision,
   sealStepUp,
+  sealStepUpChallenge,
 } from "../lib/step-up.js";
-import { accountCustody } from "../lib/queries.js";
+import { accountCustody, consumePasskeyRecovery } from "../lib/queries.js";
 import {
   clientFor,
+  decodeJwtPayload,
   endPortalSession,
   readSessionCookie,
-  refreshSession,
 } from "../session.js";
 import { publicBaseUrl } from "../auth.js";
-import { passkeyRelyingParty } from "../lib/passkey-ceremony.js";
 import {
   accountPage,
   formErrorSentence,
@@ -195,10 +205,10 @@ export async function getAccountPasskeys(c) {
   if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
-  const { passkeys, unavailable } = await loadPasskeys(client, session);
-  // Whether this household has latched into split custody decides whether the page offers a
-  // button or asks for a re-assertion first — see the registration routes below.
-  const custody = await accountCustody(client);
+  const [{ passkeys, unavailable }, custody] = await Promise.all([
+    loadPasskeys(client, session),
+    accountCustody(client),
+  ]);
   const ticket = openStepUp(getCookie(c, STEP_UP_COOKIE) ?? "", { userId: session.user_id });
   return html(
     c,
@@ -213,6 +223,7 @@ export async function getAccountPasskeys(c) {
         unavailable,
         latched: custody.latched,
         custodyChecked: custody.checked,
+        recoveryAuthorized: custody.passkeyRecoveryAuthorized,
         // Seconds remaining, not a timestamp: the page does not need to know this server's
         // clock, and an expired ticket is simply not there.
         stepUpSecondsLeft: ticket
@@ -236,20 +247,29 @@ export async function getAccountPasskeys(c) {
 /**
  * The gate every passkey enrolment passes, whichever route reaches it.
  *
- * Reads the household's one-way latch and the step-up ticket, and answers with the decision.
+ * Reads the household's one-way latch, any active co-signed `enrol_passkey` recovery
+ * authorization, and the step-up ticket, and answers with the decision.
  * Both registration routes call it: the options call because it is the first request a page
  * makes, and the verify call because a ticket can expire between the browser's prompt
  * opening and the attestation arriving.
  *
  * @param {any} c
  * @param {any} session
- * @returns {Promise<{allowed: boolean, reason: string, checked: boolean}>}
+ * @returns {Promise<{allowed: boolean, reason: string, checked: boolean, viaRecovery: boolean}>}
  */
 async function enrolmentGate(c, session) {
   const custody = await accountCustody(clientFor(session));
   const ticket = openStepUp(getCookie(c, STEP_UP_COOKIE) ?? "", { userId: session.user_id });
-  const decision = passkeyEnrolmentDecision({ latched: custody.latched, stepUpAt: ticket?.at ?? null });
-  return { ...decision, checked: custody.checked };
+  const decision = passkeyEnrolmentDecision({
+    latched: custody.latched,
+    stepUpAt: ticket?.at ?? null,
+    recoveryAuthorized: custody.passkeyRecoveryAuthorized,
+  });
+  return {
+    ...decision,
+    checked: custody.checked,
+    viaRecovery: decision.reason === "recovery-authorized",
+  };
 }
 
 /**
@@ -312,20 +332,59 @@ export async function postPasskeyRegistrationVerify(c) {
     const status = verified.error === "passkey_response_invalid" ? 400 : 502;
     return c.json({ error: verified.error }, status);
   }
+
+  // Consume a co-signed `enrol_passkey` authorization atomically only after WebAuthn
+  // registration succeeds (never on `/options`, so a cancelled prompt does not burn it).
+  if (gate.viaRecovery) {
+    const consumed = await consumePasskeyRecovery(clientFor(session));
+    if (!consumed.consumed) {
+      return c.json({ error: "recovery_authorization_consumed", checked: gate.checked }, 403);
+    }
+  }
+
   return c.json({ ok: true });
 }
 
 /**
- * Mints a step-up ticket from a fresh passkey assertion.
+ * Starts a server-proxied WebAuthn authentication ceremony for passkey step-up.
  *
- * The browser runs the assertion — it is the only place WebAuthn exists — and posts back the
- * refresh token GoTrue just issued. This route spends that at GoTrue and mints a ticket only
- * if the account it resolves to is the account that is already signed in. Two things that
- * look alike are distinguished by that comparison: an assertion for *an* account (somebody
- * else's, made on their own device) is not an assertion for *this* account.
+ * Seals `{ userId, challengeId, at }` into a short-lived `SameSite=Strict` cookie bound to
+ * the signed-in account so `POST /account/passkeys/step-up` verifies a fresh WebAuthn
+ * assertion for this exact challenge and user instead of accepting an arbitrary refresh token.
  *
- * What this is not: a sign-in. The ticket authorises one narrow action for five minutes and
- * is worthless on its own; the session cookie is still what the routes require.
+ * @param {any} c
+ */
+export async function postPasskeyStepUpOptions(c) {
+  const session = await loadSession(c);
+  if (!session) return c.json({ error: "unauthenticated" }, 401);
+
+  const started = await startPasskeyAuthentication();
+  if (started.error) {
+    console.warn("portal: passkey step-up options failed:", started.error);
+    const status = started.error === "passkey_provider_unreachable" ? 503 : 502;
+    return c.json({ error: started.error }, status);
+  }
+
+  setCookie(
+    c,
+    STEP_UP_CHALLENGE_COOKIE,
+    sealStepUpChallenge({ userId: session.user_id, challengeId: started.challengeId }),
+    {
+      ...STEP_UP_CHALLENGE_COOKIE_ATTRIBUTES,
+      secure: config.secureCookies,
+    },
+  );
+  const rp = passkeyRelyingParty(publicBaseUrl(c.req.raw));
+  return c.json({ challenge_id: started.challengeId, options: started.options, rp });
+}
+
+/**
+ * Mints a step-up ticket from a fresh server-proxied WebAuthn passkey assertion.
+ *
+ * Rejects refresh-token submissions (including magic-link/OTP tokens) with 403, enforces
+ * the single-use sealed challenge cookie bound to `session.user_id`, verifies the assertion
+ * directly with GoTrue `/passkeys/authentication/verify`, confirms `user.id === session.user_id`,
+ * and requires a fresh WebAuthn `amr` claim on the GoTrue-issued token.
  *
  * @param {any} c
  */
@@ -341,20 +400,43 @@ export async function postPasskeyStepUp(c) {
     return c.json({ error: "invalid body" }, 400);
   }
 
-  const refreshToken = String(body?.refresh_token ?? "");
-  if (!refreshToken) return c.json({ error: "passkey assertion required" }, 400);
+  // Refresh tokens are never accepted for step-up: a mailbox magic-link refresh token
+  // resolves to the same user_id without proving a hardware passkey assertion.
+  if (body?.refresh_token !== undefined && !body?.credential) {
+    return c.json({ error: "passkey_assertion_required" }, 403);
+  }
 
-  const asserted = await refreshSession(refreshToken);
-  if (asserted.status === "refused") return c.json({ error: "passkey_assertion_refused" }, 401);
-  if (asserted.status !== "refreshed") return c.json({ error: "auth unavailable" }, 503);
+  const sealed = openStepUpChallenge(getCookie(c, STEP_UP_CHALLENGE_COOKIE) ?? "", {
+    userId: session.user_id,
+  });
+  deleteCookie(c, STEP_UP_CHALLENGE_COOKIE, { path: "/", secure: config.secureCookies });
+  if (!sealed || String(body?.challenge_id ?? "") !== sealed.challengeId) {
+    return c.json({ error: "step_up_challenge_invalid" }, 403);
+  }
 
-  /** @type {any} */
-  const fresh = asserted.session;
-  if (!fresh.user_id || fresh.user_id !== session.user_id) {
-    // A valid assertion for a different account. Not an error the parent caused, and not a
-    // detail worth echoing: the answer is simply that this did not step up this account.
+  const verified = await verifyPasskeyAuthentication({
+    challengeId: sealed.challengeId,
+    credential: body?.credential,
+  });
+  if (verified.error === "passkey_response_invalid") {
+    return c.json({ error: verified.error }, 400);
+  }
+  if (verified.error === "passkey_provider_unreachable") {
+    return c.json({ error: "auth unavailable" }, 503);
+  }
+  if (verified.error) {
+    return c.json({ error: "passkey_assertion_refused" }, 401);
+  }
+
+  if (!verified.userId || verified.userId !== session.user_id) {
     console.warn("portal: passkey step-up for a different account");
     return c.json({ error: "passkey_assertion_mismatch" }, 403);
+  }
+
+  const claims = decodeJwtPayload(verified.accessToken);
+  if (!hasFreshWebAuthnAmr(claims)) {
+    console.warn("portal: passkey step-up missing fresh webauthn amr");
+    return c.json({ error: "passkey_assertion_not_fresh" }, 403);
   }
 
   setCookie(c, STEP_UP_COOKIE, sealStepUp({ userId: session.user_id, method: "passkey" }), {

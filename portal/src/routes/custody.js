@@ -21,6 +21,7 @@ import { config } from "../env.js";
 import { cookieKey, authCookieName } from "../env.js";
 import { publicBaseUrl } from "../auth.js";
 import { accountCustody, parentKeys } from "../lib/queries.js";
+import { loadPasskeys } from "../lib/passkeys.js";
 import { openPayload, sealPayload } from "../lib/session-seal.js";
 import { coSignRequired, custodyStanding, canManageKeys, keyProblemSentence, readCosignature, cosignReturnPath, operationSas, cosignConfirmPhrase, cosignConsequence } from "../lib/custody.js";
 import { typedConfirmationMatches } from "../lib/portal-controls.js";
@@ -63,7 +64,10 @@ async function renderCustody(c, familyId, flash = {}) {
   const client = c.get("client");
   const session = c.get("session");
   const family = c.get("family");
-  const listing = await parentKeys(client, familyId);
+  const [listing, passkeyState] = await Promise.all([
+    parentKeys(client, familyId),
+    loadPasskeys(client, session),
+  ]);
   const ticket = openStepUp(getCookie(c, STEP_UP_COOKIE) ?? "", { userId: session.user_id });
   const rp = new URL(publicBaseUrl(c.req.raw));
 
@@ -80,6 +84,7 @@ async function renderCustody(c, familyId, flash = {}) {
         standing: custodyStanding(listing),
         rpId: rp.hostname,
         canManage: canManageKeys(family),
+        passkeyCount: passkeyState.unavailable ? null : passkeyState.passkeys.length,
         stepUpSecondsLeft: ticket
           ? Math.max(0, STEP_UP_TTL_SECONDS - (Math.floor(Date.now() / 1000) - ticket.at))
           : 0,
