@@ -11,6 +11,8 @@
   password nodes while preserving structural `FLAGS.PW` bounds, and
   `portal/src/lib/screen-preview-svg.js` draws redacted bands for password-flagged nodes.
 
+## [0.85.0] — 2027-01-02
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01
