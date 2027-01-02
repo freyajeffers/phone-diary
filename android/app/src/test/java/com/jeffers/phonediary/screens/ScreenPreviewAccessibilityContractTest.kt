@@ -27,8 +27,17 @@ class ScreenPreviewAccessibilityContractTest {
                 canvas.contains("contentDescription = description"),
         )
         assertTrue("canvas must render unredacted node text in stacking order", drawing.contains("drawText("))
-        assertTrue("model must label boundaries", model.contains("Boundary ${'$'}{index + 1}"))
-        assertTrue("model must label unmapped areas", model.contains("Unmapped area ${'$'}{index + 1}"))
+        assertTrue(
+            "canvas must localize boundary descriptions",
+            canvas.contains("R.string.screen_preview_boundary_description") &&
+                canvas.contains("R.string.screen_preview_boundary_description_with_text"),
+        )
+        assertTrue(
+            "canvas must localize unmapped area descriptions",
+            canvas.contains("R.string.screen_preview_unmapped_area_description"),
+        )
+        assertTrue("model must label boundaries", model.contains("Boundary \${node.index}"))
+        assertTrue("model must label unmapped areas", model.contains("Unmapped area \${node.index}"))
         assertTrue("media boundaries must use non-redacted label", model.contains("\"media boundary\""))
     }
 

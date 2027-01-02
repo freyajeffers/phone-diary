@@ -3,7 +3,9 @@ package com.jeffers.phonediary.screens
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.moduleResFile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,11 +23,18 @@ class GuardGuidanceTest {
     @Test
     fun `the restricted settings guide is the three steps the plan promises`() {
         assertEquals(3, RestrictedSettingsGuide.STEPS.size)
-        val card = functionBody(mainSource(GUIDE), "internal fun RestrictedSettingsGuideCard(")
+        val guideSource = mainSource(GUIDE)
+        val card = functionBody(guideSource, "internal fun RestrictedSettingsGuideCard(")
         assertTrue("the guide is a card, with its own heading", card.contains("PdCard("))
         assertTrue(
-            "every step is numbered where it is drawn",
-            card.contains("STEPS.forEachIndexed"),
+            "every step is numbered and resolved from string resources where it is drawn",
+            card.contains("STEPS.forEachIndexed") && card.contains("stringResource(stepRes)"),
+        )
+        assertFalse(
+            "the guide must not embed the raw vertical ellipsis glyph that TalkBack reads awkwardly",
+            guideSource.contains("⋮") ||
+                moduleResFile("app", "values/strings.xml").readText().contains("⋮") ||
+                moduleResFile("app", "values-es/strings.xml").readText().contains("⋮"),
         )
         assertTrue(
             "the one action opens App info rather than a settings list",

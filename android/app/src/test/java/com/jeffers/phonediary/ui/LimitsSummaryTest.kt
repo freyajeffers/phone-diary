@@ -118,4 +118,22 @@ class LimitsSummaryTest {
             )
         assertEquals("No time left today", LimitsSummary.sentence(listed.single()))
     }
+
+    @Test
+    fun `describe exposes structured status for localized formatting`() {
+        val removed =
+            LimitsSummary
+                .rows(
+                    rules = mapOf("com.example.gone" to 1800),
+                    usedSeconds = { 600 },
+                    label = { "gone" },
+                    installed = { false },
+                ).single()
+        val spent = rows(mapOf("com.example.social" to 3600), mapOf("com.example.social" to 5000)).single()
+        val active = rows(mapOf("com.example.game" to 3600), mapOf("com.example.game" to 3570)).single()
+
+        assertEquals(LimitSentence.Removed, LimitsSummary.describe(removed))
+        assertEquals(LimitSentence.Spent, LimitsSummary.describe(spent))
+        assertEquals(LimitSentence.Remaining(remainingMinutes = 1, budgetMinutes = 60), LimitsSummary.describe(active))
+    }
 }

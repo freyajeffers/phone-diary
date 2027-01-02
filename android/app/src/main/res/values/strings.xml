@@ -40,6 +40,9 @@
          platform has no query for "already allowed". -->
     <string name="restricted_settings_title">If the switch is greyed out</string>
     <string name="restricted_settings_intro">Android 13 and later hide Accessibility and Notification access from apps that did not come from the Play Store. This phone installed Phone Diary another way, so allow it once:</string>
+    <string name="restricted_settings_step_1">Open App info for Phone Diary.</string>
+    <string name="restricted_settings_step_2">Tap the three-dot menu in the top-right corner.</string>
+    <string name="restricted_settings_step_3">Choose “Allow restricted settings”, then come back and turn the switch on.</string>
     <string name="restricted_settings_action">Open App info</string>
     <string name="restricted_settings_note">Then come back here. The switch will work, and this card disappears.</string>
 
@@ -102,10 +105,31 @@
     <string name="screen_preview_unknown_app">Unknown app</string>
     <string name="screen_preview_canvas_description">Schematic preview of the captured screen</string>
     <string name="screen_preview_raw_description">Raw screen preview data</string>
+    <string name="screen_preview_boundary_description">Boundary %1$d: %2$s, %3$s, window %4$s</string>
+    <string name="screen_preview_boundary_description_with_text">Boundary %1$d: %2$s, %3$s, %4$s, window %5$s</string>
+    <string name="screen_preview_unmapped_area_description">Unmapped area %1$d, %2$s</string>
+    <string name="screen_preview_bounds_description">bounds left %1$s, top %2$s, width %3$s, height %4$s</string>
+    <string name="screen_preview_role_system_window">system window</string>
+    <string name="screen_preview_role_keyboard_window">keyboard window</string>
+    <string name="screen_preview_role_text">text boundary</string>
+    <string name="screen_preview_role_button">button boundary</string>
+    <string name="screen_preview_role_text_entry">text-entry boundary</string>
+    <string name="screen_preview_role_media">media boundary</string>
+    <string name="screen_preview_role_window">window boundary</string>
     <string name="consent_call_log_label">Call history</string>
     <string name="consent_call_log_description">Call history access is needed when a family policy asks Phone Diary to record call activity so your family can understand contact patterns and support you. If you opt in, it collects incoming, outgoing, missed, rejected, and blocked calls; phone numbers, contact names, call types, times, durations, and other call-log metadata. You can opt in or opt out at any time from this section. Crisis numbers are never collected.</string>
     <string name="consent_call_log_unavailable">Call log access is unavailable on this device. Android cannot request it here.</string>
     <string name="consent_permission_unavailable">This Android access is unavailable on this device, so no permission request was opened.</string>
     <string name="consent_call_log_request_failed">Android could not open the call log permission prompt. Try again from this screen or open the app\'s settings.</string>
     <string name="consent_permission_request_failed">Android could not open the permission prompt. Try again from this screen or open the app\'s settings.</string>
+    <!-- Child receipt card ("What this phone has recorded"). -->
+    <string name="child_receipt_title">What this phone has recorded</string>
+    <string name="child_receipt_empty_active">Nothing recorded today yet — this fills in as the phone is used.</string>
+    <string name="child_receipt_empty_inactive">Recording has not started yet.</string>
+    <string name="child_receipt_summary_today">%1$s today</string>
+    <string name="child_receipt_transparency_note">Your parent sees the same things. None of it is hidden from you.</string>
+    <string name="child_receipt_hide_list">Hide the list</string>
+    <string name="child_receipt_see_list">See the list</string>
+    <string name="child_receipt_item_position">%1$s, item %2$d of %3$d</string>
+    <string name="child_receipt_privacy_note">Words from notifications and screens are kept only if you agreed to them.</string>
 </resources>

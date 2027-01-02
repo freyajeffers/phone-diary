@@ -438,6 +438,41 @@ class ScreenPreviewGeometryTest {
         assertTrue(CAPTURE_LOG_TEST_SOURCE.exists())
     }
 
+    @Test
+    fun `node descriptions expose structured boundary and gap metadata for localization`() {
+        val document =
+            ScreenPreviewDocument(
+                environment = ScreenPreviewEnvironment(360f, 720f),
+                elements =
+                    listOf(
+                        ScreenPreviewElement(
+                            role = "btn",
+                            geometry = ScreenPreviewGeometry(12f, 24.5f, 100f, 48f),
+                            windowTag = "main",
+                            text = "Send",
+                        ),
+                    ),
+                gaps = listOf(ScreenPreviewGeometry(0f, 100f, 360f, 20f)),
+            )
+
+        assertEquals(
+            listOf(
+                ScreenPreviewNodeDescription.Boundary(
+                    index = 1,
+                    role = ScreenPreviewRoleKind.BUTTON,
+                    text = "Send",
+                    bounds = ScreenPreviewBoundsValues(left = "12", top = "24.5", width = "100", height = "48"),
+                    windowTag = "main",
+                ),
+                ScreenPreviewNodeDescription.UnmappedArea(
+                    index = 1,
+                    bounds = ScreenPreviewBoundsValues(left = "0", top = "100", width = "360", height = "20"),
+                ),
+            ),
+            screenPreviewNodeDescriptions(document),
+        )
+    }
+
     private fun assertGeometry(
         actual: ScreenPreviewGeometry,
         x: Float,

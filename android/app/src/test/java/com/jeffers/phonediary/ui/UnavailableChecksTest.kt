@@ -41,4 +41,25 @@ class UnavailableChecksTest {
 
         assertEquals(errors.joinToString(), unavailableChecksLabel(errors))
     }
+
+    @Test
+    fun `summarizeUnavailableChecks returns structured states for localized formatting`() {
+        assertEquals(UnavailableChecksSummary.Unknown, summarizeUnavailableChecks(emptyList()))
+        assertEquals(
+            UnavailableChecksSummary.Complete("vpn, frp"),
+            summarizeUnavailableChecks(listOf("vpn", "frp")),
+        )
+        val errors =
+            (1..12).map { index -> "suspended:com.example.app$index" } +
+                listOf("hidden:com.example.hidden")
+        assertEquals(
+            UnavailableChecksSummary.Truncated(
+                named = errors.take(UNAVAILABLE_CHECK_LIMIT).joinToString(),
+                remainingCount = 3,
+                totalCount = 13,
+                classes = "hidden, suspended",
+            ),
+            summarizeUnavailableChecks(errors),
+        )
+    }
 }

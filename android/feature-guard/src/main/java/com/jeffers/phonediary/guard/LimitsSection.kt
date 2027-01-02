@@ -22,6 +22,7 @@ import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdEmptyState
 import com.jeffers.phonediary.ui.PdLimitProgressRow
 import com.jeffers.phonediary.ui.R
+import com.jeffers.phonediary.ui.limitSentenceText
 import kotlinx.coroutines.delay
 
 /** How often the numbers on screen are recomputed while it is open. */
@@ -121,7 +122,7 @@ fun LimitsSection(modifier: Modifier = Modifier) {
         } else {
             rows.forEach { row ->
                 PdLimitProgressRow(
-                    sentence = stringResource(R.string.limits_row, row.label, LimitsSummary.sentence(row)),
+                    sentence = stringResource(R.string.limits_row, row.label, limitSentenceText(row)),
                     fraction = row.usedFraction,
                     announced = if (row.isInstalled) LimitsSummary.progress(row) else null,
                     contentDescription =

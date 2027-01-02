@@ -33,9 +33,9 @@ import com.jeffers.phonediary.ui.PdPrimaryButton
 internal object RestrictedSettingsGuide {
     val STEPS =
         listOf(
-            "Open App info for Phone Diary.",
-            "Tap the three-dot menu (⋮) in the top-right corner.",
-            "Choose “Allow restricted settings”, then come back and turn the switch on.",
+            R.string.restricted_settings_step_1,
+            R.string.restricted_settings_step_2,
+            R.string.restricted_settings_step_3,
         )
 }
 
@@ -56,9 +56,9 @@ internal fun RestrictedSettingsGuideCard(modifier: Modifier = Modifier) {
             stringResource(R.string.restricted_settings_intro),
             style = MaterialTheme.typography.bodySmall,
         )
-        RestrictedSettingsGuide.STEPS.forEachIndexed { index, step ->
+        RestrictedSettingsGuide.STEPS.forEachIndexed { index, stepRes ->
             Text(
-                "${index + 1}. $step",
+                "${index + 1}. ${stringResource(stepRes)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )

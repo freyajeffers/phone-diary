@@ -423,11 +423,30 @@ class ComposeSemanticsContractTest {
         val receipt = functionBody(sourceOf("screens/ChildReceipt.kt"), "fun ChildReceipt(")
         assertTrue("one control, and it is a kit control", receipt.contains("PdSecondaryButton("))
         assertTrue(
-            "a screen reader hears the state rather than having to try the control",
-            receipt.contains("stateDescription = if (expanded) \"Expanded\" else \"Collapsed\""),
+            "a screen reader hears the localized expanded/collapsed state",
+            receipt.contains("CoreUiR.string.pd_state_expanded") &&
+                receipt.contains("CoreUiR.string.pd_state_collapsed") &&
+                receipt.contains("stateDescription = toggleStateDescription"),
+        )
+        assertFalse(
+            "expanded/collapsed state must come from localized string resources, not English literals",
+            receipt.contains("\"Expanded\"") || receipt.contains("\"Collapsed\""),
         )
         assertTrue("TalkBack can expand it from the actions menu", receipt.contains("expand {"))
         assertTrue("and collapse it the same way", receipt.contains("collapse {"))
+    }
+
+    @Test
+    fun `no production Kotlin file assigns hardcoded string literals to stateDescription`() {
+        val hardcodedState = Regex("""stateDescription\s*=[^\n]*"""")
+        val offenders =
+            allMainSources()
+                .filter { file -> hardcodedState.containsMatchIn(codeOnly(file.readText())) }
+                .map { file -> file.path }
+        assertTrue(
+            "stateDescription must rely on native semantics or localized string resources; found literals in $offenders",
+            offenders.isEmpty(),
+        )
     }
 
     // -----------------------------------------------------------------------

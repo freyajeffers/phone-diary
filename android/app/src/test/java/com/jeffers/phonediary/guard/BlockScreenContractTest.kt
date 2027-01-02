@@ -101,8 +101,12 @@ class BlockScreenContractTest {
             screen.contains("onSelect = onSelectReason"),
         )
         assertTrue(
-            "a selected chip says so without relying on the fill",
-            chips.contains("stateDescription = if (isSelected) \"Selected\" else \"Not selected\""),
+            "the chip exposes native selection state so TalkBack localizes it",
+            chips.contains("selected = isSelected"),
+        )
+        assertFalse(
+            "a FilterChip must not override native selection state with English literals",
+            chips.contains("stateDescription"),
         )
         assertTrue("a selected chip grows a check mark", chips.contains("leadingIcon"))
     }

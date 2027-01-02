@@ -36,6 +36,10 @@
     <string name="limits_urgency_low">Running low</string>
     <string name="limits_urgency_spent">Used up today</string>
     <string name="limits_urgency_removed">App removed</string>
+    <!-- The sentence beside a limit row's app name (%2$s in limits_row). -->
+    <string name="limits_sentence_removed">This limit no longer applies — the app was removed</string>
+    <string name="limits_sentence_spent">No time left today</string>
+    <string name="limits_sentence_remaining">%1$d of %2$d min left today</string>
     <!-- Notifications. Calm and factual: what happened, and what happens next. No
          exclamation marks, no alarm words, no blame — NotificationCopyTest reads this
          block and fails when a sentence stops sounding like a person. The channel
@@ -99,6 +103,15 @@
          Spanish puts them rather than in the order an English sentence template allows. -->
     <string name="notification_deadline_tomorrow">tomorrow at %1$s</string>
     <string name="notification_deadline_dated">%1$s at %2$s</string>
+
+    <!-- Shared disclosure states for TalkBack stateDescription. -->
+    <string name="pd_state_expanded">Expanded</string>
+    <string name="pd_state_collapsed">Collapsed</string>
+
+    <!-- Summary of device-owner status checks that could not be read. -->
+    <string name="unavailable_checks_label">Unavailable checks: %1$s</string>
+    <string name="unavailable_checks_unknown">unknown</string>
+    <string name="unavailable_checks_truncated">%1$s … and %2$d more (%3$d checks: %4$s)</string>
 
     <!-- A span of minutes the way the reader's language counts them. Android picks the form
          from CLDR data through Resources.getQuantityString, so a language with more than

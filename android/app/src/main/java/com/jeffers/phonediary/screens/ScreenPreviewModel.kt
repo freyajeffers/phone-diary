@@ -2,6 +2,7 @@
 
 package com.jeffers.phonediary.screens
 
+import com.jeffers.phonediary.R
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -96,27 +97,104 @@ data class ScreenPreviewDocument(
     val gaps: List<ScreenPreviewGeometry> = emptyList(),
 )
 
+enum class ScreenPreviewRoleKind(
+    val labelRes: Int,
+) {
+    SYSTEM_WINDOW(R.string.screen_preview_role_system_window),
+    KEYBOARD_WINDOW(R.string.screen_preview_role_keyboard_window),
+    TEXT(R.string.screen_preview_role_text),
+    BUTTON(R.string.screen_preview_role_button),
+    TEXT_ENTRY(R.string.screen_preview_role_text_entry),
+    MEDIA(R.string.screen_preview_role_media),
+    WINDOW(R.string.screen_preview_role_window),
+}
+
+data class ScreenPreviewBoundsValues(
+    val left: String,
+    val top: String,
+    val width: String,
+    val height: String,
+)
+
+sealed interface ScreenPreviewNodeDescription {
+    data class Boundary(
+        val index: Int,
+        val role: ScreenPreviewRoleKind,
+        val text: String?,
+        val bounds: ScreenPreviewBoundsValues,
+        val windowTag: String,
+    ) : ScreenPreviewNodeDescription
+
+    data class UnmappedArea(
+        val index: Int,
+        val bounds: ScreenPreviewBoundsValues,
+    ) : ScreenPreviewNodeDescription
+}
+
+fun screenPreviewRoleKind(role: String): ScreenPreviewRoleKind =
+    when (role.lowercase()) {
+        "sys" -> ScreenPreviewRoleKind.SYSTEM_WINDOW
+        "ime" -> ScreenPreviewRoleKind.KEYBOARD_WINDOW
+        "txt" -> ScreenPreviewRoleKind.TEXT
+        "btn" -> ScreenPreviewRoleKind.BUTTON
+        "edit" -> ScreenPreviewRoleKind.TEXT_ENTRY
+        "img", "surf", "vid", "web" -> ScreenPreviewRoleKind.MEDIA
+        else -> ScreenPreviewRoleKind.WINDOW
+    }
+
+/**
+ * Structured TalkBack description data for the screen preview so pure JVM tests can verify
+ * boundary metadata while Compose UI resolves localized labels from Android string resources.
+ */
+fun screenPreviewNodeDescriptions(document: ScreenPreviewDocument): List<ScreenPreviewNodeDescription> =
+    buildList {
+        document.elements.forEachIndexed { index, element ->
+            add(
+                ScreenPreviewNodeDescription.Boundary(
+                    index = index + 1,
+                    role = screenPreviewRoleKind(element.role),
+                    text = element.text?.takeIf { it.isNotBlank() },
+                    bounds = element.geometry.toBoundsValues(),
+                    windowTag = element.windowTag,
+                ),
+            )
+        }
+        document.gaps.forEachIndexed { index, gap ->
+            add(
+                ScreenPreviewNodeDescription.UnmappedArea(
+                    index = index + 1,
+                    bounds = gap.toBoundsValues(),
+                ),
+            )
+        }
+    }
+
 /**
  * TalkBack labels for the screen preview, including captured unredacted node text when present.
  */
 fun screenPreviewBoundaryDescriptions(document: ScreenPreviewDocument): List<String> =
-    buildList {
-        document.elements.forEachIndexed { index, element ->
-            val text = element.text
-            val labelPart = if (text.isNullOrBlank()) "" else ", $text"
-            add(
-                "Boundary ${index + 1}: ${screenPreviewRoleLabel(element.role)}$labelPart, " +
-                    "${screenPreviewBoundsLabel(element.geometry)}, window ${element.windowTag}",
-            )
-        }
-        document.gaps.forEachIndexed { index, gap ->
-            add("Unmapped area ${index + 1}, ${screenPreviewBoundsLabel(gap)}")
+    screenPreviewNodeDescriptions(document).map { node ->
+        when (node) {
+            is ScreenPreviewNodeDescription.Boundary -> {
+                val labelPart = if (node.text.isNullOrBlank()) "" else ", ${node.text}"
+                "Boundary ${node.index}: ${screenPreviewRoleLabel(node.role)}$labelPart, " +
+                    "${screenPreviewBoundsLabel(node.bounds)}, window ${node.windowTag}"
+            }
+            is ScreenPreviewNodeDescription.UnmappedArea ->
+                "Unmapped area ${node.index}, ${screenPreviewBoundsLabel(node.bounds)}"
         }
     }
 
-private fun screenPreviewBoundsLabel(geometry: ScreenPreviewGeometry): String =
-    "bounds left ${geometry.x.display()}, top ${geometry.y.display()}, " +
-        "width ${geometry.width.display()}, height ${geometry.height.display()}"
+private fun ScreenPreviewGeometry.toBoundsValues(): ScreenPreviewBoundsValues =
+    ScreenPreviewBoundsValues(
+        left = x.display(),
+        top = y.display(),
+        width = width.display(),
+        height = height.display(),
+    )
+
+private fun screenPreviewBoundsLabel(bounds: ScreenPreviewBoundsValues): String =
+    "bounds left ${bounds.left}, top ${bounds.top}, width ${bounds.width}, height ${bounds.height}"
 
 private fun Float.display(): String =
     when {
@@ -124,15 +202,15 @@ private fun Float.display(): String =
         else -> "%.1f".format(java.util.Locale.US, this)
     }
 
-private fun screenPreviewRoleLabel(role: String): String =
-    when (role.lowercase()) {
-        "sys" -> "system window"
-        "ime" -> "keyboard window"
-        "txt" -> "text boundary"
-        "btn" -> "button boundary"
-        "edit" -> "text-entry boundary"
-        "img", "surf", "vid", "web" -> "media boundary"
-        else -> "window boundary"
+private fun screenPreviewRoleLabel(role: ScreenPreviewRoleKind): String =
+    when (role) {
+        ScreenPreviewRoleKind.SYSTEM_WINDOW -> "system window"
+        ScreenPreviewRoleKind.KEYBOARD_WINDOW -> "keyboard window"
+        ScreenPreviewRoleKind.TEXT -> "text boundary"
+        ScreenPreviewRoleKind.BUTTON -> "button boundary"
+        ScreenPreviewRoleKind.TEXT_ENTRY -> "text-entry boundary"
+        ScreenPreviewRoleKind.MEDIA -> "media boundary"
+        ScreenPreviewRoleKind.WINDOW -> "window boundary"
     }
 
 data class ScreenPreviewPlacement(

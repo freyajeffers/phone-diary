@@ -47,7 +47,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
@@ -517,9 +516,9 @@ fun PdLimitProgressRow(
  * live in `strings.xml` and this file never spells a reason.
  *
  * Selection is said twice, because a fill alone is not a state a colour-blind reader can
- * see: the chosen chip grows a check mark, and every chip carries a `stateDescription` so
- * TalkBack says "Selected" or "Not selected" rather than leaving the reader to guess from
- * the tint.
+ * see: the chosen chip grows a check mark, and Material 3's [FilterChip] exposes native
+ * localized selection semantics through `selected = isSelected` so TalkBack announces the
+ * state in the device's language.
  */
 @Composable
 fun PdReasonChipGroup(
@@ -553,12 +552,7 @@ fun PdReasonChipGroup(
                         null
                     },
                 enabled = enabled,
-                modifier =
-                    Modifier
-                        .minimumTouchTarget()
-                        .semantics {
-                            stateDescription = if (isSelected) "Selected" else "Not selected"
-                        },
+                modifier = Modifier.minimumTouchTarget(),
             )
         }
     }

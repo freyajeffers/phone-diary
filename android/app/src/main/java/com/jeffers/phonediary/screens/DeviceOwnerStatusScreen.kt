@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -39,7 +40,7 @@ import com.jeffers.phonediary.ui.PdDangerButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
-import com.jeffers.phonediary.ui.unavailableChecksLabel
+import com.jeffers.phonediary.ui.unavailableChecksText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -48,6 +49,7 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.jeffers.phonediary.ui.R as CoreUiR
 
 private fun formatUpdateStatus(status: UpdateStatusState): String {
     val outcome =
@@ -520,7 +522,10 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                 OwnerStatusDetails(status)
             } else if (status.readState == DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL) {
                 Text(
-                    "Unavailable checks: ${unavailableChecksLabel(status.readErrors)}",
+                    stringResource(
+                        CoreUiR.string.unavailable_checks_label,
+                        unavailableChecksText(status.readErrors),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
