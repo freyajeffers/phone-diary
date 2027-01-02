@@ -39,6 +39,7 @@ run_check "RPC catalog tests" bash tools/test-rpc-catalog.sh
 run_check "F-Droid next versionCode tests" python3 tools/test_fdroid_next_version_code.py
 run_check "Release audit negative controls" python3 tools/test_release_audit.py
 run_check "Witness integration DevTools retry tests" python3 tools/verify/test_integration_run.py
+run_check "CodeQL SARIF alert-threshold tests" python3 tools/test_check_codeql_sarif.py
 
 echo
 if [ "$fail" -eq 0 ]; then

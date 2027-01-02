@@ -893,6 +893,14 @@ if "--no-renames" not in codeql_changes:
     raise SystemExit("codeql.yml:changes must pass --no-renames to git diff")
 if "    needs: changes" not in codeql_analyze or "    if: needs.changes.outputs.any == 'true'" not in codeql_analyze:
     raise SystemExit("codeql.yml:analyze must depend on changes and gate on needs.changes.outputs.any == 'true'")
+for token in (
+    'output: "${{ runner.temp }}/codeql-sarif"',
+    "python3 tools/check_codeql_sarif.py",
+    "--sarif-dir",
+    "--category",
+):
+    if token not in codeql_analyze:
+        raise SystemExit(f"codeql.yml:analyze must enforce SARIF threshold ({token} missing)")
 codeql_gate = "\n".join(block_for_job("codeql-gate", codeql))
 if "name: CodeQL gate (required)" not in codeql_gate:
     raise SystemExit("missing required CodeQL gate check name")
