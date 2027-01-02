@@ -100,10 +100,17 @@ export function devicePage({
   <p class="meta">${t("body.w11b.pages-device.3")}<a href="/f/${family.id}/devices/${device.id}/managed">${t("body.w11b.pages-device.4")}</a>${t("body.w11b.pages-device.5")}</p>
 </div>`
       : "";
-  // The apps a parent can hand out a window for: those with a limit, because an app with
-  // no limit is already usable and an app with a zero budget is one the family closed.
+  // The apps a parent can hand out a window for: those with a daily limit or a 0m block,
+  // because an app with no limit is already usable while a blocked app can still receive
+  // a temporary override without changing recurring budgets.
   const overridableApps = (policyBody(revision)?.rules?.apps ?? []).filter(
-    (a) => a?.package && Number(a?.daily_budget_seconds) > 0,
+    (a) =>
+      a?.package &&
+      a.daily_budget_seconds !== null &&
+      a.daily_budget_seconds !== undefined &&
+      a.daily_budget_seconds !== "" &&
+      Number.isFinite(Number(a.daily_budget_seconds)) &&
+      Number(a.daily_budget_seconds) >= 0,
   );
   const managed = !revoked && String(device.info?.device_owner ?? "") === "true";
   const managementLinkLabel = managed ? "Management details" : "Make this phone managed";
@@ -261,6 +268,12 @@ It does not erase anything; the phone still unlocks with its usual PIN.</p>
 <form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="bonus_time">
+  <button type="submit" name="minutes" value="15" class="chip" aria-label="+15m: Grant 15 bonus minutes">+15m<span class="sr-only">: Grant 15 bonus minutes</span></button>
+  <button type="submit" name="minutes" value="30" class="chip" aria-label="+30m: Grant 30 bonus minutes">+30m<span class="sr-only">: Grant 30 bonus minutes</span></button>
+</form>
+<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="kind" value="bonus_time">
   <label for="minutes">Bonus minutes</label>
   <input id="minutes" name="minutes" type="number" inputmode="numeric" min="5" max="240" step="5" value="15">
   <button type="submit" class="secondary">Grant bonus time</button>
@@ -271,7 +284,11 @@ ${overridableApps.length > 0
   <input type="hidden" name="kind" value="override_allow">
   <label for="override_package">${t("body.w11b.pages-device.9")}</label>
   <select id="override_package" name="override_package">${overridableApps
-    .map((app) => `<option value="${escapeHtml(app.package)}">${escapeHtml(humanPackage(app.package))}</option>`)
+    .map((app) => {
+      const blocked = Number(app.daily_budget_seconds) === 0;
+      const label = `${humanPackage(app.package)}${blocked ? " (blocked)" : ""}`;
+      return `<option value="${escapeHtml(app.package)}">${escapeHtml(label)}</option>`;
+    })
     .join("")}</select>
   <label for="override_minutes">Minutes</label>
   <input id="override_minutes" name="override_minutes" type="number" inputmode="numeric" min="5" max="1440" step="5" value="60">

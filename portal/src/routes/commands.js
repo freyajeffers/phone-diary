@@ -27,7 +27,7 @@ import {
   readCosignature,
 } from "../lib/custody.js";
 import { queueDigest, unenrollAuthorization } from "../lib/policy-envelope.js";
-import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../lib/ux-helpers.js";
+import { FLASH_KEYS, flashPath, returnToTarget, timeRequestReturnTarget } from "../lib/ux-helpers.js";
 import { coSignPage, errorPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
@@ -270,6 +270,20 @@ export async function postDeviceCommands(c) {
     ? (String(formValue(c, "pd_command_id") ?? "").trim() || randomUUID())
     : "";
   const back = `/f/${family.id}/devices/${deviceId}`;
+  const defaultReturn = dayOverride ? `${back}/calendar` : back;
+  const rawReturnTo = String(formValue(c, "return_to") ?? "").trim();
+  const validatedReturn = rawReturnTo
+    ? returnToTarget({
+        returnTo: rawReturnTo,
+        fallback: defaultReturn,
+        baseUrl: publicBaseUrl(c.req.raw),
+      })
+    : defaultReturn;
+  const familyPrefix = `/f/${family.id}`;
+  const redirectTarget =
+    validatedReturn === familyPrefix || validatedReturn.startsWith(`${familyPrefix}/`)
+      ? validatedReturn
+      : defaultReturn;
   const preparedExpiresAt = String(formValue(c, "pd_expires_at") ?? "").trim();
   /** @type {Record<string, unknown> | null} */
   let parentCosignature = null;
@@ -429,7 +443,7 @@ export async function postDeviceCommands(c) {
         body: errorPage({
           heading: "Could not send command",
           message: "The command could not be sent to the phone. Go back and try again.",
-          actionHref: `/f/${family.id}/devices/${deviceId}`,
+          actionHref: redirectTarget,
           actionLabel: "Try again",
         }),
       }),
@@ -438,7 +452,7 @@ export async function postDeviceCommands(c) {
   }
 
   return c.redirect(
-    flashPath(dayOverride ? `/f/${family.id}/devices/${deviceId}/calendar` : `/f/${family.id}/devices/${deviceId}`, {
+    flashPath(redirectTarget, {
       notice: FLASH_KEYS.commandSent,
     }),
     303,

@@ -2,6 +2,7 @@
 // The family chooser and the family overview.
 
 import { publicBaseUrl } from "../auth.js";
+import { config } from "../env.js";
 import { familyChooserPage } from "../lib/family-chooser.js";
 import {
   INVITE_CREATED_COOKIE,
@@ -22,7 +23,9 @@ import {
   releaseOverview,
   usageForDate,
 } from "../lib/queries.js";
+import { formatFallbackPausePartial, parsePauseCounts } from "../lib/release03.js";
 import { topApps } from "../lib/usage.js";
+import { FLASH_KEYS } from "../lib/ux-helpers.js";
 import { clientFor } from "../session.js";
 import { formErrorSentence, layout, noFamilyPage, overviewPage, errorPage } from "../views.js";
 import { denialPage, isForbidden, isNotFound } from "../lib/access.js";
@@ -168,6 +171,7 @@ export async function getFamilyPage(c) {
         familyState: family.deletion_state ?? "active",
         isOwner,
         isParent,
+        familyPauseFallback: config.familyPauseFallback,
         deletion,
         // The pause bar is drawn from the same RPC the autonomy page reads, so the two
         // surfaces can never disagree about whether the family is paused or whether
@@ -219,7 +223,14 @@ export async function getFamilyPage(c) {
           };
         })(),
         notice: c.req.query("notice") ?? "",
-        error: formErrorSentence(c.req.query("error")),
+        error: (() => {
+          const code = c.req.query("error") ?? "";
+          if (code === FLASH_KEYS.pauseFallbackPartial) {
+            const counts = parsePauseCounts(c.req.query("paused"), c.req.query("total"));
+            if (counts) return formatFallbackPausePartial(counts.paused, counts.total);
+          }
+          return formErrorSentence(code);
+        })(),
         ...(await homePicture(client, family.id, devices)),
       }),
     }),

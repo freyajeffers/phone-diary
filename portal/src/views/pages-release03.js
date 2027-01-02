@@ -40,9 +40,19 @@ function gateNotice(gate) {
  * "x".
  *
  * @param {{family: any, csrf: string, pause: any, canControl: boolean, now?: number,
- *          moreHref?: string, enabled?: boolean}} opts
+ *          moreHref?: string, enabled?: boolean, fallbackEnabled?: boolean, returnTo?: string}} opts
  */
-export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now(), moreHref = "", enabled = true }) {
+export function familyPauseBar({
+  family,
+  csrf,
+  pause,
+  canControl,
+  now = Date.now(),
+  moreHref = "",
+  enabled = true,
+  fallbackEnabled = false,
+  returnTo = "",
+}) {
   const live = pause && pause.expires_at && Date.parse(pause.expires_at) > now;
   const heading = `<h2 id="family-pause-heading">Pause every phone</h2>`;
   // One link, drawn in every branch, so the way to the rest of Release 0.3 does not depend
@@ -51,7 +61,7 @@ export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now
     ? `<p class="meta"><a href="${escapeHtml(moreHref)}">${t("body.pages-release03.2")}</a></p>`
     : "";
 
-  if (!enabled) {
+  if (!enabled && !fallbackEnabled) {
     return `<section class="card" aria-labelledby="family-pause-heading">
   ${heading}
   <p class="meta">${t("body.pages-release03.3")}</p>
@@ -88,9 +98,10 @@ export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now
 
   return `<section class="card" aria-labelledby="family-pause-heading">
   ${heading}
-  <p class="meta">${t("body.pages-release03.6")}</p>
+  <p class="meta">${enabled ? t("body.pages-release03.6") : t("body.pages-release03.fallback")}</p>
   <form method="post" action="/f/${escapeHtml(family.id)}/pause" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    ${returnTo ? `<input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">` : ""}
     <fieldset class="chips" id="pause-length">
       <legend>How long</legend>
       ${PAUSE_CHOICES.map(
@@ -255,7 +266,7 @@ function trustCard({ family, device, csrf, canControl, now = Date.now() }) {
  * The page.
  *
  * @param {{family: any, email: string, csrf: string, role: string, gate: any, pause: any,
- *          devices: any[], notice?: string, error?: string, now?: number}} opts
+ *          devices: any[], notice?: string, error?: string, now?: number, fallbackEnabled?: boolean}} opts
  */
 export function release03Page({
   family,
@@ -268,6 +279,7 @@ export function release03Page({
   notice = "",
   error = "",
   now = Date.now(),
+  fallbackEnabled = false,
 }) {
   const canControl = canControlRelease(role);
   const enabled = gate?.enabled === true;
@@ -284,7 +296,7 @@ this page is visible to the child as well.</p>
 ${error ? `<div class="notice bad" role="alert"><p>${escapeHtml(error)}</p></div>` : ""}
 ${notice ? `<div class="notice" role="status"><p>${escapeHtml(notice)}</p></div>` : ""}
 ${gateNotice(gate ?? {})}
-${familyPauseBar({ family, csrf, pause, canControl, enabled, now })}
+${familyPauseBar({ family, csrf, pause, canControl, enabled, fallbackEnabled, now })}
 ${mediaSection}
 <div class="cards">${list
     .map((device) => deviceMediaCard({ family, device, csrf, enabled, canControl, now }))

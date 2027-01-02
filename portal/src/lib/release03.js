@@ -144,3 +144,50 @@ export function graduationFilename(nickname, when = new Date()) {
   const stamp = when.toISOString().slice(0, 10);
   return `graduation-${stem}-${stamp}.json`;
 }
+
+/**
+ * Parses strictly validated non-negative integer counts carried in a fallback pause
+ * redirect (`?paused=2&total=3`). Rejects anything malformed or out of range so query
+ * parameters from outside can never inject arbitrary text into a status banner.
+ *
+ * @param {unknown} pausedRaw
+ * @param {unknown} totalRaw
+ * @returns {{paused: number, total: number} | null}
+ */
+export function parsePauseCounts(pausedRaw, totalRaw) {
+  const pText = String(pausedRaw ?? "").trim();
+  const tText = String(totalRaw ?? "").trim();
+  if (!/^\d{1,4}$/.test(pText) || !/^\d{1,4}$/.test(tText)) return null;
+  const paused = Number(pText);
+  const total = Number(tText);
+  if (!Number.isInteger(paused) || !Number.isInteger(total) || total < 1 || paused < 0 || paused > total) {
+    return null;
+  }
+  return { paused, total };
+}
+
+/**
+ * Sentence shown when a non-atomic fallback Family Pause queued pause commands for every
+ * active phone in the family.
+ *
+ * @param {number} paused
+ * @param {number} total
+ * @returns {string}
+ */
+export function formatFallbackPauseStarted(paused, total) {
+  const unit = total === 1 ? "active phone" : "active phones";
+  return `Pause command queued for ${paused} of ${total} ${unit}. Each phone applies it on its next check-in and ends the pause on its own clock.`;
+}
+
+/**
+ * Sentence shown when a non-atomic fallback Family Pause succeeded on some phones and
+ * failed on one or more others. Reports exact counts rather than claiming atomic success.
+ *
+ * @param {number} paused
+ * @param {number} total
+ * @returns {string}
+ */
+export function formatFallbackPausePartial(paused, total) {
+  const unit = total === 1 ? "active phone" : "active phones";
+  return `Pause command queued for ${paused} of ${total} ${unit}. One or more phones could not be paused; retry them individually from their phone cards.`;
+}

@@ -54,6 +54,7 @@ const NOTICE_TONES = {
   "child-updated": "ok",
   "device-assigned": "ok",
   "pause-started": "ok",
+  "pause-fallback-started": "ok",
   "pause-ended": "ok",
   "media-requested": "ok",
   "trust-recorded": "ok",
@@ -146,6 +147,8 @@ export const FORM_ERROR_CODES = Object.freeze([
   "recovery-failed",
   "cosign-required",
   "cosign-rejected",
+  "pause-fallback-partial",
+  "pause-fallback-empty",
 ]);
 
 /** @type {Set<string>} */
