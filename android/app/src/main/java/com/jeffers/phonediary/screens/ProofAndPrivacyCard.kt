@@ -46,6 +46,7 @@ import java.time.Instant
 @Composable
 fun ProofAndPrivacyCard(enrollment: Enrollment) {
     val context = LocalContext.current
+    PlainLanguageCopy.ensureLoaded(context)
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var summary by remember { mutableStateOf<ProofSummary?>(null) }
@@ -146,9 +147,20 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
     }
 }
 
+internal fun formatProofReadLine(
+    category: String,
+    rows: Long,
+    createdAt: String,
+): String {
+    val label = PlainLanguageCopy.sensitiveReadCategoryLabel(category)
+    val whenText = PlainLanguageCopy.formatIsoTimestamp(createdAt)
+    val rowWord = if (rows == 1L) "record" else "records"
+    return "$label · $rows $rowWord · $whenText"
+}
+
 /**
- * The facts once they have arrived: Layer 1 sentences first, then the exact values a person
- * comparing screens needs.
+ * The facts once they have arrived: plain-language sentences first, then exact cryptographic
+ * values inside [TechnicalDetailsDisclosure] for anyone comparing screens.
  */
 @Composable
 private fun ProofFacts(
@@ -163,23 +175,10 @@ private fun ProofFacts(
             null -> "No approved app version is pinned yet, so there is nothing to compare."
         }
     Text(paritySentence, style = MaterialTheme.typography.bodyMedium)
-    Text("Security chip key: ${proof.keyFingerprint}", style = MaterialTheme.typography.bodySmall)
-    Text("Hardware: ${attestationWords(proof.attestationLevel)}", style = MaterialTheme.typography.bodySmall)
-    if (proof.apkSha256.isNotBlank()) {
-        Text("Running build: ${proof.apkSha256.take(16)}…", style = MaterialTheme.typography.bodySmall)
-    }
-    val rekorIndex = proof.rekorLogIndex
-    if (rekorIndex != null) {
-        TextAction(label = "Open the public log entry") {
-            runCatching { uriHandler.openUri("https://search.sigstore.dev/?logIndex=$rekorIndex") }
-        }
-        Text(
-            "Public log entry: search.sigstore.dev/?logIndex=$rekorIndex",
-            style = MaterialTheme.typography.bodySmall,
-        )
-    } else {
-        Text("No public log entry yet.", style = MaterialTheme.typography.bodySmall)
-    }
+    Text(
+        "Hardware protection: ${PlainLanguageCopy.attestationLevelLabel(proof.attestationLevel)}",
+        style = MaterialTheme.typography.bodySmall,
+    )
     Text("Who has opened your records", style = MaterialTheme.typography.titleSmall)
     if (proof.reads.isEmpty()) {
         Text(
@@ -189,32 +188,43 @@ private fun ProofFacts(
     } else {
         proof.reads.forEach { read ->
             Text(
-                "${read.category} · ${read.rows} rows · ${read.createdAt}",
+                formatProofReadLine(read.category, read.rows, read.createdAt),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
     }
     proof.pending?.let { waiting ->
         Text(
-            "Your family is waiting on a second signature for ${waiting.action}.",
+            "Your family is waiting on a second signature for ${PlainLanguageCopy.custodyActionLabel(waiting.action)}.",
             style = MaterialTheme.typography.bodyMedium,
         )
     }
     if (proof.deletionState == "pending_deletion") {
+        val eraseWhen = PlainLanguageCopy.formatIsoTimestamp(proof.deletionExecuteAfter)
         Text(
-            "Your family is scheduled for deletion. Records are erased at ${proof.deletionExecuteAfter}.",
+            "Your family is scheduled for deletion. Records are erased on $eraseWhen.",
             style = MaterialTheme.typography.bodyMedium,
         )
     }
-}
-
-private fun attestationWords(level: String): String =
-    when (level) {
-        "strongbox" -> "StrongBox, a separate security chip"
-        "tee" -> "the phone's trusted environment"
-        "software" -> "a software key, not hardware-backed"
-        else -> "not reported yet"
+    TechnicalDetailsDisclosure(title = "Technical details") {
+        Text("Security chip key: ${proof.keyFingerprint}", style = MaterialTheme.typography.bodySmall)
+        if (proof.apkSha256.isNotBlank()) {
+            Text("Running build: ${proof.apkSha256.take(16)}…", style = MaterialTheme.typography.bodySmall)
+        }
+        val rekorIndex = proof.rekorLogIndex
+        if (rekorIndex != null) {
+            TextAction(label = "Open the public log entry") {
+                runCatching { uriHandler.openUri("https://search.sigstore.dev/?logIndex=$rekorIndex") }
+            }
+            Text(
+                "Public log entry: search.sigstore.dev/?logIndex=$rekorIndex",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            Text("No public log entry yet.", style = MaterialTheme.typography.bodySmall)
+        }
     }
+}
 
 private fun fetchProofSummary(
     context: Context,

@@ -4,6 +4,8 @@
 import { t } from "../i18n/index.js";
 import {
   absoluteTime,
+  commandKindLabel,
+  commandStateLabel,
   deviceTimezone,
   duration,
   escapeHtml,
@@ -277,12 +279,12 @@ export function deviceLiveFragment({
     .map((command) => {
       const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
       const status = offboarding ? unenrollCommandStatus(command) : {
-        label: command.state,
+        label: commandStateLabel(command.state),
         tone: command.state === "applied" ? "active" : "",
         detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
         retry: false,
       };
-      return `<tr><td data-label="Command">${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
+      return `<tr><td data-label="Command">${escapeHtml(commandKindLabel(command.kind))}</td>
       <td data-label="Status">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
       <td data-label="Issued" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
       <td data-label="Result" class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;

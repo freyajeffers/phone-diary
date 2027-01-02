@@ -17,7 +17,7 @@ import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 import { keyDescription } from "../lib/custody.js";
 import { badNotice } from "./copy.js";
-import { jsonBlock, timeElement } from "./primitives.js";
+import { jsonBlock, technicalDetails, timeElement } from "./primitives.js";
 import { qrSvg } from "../lib/qr-svg.js";
 
 /**
@@ -135,8 +135,7 @@ ${
 <noscript>
   <div class="notice warn" role="status">
     <p><strong>Creating a hardware key needs JavaScript</strong>, because the browser runs
-    the ceremony. An offline key card works with scripts switched off: use the form below,
-    and make the card with <code>tools/signing/cosign-offline.mjs keygen</code>.</p>
+    the ceremony. An offline key card works with scripts switched off using the form below.</p>
   </div>
 </noscript>`
       : `<p class="meta">An owner or a parent adds keys here. You can see which keys this
@@ -154,10 +153,13 @@ ${
   <label for="key-pem">The public key from the card</label>
   <textarea id="key-pem" name="public_key_pem" rows="4" required
     aria-describedby="key-pem-help" spellcheck="false"></textarea>
-  <p class="meta" id="key-pem-help">One block, beginning <code>-----BEGIN PUBLIC KEY-----</code>.
-  The private half stays on the printed card.</p>
+  <p class="meta" id="key-pem-help">${escapeHtml(t("custody.card.help"))}</p>
   <button type="submit">Register this card</button>
 </form>
+${technicalDetails({
+  summary: "Technical details",
+  body: `<p class="meta">${escapeHtml(t("custody.card.technicalIntro"))} <code>tools/signing/cosign-offline.mjs keygen</code>. ${escapeHtml(t("custody.card.technicalPem"))} <code>-----BEGIN PUBLIC KEY-----</code>.</p>`,
+})}
 
 <script type="application/json" id="pd-custody-config">${jsonBlock({
         action: "custody-register",
@@ -284,7 +286,7 @@ ${confirmPhrase ? `<p class="consequence" id="cosign-consequence">${escapeHtml(c
 </div>
 
 <h2>${t("body.w11b.pages-custody.10")}</h2>
-<details>
+<details data-technical-details>
   <summary>${t("body.w11b.pages-custody.11")}</summary>
   ${challengeQr ? `<div class="cosign-qr">${challengeQr}</div>` : ""}
   <p class="meta">${t("body.w11b.pages-custody.12")}<code class="break">${escapeHtml(sha256)}</code>.</p>

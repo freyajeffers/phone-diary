@@ -476,3 +476,45 @@ export function parsePageParam(raw) {
   const page = Number(text);
   return Number.isSafeInteger(page) && page >= 1 ? page : 1;
 }
+
+/**
+ * Format a boolean value as plain-language "Yes" or "No" (never raw "true"/"false").
+ *
+ * @param {unknown} value
+ * @param {string} [unknownLabel]
+ * @returns {string}
+ */
+export function yesNo(value, unknownLabel = "Unknown") {
+  if (value === true || value === "true") return "Yes";
+  if (value === false || value === "false") return "No";
+  return unknownLabel;
+}
+
+/**
+ * Format a timestamp as a human-readable date and time, never a raw ISO-8601 string.
+ *
+ * @param {string|number|Date|null|undefined} value
+ * @param {string} [timeZone]
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+export function formatTimestamp(value, timeZone = "UTC", fallback = "Unknown") {
+  if (isBlank(value)) return fallback;
+  const formatted = absoluteTime(value, timeZone);
+  if (!formatted) return fallback;
+  const zone = validTimeZone(timeZone) ?? "UTC";
+  return zone === "UTC" ? `${formatted} UTC` : formatted;
+}
+
+export {
+  PLAIN_LANGUAGE_REGISTRY,
+  attestationLevelLabel,
+  auditTableLabel,
+  commandKindLabel,
+  commandStateLabel,
+  custodyActionLabel,
+  hardeningProfileLabel,
+  sensitiveReadCategoryLabel,
+  updateOutcomeLabel,
+} from "../i18n/plain-language.js";
+

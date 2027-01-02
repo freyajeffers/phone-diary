@@ -38,6 +38,7 @@ import com.jeffers.phonediary.ui.PhoneDiarySpacing
 internal fun AuditDetails(row: DiaryAudit.RowReport) {
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
+            Text("Table: ${row.table} · Row: ${row.rowId}", style = MaterialTheme.typography.labelSmall)
             row.problems.forEach { problem ->
                 Text("! $problem", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }

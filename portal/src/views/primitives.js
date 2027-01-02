@@ -82,3 +82,20 @@ export function distanceWords(metres) {
   if (m < 1000) return `${Math.round(m / 10) * 10} m`;
   return `${(m / 1000).toFixed(1)} km`;
 }
+
+/**
+ * Collapsible container for cryptographic hashes, key IDs, CLI instructions, and other
+ * technical verification fields. Marked with `data-technical-details` so exact verification
+ * values stay intact while remaining isolated from primary family copy.
+ *
+ * @param {{summary?: string, body: string, open?: boolean, className?: string}} opts
+ * @returns {string}
+ */
+export function technicalDetails({ summary = "Technical details", body, open = false, className = "panel" }) {
+  const cls = className ? ` class="${escapeHtml(className)}"` : "";
+  return `<details${cls} data-technical-details${open ? " open" : ""}>
+  <summary>${escapeHtml(summary)}</summary>
+  ${body}
+</details>`;
+}
+

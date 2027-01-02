@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "commandKinds": {
+    "pause": "Pause phone",
+    "resume": "Resume phone",
+    "lost_mode": "Lost mode",
+    "bonus_time": "Grant bonus time",
+    "override_allow": "Allow app temporarily",
+    "check_update": "Check for app update",
+    "day_override": "Change today's schedule",
+    "unenroll_device_owner": "Stop managing this phone",
+    "reset_device": "Reset phone",
+    "sync_now": "Check in now"
+  },
+  "commandStates": {
+    "pending": "Waiting",
+    "queued": "Waiting",
+    "delivered": "Received",
+    "applied": "Applied",
+    "rejected": "Not applied",
+    "expired": "Expired",
+    "failed": "Could not apply"
+  },
+  "sensitiveReadCategories": {
+    "diary": "Diary",
+    "export": "Data export",
+    "audit": "Integrity log",
+    "location": "Location",
+    "calls": "Call log",
+    "media": "Photos and media",
+    "sms": "Text messages",
+    "screen_text": "Screen text",
+    "records": "Records"
+  },
+  "custodyActions": {
+    "publish_policy": "Updating phone limits",
+    "delete_family": "Deleting the family",
+    "unenroll_device_owner": "Stopping phone management",
+    "reset_device": "Resetting the phone"
+  },
+  "updateOutcomes": {
+    "NEVER_CHECKED": "Never checked",
+    "NO_UPDATE": "Up to date",
+    "AVAILABLE": "Update available",
+    "AWAITING_PARENT": "Waiting for a parent to approve the update",
+    "AWAITING_PARENT_PIN": "Waiting for a parent to approve the next update",
+    "SUBMITTED": "Installing update",
+    "USER_ACTION_REQUIRED": "Waiting for confirmation on this phone",
+    "INSTALLED": "Installed",
+    "FAILED": "Update failed",
+    "HALTED": "Updates paused after repeated failures"
+  },
+  "auditTables": {
+    "events": "Activity record",
+    "captures": "Captured item",
+    "dead_letters": "Set-aside record",
+    "policy": "Limits policy",
+    "meta": "Phone note"
+  },
+  "hardeningProfiles": {
+    "minimal": "Basic",
+    "standard": "Standard",
+    "strict": "Strict",
+    "hardened": "Strict"
+  },
+  "attestationLevels": {
+    "strongbox": "Dedicated security chip",
+    "tee": "Built-in security hardware",
+    "software": "Software key (not hardware-backed)",
+    "unknown": "Not reported yet"
+  }
+}

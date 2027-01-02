@@ -12,7 +12,8 @@
 // archive against the pin, and refuses an expired or unanchored clock — none of that is
 // delegated to the browser.
 
-import { escapeHtml, isoDateTime } from "../lib/format.js";
+import { escapeHtml, formatTimestamp, isoDateTime } from "../lib/format.js";
+import { technicalDetails } from "./primitives.js";
 import {
   PIN_DEFAULT_DAYS,
   PIN_MAX_DAYS,
@@ -60,17 +61,27 @@ function currentPinSection({ gate, candidate }) {
   }
   const matches = gateMatchesCandidate(gate, candidate);
   const expiresAt = String(gate.expires_at ?? "");
+  const expiresHuman = formatTimestamp(expiresAt, "UTC", "Unknown");
+  const versionLabel = gate.git_tag ? String(gate.git_tag) : `Build ${String(gate.allowed_version_code ?? "")}`;
   return `<section class="card" aria-labelledby="updates-pin-heading">
   <h2 id="updates-pin-heading">What this phone is pinned to</h2>
   ${matches ? `<p class="meta">This is the build the policy currently pins.</p>` : ""}
   <dl class="facts">
+    <dt>Approved version</dt><dd>${escapeHtml(versionLabel)}</dd>
+    <dt>Expires</dt><dd><time datetime="${escapeHtml(isoDateTime(expiresAt))}">${escapeHtml(expiresHuman)}</time></dd>
+  </dl>
+  ${technicalDetails({
+    summary: "Technical details",
+    className: "",
+    body: `<dl class="facts">
     <dt>Version code</dt><dd>${escapeHtml(String(gate.allowed_version_code ?? ""))}</dd>
     <dt>APK SHA-256</dt><dd><code class="break">${escapeHtml(String(gate.allowed_apk_sha256 ?? ""))}</code></dd>
     <dt>Signer SHA-256</dt><dd><code class="break">${escapeHtml(String(gate.allowed_signer_sha256 ?? ""))}</code></dd>
-    <dt>Expires</dt><dd><time datetime="${escapeHtml(isoDateTime(expiresAt))}">${escapeHtml(expiresAt || "unknown")}</time></dd>
+    ${expiresAt ? `<dt>Expires (UTC)</dt><dd><code>${escapeHtml(expiresAt)}</code></dd>` : ""}
     ${gate.git_tag ? `<dt>Git tag</dt><dd>${escapeHtml(String(gate.git_tag))}</dd>` : ""}
     ${Number.isInteger(gate.rekor_log_index) ? `<dt>Rekor log index</dt><dd>${escapeHtml(String(gate.rekor_log_index))}</dd>` : ""}
-  </dl>
+  </dl>`,
+  })}
 </section>`;
 }
 
@@ -94,17 +105,23 @@ function candidateSection({ repository, candidate }) {
   const evidenceHref = releaseEvidenceHref(candidate.versionName);
   const size = readableBytes(candidate.size);
   return `<section class="card" aria-labelledby="updates-candidate-heading">
-  <h2 id="updates-candidate-heading">What the repository advertises</h2>
-  <p class="meta">The portal shows what the repository claims. The phone verifies the repository's
-  signed index with its own pinned key before it downloads anything.</p>
+  <h2 id="updates-candidate-heading">Available app update</h2>
+  <p class="meta">The phone verifies the signed release before downloading or installing anything.</p>
   <dl class="facts">
-    <dt>Version</dt><dd>${escapeHtml(candidate.versionName || "unknown")} (${escapeHtml(String(candidate.versionCode))})</dd>
+    <dt>Version</dt><dd>${escapeHtml(candidate.versionName || "unknown")}</dd>
+    ${size ? `<dt>Size</dt><dd>${escapeHtml(size)}</dd>` : ""}
+    ${evidenceHref ? `<dt>Release notes</dt><dd><a href="${escapeHtml(evidenceHref)}">Release notes for v${escapeHtml(candidate.versionName)}</a></dd>` : ""}
+  </dl>
+  ${technicalDetails({
+    summary: "Technical details",
+    className: "",
+    body: `<dl class="facts">
+    <dt>Version code</dt><dd>${escapeHtml(String(candidate.versionCode))}</dd>
     <dt>APK SHA-256</dt><dd><code class="break">${escapeHtml(candidate.sha256)}</code></dd>
     <dt>Signer SHA-256</dt><dd><code class="break">${escapeHtml(candidate.signerDigests.join(", "))}</code></dd>
-    ${size ? `<dt>Size</dt><dd>${escapeHtml(size)}</dd>` : ""}
-    <dt>File</dt><dd>${escapeHtml(candidate.fileName || "unknown")}</dd>
-    ${evidenceHref ? `<dt>Build evidence</dt><dd><a href="${escapeHtml(evidenceHref)}">Release notes for v${escapeHtml(candidate.versionName)}</a></dd>` : ""}
-  </dl>
+    <dt>File</dt><dd><code>${escapeHtml(candidate.fileName || "unknown")}</code></dd>
+  </dl>`,
+  })}
 </section>`;
 }
 
@@ -130,8 +147,8 @@ function approveSection({ family, device, csrf, candidate, repository, policyBod
   if (!canCarryPin(policyBody)) {
     return `<section class="card" aria-labelledby="updates-approve-heading">
   ${heading}
-  <p class="meta">This phone's policy has no automatic-update object to store a pin in yet.
-  Save the advanced policy page once, then come back to approve this build.</p>
+  <p class="meta">Automatic update settings are not set up for this phone yet.
+  Save the advanced settings page once, then come back to approve this update.</p>
 </section>`;
   }
   if (!updateEnabled(policyBody)) {
@@ -158,9 +175,13 @@ function approveSection({ family, device, csrf, candidate, repository, policyBod
   const action = `/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}/updates`;
   return `<section class="card" aria-labelledby="updates-approve-heading">
   ${heading}
-  <p class="meta">Approving writes this exact archive, version and signer into the signed policy
-  for ${escapeHtml(SELF_UPDATE_PACKAGE)}. The phone installs this build only while the approval
+  <p class="meta">Approving lets Phone Diary install this exact verified version while the approval
   has not expired.</p>
+  ${technicalDetails({
+    summary: "Technical details",
+    className: "",
+    body: `<dl class="facts"><dt>Package</dt><dd><code>${escapeHtml(SELF_UPDATE_PACKAGE)}</code></dd></dl>`,
+  })}
   ${custodyNote}
   <form method="post" action="${action}" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">

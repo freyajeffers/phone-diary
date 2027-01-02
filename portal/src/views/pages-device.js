@@ -2,7 +2,7 @@
 // The phone page.
 
 import { t } from "../i18n/index.js";
-import { duration, escapeHtml, relativeTime } from "../lib/format.js";
+import { commandKindLabel, commandStateLabel, duration, escapeHtml, relativeTime } from "../lib/format.js";
 import { packageDisplayLabel } from "../lib/usage.js";
 import { PAUSE_PRESETS } from "../lib/portal-controls.js";
 import { namedByPill, pillBadge } from "./badges.js";
@@ -15,7 +15,7 @@ import { captureSection, deviceIdentitySection, locationSection } from "./device
 import { deviceSummarySection, unenrollCommandStatus } from "./device-summary.js";
 import { demoNavigation, deviceNavigation } from "./frame.js";
 import { policyBody } from "./policy-fields.js";
-import { dayLabel, humanPackage } from "./primitives.js";
+import { dayLabel, humanPackage, technicalDetails } from "./primitives.js";
 import { timeRequestSection } from "./time-requests.js";
 
 /**
@@ -156,12 +156,12 @@ export function devicePage({
     .map((/** @type {any} */ command) => {
       const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
       const status = offboarding ? unenrollCommandStatus(command) : {
-        label: command.state,
+        label: commandStateLabel(command.state),
         tone: command.state === "applied" ? "active" : "",
         detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
         retry: false,
       };
-      return `<tr><td data-label="Command">${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
+      return `<tr><td data-label="Command">${escapeHtml(commandKindLabel(command.kind))}</td>
       <td data-label="Status">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
       <td data-label="Issued" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
       <td data-label="Result" class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
@@ -216,7 +216,13 @@ ${viewReadOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-headi
 </section>`}
 
 <h2 id="limits">Limits</h2>
-<p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
+<p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed` : ""}</p>
+${revision?.signing_key_id
+      ? technicalDetails({
+          summary: "Technical details",
+          body: `<dl class="facts"><dt>Signing key ID</dt><dd><code>${escapeHtml(revision.signing_key_id)}</code></dd></dl>`,
+        })
+      : ""}
 ${demo
       // Every one of these is a real route in a real family, and every one of them is
       // behind the session guard: on `/demo` they were four links to a sign-in page, which
@@ -286,7 +292,13 @@ ${managed
 </form>`
         : ""}`}
 <p class="meta">${t("body.w11b.pages-device.11")}</p>
-${managed ? `<p class="meta">The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.</p>` : ""}
+${managed
+      ? `<p class="meta">${escapeHtml(t("device.updateCheck.plain"))}</p>
+${technicalDetails({
+  summary: "Technical details",
+  body: `<p class="meta">${escapeHtml(t("device.updateCheck.technical"))}</p>`,
+})}`
+      : ""}
 
 ${locationSection(location, { locationRequired })}
 ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
