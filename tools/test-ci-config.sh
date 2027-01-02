@@ -799,8 +799,19 @@ for output in ("portal:", "android:", "reproducible:", "deploy:"):
         raise SystemExit(f"ci.yml:changes must declare output {output.rstrip(':')}")
 if "uses: actions/checkout@" not in changes_job:
     raise SystemExit("ci.yml:changes must check out the repository with SHA-pinned actions/checkout")
-if "tools/test-functions.sh" not in changes_job:
-    raise SystemExit("ci.yml:changes must trigger portal when tools/test-functions.sh changes")
+for required_path in (
+    "tools/test-functions.sh",
+    "tools/verify-standalone/",
+    "tools/verify-family-chain.mjs",
+    "tools/migrate/",
+    "tools/check-portal-deps.py",
+    "android/app/build.gradle.kts",
+    "portal/package.json",
+    "portal/package-lock.json",
+    "CHANGELOG.md",
+):
+    if required_path not in changes_job:
+        raise SystemExit(f"ci.yml:changes must classify {required_path}")
 
 for job, area in (
     ("portal", "portal"),
