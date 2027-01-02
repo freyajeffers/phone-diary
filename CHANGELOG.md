@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Changed
+
+- Portal device status pages now keep warnings, Today's usage summary, and Check in now
+  expanded by default while grouping secondary controls (Quick controls & commands,
+  Location & time requests, Recent commands, Phone details & capture, Recovery &
+  break-glass codes, Offline sneakernet bundles, and Danger zone) into native
+  `<details class="panel device-card">` disclosure cards with inline summary counts/hints
+  and automatic expansion for pending requests, active recovery/break-glass codes, and
+  POST redirect errors or notices.
+- Portal family and device layouts now include a compact secondary workflow navigation
+  rail (`More workflows`) exposing Autonomy, Proof & integrity, Updates, Files, and
+  Management (`/owner` and `/managed`) with `aria-current="page"` state.
 ## [0.89.0] — 2027-01-02
 
 ## [0.88.0] — 2027-01-02

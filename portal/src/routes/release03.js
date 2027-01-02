@@ -147,7 +147,7 @@ export async function getReleasePage(c) {
       title: `Pause and autonomy · ${family.name}`,
       email: session.email,
       familyId: family.id,
-      current: "",
+      current: "autonomy",
       body: release03Page({
         family,
         email: session.email,

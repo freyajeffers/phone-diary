@@ -172,11 +172,42 @@ ${noindex
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> ${SIGN_OUT_SLOT}` : ""}
   </span>
 </header>
-<main id="main-content">${body}</main>
+<main id="main-content">${familyId && !body.includes('class="workflow-rail"') ? `${workflowRail({ familyId, current })}\n` : ""}${body}</main>
 <footer>${t("shell.footer")} · <a href="/docs">${t("shell.nav.docs")}</a> · <a href="/docs/changelogs">${t("docs.navChangelogs")}</a> · <a href="https://github.com/freyajeffers/phone-diary" rel="noopener noreferrer">GitHub</a></footer>
 ${scripts}
 </body>
 </html>`;
+}
+
+/**
+ * Compact secondary navigation rail for advanced family and device workflows.
+ *
+ * Family pages expose Autonomy and Proof & integrity; device pages additionally expose
+ * Updates, Files, and Management (`/owner` and `/managed`).
+ *
+ * @param {{familyId: string, deviceId?: string, current?: string}} opts
+ */
+export function workflowRail({ familyId, deviceId = "", current = "" }) {
+  if (!familyId) return "";
+  const items = [
+    [t("shell.nav.autonomy"), `/f/${familyId}/autonomy`, current === "autonomy"],
+    [t("shell.nav.audit"), `/f/${familyId}/audit`, current === "integrity" || current === "audit"],
+  ];
+  if (deviceId) {
+    const base = `/f/${familyId}/devices/${deviceId}`;
+    items.push(
+      [t("shell.nav.updates"), `${base}/updates`, current === "updates"],
+      [t("shell.nav.files"), `${base}/files`, current === "files"],
+      [t("shell.nav.management"), `${base}/owner`, current === "owner"],
+      [t("shell.nav.managedSetup"), `${base}/managed`, current === "managed"],
+    );
+  }
+  return `<nav class="workflow-rail" aria-label="${t("shell.nav.moreWorkflows")}">
+  <span class="workflow-rail-label">${t("shell.nav.moreWorkflowsLabel")}</span>
+  ${items
+    .map(([label, href, isCurrent]) => `<a href="${href}"${isCurrent ? ' aria-current="page"' : ""}>${label}</a>`)
+    .join("")}
+</nav>`;
 }
 
 /** @param {{id: string}} family @param {{id: string}} device @param {string} current */
@@ -200,7 +231,8 @@ export function deviceNavigation(family, device, current) {
   ];
   return `<nav class="subnav" aria-label="${t("shell.nav.phone")}">${links
     .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
-    .join(" · ")}</nav>`;
+    .join(" · ")}</nav>
+${workflowRail({ familyId: family.id, deviceId: device.id, current })}`;
 }
 
 /**

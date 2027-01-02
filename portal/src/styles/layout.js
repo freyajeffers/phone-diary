@@ -53,6 +53,17 @@ export const LAYOUT_CSS = `
   .subnav a { display: inline-flex; align-items: center; min-height: 1.5rem; min-width: 1.5rem;
     padding: .25rem .5rem; border-radius: 6px; color: var(--muted); }
   .subnav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
+  .workflow-rail { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem;
+    margin: -.45rem 0 1.1rem; padding: .35rem .65rem;
+    background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-md);
+    font-size: var(--text-xs); }
+  .workflow-rail-label { color: var(--muted); font-weight: 600; margin-inline-end: .15rem; }
+  .workflow-rail a { display: inline-flex; align-items: center; min-height: 1.5rem; min-width: 1.5rem;
+    padding: .2rem .45rem; border: 1px solid transparent; border-radius: var(--radius-sm);
+    color: var(--muted); text-decoration: none; }
+  .workflow-rail a:hover { color: var(--fg); background: var(--card); }
+  .workflow-rail a[aria-current="page"] { color: var(--fg); font-weight: 600; background: var(--card);
+    border-color: var(--line); }
   main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
   /* Every list of cards is the same grid until it is not: one track per 17rem that fits,
      then the leftover divided evenly. The family page adds .dashboard-grid and counts its

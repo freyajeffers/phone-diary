@@ -123,6 +123,7 @@ export async function getDeviceUpdates(c) {
       title: `Updates · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
+      current: "updates",
       body: updatesPage({
         family,
         device,
