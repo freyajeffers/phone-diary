@@ -101,6 +101,7 @@ jobs:
                           "tools/check-migration-versions.sh",
                           "tools/check-portal-deps.py",
                           "tools/test_check_portal_deps.py",
+                          "docs/ops/postgres-portability-runbook.md",
                       }
                   )
               ),
