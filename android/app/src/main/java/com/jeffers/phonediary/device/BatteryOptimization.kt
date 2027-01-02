@@ -113,7 +113,10 @@ object BatteryOptimization {
                 .setData(Uri.parse("package:${context.packageName}"))
         val resolves =
             runCatching {
-                context.packageManager.resolveActivity(direct, PackageManager.MATCH_DEFAULT_ONLY) != null
+                context.packageManager.resolveActivity(
+                    direct,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                ) != null
             }.getOrDefault(false)
         return if (requestAction(resolves) == Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) {
             direct

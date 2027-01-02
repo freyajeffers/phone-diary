@@ -288,7 +288,7 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         internal fun Intent.resolveActivityFlags(context: Context): Boolean =
             context.packageManager.resolveActivity(
                 this,
-                android.content.pm.PackageManager.MATCH_SYSTEM_ONLY,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_SYSTEM_ONLY.toLong()),
             ) != null
 
         internal fun shouldRetainApk(status: Int): Boolean = status == PackageInstaller.STATUS_PENDING_USER_ACTION

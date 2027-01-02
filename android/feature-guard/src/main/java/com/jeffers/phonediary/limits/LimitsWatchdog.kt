@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
@@ -119,7 +120,7 @@ object LimitsWatchdog {
         val resolved =
             context.packageManager.resolveActivity(
                 intent,
-                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
             ) ?: return null
         return intent.setPackage(resolved.activityInfo.packageName)
     }

@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -976,7 +977,8 @@ class AppGuardService : AccessibilityService() {
 
         val appLabel =
             runCatching {
-                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+                val info = packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+                packageManager.getApplicationLabel(info).toString()
             }.getOrDefault(pkg)
 
         runCatching {

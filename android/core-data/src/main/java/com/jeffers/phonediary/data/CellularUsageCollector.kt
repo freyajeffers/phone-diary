@@ -3,6 +3,7 @@ package com.jeffers.phonediary.data
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Process
 import java.time.Instant
@@ -42,7 +43,11 @@ class CellularUsageCollector(
     ): CellularUsageReport {
         if (!allowed) return CellularUsageReport(packageName, "permission_denied")
         val uid =
-            runCatching { context.packageManager.getApplicationInfo(packageName, 0).uid }.getOrNull()
+            runCatching {
+                context.packageManager
+                    .getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+                    .uid
+            }.getOrNull()
                 ?: return CellularUsageReport(packageName, "unavailable")
 
         @Suppress("DEPRECATION")

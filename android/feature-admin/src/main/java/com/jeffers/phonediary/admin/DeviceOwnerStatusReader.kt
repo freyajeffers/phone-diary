@@ -184,7 +184,10 @@ object DeviceOwnerStatusReader {
         // The inventory includes packages stripped from this user, with their data kept. Only
         // the suspension read needs them filtered: they cannot be suspended, and asking makes
         // the platform throw (PackageSuspension).
-        val flags = PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS
+        val flags =
+            PackageManager.ApplicationInfoFlags.of(
+                (PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS).toLong(),
+            )
         val packages =
             runCatching { packageManager.getInstalledApplications(flags) }
                 .onFailure { readErrors += "package_inventory" }

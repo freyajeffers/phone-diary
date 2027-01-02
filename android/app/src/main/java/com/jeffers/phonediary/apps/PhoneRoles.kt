@@ -2,6 +2,7 @@ package com.jeffers.phonediary.apps
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
 
 /**
@@ -23,7 +24,7 @@ object PhoneRoles {
     fun dialer(context: Context): String? =
         runCatching {
             context.packageManager
-                .resolveActivity(Intent(Intent.ACTION_DIAL), 0)
+                .resolveActivity(Intent(Intent.ACTION_DIAL), PackageManager.ResolveInfoFlags.of(0))
                 ?.activityInfo
                 ?.packageName
         }.getOrNull()
@@ -31,5 +32,8 @@ object PhoneRoles {
     fun installed(
         context: Context,
         packageName: String,
-    ): Boolean = runCatching { context.packageManager.getApplicationInfo(packageName, 0) }.isSuccess
+    ): Boolean =
+        runCatching {
+            context.packageManager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+        }.isSuccess
 }

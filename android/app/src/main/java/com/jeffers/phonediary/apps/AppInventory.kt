@@ -3,6 +3,7 @@ package com.jeffers.phonediary.apps
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import java.security.MessageDigest
 
 /**
@@ -46,11 +47,11 @@ object AppInventory {
             val names = LinkedHashSet<String>()
 
             val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            pm.queryIntentActivities(launcher, 0).forEach { resolved ->
+            pm.queryIntentActivities(launcher, PackageManager.ResolveInfoFlags.of(0)).forEach { resolved ->
                 resolved.activityInfo?.packageName?.let { names.add(it) }
             }
 
-            pm.getInstalledPackages(0).forEach { pkg ->
+            pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0)).forEach { pkg ->
                 if (!isSystem(pkg.applicationInfo) || pm.getLaunchIntentForPackage(pkg.packageName) != null) {
                     names.add(pkg.packageName)
                 }
@@ -61,7 +62,9 @@ object AppInventory {
             names
                 .mapNotNull { name ->
                     val info =
-                        runCatching { pm.getApplicationInfo(name, 0) }.getOrNull()
+                        runCatching {
+                            pm.getApplicationInfo(name, PackageManager.ApplicationInfoFlags.of(0))
+                        }.getOrNull()
                             ?: return@mapNotNull null
                     Entry(
                         packageName = name,
@@ -70,8 +73,9 @@ object AppInventory {
                                 pm.getApplicationLabel(info).toString()
                             }.getOrDefault(name),
                         versionName =
-                            runCatching { pm.getPackageInfo(name, 0).versionName }
-                                .getOrNull()
+                            runCatching {
+                                pm.getPackageInfo(name, PackageManager.PackageInfoFlags.of(0)).versionName
+                            }.getOrNull()
                                 .orEmpty(),
                         isSystem = isSystem(info),
                     )
@@ -159,7 +163,7 @@ object AppInventory {
         runCatching {
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             context.packageManager
-                .resolveActivity(intent, 0)
+                .resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0))
                 ?.activityInfo
                 ?.packageName
         }.getOrNull()

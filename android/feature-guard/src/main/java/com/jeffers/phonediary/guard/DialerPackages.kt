@@ -51,8 +51,10 @@ object DialerPackages {
             dialHandlers =
                 runCatching {
                     context.packageManager
-                        .queryIntentActivities(Intent("android.intent.action.CALL_EMERGENCY"), 0)
-                        .mapNotNull { it.activityInfo?.packageName }
+                        .queryIntentActivities(
+                            Intent("android.intent.action.CALL_EMERGENCY"),
+                            PackageManager.ResolveInfoFlags.of(0),
+                        ).mapNotNull { it.activityInfo?.packageName }
                 }.getOrDefault(emptyList()),
             systemPackages = systemPackages,
         )
@@ -109,7 +111,7 @@ object DialerPackages {
     private fun dialHandlers(packageManager: PackageManager): List<String> =
         runCatching {
             packageManager
-                .queryIntentActivities(Intent(Intent.ACTION_DIAL), 0)
+                .queryIntentActivities(Intent(Intent.ACTION_DIAL), PackageManager.ResolveInfoFlags.of(0))
                 .mapNotNull { it.activityInfo?.packageName }
         }.getOrDefault(emptyList())
 
@@ -117,7 +119,7 @@ object DialerPackages {
     private fun systemPackages(packageManager: PackageManager): Set<String> =
         runCatching {
             packageManager
-                .getInstalledApplications(0)
+                .getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
                 .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0 }
                 .map { it.packageName }
                 .toSet()
@@ -126,7 +128,10 @@ object DialerPackages {
     private fun inCallUiPackages(packageManager: PackageManager): Set<String> {
         val services =
             runCatching {
-                packageManager.queryIntentServices(Intent(IN_CALL_SERVICE_ACTION), 0)
+                packageManager.queryIntentServices(
+                    Intent(IN_CALL_SERVICE_ACTION),
+                    PackageManager.ResolveInfoFlags.of(0),
+                )
             }.getOrDefault(emptyList())
         if (services.isEmpty()) return emptySet()
 

@@ -2,6 +2,7 @@ package com.jeffers.phonediary
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jeffers.phonediary.apps.AppInventory
@@ -28,7 +29,7 @@ class AppInventoryVisibilityTest {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val launchable =
             pm
-                .queryIntentActivities(launcher, 0)
+                .queryIntentActivities(launcher, PackageManager.ResolveInfoFlags.of(0))
                 .mapNotNull { it.activityInfo?.packageName }
                 .filter { it != context.packageName }
                 .toSet()

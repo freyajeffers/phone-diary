@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.backup
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
@@ -721,7 +722,7 @@ class BackupService(
     private fun appVersion(): String =
         runCatching {
             context.packageManager
-                .getPackageInfo(context.packageName, 0)
+                .getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
                 .versionName
                 .orEmpty()
         }.getOrDefault("unknown")

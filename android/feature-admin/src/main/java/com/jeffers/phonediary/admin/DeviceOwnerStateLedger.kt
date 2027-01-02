@@ -3,6 +3,7 @@ package com.jeffers.phonediary.admin
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -308,8 +309,10 @@ object DeviceOwnerStateLedger {
             runCatching {
                 context.packageManager
                     .getInstalledApplications(
-                        android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
-                            android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS,
+                        PackageManager.ApplicationInfoFlags.of(
+                            (PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS)
+                                .toLong(),
+                        ),
                     ).filter { info ->
                         (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
                     }.map { info -> DeviceOwnerSystemAppBaseline(info.packageName, info.enabled) }

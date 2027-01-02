@@ -3,6 +3,7 @@ package com.jeffers.phonediary.apps
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import com.jeffers.phonediary.admin.DeviceOwnerPackageController
 import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceEvent
@@ -87,7 +88,8 @@ class AppEventReceiver : BroadcastReceiver() {
         val installed =
             runCatching {
                 val pm = context.packageManager
-                pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+                val info = pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+                pm.getApplicationLabel(info).toString()
             }.getOrNull()
         return AppLabels.resolve(packageName, installed, AppLabelCache(context).labelFor(packageName))
     }

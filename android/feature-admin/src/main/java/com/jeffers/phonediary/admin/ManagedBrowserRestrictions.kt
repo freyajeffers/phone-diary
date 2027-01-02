@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.admin
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Bundle
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicyGuardrails.BrowserPolicy
@@ -157,7 +158,10 @@ object ManagedBrowserRestrictions {
     private fun isInstalled(
         context: Context,
         packageName: String,
-    ): Boolean = runCatching { context.packageManager.getPackageInfo(packageName, 0) }.isSuccess
+    ): Boolean =
+        runCatching {
+            context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+        }.isSuccess
 }
 
 /**

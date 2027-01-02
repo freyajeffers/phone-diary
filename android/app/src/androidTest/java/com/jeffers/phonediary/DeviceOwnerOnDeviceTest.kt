@@ -1,6 +1,7 @@
 package com.jeffers.phonediary
 
 import android.app.admin.DevicePolicyManager
+import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
@@ -96,14 +97,19 @@ class DeviceOwnerOnDeviceTest {
 
         assumeTrue(
             "the disposable package must be installed",
-            runCatching { context.packageManager.getApplicationInfo(disposablePackage, 0) }.isSuccess,
+            runCatching {
+                context.packageManager.getApplicationInfo(
+                    disposablePackage,
+                    PackageManager.ApplicationInfoFlags.of(0),
+                )
+            }.isSuccess,
         )
         assumeTrue(
             "the test APK must expose its VPN fixture",
             runCatching {
                 context.packageManager.getServiceInfo(
                     android.content.ComponentName(vpnPackage, TestVpnService::class.java.name),
-                    0,
+                    PackageManager.ComponentInfoFlags.of(0),
                 )
             }.isSuccess,
         )
@@ -311,7 +317,11 @@ class DeviceOwnerOnDeviceTest {
             )
             assertTrue(
                 "hidden package was not restored",
-                context.packageManager.getApplicationInfo(disposablePackage, 0).enabled,
+                context.packageManager
+                    .getApplicationInfo(
+                        disposablePackage,
+                        PackageManager.ApplicationInfoFlags.of(0),
+                    ).enabled,
             )
         } finally {
             if (!DeviceOwnerGuard.isOwner(context)) {

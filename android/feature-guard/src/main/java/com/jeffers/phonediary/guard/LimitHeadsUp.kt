@@ -137,7 +137,8 @@ object LimitHeadsUp {
             val label =
                 runCatching {
                     val manager = context.packageManager
-                    manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
+                    val info = manager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+                    manager.getApplicationLabel(info).toString()
                 }.getOrDefault(packageName)
             val message = message(label, remainingSeconds)
             val id = notificationId(packageName)
