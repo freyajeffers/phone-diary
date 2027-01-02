@@ -9,6 +9,8 @@
   F-Droid self-update banner now scrolls inside the page with verification digests collapsed
   behind a `Verification details` toggle.
 
+## [0.87.0] — 2027-01-02
+
 ### Added
 
 - The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
