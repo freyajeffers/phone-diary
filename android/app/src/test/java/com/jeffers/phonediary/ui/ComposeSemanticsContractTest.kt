@@ -67,10 +67,13 @@ class ComposeSemanticsContractTest {
             1,
             declarations.size,
         )
-        val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
+        val onboarding = sourceOf("ui/OnboardingAccessibility.kt").replace(Regex("\\s+"), " ")
         assertTrue(
-            "minimumTouchTarget() must apply the floor rather than a second number",
-            onboarding.contains("fun Modifier.minimumTouchTarget(): Modifier = heightIn(min = MinimumTouchTarget)"),
+            "minimumTouchTarget() must apply the floor in both dimensions rather than a second number",
+            onboarding.contains(
+                "fun Modifier.minimumTouchTarget(): Modifier = " +
+                    "sizeIn(minWidth = MinimumTouchTarget, minHeight = MinimumTouchTarget)",
+            ),
         )
     }
 

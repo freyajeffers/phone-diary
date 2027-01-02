@@ -191,8 +191,8 @@ class OnboardingAccessibilityTest {
             functionBody(components, "fun BulletLine(").contains("clearAndSetSemantics"),
         )
         assertTrue(
-            "the floor is applied through heightIn so a taller control stays taller",
-            components.contains("heightIn(min = MinimumTouchTarget)"),
+            "the floor is applied through sizeIn so both dimensions stay at least 48dp",
+            components.contains("sizeIn(minWidth = MinimumTouchTarget, minHeight = MinimumTouchTarget)"),
         )
         assertTrue(
             "TextAction must apply the touch floor",
