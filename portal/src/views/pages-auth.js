@@ -52,7 +52,7 @@ ${emailSignIn
   <label for="email">Email</label>
   <input id="email" name="email" type="email" autocomplete="email" required>
   <button type="submit">Send the link</button>
-  <p class="meta">Already signed in with Google? Use Google again. Supabase sends no link
+  <p class="meta">Already signed in with Google? Use Google again. The sign-in service sends no link
   for an account created that way, so an email that never arrives is not a fault.</p>
 </form>`
     : `<div class="notice warn" role="status">
@@ -284,5 +284,5 @@ ${deviceNavigation(family, device, "status")}
 <h2>Undoing it</h2>
 <p>${t("body.w11b.pages-auth.36")}</p>
 
-<p class="meta">${t("body.w11b.pages-auth.37")}<code>${t("body.w11b.pages-auth.38")}</code> §24.3.</p>`;
+<p class="meta">${t("body.w11b.pages-auth.37")}</p>`;
 }

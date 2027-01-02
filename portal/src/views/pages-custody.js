@@ -135,8 +135,8 @@ ${
 <noscript>
   <div class="notice warn" role="status">
     <p><strong>Creating a hardware key needs JavaScript</strong>, because the browser runs
-    the ceremony. An offline key card works with scripts switched off: use the form below,
-    and make the card with <code>tools/signing/cosign-offline.mjs keygen</code>.</p>
+    the ceremony. An offline key card works with scripts switched off: generate the key card
+    with the offline signing tool from the release package and paste its public key below.</p>
   </div>
 </noscript>`
       : `<p class="meta">An owner or a parent adds keys here. You can see which keys this

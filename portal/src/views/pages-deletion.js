@@ -200,6 +200,26 @@ export function familyDeletionPanel({
 }
 
 /**
+ * Map known deletion-receipt verification failure codes to plain-language sentences.
+ * Unknown or arbitrary backend strings fall back to a generic sentence and are never echoed.
+ *
+ * @param {unknown} reason
+ * @returns {string}
+ */
+export function deletionReceiptReasonSentence(reason) {
+  switch (String(reason ?? "").trim()) {
+    case "payload-changed":
+      return "The stored receipt contents no longer match their recorded digest.";
+    case "signature-mismatch":
+      return "The receipt signature did not match.";
+    case "fingerprint-mismatch":
+      return "The receipt does not match the family record it claims to describe.";
+    default:
+      return "Its authenticity could not be confirmed.";
+  }
+}
+
+/**
  * The receipt, on its own page.
  *
  * It lives outside the family frame because the family it describes is gone — there is no
@@ -227,9 +247,10 @@ export function deletionReceiptPage({ receipt, code = "" }) {
     )
     .join("");
 
+  const reasonSentence = deletionReceiptReasonSentence(receipt?.reason);
   const verdict = valid
     ? `<div class="notice ok" role="status">${t("body.w11b.pages-deletion.16")}</div>`
-    : `<div class="notice bad" role="alert">This receipt does <strong>not</strong> verify${receipt?.reason ? `: ${escapeHtml(String(receipt.reason))}` : ""}. Treat it as unproven.</div>`;
+    : `<div class="notice bad" role="alert">This receipt does <strong>not</strong> verify. ${escapeHtml(reasonSentence)} Treat it as unproven.</div>`;
 
   return `<h1>Deletion receipt</h1>
 <p class="lede">${t("body.w11b.pages-deletion.17")}<time datetime="${escapeHtml(completedIso)}">${escapeHtml(completed)}</time>.</p>

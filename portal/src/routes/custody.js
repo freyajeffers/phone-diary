@@ -34,6 +34,7 @@ import { html } from "./page-frame.js";
 import { familyLayout } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
 import { formValue } from "./form-values.js";
+import { logger } from "../lib/logging.js";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 
 /** Where a browser's registration challenge lives between its two requests. */
@@ -262,6 +263,47 @@ export async function postCustodyKeyRetire(c) {
 }
 
 /**
+ * Map `rpc_prepare_destructive_action_v1` errors to a closed set of allowlisted keys.
+ * Raw database/PostgREST `details` and `message` strings are never reflected into HTML.
+ *
+ * @param {any} error
+ * @returns {string}
+ */
+export function cosignPrepareFailure(error) {
+  const code = String(error?.code ?? "");
+  const message = String(error?.message ?? "");
+  if (code.includes("PT409") || message.includes("CONFLICT_STATE")) return "not_requested";
+  if (code.includes("PT404") || message.includes("NOT_FOUND")) return "device_not_found";
+  if (code.includes("PT403") || message.includes("FORBIDDEN")) return "forbidden";
+  if (code.includes("PT400") || message.includes("VALIDATION_FAILED")) return "invalid_action";
+  return "prepare_failed";
+}
+
+/**
+ * Plain-language sentences for refused destructive-action co-sign preparation.
+ *
+ * @param {string} key
+ * @param {string} [action]
+ * @returns {string}
+ */
+export function cosignPrepareErrorSentence(key, action = "") {
+  switch (key) {
+    case "not_requested":
+      return action === "delete_family"
+        ? "Request the family deletion first, then return here to add the second signature."
+        : "Request the action first, then return here to add the second signature.";
+    case "device_not_found":
+      return "That phone could not be found in this household. Return to the family overview and choose the phone again.";
+    case "forbidden":
+      return "Only an owner or a parent can co-sign this action.";
+    case "invalid_action":
+      return "This co-sign request is missing required details. Start again from the family overview.";
+    default:
+      return "This action could not be prepared for co-signing right now. Return to the family overview and try again.";
+  }
+}
+
+/**
  * The co-sign step for a destructive action.
  *
  * GET prepares a challenge (`rpc_prepare_destructive_action_v1`) so the page shows exact
@@ -287,6 +329,16 @@ export async function getCoSignAction(c) {
     p_target_device: deviceId || null,
   });
   if (prepared.error) {
+    const failureKey = cosignPrepareFailure(prepared.error);
+    logger.log({
+      level: "warn",
+      event: "request_error",
+      method: "GET",
+      route: "/f/:familyId/custody/cosign",
+      status: 409,
+      principal: "session",
+      error_class: `cosign_prepare_${failureKey}`,
+    });
     return html(
       c,
       familyLayout(c, {
@@ -298,7 +350,7 @@ export async function getCoSignAction(c) {
           csrf: ensureCsrf(c),
           action,
           title: "Cannot co-sign yet",
-          summary: String(prepared.error.details ?? prepared.error.message ?? ""),
+          summary: cosignPrepareErrorSentence(failureKey, action),
           challenge: "",
           sha256: "",
           offline: "",
