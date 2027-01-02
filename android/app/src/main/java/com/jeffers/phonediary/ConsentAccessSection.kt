@@ -513,7 +513,7 @@ private fun loadConsentRows(
                         .getOrNull()
                         ?: return@mapNotNull null
                 val copy =
-                    if (category == "call_log") {
+                    if (category == ConsentPreferences.CATEGORY_CALL_LOG) {
                         context.getString(R.string.consent_call_log_label) to
                             context.getString(R.string.consent_call_log_description)
                     } else {

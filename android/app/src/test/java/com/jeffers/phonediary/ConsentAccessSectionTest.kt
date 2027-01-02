@@ -298,6 +298,7 @@ class ConsentAccessSectionTest {
         ).forEach { key ->
             assertTrue("CONSENT_LABELS must describe $key", labelsBlock.contains(key))
         }
+        assertTrue("call_log uses its first-class category constant", source.contains("ConsentPreferences.CATEGORY_CALL_LOG"))
         assertTrue("call_log uses localized string resources", source.contains("R.string.consent_call_log_label"))
 
         val settingNames = functionBody(source, "private fun capabilitySettingName(")
