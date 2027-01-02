@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   portal:
-    name: Portal and database
+    name: Portal
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,59 +61,8 @@ jobs:
           node tools/governance/check-docs.mjs --self-test
           node tools/governance/check-docs.mjs
 
-      # Install from the repository lockfile so CI exercises the same CLI as local gates.
-      - name: Install the locked Supabase CLI
-        run: |
-          npm ci --ignore-scripts
-          npm audit --audit-level=high
-
-      # The real config.toml is local (gitignored); the tracked template holds the
-      # stack this project expects, so CI materializes it before hashing or starting.
-      - name: Materialize the local Supabase config
-        run: cp supabase/config.toml.example supabase/config.toml
-
-      # Supabase pulls a large, stable set of public-registry images. Cache the image
-      # archives between runners and load them before startup; this avoids re-hitting the
-      # registry on every CI run while keeping the cache scoped to the locked stack.
-      - name: Cache Supabase container images
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/supabase-image-cache
-          key: supabase-images-${{ runner.os }}-${{ hashFiles('supabase/config.toml.example', 'package-lock.json') }}
-
-      - name: Load cached Supabase container images
-        shell: bash
-        run: |
-          shopt -s nullglob
-          for archive in "$RUNNER_TEMP"/supabase-image-cache/*.tar; do
-            docker load --input "$archive"
-          done
-
-      - name: Start the local stack
-        run: npx supabase start
-
-      - name: Save Supabase container images
-        if: always()
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/supabase-image-cache"
-          while IFS= read -r image; do
-            [ -n "$image" ] || continue
-            archive_name=$(printf '%s' "$image" | tr '/:' '__')
-            docker save "$image" --output "$RUNNER_TEMP/supabase-image-cache/$archive_name.tar"
-          done < <(
-            docker image ls --format '{{.Repository}}:{{.Tag}}' |
-              grep -E '(^|/)supabase/|^public\.ecr\.aws/supabase/' |
-              sort -u
-          )
-
-      # The data guarantees behind every sentence the portal shows: consent enforcement,
-      # RLS, the usage basis, revocation, the pairing rules.
-      - name: pgTAP
-        run: npx supabase test db
-
       # The offline verifier a parent or a child runs on an exported bundle (W12-02F).
-      # Node-only and zero-dependency, so it runs before the red team that executes it.
+      # Node-only and zero-dependency.
       - name: Offline chain verification (family chain, six links)
         run: node --test tools/verify-family-chain.test.mjs
 
@@ -123,27 +72,6 @@ jobs:
         run: |
           node tools/verify-standalone/seal.mjs --check
           node --test tools/verify-standalone/verify-standalone.test.mjs
-
-      # The threat model as a gate: thirteen attacks, each run against this checkout and
-      # each proved able to fail by the suite's own tests. Exit 3 — an attack that could
-      # not be executed — fails the job, because "we did not look" is not a pass.
-      - name: Red team (thirteen attacks, every one able to fail)
-        run: |
-          python3 tools/test_redteam.py
-          python3 tools/redteam/redteam.py --markdown redteam.md
-
-      # A finding is worth reading even when the run failed, so the report is kept.
-      - name: Red-team report
-        if: always()
-        run: cat redteam.md 2>/dev/null || true
-
-      # Retrieval quality and the search envelope, against the stack pgTAP just used. The
-      # vectors are recorded in the fixture from the pinned local model, so this needs no
-      # Ollama and gives the same answer twice; `--scale` seeds 2,000 filler events so the
-      # HNSW index is what the latency is measured against. Everything it writes is inside
-      # one transaction that rolls back.
-      - name: Diary search benchmark
-        run: node tools/eval/search-bench.mjs --scale 2000
 
       # The migration chain is a contract with phones that have not updated yet, and
       # with the day this deployment leaves the platform. These are static checks: they
@@ -186,9 +114,23 @@ jobs:
       # `--no-install` runs the binary `npm ci` put in portal/node_modules instead of
       # letting npx fetch a package if that tree is wrong. Install the full browser pair
       # because the default headless launcher uses the matching headless shell.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('portal/package-lock.json') }}
+
       - name: Install the pinned browser
         working-directory: portal
-        run: npx --no-install playwright install --with-deps chromium
+        env:
+          PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+        run: |
+          if [ "$PLAYWRIGHT_CACHE_HIT" = "true" ]; then
+            npx --no-install playwright install-deps chromium
+          else
+            npx --no-install playwright install --with-deps chromium
+          fi
 
       # The pin the browser step above believes in, held to the lockfile: an exact
       # @playwright/test in package.json, every Playwright package in the lockfile at that
@@ -323,6 +265,102 @@ jobs:
         run: >-
           node --test test/i18n.test.mjs test/i18n-coverage.test.mjs
           test/i18n/browser.test.mjs
+
+  database:
+    name: Database
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            portal/package-lock.json
+
+      # Install from the repository lockfile so CI exercises the same CLI as local gates.
+      - name: Install the locked Supabase CLI
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+
+      # The real config.toml is local (gitignored); the tracked template holds the
+      # stack this project expects, so CI materializes it before hashing or starting.
+      - name: Materialize the local Supabase config
+        run: cp supabase/config.toml.example supabase/config.toml
+
+      # Supabase pulls a large, stable set of public-registry images. Cache the image
+      # archives between runners and load them before startup; this avoids re-hitting the
+      # registry on every CI run while keeping the cache scoped to the locked stack.
+      - name: Cache Supabase container images
+        id: supabase-image-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/supabase-image-cache
+          key: supabase-images-${{ runner.os }}-${{ hashFiles('supabase/config.toml.example', 'package-lock.json') }}
+
+      - name: Load cached Supabase container images
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for archive in "$RUNNER_TEMP"/supabase-image-cache/*.tar; do
+            docker load --input "$archive"
+          done
+
+      - name: Start the local stack
+        run: npx supabase start
+
+      - name: Save Supabase container images
+        if: steps.supabase-image-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/supabase-image-cache"
+          while IFS= read -r image; do
+            [ -n "$image" ] || continue
+            archive_name=$(printf '%s' "$image" | tr '/:' '__')
+            docker save "$image" --output "$RUNNER_TEMP/supabase-image-cache/$archive_name.tar"
+          done < <(
+            docker image ls --format '{{.Repository}}:{{.Tag}}' |
+              grep -E '(^|/)supabase/|^public\.ecr\.aws/supabase/' |
+              sort -u
+          )
+
+      # The data guarantees behind every sentence the portal shows: consent enforcement,
+      # RLS, the usage basis, revocation, the pairing rules.
+      - name: pgTAP
+        run: npx supabase test db
+
+      # The threat model as a gate: thirteen attacks, each run against this checkout and
+      # each proved able to fail by the suite's own tests. Exit 3 — an attack that could
+      # not be executed — fails the job, because "we did not look" is not a pass.
+      - name: Red team (thirteen attacks, every one able to fail)
+        run: |
+          python3 tools/test_redteam.py
+          python3 tools/redteam/redteam.py --markdown redteam.md
+
+      # A finding is worth reading even when the run failed, so the report is kept.
+      - name: Red-team report
+        if: always()
+        run: cat redteam.md 2>/dev/null || true
+
+      # Retrieval quality and the search envelope, against the stack pgTAP just used. The
+      # vectors are recorded in the fixture from the pinned local model, so this needs no
+      # Ollama and gives the same answer twice; `--scale` seeds 2,000 filler events so the
+      # HNSW index is what the latency is measured against. Everything it writes is inside
+      # one transaction that rolls back.
+      - name: Diary search benchmark
+        run: node tools/eval/search-bench.mjs --scale 2000
+
+      # Install portal packages without running lifecycle scripts or downloading browsers
+      # so `portal/run.sh` can start the portal for `First run` against the local stack.
+      - name: Portal dependencies
+        working-directory: portal
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "1"
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci --ignore-scripts
 
       # The path a parent who has never used the product walks: sign in, choose, create
       # or join, get a pairing code. Needs no signing key.
@@ -559,22 +597,40 @@ jobs:
   # separate from the broad Portal and Android jobs so one stable required check represents
   # both visual surfaces; `always()` makes a skipped dependency fail closed rather than
   # letting a cancelled or missing matrix look green.
+  portal-and-database:
+    name: Portal and database
+    if: always()
+    needs: [portal, database]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require Portal and Database jobs
+        env:
+          PORTAL_RESULT: ${{ needs.portal.result }}
+          DATABASE_RESULT: ${{ needs.database.result }}
+        run: |
+          if [[ "$PORTAL_RESULT" != "success" || "$DATABASE_RESULT" != "success" ]]; then
+            echo "::error::Portal and database gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT" >&2
+            exit 1
+          fi
+          echo "Portal and database gate: Portal and Database jobs passed"
+
   visual-regression-gate:
     name: Visual regression gate (required)
     if: always()
-    needs: [portal, android]
+    needs: [portal, database, android]
     runs-on: ubuntu-24.04
     steps:
-      - name: Require Portal and Android visual jobs
+      - name: Require Portal, Database, and Android jobs
         env:
           PORTAL_RESULT: ${{ needs.portal.result }}
+          DATABASE_RESULT: ${{ needs.database.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
         run: |
-          if [[ "$PORTAL_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
-            echo "::error::Visual regression gate blocked: portal=$PORTAL_RESULT android=$ANDROID_RESULT" >&2
+          if [[ "$PORTAL_RESULT" != "success" || "$DATABASE_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
+            echo "::error::Visual regression gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT android=$ANDROID_RESULT" >&2
             exit 1
           fi
-          echo "Visual regression gate: Portal and Android jobs passed"
+          echo "Visual regression gate: Portal, Database, and Android jobs passed"
 
   # The claim "you can rebuild the APK we published" is only worth what a gate
   # proves, so the release build runs twice from two clean copies of the tracked tree
