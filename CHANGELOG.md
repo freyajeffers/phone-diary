@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Added
+
+- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
+- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
+
 ## [0.86.0] — 2027-01-02
 
 ## [0.85.0] — 2027-01-02
