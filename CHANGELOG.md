@@ -10,8 +10,6 @@
   via `LocalSecurityStatus`, and points families to manual `.pdb` export beside the backup
   card. `PRIVACY.md` and `docs/SECURITY_MODEL.md` document the Android local protection
   stack in dedicated sections.
-- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
-- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
 
 ### Changed
 
@@ -25,6 +23,14 @@
 - The `StorageState.CORRUPTED_OR_WIPED` storage health card now explains in plain language
   that the encrypted local diary failed closed because the hardware key is missing or
   reset, while `StorageState.READY` remains silent.
+
+## [0.87.0] — 2027-01-02
+
+### Added
+
+- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
+- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
+- Robolectric call-log integration tests cover policy, consent, and `READ_CALL_LOG` gating; crisis-number filtering; composite watermark persistence and idempotence; consent revocation; and emergency-stop rejection against a Room-backed queue.
 ### Fixed
 
 - Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
