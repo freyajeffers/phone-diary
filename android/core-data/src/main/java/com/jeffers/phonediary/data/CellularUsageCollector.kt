@@ -4,7 +4,6 @@ import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
 import android.content.Context
 import android.net.ConnectivityManager
-import android.os.Process
 import java.time.Instant
 
 /** One bounded, explicit answer for a managed package's mobile-data usage. */
@@ -27,7 +26,7 @@ class CellularUsageCollector(
         val manager =
             context.getSystemService(NetworkStatsManager::class.java)
                 ?: return packages.take(MAX_PACKAGES).map { CellularUsageReport(it, "unavailable") }
-        val allowed = hasUsageAccess()
+        val allowed = UsageCollector.hasAccess(context)
         return packages
             .take(MAX_PACKAGES)
             .map { packageName -> readOne(manager, packageName, startMillis, endMillis, allowed) }
@@ -63,17 +62,6 @@ class CellularUsageCollector(
                 CellularUsageReport(packageName, "unavailable")
             }
         }
-    }
-
-    private fun hasUsageAccess(): Boolean {
-        val appOps =
-            context.getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager
-                ?: return false
-        return appOps.checkOpNoThrow(
-            android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            context.packageName,
-        ) == android.app.AppOpsManager.MODE_ALLOWED
     }
 
     private fun sum(stats: NetworkStats): Long {

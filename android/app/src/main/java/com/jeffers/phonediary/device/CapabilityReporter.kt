@@ -1,10 +1,8 @@
 package com.jeffers.phonediary.device
 
 import android.Manifest
-import android.app.AppOpsManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Process
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -13,6 +11,7 @@ import com.jeffers.phonediary.admin.UserSpaceAdminOffer
 import com.jeffers.phonediary.admin.UserSpaceAdminReporting
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.UsageCollector
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -39,7 +38,6 @@ import kotlinx.serialization.json.put
 object CapabilityReporter {
     private const val TAG = "PD_CAPABILITIES"
     private const val ENABLED_NOTIFICATION_LISTENERS = "enabled_notification_listeners"
-    private const val USAGE_OP = AppOpsManager.OPSTR_GET_USAGE_STATS
 
     /**
      * Capability names a server older than this app may not know.
@@ -102,7 +100,7 @@ object CapabilityReporter {
     ): JsonArray =
         describe(
             location = LocationAccess.read(context),
-            usageAccess = hasUsageAccess(context),
+            usageAccess = UsageCollector.hasAccess(context),
             notificationAccess = hasNotificationAccess(context),
             accessibility = hasAccessibility(context),
             callLogState = callLogState(context),
@@ -285,19 +283,6 @@ object CapabilityReporter {
     ) = buildJsonObject {
         put("capability", name)
         put("state", state)
-    }
-
-    /**
-     * The usage-access decision. `ops` is passed in rather than read here so the branch is
-     * one place: a null service is the same answer as a denied op.
-     */
-    private fun hasUsageAccess(context: Context): Boolean {
-        val ops = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode =
-            runCatching {
-                ops.checkOpNoThrow(USAGE_OP, Process.myUid(), context.packageName)
-            }.getOrNull()
-        return mode == AppOpsManager.MODE_ALLOWED
     }
 
     private fun hasNotificationAccess(context: Context): Boolean =

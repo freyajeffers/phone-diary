@@ -1,9 +1,8 @@
 package com.jeffers.phonediary.limits
 
-import android.app.AppOpsManager
 import android.content.Context
-import android.os.Process
 import androidx.core.app.NotificationManagerCompat
+import com.jeffers.phonediary.data.UsageCollector
 
 /**
  * What the guard needs switched on, and what has been switched off behind it.
@@ -64,14 +63,5 @@ object GuardAccess {
             .getOrDefault(false)
 
     /** True when usage access is granted to this package. */
-    fun usageAccessOn(context: Context): Boolean =
-        runCatching {
-            val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName,
-            ) == AppOpsManager.MODE_ALLOWED
-        }.getOrDefault(false)
+    fun usageAccessOn(context: Context): Boolean = UsageCollector.hasAccess(context)
 }
