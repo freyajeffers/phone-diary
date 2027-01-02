@@ -440,3 +440,235 @@ test("every preview colour comes from the external sheet, not the SVG", async ()
   assert.doesNotMatch(section, /!important/, "preview rules stay inside the cascade");
   assert.doesNotMatch(section, /url\s*\(/, "the preview section fetches nothing");
 });
+
+test("deduplicates WebView parent text when child nodes already render the same text", () => {
+  const snapshot = {
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 1080, b: 2400 },
+        root: {
+          b: { l: 0, t: 0, r: 1080, b: 2400 },
+          class: "android.webkit.WebView",
+          children: [
+            {
+              b: { l: 36, t: 120, r: 1044, b: 420 },
+              class: "android.view.View",
+              text: "TYPE Missed",
+              children: [
+                { b: { l: 60, t: 150, r: 300, b: 210 }, class: "android.view.View", text: "TYPE" },
+                { b: { l: 480, t: 150, r: 900, b: 210 }, class: "android.view.View", text: "Missed" },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const svg = render(snapshot);
+  assertSafeSvg(svg);
+  assert.doesNotMatch(svg, />TYPE Missed<\/text>/, "redundant container text is suppressed");
+  assert.match(svg, />TYPE<\/text>/);
+  assert.match(svg, />Missed<\/text>/);
+});
+
+test("scales font sizes proportionally to viewBox on high-resolution physical phone screens", () => {
+  const snapshot = {
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 1080, b: 2400 },
+        root: {
+          b: { l: 0, t: 0, r: 1080, b: 2400 },
+          class: "android.widget.FrameLayout",
+          children: [
+            { b: { l: 48, t: 100, r: 900, b: 170 }, class: "android.widget.TextView", text: "Call log" },
+          ],
+        },
+      },
+    ],
+  };
+  const svg = render(snapshot);
+  assertSafeSvg(svg);
+  assert.match(svg, /font-size="40\.6"[^>]*>Call log<\/text>/);
+});
+
+test("draws subtle card containers for bounded multi-child blocks inside a WebView", () => {
+  const snapshot = {
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 1080, b: 2400 },
+        root: {
+          b: { l: 0, t: 0, r: 1080, b: 2400 },
+          class: "android.webkit.WebView",
+          children: [
+            {
+              b: { l: 36, t: 200, r: 1044, b: 560 },
+              class: "android.view.View",
+              children: [
+                { b: { l: 60, t: 230, r: 400, b: 280 }, class: "android.view.View", text: "WHEN" },
+                { b: { l: 420, t: 230, r: 980, b: 280 }, class: "android.view.View", text: "Dec 29, 2026" },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const svg = render(snapshot);
+  assertSafeSvg(svg);
+  assert.match(svg, /<rect class="screen-preview-web-card" x="36" y="200" width="1008" height="360"/);
+  assert.equal((svg.match(/class="screen-preview-node[^"]*"/g) ?? []).length, 0);
+});
+
+test("does not suppress WebView parent label when it is only a substring of a descendant word", () => {
+  const snapshot = {
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 1080, b: 2400 },
+        root: {
+          b: { l: 0, t: 0, r: 1080, b: 2400 },
+          class: "android.webkit.WebView",
+          children: [
+            {
+              b: { l: 40, t: 100, r: 1040, b: 300 },
+              class: "android.view.View",
+              text: "Off",
+              children: [
+                {
+                  b: { l: 60, t: 120, r: 600, b: 220 },
+                  class: "android.widget.TextView",
+                  text: "Office",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const svg = render(snapshot);
+  assertSafeSvg(svg);
+  assert.match(svg, />Off<\/text>/);
+  assert.match(svg, />Office<\/text>/);
+});
+
+test("scales WebView label placement below the scaled WEB tag on 1080x2400", () => {
+  const snapshot = {
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 1080, b: 2400 },
+        root: {
+          b: { l: 0, t: 120, r: 1080, b: 2200 },
+          class: "android.webkit.WebView",
+          text: "Unique page title",
+          children: [],
+        },
+      },
+    ],
+  };
+  const svg = render(snapshot);
+  assertSafeSvg(svg);
+  const tagMatch = svg.match(/<text class="screen-preview-web-tag" x="([0-9.]+)" y="([0-9.]+)"[^>]*font-size="([0-9.]+)"[^>]*>WEB<\/text>/);
+  const labelMatch = svg.match(/<text class="screen-preview-web-text" x="([0-9.]+)" y="([0-9.]+)"[^>]*font-size="([0-9.]+)"[^>]*>Unique page title<\/text>/);
+  assert.ok(tagMatch, `expected scaled WEB tag in: ${svg}`);
+  assert.ok(labelMatch, `expected scaled WebView label in: ${svg}`);
+  const tagY = Number(tagMatch[2]);
+  const labelY = Number(labelMatch[2]);
+  const labelFs = Number(labelMatch[3]);
+  assert.ok(labelFs >= 24, `expected scaled WebView label font-size >= 24, got ${labelFs}`);
+  assert.ok(labelY >= tagY + labelFs, `expected WebView label y (${labelY}) to clear WEB tag y (${tagY}) + font-size (${labelFs})`);
+});
+
+test("paints WebView card backgrounds before distinct ancestor labels", () => {
+  const snapshot = {
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 1080, b: 2400 },
+        root: {
+          b: { l: 0, t: 0, r: 1080, b: 2400 },
+          class: "android.webkit.WebView",
+          children: [
+            {
+              b: { l: 40, t: 100, r: 1040, b: 600 },
+              class: "android.view.View",
+              text: "Account",
+              children: [
+                {
+                  b: { l: 40, t: 100, r: 940, b: 500 },
+                  class: "android.view.View",
+                  children: [
+                    { b: { l: 60, t: 200, r: 400, b: 260 }, class: "android.widget.TextView", text: "Plan" },
+                    { b: { l: 420, t: 200, r: 800, b: 260 }, class: "android.widget.TextView", text: "Active" },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const svg = render(snapshot);
+  assertSafeSvg(svg);
+  const cardIdx = svg.indexOf('class="screen-preview-web-card"');
+  const labelIdx = svg.indexOf(">Account</text>");
+  assert.ok(cardIdx >= 0, "expected WebView card rect");
+  assert.ok(labelIdx >= 0, "expected ancestor Account label");
+  assert.ok(cardIdx < labelIdx, "expected WebView card rect to be painted before ancestor Account label");
+});
+
+test("deferred WebView text flushes before subsequent IME or system overlay bands", () => {
+  const snapshot = {
+    v: "pd.screen_snapshot.v1",
+    windows: [
+      {
+        t: "app",
+        l: 0,
+        b: { l: 0, t: 0, r: 1080, b: 2400 },
+        root: {
+          b: { l: 0, t: 0, r: 1080, b: 2400 },
+          class: "android.webkit.WebView",
+          children: [
+            {
+              b: { l: 40, t: 100, r: 940, b: 600 },
+              class: "android.view.View",
+              children: [
+                { b: { l: 60, t: 1800, r: 460, b: 1860 }, class: "android.widget.TextView", text: "Behind keyboard" },
+                { b: { l: 60, t: 200, r: 360, b: 260 }, class: "android.widget.TextView", text: "Secondary" },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        t: "ime",
+        l: 1,
+        b: { l: 0, t: 1600, r: 1080, b: 2400 },
+      },
+    ],
+  };
+  const svg = render(snapshot);
+  assertSafeSvg(svg);
+  const cardIdx = svg.indexOf('class="screen-preview-web-card"');
+  const textIdx = svg.indexOf(">Behind keyboard</text>");
+  const imeIdx = svg.indexOf('class="screen-preview-band screen-preview-band-ime"');
+  assert.ok(cardIdx >= 0 && textIdx > cardIdx, "WebView text paints above WebView card background");
+  assert.ok(imeIdx > textIdx, "IME overlay band paints above deferred WebView text");
+});

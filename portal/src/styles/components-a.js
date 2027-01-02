@@ -204,6 +204,7 @@ export const COMPONENTS_A_CSS = `
     margin: 0; padding: 0; border: 0; opacity: 0; }
   .chip:has(> input:checked) { background: var(--accent-soft); color: var(--on-accent-soft);
     border-color: var(--accent); }
+  .chip:has(> input:disabled) { cursor: not-allowed; opacity: .6; }
   /* The label carries the indicator, because the input it belongs to is invisible: the
      same two rings as every other control, drawn where the eye already is. */
   .chip:has(> input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px;
@@ -362,11 +363,11 @@ export const COMPONENTS_A_CSS = `
     stroke-width: 3;
     vector-effect: non-scaling-stroke;
   }
+  .screen-preview-svg { font-size: 10.5px; }
   .screen-preview-svg .screen-preview-text,
   .screen-preview-svg .screen-preview-web-text {
     fill: var(--screen-preview-muted-text);
     font-family: var(--font-sans);
-    font-size: 10.5px;
   }
   .screen-preview-svg .screen-preview-font-floor { font-size: max(10px, .85em); }
   .screen-preview-svg .screen-preview-scroll-track {
@@ -396,10 +397,15 @@ export const COMPONENTS_A_CSS = `
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
   }
+  .screen-preview-svg .screen-preview-web-card {
+    fill: var(--card);
+    stroke: var(--screen-preview-stroke);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
   .screen-preview-svg .screen-preview-web-tag {
     fill: var(--screen-preview-web-tag);
     font-family: var(--font-mono);
-    font-size: 10px;
     font-weight: 700;
     letter-spacing: .08em;
   }
@@ -439,7 +445,6 @@ export const COMPONENTS_A_CSS = `
   .screen-preview-svg.screen-preview-bounds .screen-preview-text,
   .screen-preview-svg.screen-preview-bounds .screen-preview-web-text {
     font-family: var(--font-mono);
-    font-size: 10px;
     opacity: .72;
   }
 
@@ -465,6 +470,9 @@ export const COMPONENTS_A_CSS = `
     position: sticky; top: 0; float: none; display: block; width: fit-content;
     margin-inline-start: auto; margin-block: 0 .5rem; z-index: 2; background: var(--bg);
   }
-  .snapshot-modal-panel .screen-preview-svg { max-height: 55dvh; margin-inline: auto; }
+  .screen-preview-figure { margin: 0; text-align: center; }
+  .screen-preview-screenshot { display: block; max-width: 100%; height: auto; max-height: 70dvh; margin-inline: auto; border: 1px solid var(--rule); border-radius: var(--radius-md); background: var(--sunken); }
+  .snapshot-modal-panel .screen-preview-svg,
+  .snapshot-modal-panel .screen-preview-screenshot { max-height: 55dvh; margin-inline: auto; }
   .snapshot-modal-panel .page-heading { clear: both; padding-block-start: 1rem; }
 `;
