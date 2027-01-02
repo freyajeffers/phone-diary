@@ -316,8 +316,8 @@ class ConsentAccessSectionTest {
             "location_coarse",
             "location_precise",
             "screen_text",
-            "sms_metadata",
-            "sms_text",
+            "ConsentPreferences.CATEGORY_SMS_METADATA",
+            "ConsentPreferences.CATEGORY_SMS_TEXT",
             "ConsentPreferences.CATEGORY_FILE_SYSTEM",
         ).forEach { key ->
             assertTrue("CONSENT_LABELS must describe $key", labelsBlock.contains(key))
@@ -330,6 +330,30 @@ class ConsentAccessSectionTest {
             .forEach { capability ->
                 assertTrue("capabilitySettingName must name $capability", settingNames.contains("\"$capability\""))
             }
+    }
+
+    @Test
+    fun `SMS consent copy separates envelope metadata from more sensitive body content`() {
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
+        val metadata =
+            source
+                .substringAfter(
+                    "ConsentPreferences.CATEGORY_SMS_METADATA to",
+                ).substringBefore("ConsentPreferences.CATEGORY_SMS_TEXT to")
+                .lowercase()
+        val text =
+            source
+                .substringAfter(
+                    "ConsentPreferences.CATEGORY_SMS_TEXT to",
+                ).substringBefore("ConsentPreferences.CATEGORY_FILE_SYSTEM to")
+                .lowercase()
+
+        listOf("sender", "recipient", "timestamps", "normalized address", "thread id").forEach { fact ->
+            assertTrue("metadata disclosure must name $fact", metadata.contains(fact))
+        }
+        assertTrue("metadata disclosure must exclude message body content", metadata.contains("message body content is not included"))
+        assertTrue("body disclosure must name message body content", text.contains("message body content"))
+        assertTrue("body disclosure must identify its greater sensitivity", text.contains("more sensitive"))
     }
 
     @Test

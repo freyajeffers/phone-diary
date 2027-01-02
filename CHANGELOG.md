@@ -4,11 +4,25 @@
 
 - Household invite management moved to `/household` with role selection (`parent` or `viewer`), optional email scoping, pending-invite listing and revocation (`rpc_list_invites_v1`, `rpc_revoke_invite_v1`, `POST /f/:familyId/household/invites/:inviteId/revoke`), and a CSP-compliant Copy button for one-time invite links.
 - In-portal policy copy between devices in the same family (`POST /f/:familyId/devices/:deviceId/policy/copy-from`) with source-device selectors on `/policy` and `/household`, device-specific identifier stripping, lint preview, and publishing through the existing signed policy pipeline.
-- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
-- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
+- Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
+
 ### Fixed
 
 - The current user's "You" link on `/household` now navigates to `/account` instead of `/sign-out`.
+
+## [0.89.0] — 2027-01-02
+
+## [0.88.0] — 2027-01-02
+
+## [0.87.0] — 2027-01-02
+
+### Added
+
+- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
+- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
+- Robolectric call-log integration tests cover policy, consent, and `READ_CALL_LOG` gating; crisis-number filtering; composite watermark persistence and idempotence; consent revocation; and emergency-stop rejection against a Room-backed queue.
+### Fixed
+
 - Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
 ### Fixed
 
