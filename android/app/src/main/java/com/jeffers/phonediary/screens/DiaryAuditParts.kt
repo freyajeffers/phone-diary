@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -29,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.DiaryAudit
+import com.jeffers.phonediary.ui.AsyncActionButton
+import com.jeffers.phonediary.ui.AsyncActionStyle
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
@@ -54,13 +55,14 @@ internal fun AuditIntro(
             "itself. Nothing is compared against a server and nothing leaves the phone.",
         style = MaterialTheme.typography.bodySmall,
     )
-    OutlinedButton(
-        onClick = onVerify,
-        modifier = Modifier.minimumTouchTarget(),
+    AsyncActionButton(
+        label = "Verify everything",
+        busyLabel = "Checking…",
+        style = AsyncActionStyle.Secondary,
+        busy = running,
         enabled = canVerify,
-    ) {
-        Text(if (running) "Checking…" else "Verify everything")
-    }
+        onClick = onVerify,
+    )
 }
 
 /** A read that failed, said once and loudly enough that it is not mistaken for an empty diary. */

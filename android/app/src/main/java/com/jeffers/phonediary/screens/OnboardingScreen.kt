@@ -191,8 +191,8 @@ fun OnboardingScreen(
     unreadableEnrollment: Boolean = false,
     onPaired: (Enrollment) -> Unit = {},
 ) {
-    var consented by remember { mutableStateOf(false) }
-    var showTransfer by remember { mutableStateOf(false) }
+    var consented by rememberSaveable { mutableStateOf(false) }
+    var showTransfer by rememberSaveable { mutableStateOf(false) }
     // Saved rather than remembered: the phone this screen runs on is often being held in
     // one hand while the other reads a code off a laptop, and losing eight characters to a
     // rotation is losing the whole task.
@@ -238,7 +238,7 @@ fun OnboardingScreen(
     // is pasted. Everything else follows what the person chose.
     val legacyOnly = recoveryCode != null && RecoveryCode.isLegacyOnly(recoveryCode)
     val recoveryMode = recoveryTab || legacyOnly
-    var scanning by remember { mutableStateOf(false) }
+    var scanning by rememberSaveable { mutableStateOf(false) }
     // What the scanner remembers between sheets: the codes already tried and the last
     // refusal. Held here because the sheet leaves composition between an attempt and its
     // result, and a square still in front of the camera must not be retried after a failure.

@@ -6,13 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.annotation.VisibleForTesting
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -193,20 +190,23 @@ class BlockActivity : ComponentActivity() {
                 // rather than one sentence stretched across it. Blocking is still the whole
                 // screen — the paper fills the window, only the words are capped.
                 AppSurface {
-                    // The block screen keeps its own column and scrolling; the footer is a
-                    // sibling so the four-parameter ceiling on BlockScreen does not move.
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            BlockScreen(
-                                state = state,
-                                onSelectReason = { reason ->
-                                    if (state.request.canSubmit) state = state.withReason(reason)
-                                },
-                                onAsk = { requestMoreTime() },
-                                onClose = { goHome() },
-                            )
-                        }
-                        BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
+                    // The footer rides inside BlockScreen's scrollable column via
+                    // LocalBlockScreenFooter so keyboard insets (from AppSurface) and scrolling
+                    // cover the break-glass input without changing BlockScreen's four-parameter
+                    // signature.
+                    CompositionLocalProvider(
+                        LocalBlockScreenFooter provides {
+                            BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
+                        },
+                    ) {
+                        BlockScreen(
+                            state = state,
+                            onSelectReason = { reason ->
+                                if (state.request.canSubmit) state = state.withReason(reason)
+                            },
+                            onAsk = { requestMoreTime() },
+                            onClose = { goHome() },
+                        )
                     }
                 }
             }

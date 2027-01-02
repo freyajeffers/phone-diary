@@ -13,7 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +33,7 @@ import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.R
+import com.jeffers.phonediary.ui.TextAction
 import com.jeffers.phonediary.ui.minimumTouchTarget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +75,13 @@ class BreakGlassEntry(
     /** Digits only, capped at eight: a parent reads "1234 5678" and the space is not a typo. */
     fun onCodeChange(value: String) {
         code = BreakGlass.digitsOnly(value)
+        message = null
+    }
+
+    /** Clears any typed digits and status sentence when the footer is dismissed. */
+    fun clear() {
+        if (busy) return
+        code = ""
         message = null
     }
 
@@ -217,13 +225,13 @@ fun BreakGlassFooter(
     entry: BreakGlassEntry,
     onRedeem: () -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = PhoneDiarySpacing.Xl, vertical = PhoneDiarySpacing.Md),
+                .padding(top = PhoneDiarySpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (!open) {
@@ -253,6 +261,15 @@ fun BreakGlassFooter(
             enabled = !entry.busy && entry.code.length == BreakGlass.DIGITS,
             loading = entry.busy,
             onClick = onRedeem,
+        )
+
+        TextAction(
+            label = stringResource(R.string.break_glass_cancel),
+            enabled = !entry.busy,
+            onClick = {
+                entry.clear()
+                open = false
+            },
         )
 
         entry.message?.let { sentence ->

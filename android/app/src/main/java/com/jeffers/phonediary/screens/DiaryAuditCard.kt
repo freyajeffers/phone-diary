@@ -30,43 +30,56 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.jeffers.phonediary.data.DiaryAudit
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.data.ErrorTextUserErrorMapper
+import com.jeffers.phonediary.ui.AsyncStateContainer
+import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.UiAsyncState
+import com.jeffers.phonediary.ui.UserErrorMapper
 import kotlinx.coroutines.launch
+
+private const val AUDIT_LOAD_FAILURE = "The audit could not read this phone's diary. Try again in a moment."
 
 @Composable
 internal fun DiaryAuditCard(
     enrollment: Enrollment,
     modifier: Modifier = Modifier,
+    errorMapper: UserErrorMapper = ErrorTextUserErrorMapper,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var audit by remember { mutableStateOf<DiaryAudit.Report?>(null) }
-    var running by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf("") }
+    var state by remember { mutableStateOf<UiAsyncState<DiaryAudit.Report>>(UiAsyncState.Loading) }
     var filter by remember { mutableStateOf(DiaryAudit.Filter.EVERYTHING) }
     var expanded by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     suspend fun run() {
-        running = true
-        failure = ""
-        readAudit(context, enrollment).fold(
-            onSuccess = { audit = it },
-            onFailure = { failure = it.message ?: "The audit could not read this phone's diary." },
-        )
-        running = false
+        state = UiAsyncState.Loading
+        state =
+            readAudit(context, enrollment).fold(
+                onSuccess = { UiAsyncState.Content(it) },
+                onFailure = { error ->
+                    UiAsyncState.Error(
+                        message = errorMapper.message(error, AUDIT_LOAD_FAILURE),
+                        tone = PdBadgeTone.Bad,
+                    )
+                },
+            )
     }
 
     LaunchedEffect(enrollment.deviceId) { run() }
 
     PdCard(title = "What this phone is keeping -- checked", modifier = modifier) {
-        val report = audit
+        val running = state.isLoading
         AuditIntro(
             running = running,
             onVerify = { scope.launch { run() } },
             canVerify = !running,
         )
-        if (failure.isNotBlank()) AuditFailure(failure)
-        if (report != null) {
+        AsyncStateContainer(
+            state = state,
+            loadingLabel = "Checking this phone's diary",
+            onRetry = { scope.launch { run() } },
+        ) { report ->
             AuditSummary(report)
             AuditFilters(
                 selected = filter,
@@ -78,7 +91,7 @@ internal fun DiaryAuditCard(
                 expanded = expanded,
                 onToggle = { key -> expanded = if (key in expanded) expanded - key else expanded + key },
             )
-            AuditExport(report, enrollment)
+            AuditExport(report, enrollment, errorMapper = errorMapper)
         }
     }
 }

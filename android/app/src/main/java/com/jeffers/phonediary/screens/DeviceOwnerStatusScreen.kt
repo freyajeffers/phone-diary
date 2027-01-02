@@ -27,6 +27,7 @@ import com.jeffers.phonediary.admin.DeviceOwnerStatusRefresh
 import com.jeffers.phonediary.admin.DeviceOwnerUnenroller
 import com.jeffers.phonediary.admin.GraduationGate
 import com.jeffers.phonediary.admin.UnenrollReport
+import com.jeffers.phonediary.data.ErrorTextUserErrorMapper
 import com.jeffers.phonediary.data.UpdateStatusOutcome
 import com.jeffers.phonediary.data.UpdateStatusState
 import com.jeffers.phonediary.sync.SyncWorker
@@ -39,6 +40,7 @@ import com.jeffers.phonediary.ui.PdDangerButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
+import com.jeffers.phonediary.ui.UserErrorMapper
 import com.jeffers.phonediary.ui.unavailableChecksLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -49,7 +51,10 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private fun formatUpdateStatus(status: UpdateStatusState): String {
+internal fun formatUpdateStatus(
+    status: UpdateStatusState,
+    errorMapper: UserErrorMapper = ErrorTextUserErrorMapper,
+): String {
     val outcome =
         when (status.outcome) {
             UpdateStatusOutcome.NEVER_CHECKED -> "never checked"
@@ -60,10 +65,16 @@ private fun formatUpdateStatus(status: UpdateStatusState): String {
             UpdateStatusOutcome.SUBMITTED -> "submitted to Android"
             UpdateStatusOutcome.USER_ACTION_REQUIRED -> "waiting for user confirmation"
             UpdateStatusOutcome.INSTALLED -> "installed"
-            UpdateStatusOutcome.FAILED ->
-                "failed${
-                    status.detail.takeIf(String::isNotBlank)?.let { " ($it)" }.orEmpty()
-                }"
+            UpdateStatusOutcome.FAILED -> {
+                val detail =
+                    status.detail.takeIf(String::isNotBlank)?.let { raw ->
+                        errorMapper.messageForDetail(
+                            detail = raw,
+                            fallback = "the update could not be installed",
+                        )
+                    }
+                if (detail != null) "failed ($detail)" else "failed"
+            }
             UpdateStatusOutcome.HALTED -> "halted after repeated failures"
         }
     if (status.checkedAtEpochMillis <= 0L) return outcome
@@ -276,8 +287,7 @@ private fun GuardedUnenrollCard(
     status: DeviceOwnerStatus,
     portalReady: Boolean,
     busy: Boolean,
-    notice: String?,
-    noticeIsError: Boolean,
+    notice: GraduationNotice?,
     onGraduate: () -> Unit,
     onSyncNow: () -> Unit,
 ) {
@@ -331,8 +341,8 @@ private fun GuardedUnenrollCard(
         }
         if (notice != null) {
             PdCalloutBox(
-                sentence = notice,
-                tone = if (noticeIsError) PdBadgeTone.Warn else PdBadgeTone.Ok,
+                sentence = notice.sentence,
+                tone = notice.tone,
                 announce = true,
             )
         }
@@ -349,6 +359,84 @@ private fun GuardedUnenrollCard(
 }
 
 /**
+ * The sentence and explicit badge tone shown after a graduation attempt.
+ *
+ * Success uses [PdBadgeTone.Ok], partial release or not-yet answers use [PdBadgeTone.Warn],
+ * and refusals or failures use [PdBadgeTone.Bad]. Raw internal error tokens from
+ * [UnenrollReport.errors] are mapped through [UserErrorMapper] rather than shown verbatim.
+ */
+internal data class GraduationNotice(
+    val sentence: String,
+    val tone: PdBadgeTone,
+) {
+    companion object {
+        fun from(
+            report: UnenrollReport,
+            errorMapper: UserErrorMapper = ErrorTextUserErrorMapper,
+        ): GraduationNotice =
+            when {
+                report.ownerCleared && report.authorized ->
+                    GraduationNotice(
+                        sentence =
+                            "This phone is no longer managed. Its rules, its app blocks and its hidden apps " +
+                                "were released, and the phone recorded that it happened.",
+                        tone = PdBadgeTone.Ok,
+                    )
+                report.ownerCleared ->
+                    GraduationNotice(
+                        sentence =
+                            "Management was released, but the phone could not finish clearing its own enrollment. " +
+                                mappedDetail(report.errors, errorMapper),
+                        tone = PdBadgeTone.Warn,
+                    )
+                report.errors.any { it.startsWith("graduation_date_not_reached") } ->
+                    GraduationNotice(
+                        sentence = "The day this phone was promised has not arrived yet. Nothing changed.",
+                        tone = PdBadgeTone.Warn,
+                    )
+                report.errors.contains("graduation_date_not_set") ->
+                    GraduationNotice(
+                        sentence =
+                            "No graduation date was written when this phone was paired, so only a parent can " +
+                                "stop managing it.",
+                        tone = PdBadgeTone.Warn,
+                    )
+                report.errors.contains("clear_device_owner_rejected") ->
+                    GraduationNotice(
+                        sentence =
+                            "Android refused the final removal, so this phone is still managed. It was not " +
+                                "released and keeps its rules and blocks. Try again, or ask your parent to " +
+                                "remove this phone from the family in the portal.",
+                        tone = PdBadgeTone.Bad,
+                    )
+                report.authorized ->
+                    GraduationNotice(
+                        sentence =
+                            "This phone is still managed. ${mappedDetail(report.errors, errorMapper)} " +
+                                "Try again, or ask your parent to remove this phone from the family in the portal.",
+                        tone = PdBadgeTone.Bad,
+                    )
+                else ->
+                    GraduationNotice(
+                        sentence =
+                            "This phone could not finish managing itself just now. " +
+                                mappedDetail(report.errors, errorMapper),
+                        tone = PdBadgeTone.Bad,
+                    )
+            }
+
+        private fun mappedDetail(
+            errors: List<String>,
+            errorMapper: UserErrorMapper,
+        ): String =
+            errorMapper.messageForDetail(
+                detail = errors.firstOrNull(String::isNotBlank),
+                fallback = "Something went wrong while completing the change.",
+            )
+    }
+}
+
+/**
  * What the phone says after a young adult finishes managing it (R10-ADV8-05).
  *
  * Kept out of the composable so the three answers are one decision each rather than a nested
@@ -359,34 +447,7 @@ private fun GuardedUnenrollCard(
  * release would tell a family their phone was unenrolled while the system still owns it, which
  * is worse than no answer at all.
  */
-internal fun graduationReportSentence(report: UnenrollReport): String =
-    when {
-        report.ownerCleared ->
-            if (report.authorized) {
-                "This phone is no longer managed. Its rules, its app blocks and its hidden apps " +
-                    "were released, and the phone recorded that it happened."
-            } else {
-                "Management was released, but the phone could not erase its own enrollment: " +
-                    report.errors.joinToString(", ") + "."
-            }
-        report.errors.any { it.startsWith("graduation_date_not_reached") } ->
-            "The day this phone was promised has not arrived yet. Nothing changed."
-        report.errors.contains("graduation_date_not_set") ->
-            "No graduation date was written when this phone was paired, so only a parent can " +
-                "stop managing it."
-        report.errors.contains("clear_device_owner_rejected") ->
-            "Android refused the final removal, so this phone is still managed. It was not " +
-                "released and keeps its rules and blocks. Try again, or ask your parent to " +
-                "remove this phone from the family in the portal."
-        report.authorized ->
-            "This phone is still managed. " +
-                report.errors.joinToString(", ") +
-                " could not be completed, so the phone was not released. " +
-                "Try again, or ask your parent to remove this phone from the family in the portal."
-        else ->
-            "This phone could not finish managing itself just now: " +
-                report.errors.joinToString(", ") + "."
-    }
+internal fun graduationReportSentence(report: UnenrollReport): String = GraduationNotice.from(report).sentence
 
 /**
  * Whether this phone may release its own management right now.
@@ -412,8 +473,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf(DeviceOwnerStatus.loading()) }
     var graduation by remember { mutableStateOf<GraduationGate.Decision>(GraduationGate.Decision.NotSet) }
     var graduateBusy by remember { mutableStateOf(false) }
-    var graduateNotice by remember { mutableStateOf<String?>(null) }
-    var graduateNoticeError by remember { mutableStateOf(false) }
+    var graduateNotice by remember { mutableStateOf<GraduationNotice?>(null) }
     // Whether the portal can issue a signed offboarding command for this phone at all. Read
     // once per refresh: it depends on the enrollment and the pinned policy key, not on a clock.
     var portalReady by remember { mutableStateOf(false) }
@@ -441,11 +501,15 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         if (graduateBusy) return
         graduateBusy = true
         graduateNotice = null
-        graduateNoticeError = false
         scope.launch {
             withContext(Dispatchers.IO) { SyncWorker.runNow(context) }
             graduateBusy = false
-            graduateNotice = "Checked with the portal. If the removal was approved, this phone has already applied it."
+            graduateNotice =
+                GraduationNotice(
+                    sentence =
+                        "Checked with the portal. If the removal was approved, this phone has already applied it.",
+                    tone = PdBadgeTone.Ok,
+                )
             refreshStatus()
         }
     }
@@ -468,11 +532,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                     DeviceOwnerUnenroller.unenrollSelf(context)
                 }
             graduateBusy = false
-            graduateNotice = graduationReportSentence(report)
-            graduateNoticeError =
-                !report.ownerCleared &&
-                !report.errors.any { it.startsWith("graduation_date_not_reached") } &&
-                !report.errors.contains("graduation_date_not_set")
+            graduateNotice = GraduationNotice.from(report)
             refreshStatus()
         }
     }
@@ -536,7 +596,6 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                 portalReady = portalReady,
                 busy = graduateBusy,
                 notice = graduateNotice,
-                noticeIsError = graduateNoticeError,
                 onGraduate = ::graduate,
                 onSyncNow = ::checkForPortalRemoval,
             )

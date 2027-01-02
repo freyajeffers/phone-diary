@@ -81,6 +81,7 @@
     <string name="screen_previews_empty">No screen previews are available.</string>
     <string name="screen_previews_error">Screen previews are unavailable right now.</string>
     <string name="screen_preview_title">Screen preview</string>
+    <string name="screen_preview_close">Close</string>
     <string name="screen_preview_loading">Loading screen preview…</string>
     <string name="screen_preview_error">Could not load this screen preview.</string>
     <string name="screen_preview_unavailable">This screen preview is no longer available.</string>

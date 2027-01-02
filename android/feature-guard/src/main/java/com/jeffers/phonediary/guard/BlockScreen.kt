@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -49,6 +50,13 @@ import com.jeffers.phonediary.ui.pdLiveRegion
 // Detekt allows eleven functions per file and the activity already owns its lifecycle; the
 // composables are also the half of this screen that a device test cannot reach, so keeping
 // them in one readable file is what makes the source-read contract test meaningful.
+
+/**
+ * Optional footer slot rendered inside [BlockScreen]'s scrollable column (for example,
+ * [BreakGlassFooter]) so keyboard insets and scroll behavior cover both the block screen and
+ * its footer without expanding [BlockScreen]'s four-parameter contract.
+ */
+internal val LocalBlockScreenFooter = compositionLocalOf<(@Composable () -> Unit)?> { null }
 
 /**
  * The screen itself: one value in, three answers out.
@@ -128,6 +136,8 @@ fun BlockScreen(
                     .padding(top = if (state.canAsk) PhoneDiarySpacing.Md else PhoneDiarySpacing.Xl),
             onClick = onClose,
         )
+
+        LocalBlockScreenFooter.current?.invoke()
     }
 }
 

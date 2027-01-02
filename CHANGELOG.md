@@ -1,5 +1,32 @@
 ## [Unreleased]
 
+### Added
+
+- Shared async UI state (`UiAsyncState<T>`, `AsyncStateContainer`), guarded action button
+  (`AsyncActionButton`), and safe error mapping (`UserErrorMapper`) primitives in
+  `:core-ui`, backed by `ErrorText` in `:core-data` via `ErrorTextUserErrorMapper`.
+
+### Fixed
+
+- Migrated `ConsentAccessSection`, `ProofAndPrivacyCard`, and `DiaryAuditCard` onto
+  `UiAsyncState` / `AsyncStateContainer` with `CalmSkeleton` loading, `PdCalloutBox` +
+  Retry error states, and safe `UserErrorMapper` messages so empty states never flash
+  while loading and raw exception messages never appear on screen.
+- Migrated export and transfer actions in `ProofAndPrivacyCard`, `DiaryCopyCard`,
+  `DiaryAuditExportSection`, and `SneakernetSection` onto `AsyncActionButton`, added
+  separate `application/json` and `text/plain` SAF launchers in `DiaryAuditExportSection`,
+  and prevented `ErrorText.forExport` from interpolating raw non-API `Throwable.message`.
+- Updated `DeviceOwnerStatusScreen` to map update-status details and unenroll error tokens
+  through `UserErrorMapper` and render graduation notices with explicit `Ok`, `Warn`, and
+  `Bad` badge tones.
+- Hid raw `packageName` in `DiaryCopyCard`'s screen-preview chooser and updated the
+  full-screen preview dismiss button to use a proper Close label.
+- Switched `consented`, `showTransfer`, and `scanning` in `OnboardingScreen` to
+  `rememberSaveable`.
+- Added a Cancel control and `rememberSaveable` open state to `BreakGlassFooter`, moved it
+  into `BlockScreen`'s scrollable layout inside `AppSurface`, and set
+  `android:windowSoftInputMode="adjustResize"` on `BlockActivity`.
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01

@@ -48,13 +48,17 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.DiaryExport
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
+import com.jeffers.phonediary.data.ErrorTextUserErrorMapper
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.ScreenSchematicRecord
 import com.jeffers.phonediary.data.ScreenSchematicStore
+import com.jeffers.phonediary.ui.AsyncActionButton
+import com.jeffers.phonediary.ui.AsyncActionStyle
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.TextAction
+import com.jeffers.phonediary.ui.UserErrorMapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,10 +71,14 @@ private data class PendingExport(
 )
 
 @Composable
-internal fun DiaryCopyCard(enrollment: Enrollment) {
+internal fun DiaryCopyCard(
+    enrollment: Enrollment,
+    errorMapper: UserErrorMapper = ErrorTextUserErrorMapper,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
+    var exportBusy by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     val previewsOpenState = rememberDialogOpenState()
     val previewsOpen = previewsOpenState.isOpen
@@ -92,7 +100,10 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
         ) { uri ->
             val pending = pendingExport
             pendingExport = null
-            if (uri == null || pending == null) return@rememberLauncherForActivityResult
+            if (uri == null || pending == null) {
+                exportBusy = false
+                return@rememberLauncherForActivityResult
+            }
             exportNotice = BackupNotice.working("Saving your copy…")
             scope.launch {
                 exportNotice =
@@ -111,9 +122,15 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                                 },
                             )
                         }.getOrElse {
-                            BackupNotice.failed("Could not write the file: ${it.message ?: "unknown error"}")
+                            BackupNotice.failed(
+                                errorMapper.message(
+                                    it,
+                                    fallback = "Could not write the file. Try again.",
+                                ),
+                            )
                         }
                     }
+                exportBusy = false
             }
         }
 
@@ -129,9 +146,14 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
             "Your family can see this too. Nothing here is recorded secretly.",
             style = MaterialTheme.typography.bodySmall,
         )
-        PrimaryAction(
+        AsyncActionButton(
             label = "Save my copy of this diary",
+            busy = exportBusy,
+            busyLabel = "Saving your copy…",
+            style = AsyncActionStyle.Primary,
             onClick = {
+                if (exportBusy) return@AsyncActionButton
+                exportBusy = true
                 exportNotice = BackupNotice.working("Reading your diary…")
                 scope.launch {
                     val outcome =
@@ -183,10 +205,14 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                                 )
                             }.onFailure {
                                 pendingExport = null
+                                exportBusy = false
                                 exportNotice = BackupNotice.failed("No file picker is available on this phone.")
                             }
                         },
-                        onFailure = { exportNotice = BackupNotice.failed(ErrorText.forExport(it)) },
+                        onFailure = {
+                            exportBusy = false
+                            exportNotice = BackupNotice.failed(ErrorText.forExport(it))
+                        },
                     )
                 }
             },
@@ -225,7 +251,7 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(stringResource(R.string.screen_previews_heading))
                             PdSecondaryButton(
-                                label = "${previews!!.label} · ${previews!!.packageName}",
+                                label = previews!!.label.ifBlank { stringResource(R.string.screen_previews_title) },
                                 onClick = { selectedPreview = previews },
                             )
                         }
@@ -254,7 +280,7 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TextAction(
-                        label = stringResource(R.string.screen_previews_heading),
+                        label = stringResource(R.string.screen_preview_close),
                         onClick = { selectedPreview = null },
                     )
                     Box(
