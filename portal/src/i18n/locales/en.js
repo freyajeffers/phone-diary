@@ -24,8 +24,8 @@ export default {
   "shell.nav.phone": "Phone navigation",
   "shell.nav.deviceStatus": "Device status",
   "shell.nav.limits": "Limits",
+  "shell.nav.policy": "Policy",
   "shell.nav.stats": "Stats",
-  "shell.nav.advanced": "Advanced collection",
   "shell.nav.calendar": "School calendar",
   "shell.nav.diary": "Diary",
   "shell.nav.sms": "SMS",
@@ -61,6 +61,11 @@ export default {
   "shell.languageChange": "Change language",
   "shell.language.en": "English",
   "shell.language.es": "Español",
+  "policy.hub.otherTabsApps": "Other tabs (Schedules, Safety rules, Data & device) stay unchanged.",
+  "policy.hub.otherTabsSchedules": "Other tabs (App budgets, Safety rules, Data & device) stay unchanged.",
+  "policy.hub.otherTabsSafety": "Other tabs (App budgets, Schedules, Data & device) stay unchanged.",
+  "policy.hub.focusEmergencyNote": "Phone dialer and emergency calls always stay available.",
+  "policy.hub.noPendingApps": "No newly installed apps are waiting for approval.",
 
   // ---------------------------------------------------------------------------
   // Badge words that read as sentences rather than as a state

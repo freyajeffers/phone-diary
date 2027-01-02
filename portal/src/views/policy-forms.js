@@ -126,30 +126,170 @@ export function locationFieldsHtml(body, { draft = null, problems = [] } = {}) {
   <div class="stack">${boxes}</div>`;
 }
 
+/** @param {boolean} value */
+function checkedAttr(value) {
+  return value ? "checked" : "";
+}
+
 /**
- * The managed-device block.
+ * Schedules tab fields: Bedtime and Focus time in a two-column card layout.
  *
- * `draft` and `problems` are a refused publish: the posted body, so a half-typed bedtime
- * keeps the time she chose even though the managed block drops an incomplete window, and
- * the sentences to put beside the field they came from. Both are optional — a GET renders
- * from the document alone.
- *
- * @param {any} body @param {any} device @param {any} family
+ * @param {any} body
  * @param {{draft?: any, problems?: ReadonlyArray<any>}} [opts]
  */
-export function deviceOwnerFieldsHtml(body, device, family, { draft = null, problems = [] } = {}) {
+export function scheduleFieldsHtml(body, { draft = null, problems = [] } = {}) {
   const managed = managedDevicePolicyDefaults(body);
-  const checked = (value) => value ? "checked" : "";
-  const text = (values) => escapeHtml(values.join("\\n"));
-  const owner = String(device?.info?.device_owner ?? "") === "true";
-  // A refused publish can carry a window the managed block would not keep, so the inputs
-  // read the posted body first and the document second.
   const focusStart = draftValue(draft, "device_owner_focus_start") ?? managed.focus_start;
   const focusEnd = draftValue(draft, "device_owner_focus_end") ?? managed.focus_end;
+  const focusStartProblem = fieldProblem(problems, "device_owner_focus_start");
+  const focusEndProblem = fieldProblem(problems, "device_owner_focus_end");
+  const focusEnabled = draft ? Boolean(draft.get("device_owner_focus_enabled")) : managed.focus_enabled;
+  const focusPackages = draftValue(draft, "device_owner_focus_packages") ?? managed.focus_packages.join("\n");
   const bedtimeStart = draftValue(draft, "device_owner_bedtime_start") ?? managed.bedtime_start;
   const bedtimeEnd = draftValue(draft, "device_owner_bedtime_end") ?? managed.bedtime_end;
   const bedtimeStartProblem = fieldProblem(problems, "device_owner_bedtime_start");
   const bedtimeEndProblem = fieldProblem(problems, "device_owner_bedtime_end");
+  const cameraBedtime = draft ? Boolean(draft.get("device_owner_camera_bedtime")) : managed.camera_bedtime;
+
+  return `<div class="policy-cards">
+    <section class="policy-card stack" aria-labelledby="bedtime-heading">
+      <h2 id="bedtime-heading">Bedtime</h2>
+      <p class="meta field-hint" id="bedtime-hint">${t("body.w11b.policy-forms.28")}</p>
+      <div class="policy-time-grid">
+        <label class="block" for="device_owner_bedtime_start"><span class="meta">${t("body.w11b.policy-forms.29")}</span>
+          <input id="device_owner_bedtime_start" name="device_owner_bedtime_start" type="time" value="${escapeHtml(bedtimeStart)}"${fieldAria(bedtimeStartProblem, "device_owner_bedtime_start", ["bedtime-hint"])}>
+          ${fieldErrorHtml(bedtimeStartProblem, "device_owner_bedtime_start")}
+        </label>
+        <label class="block" for="device_owner_bedtime_end"><span class="meta">${t("body.w11b.policy-forms.30")}</span>
+          <input id="device_owner_bedtime_end" name="device_owner_bedtime_end" type="time" value="${escapeHtml(bedtimeEnd)}"${fieldAria(bedtimeEndProblem, "device_owner_bedtime_end", ["bedtime-hint"])}>
+          ${fieldErrorHtml(bedtimeEndProblem, "device_owner_bedtime_end")}
+        </label>
+      </div>
+      ${bedtimeBar({ start: bedtimeStart, end: bedtimeEnd })}
+      ${dayWindowSentence({ start: bedtimeStart, end: bedtimeEnd }, "Bedtime", "bedtime-window")}
+      <div class="policy-card-footer stack">
+        <label class="check"><input type="checkbox" name="device_owner_camera_bedtime" value="on" ${checkedAttr(cameraBedtime)}><span>${t("body.w11b.policy-forms.31")}</span></label>
+        <p class="meta">${t("body.w11b.policy-forms.32")}</p>
+      </div>
+    </section>
+
+    <section class="policy-card stack" aria-labelledby="focus-heading">
+      <h2 id="focus-heading">Focus time</h2>
+      <label class="switch">
+        <input type="checkbox" name="device_owner_focus_enabled" value="on" ${checkedAttr(focusEnabled)}>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>${t("body.w11b.policy-forms.23")}</span>
+      </label>
+      <p class="meta field-hint" id="focus-window-hint">${t("body.w11b.policy-forms.25")}</p>
+      <div class="policy-time-grid">
+        <label class="block" for="device_owner_focus_start"><span class="meta">${t("body.w11b.policy-forms.26")}</span>
+          <input id="device_owner_focus_start" name="device_owner_focus_start" type="time" value="${escapeHtml(focusStart)}"${fieldAria(focusStartProblem, "device_owner_focus_start", ["focus-window-hint"])}>
+          ${fieldErrorHtml(focusStartProblem, "device_owner_focus_start")}
+        </label>
+        <label class="block" for="device_owner_focus_end"><span class="meta">${t("body.w11b.policy-forms.27")}</span>
+          <input id="device_owner_focus_end" name="device_owner_focus_end" type="time" value="${escapeHtml(focusEnd)}"${fieldAria(focusEndProblem, "device_owner_focus_end", ["focus-window-hint"])}>
+          ${fieldErrorHtml(focusEndProblem, "device_owner_focus_end")}
+        </label>
+      </div>
+      ${dayWindowSentence({ start: focusStart, end: focusEnd }, "Focus time", "focus-window")}
+      <label class="block" for="device_owner_focus_packages"><span class="meta">${t("body.w11b.policy-forms.24")}</span>
+        <textarea id="device_owner_focus_packages" name="device_owner_focus_packages" rows="3" placeholder="com.example.study">${escapeHtml(focusPackages)}</textarea>
+      </label>
+      <p class="meta policy-card-footer">${t("policy.hub.focusEmergencyNote")}</p>
+    </section>
+  </div>`;
+}
+
+/**
+ * Safety rules tab fields: new-app quarantine, pending approvals, browser safety,
+ * and lock-screen emergency contact.
+ *
+ * @param {any} body
+ * @param {{installedApps?: any[], draft?: any, problems?: ReadonlyArray<any>}} [opts]
+ */
+export function safetyFieldsHtml(body, { installedApps = [], draft = null } = {}) {
+  const managed = managedDevicePolicyDefaults(body);
+  const quarantineEnabled = draft ? Boolean(draft.get("device_owner_quarantine_enabled")) : managed.quarantine_enabled;
+  const quarantineApproved = draftValue(draft, "device_owner_quarantine_approved") ?? managed.quarantine_approved.join("\n");
+  const iceContact = draftValue(draft, "device_owner_ice_contact") ?? managed.ice_contact;
+  const browserEnabled = draft ? Boolean(draft.get("device_owner_browser_enabled")) : managed.browser_enabled;
+  const browserPackages = draftValue(draft, "device_owner_browser_packages") ?? managed.browser_packages.join("\n");
+  const browserSafeSearch = draft ? Boolean(draft.get("device_owner_browser_safe_search")) : managed.browser_safe_search;
+  const browserYoutubeRestricted = draft
+    ? Boolean(draft.get("device_owner_browser_youtube_restricted"))
+    : managed.browser_youtube_restricted;
+
+  const pendingApps = installedApps.filter(function isPending(app) { return Boolean(app && !app.removed && app.quarantined); });
+  const pendingHtml = pendingApps.length
+    ? `<div class="stack" aria-label="Pending app approvals">
+        <p class="meta"><strong>Waiting for approval (${pendingApps.length})</strong></p>
+        <ul class="list-plain">
+          ${pendingApps
+            .map(
+              (app) => `<li class="row">
+                <span><strong>${escapeHtml(app.label || app.package)}</strong> <span class="meta">${escapeHtml(app.package)}</span></span>
+                <button type="submit" name="approve" value="${escapeHtml(app.package)}" class="link">Approve</button>
+              </li>`,
+            )
+            .join("")}
+        </ul>
+      </div>`
+    : `<p class="meta">${t("policy.hub.noPendingApps")}</p>`;
+
+  return `<div class="policy-cards">
+    <section class="policy-card stack" aria-labelledby="safety-new-apps-heading">
+      <h2 id="safety-new-apps-heading">New apps</h2>
+      <p class="meta">${t("body.w11b.policy-forms.16")}</p>
+      <label class="switch">
+        <input type="checkbox" name="device_owner_quarantine_enabled" value="on" ${checkedAttr(quarantineEnabled)}>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>${t("body.w11b.policy-forms.17")}</span>
+      </label>
+      ${pendingHtml}
+      <label class="block" for="device_owner_quarantine_approved"><span class="meta">${t("body.w11b.policy-forms.18")}</span>
+        <textarea id="device_owner_quarantine_approved" name="device_owner_quarantine_approved" rows="3" placeholder="com.example.reader">${escapeHtml(quarantineApproved)}</textarea>
+      </label>
+    </section>
+
+    <section class="policy-card stack" aria-labelledby="safety-browser-heading">
+      <h2 id="safety-browser-heading">Browser safety</h2>
+      <p class="meta field-hint" id="browser-policy-hint">${t("body.w11b.policy-forms.39")}</p>
+      <label class="switch">
+        <input type="checkbox" name="device_owner_browser_enabled" value="on" aria-describedby="browser-policy-hint" ${checkedAttr(browserEnabled)}>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>${t("body.w11b.policy-forms.40")}</span>
+      </label>
+      <label class="check"><input type="checkbox" name="device_owner_browser_safe_search" value="on" ${checkedAttr(browserSafeSearch)}><span>Force Google SafeSearch</span></label>
+      <label class="check"><input type="checkbox" name="device_owner_browser_youtube_restricted" value="on" ${checkedAttr(browserYoutubeRestricted)}><span>${t("body.w11b.policy-forms.42")}</span></label>
+      <label class="block" for="device_owner_browser_packages"><span class="meta">${t("body.w11b.policy-forms.41")}</span>
+        <textarea id="device_owner_browser_packages" name="device_owner_browser_packages" rows="2" placeholder="com.android.chrome" aria-describedby="browser-policy-hint">${escapeHtml(browserPackages)}</textarea>
+      </label>
+    </section>
+  </div>
+
+  <section class="policy-card stack" aria-labelledby="safety-ice-heading">
+    <h2 id="safety-ice-heading">Lock-screen emergency contact</h2>
+    <label class="block" for="device_owner_ice_contact"><span class="meta">${t("body.w11b.policy-forms.15")}</span>
+      <input id="device_owner_ice_contact" name="device_owner_ice_contact" type="text" maxlength="80" value="${escapeHtml(iceContact)}" placeholder="Parent, 555-0100">
+    </label>
+  </section>`;
+}
+
+/**
+ * Device Owner hardening, system apps, VPN/DNS, Wi-Fi guardrails, and OS updates for
+ * the Data & device tab. Everyday controls (bedtime, focus, quarantine, emergency
+ * contact, browser safety) live on the Schedules and Safety rules tabs.
+ *
+ * @param {any} body @param {any} device @param {any} family
+ * @param {{draft?: any, problems?: ReadonlyArray<any>}} [opts]
+ */
+export function deviceOwnerHardeningFieldsHtml(body, device, family, { draft = null, problems = [] } = {}) {
+  const managed = managedDevicePolicyDefaults(body);
+  /** @param {boolean} value */
+  function checked(value) { return value ? "checked" : ""; }
+  /** @param {string[]} values */
+  function text(values) { return escapeHtml(values.join("\n")); }
+  const owner = String(device?.info?.device_owner ?? "") === "true";
   const updateStart = draftValue(draft, "device_owner_os_update_start") ?? managed.os_update_start;
   const updateEnd = draftValue(draft, "device_owner_os_update_end") ?? managed.os_update_end;
   const updateStartProblem = fieldProblem(problems, "device_owner_os_update_start");
@@ -194,17 +334,6 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
       </select>
     </label>
 
-    <label class="block" for="device_owner_ice_contact"><span class="meta">${t("body.w11b.policy-forms.15")}</span>
-      <input id="device_owner_ice_contact" name="device_owner_ice_contact" type="text" maxlength="80" value="${escapeHtml(managed.ice_contact)}" placeholder="Parent, 555-0100">
-    </label>
-
-    <h3>New apps</h3>
-    <p class="meta">${t("body.w11b.policy-forms.16")}</p>
-    <label class="check"><input type="checkbox" name="device_owner_quarantine_enabled" value="on" ${checked(managed.quarantine_enabled)}><span>${t("body.w11b.policy-forms.17")}</span></label>
-    <label class="block" for="device_owner_quarantine_approved"><span class="meta">${t("body.w11b.policy-forms.18")}</span>
-      <textarea id="device_owner_quarantine_approved" name="device_owner_quarantine_approved" rows="3" placeholder="com.example.reader">${text(managed.quarantine_approved)}</textarea>
-    </label>
-
     <h3>${t("body.w11b.policy-forms.19")}</h3>
     <label class="check"><input type="checkbox" name="device_owner_restore_system_apps" value="on" ${checked(managed.restore_system_apps)}><span>${t("body.w11b.policy-forms.20")}</span></label>
     <label class="block" for="device_owner_allowed_system_apps"><span class="meta">${t("body.w11b.policy-forms.21")}</span>
@@ -213,37 +342,6 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
     <label class="block" for="device_owner_hidden_system_apps"><span class="meta">${t("body.w11b.policy-forms.22")}</span>
       <textarea id="device_owner_hidden_system_apps" name="device_owner_hidden_system_apps" rows="3" placeholder="com.example.package">${text(managed.hidden_system_apps)}</textarea>
     </label>
-    <label class="check"><input type="checkbox" name="device_owner_focus_enabled" value="on" ${checked(managed.focus_enabled)}><span>${t("body.w11b.policy-forms.23")}</span></label>
-    <label class="block" for="device_owner_focus_packages"><span class="meta">${t("body.w11b.policy-forms.24")}</span>
-      <textarea id="device_owner_focus_packages" name="device_owner_focus_packages" rows="3" placeholder="com.example.study">${text(managed.focus_packages)}</textarea>
-    </label>
-    <p class="meta field-hint" id="focus-window-hint">${t("body.w11b.policy-forms.25")}</p>
-    <div class="row">
-      <label class="block" for="device_owner_focus_start"><span class="meta">${t("body.w11b.policy-forms.26")}</span>
-        <input id="device_owner_focus_start" name="device_owner_focus_start" type="time" value="${escapeHtml(focusStart)}"${fieldAria(null, "device_owner_focus_start", ["focus-window-hint"])}>
-      </label>
-      <label class="block" for="device_owner_focus_end"><span class="meta">${t("body.w11b.policy-forms.27")}</span>
-        <input id="device_owner_focus_end" name="device_owner_focus_end" type="time" value="${escapeHtml(focusEnd)}"${fieldAria(null, "device_owner_focus_end", ["focus-window-hint"])}>
-      </label>
-    </div>
-    <fieldset class="stack">
-      <legend>Bedtime</legend>
-      <p class="meta field-hint" id="bedtime-hint">${t("body.w11b.policy-forms.28")}</p>
-      <div class="row">
-        <label class="block" for="device_owner_bedtime_start"><span class="meta">${t("body.w11b.policy-forms.29")}</span>
-          <input id="device_owner_bedtime_start" name="device_owner_bedtime_start" type="time" value="${escapeHtml(bedtimeStart)}"${fieldAria(bedtimeStartProblem, "device_owner_bedtime_start", ["bedtime-hint"])}>
-          ${fieldErrorHtml(bedtimeStartProblem, "device_owner_bedtime_start")}
-        </label>
-        <label class="block" for="device_owner_bedtime_end"><span class="meta">${t("body.w11b.policy-forms.30")}</span>
-          <input id="device_owner_bedtime_end" name="device_owner_bedtime_end" type="time" value="${escapeHtml(bedtimeEnd)}"${fieldAria(bedtimeEndProblem, "device_owner_bedtime_end", ["bedtime-hint"])}>
-          ${fieldErrorHtml(bedtimeEndProblem, "device_owner_bedtime_end")}
-        </label>
-      </div>
-      ${bedtimeBar({ start: bedtimeStart, end: bedtimeEnd })}
-      ${dayWindowSentence({ start: bedtimeStart, end: bedtimeEnd }, "Bedtime", "bedtime-window")}
-      <label class="check"><input type="checkbox" name="device_owner_camera_bedtime" value="on" ${checked(managed.camera_bedtime)}><span>${t("body.w11b.policy-forms.31")}</span></label>
-      <p class="meta">${t("body.w11b.policy-forms.32")}</p>
-    </fieldset>
 
     <h3>Network and recovery</h3>
     <label class="block" for="device_owner_private_dns_host"><span class="meta">${t("body.w11b.policy-forms.33")}</span>
@@ -262,18 +360,6 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
     <label class="block" for="device_owner_frp_accounts"><span class="meta">${t("body.w11b.policy-forms.37")}</span>
       <textarea id="device_owner_frp_accounts" name="device_owner_frp_accounts" rows="2" placeholder="parent@example.test">${text(managed.frp_account_ids)}</textarea>
     </label>
-
-    <h3>${t("body.w11b.policy-forms.38")}</h3>
-    <p class="meta field-hint" id="browser-policy-hint">${t("body.w11b.policy-forms.39")}</p>
-    <label class="check">
-      <input type="checkbox" name="device_owner_browser_enabled" value="on" aria-describedby="browser-policy-hint" ${checked(managed.browser_enabled)}>
-      <span>${t("body.w11b.policy-forms.40")}</span>
-    </label>
-    <label class="block" for="device_owner_browser_packages"><span class="meta">${t("body.w11b.policy-forms.41")}</span>
-      <textarea id="device_owner_browser_packages" name="device_owner_browser_packages" rows="2" placeholder="com.android.chrome" aria-describedby="browser-policy-hint">${text(managed.browser_packages)}</textarea>
-    </label>
-    <label class="check"><input type="checkbox" name="device_owner_browser_safe_search" value="on" ${checked(managed.browser_safe_search)}><span>Force Google SafeSearch</span></label>
-    <label class="check"><input type="checkbox" name="device_owner_browser_youtube_restricted" value="on" ${checked(managed.browser_youtube_restricted)}><span>${t("body.w11b.policy-forms.42")}</span></label>
 
     <p class="meta field-hint" id="wifi-floor-hint">${t("body.w11b.policy-forms.43")}</p>
     <label class="block" for="device_owner_wifi_security"><span class="meta">${t("body.w11b.policy-forms.44")}</span>
@@ -317,4 +403,16 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
 
     <p class="meta">${t("body.w11b.policy-forms.59")}</p>
   </fieldset>`;
+}
+
+/**
+ * Combined managed-device block (retained for backward compatibility with direct callers).
+ *
+ * @param {any} body @param {any} device @param {any} family
+ * @param {{draft?: any, problems?: ReadonlyArray<any>}} [opts]
+ */
+export function deviceOwnerFieldsHtml(body, device, family, opts = {}) {
+  return `${deviceOwnerHardeningFieldsHtml(body, device, family, opts)}
+${scheduleFieldsHtml(body, opts)}
+${safetyFieldsHtml(body, opts)}`;
 }

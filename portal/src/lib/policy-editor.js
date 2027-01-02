@@ -204,21 +204,135 @@ export function managedDevicePolicyDefaults(body = {}) {
   };
 }
 
+export const POLICY_TABS = Object.freeze(["apps", "schedules", "safety", "collection"]);
+
 /**
- * Convert the managed-device part of the advanced form into the canonical root-level policy
- * block. The hidden marker makes old combined-editor POSTs leave this new block untouched.
+ * Normalize a Policy Hub tab or form section name into one of the four canonical tabs.
+ * Legacy `limits` maps to `apps`, and legacy `advanced` maps to `collection`.
+ *
+ * @param {unknown} value
+ * @returns {"apps" | "schedules" | "safety" | "collection"}
+ */
+export function normalizePolicyTab(value) {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (raw === "schedules") return "schedules";
+  if (raw === "safety") return "safety";
+  if (raw === "collection" || raw === "advanced") return "collection";
+  return "apps";
+}
+
+/**
+ * Convert the managed-device part of the policy form into the canonical root-level policy
+ * block. When `section` names a single Policy Hub tab (`apps`, `schedules`, `safety`, or
+ * `collection`), only that tab's fields are merged and all other `device_owner` keys are
+ * preserved verbatim. Legacy combined POSTs (no `section` or `section="advanced"`) keep
+ * their full-form behavior.
  * @param {any} body
  * @param {URLSearchParams|FormData} form
+ * @param {{section?: string}} [options]
  */
-export function managedDevicePolicyFromEditorFields(body = {}, form) {
-  if (!form.has("managed_device_owner")) return { ...body };
+export function managedDevicePolicyFromEditorFields(body = {}, form, { section = "" } = {}) {
+  const scope = String(section ?? "").trim().toLowerCase();
   const next = { ...body };
+  const existingOwner =
+    body?.device_owner && typeof body.device_owner === "object" && !Array.isArray(body.device_owner)
+      ? body.device_owner
+      : null;
+
+  if (scope === "apps" || scope === "limits") {
+    return next;
+  }
+
+  const get = (name) => String(form.get(name) ?? "").trim();
+
+  if (scope === "schedules") {
+    const focusStart = get("device_owner_focus_start");
+    const focusEnd = get("device_owner_focus_end");
+    const focusPackages = lines(form.get("device_owner_focus_packages"));
+    const focusEnabled = form.has("device_owner_focus_enabled");
+    const bedtimeStart = get("device_owner_bedtime_start");
+    const bedtimeEnd = get("device_owner_bedtime_end");
+    const cameraBedtime = form.has("device_owner_camera_bedtime");
+
+    const hasScheduleData =
+      focusEnabled ||
+      focusPackages.length > 0 ||
+      (focusStart !== "" && focusEnd !== "") ||
+      (bedtimeStart !== "" && bedtimeEnd !== "") ||
+      cameraBedtime;
+
+    if (!existingOwner && !hasScheduleData) return next;
+
+    const managed = { ...(existingOwner ?? {}) };
+    const focusLockTask = {
+      enabled: focusEnabled,
+      packages: focusPackages,
+      ...(focusStart && focusEnd ? { schedule: { start: focusStart, end: focusEnd } } : {}),
+    };
+    managed.focus_lock_task = focusLockTask;
+    if (bedtimeStart && bedtimeEnd) {
+      managed.bedtime = { start: bedtimeStart, end: bedtimeEnd };
+    } else {
+      delete managed.bedtime;
+    }
+    if (cameraBedtime) {
+      managed.camera = { disabled_during_bedtime: true };
+    } else {
+      delete managed.camera;
+    }
+    next.device_owner = managed;
+    return next;
+  }
+
+  if (scope === "safety") {
+    const quarantineEnabled = form.has("device_owner_quarantine_enabled");
+    const quarantineApproved = lines(form.get("device_owner_quarantine_approved"));
+    const iceContact = get("device_owner_ice_contact").slice(0, 80);
+    const browserEnabled = form.has("device_owner_browser_enabled");
+    const browserPackages = lines(form.get("device_owner_browser_packages"));
+    const browserPolicy = browserEnabled
+      ? {
+          enabled: true,
+          ...(browserPackages.length > 0 ? { packages: browserPackages } : {}),
+          safe_search: form.has("device_owner_browser_safe_search"),
+          youtube_restricted: form.has("device_owner_browser_youtube_restricted"),
+        }
+      : null;
+
+    const hasSafetyData =
+      quarantineEnabled ||
+      quarantineApproved.length > 0 ||
+      iceContact !== "" ||
+      browserEnabled;
+
+    if (!existingOwner && !hasSafetyData) return next;
+
+    const managed = { ...(existingOwner ?? {}) };
+    managed.quarantine = {
+      enabled: quarantineEnabled,
+      approved: quarantineApproved,
+    };
+    if (iceContact) {
+      managed.ice_contact = iceContact;
+    } else {
+      delete managed.ice_contact;
+    }
+    if (browserPolicy) {
+      managed.browser_policy = browserPolicy;
+    } else {
+      delete managed.browser_policy;
+    }
+    next.device_owner = managed;
+    return next;
+  }
+
+  if (!form.has("managed_device_owner")) return next;
   if (!form.get("managed_device_owner")) {
     delete next.device_owner;
     return next;
   }
-  const get = (name) => String(form.get(name) ?? "").trim();
-  const existingOwner = body?.device_owner;
+
+  const isCollectionOnly = scope === "collection";
   const hasAutoUpdateEditorFields = [
     "device_owner_auto_update",
     "device_owner_update_repository_url",
@@ -250,8 +364,8 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
       }
     : existingOwner?.system_apps;
   // Quarantine is carried forward when the form does not show it: an approval made on the
-  // limits page must survive a later publish from a page that does not repeat the field.
-  const hasQuarantineFields = ["device_owner_quarantine_enabled", "device_owner_quarantine_approved"].some((name) => form.has(name));
+  // limits or safety page must survive a later publish from a page that does not repeat the field.
+  const hasQuarantineFields = !isCollectionOnly && ["device_owner_quarantine_enabled", "device_owner_quarantine_approved"].some((name) => form.has(name));
   const quarantine = hasQuarantineFields
     ? {
         enabled: form.has("device_owner_quarantine_enabled"),
@@ -260,9 +374,25 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     : existingOwner?.quarantine;
   // The camera switch is carried forward when the form does not show it, for the same
   // reason as quarantine: another page's publish must not silently open the camera.
-  const camera = form.has("device_owner_camera_bedtime")
+  const camera = !isCollectionOnly && form.has("device_owner_camera_bedtime")
     ? { disabled_during_bedtime: form.has("device_owner_camera_bedtime") }
     : existingOwner?.camera;
+  const focusLockTask = isCollectionOnly
+    ? existingOwner?.focus_lock_task
+    : {
+        enabled: form.has("device_owner_focus_enabled"),
+        packages: lines(form.get("device_owner_focus_packages")),
+        schedule: {
+          start: get("device_owner_focus_start"),
+          end: get("device_owner_focus_end"),
+        },
+      };
+  const bedtime = isCollectionOnly
+    ? existingOwner?.bedtime
+    : {
+        start: get("device_owner_bedtime_start"),
+        end: get("device_owner_bedtime_end"),
+      };
   const managed = {
     auto_update: autoUpdate,
     hardening_profile: ["dev", "standard", "strict"].includes(get("device_owner_hardening_profile"))
@@ -275,18 +405,8 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
       ? get("device_owner_enforcement_mode")
       : "overlay",
     system_apps: systemApps,
-    focus_lock_task: {
-      enabled: form.has("device_owner_focus_enabled"),
-      packages: lines(form.get("device_owner_focus_packages")),
-      schedule: {
-        start: get("device_owner_focus_start"),
-        end: get("device_owner_focus_end"),
-      },
-    },
-    bedtime: {
-      start: get("device_owner_bedtime_start"),
-      end: get("device_owner_bedtime_end"),
-    },
+    ...(focusLockTask !== undefined ? { focus_lock_task: focusLockTask } : {}),
+    ...(bedtime !== undefined ? { bedtime } : {}),
     private_dns_host: get("device_owner_private_dns_host") || null,
     always_on_vpn: {
       package: get("device_owner_vpn_package"),
@@ -300,8 +420,8 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     frp_account_ids: lines(form.get("device_owner_frp_accounts")),
     ...(quarantine !== undefined && quarantine !== null ? { quarantine } : {}),
     // A parent's emergency contact, carried forward when the form does not show the field:
-    // an older bookmarked form must not erase the one line a finder would read.
-    ...(form.has("device_owner_ice_contact")
+    // an older bookmarked form or the Data & device tab must not erase the one line a finder would read.
+    ...(!isCollectionOnly && form.has("device_owner_ice_contact")
       ? { ice_contact: get("device_owner_ice_contact").slice(0, 80) }
       : existingOwner?.ice_contact
         ? { ice_contact: existingOwner.ice_contact }
@@ -309,16 +429,18 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
   };
   const guardrails = managedGuardrailBlocks(form, existingOwner);
   for (const key of ["browser_policy", "network_guardrails", "os_update"]) {
-    const value = guardrails[key];
+    const value = isCollectionOnly && key === "browser_policy"
+      ? existingOwner?.browser_policy
+      : guardrails[key];
     // Absent or `null` both mean "no such control": the document's rule is that a missing
     // block is off, and a JSON null would be neither the object nor the boolean the shape
     // validator expects.
     if (value !== undefined && value !== null) managed[key] = value;
   }
-  if (!managed.focus_lock_task.schedule.start || !managed.focus_lock_task.schedule.end) {
+  if (!isCollectionOnly && managed.focus_lock_task?.schedule && (!managed.focus_lock_task.schedule.start || !managed.focus_lock_task.schedule.end)) {
     delete managed.focus_lock_task.schedule;
   }
-  if (!managed.bedtime.start || !managed.bedtime.end) delete managed.bedtime;
+  if (!isCollectionOnly && managed.bedtime && (!managed.bedtime.start || !managed.bedtime.end)) delete managed.bedtime;
   // An absent camera block is "camera stays available", so a cleared switch deletes the key
   // instead of writing a block that claims a control it does not have.
   if (camera?.disabled_during_bedtime === true) {
@@ -442,6 +564,13 @@ export const BEDTIME_WINDOW = Object.freeze({
   startField: "device_owner_bedtime_start",
   endField: "device_owner_bedtime_end",
   label: "Bedtime",
+});
+
+/** The focus schedule window: the same clock-time pair shape as bedtime. */
+export const FOCUS_WINDOW = Object.freeze({
+  startField: "device_owner_focus_start",
+  endField: "device_owner_focus_end",
+  label: "Focus time",
 });
 
 /** The overnight Android-update window: the same shape, a different question. */

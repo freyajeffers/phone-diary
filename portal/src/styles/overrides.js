@@ -139,6 +139,8 @@ export const OVERRIDES_CSS = `
     .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td,
     .nav-drawer > summary, .nav-drawer nav, .picker-menu > summary, .picker-menu .picker-list, .chip, .switch-track, .mirror, .bedtime-bar,
     .filter-chip, .type-chip, .policy-actions { border-color: CanvasText; }
+    .policy-summary, .policy-tabs, .policy-card { border-color: CanvasText; }
+    .policy-tabs a[aria-current="page"] { border-bottom-color: Highlight; color: LinkText; }
     /* A quotation is marked by its rule, which colour cannot carry here: the rule is
        kept and drawn in the system ink like every other border on the page. */
     .timeline blockquote { background: Canvas; border-inline-start-color: CanvasText; color: CanvasText; }
@@ -186,7 +188,7 @@ export const OVERRIDES_CSS = `
      near-black rectangles. Cards and rows refuse to split across a page break; a table
      may break between rows, never through one, and repeats its headings. */
   @media print {
-    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, .back-link, dialog.snapshot-modal,
+    header.bar, footer, .subnav, .policy-tabs, .skip-link, .pager, .nav-drawer, .back-link, dialog.snapshot-modal,
     form, button, .button, .filter-chips, .type-chips, .link-button, .tooltip, [role="tooltip"], [data-tooltip] {
       display: none;
     }

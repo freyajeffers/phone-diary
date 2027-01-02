@@ -59,9 +59,10 @@ test("unknown and nested family keys do not guess a current page from a URL", ()
 test("phone navigation marks the nested page only, with a named landmark and accessible link text", () => {
   const expected = {
     status: `/f/${family.id}/devices/${device.id}`,
+    policy: `/f/${family.id}/devices/${device.id}/policy`,
     limits: `/f/${family.id}/devices/${device.id}/policy`,
+    advanced: `/f/${family.id}/devices/${device.id}/policy`,
     stats: `/f/${family.id}/devices/${device.id}/stats`,
-    advanced: `/f/${family.id}/devices/${device.id}/policy/advanced`,
     calendar: `/f/${family.id}/devices/${device.id}/calendar`,
     diary: `/f/${family.id}/devices/${device.id}/diary`,
     calls: `/f/${family.id}/devices/${device.id}/calls`,

@@ -766,6 +766,49 @@ export const RENDERS = [
     ),
   },
   {
+    source: "policyPage",
+    name: "policy schedules",
+    html: frame(
+      views.policyPage({
+        ...common,
+        policy,
+        revision,
+        installedApps,
+        tab: "schedules",
+      }),
+    ),
+  },
+  {
+    source: "policyPage",
+    name: "policy schedules with a refused bedtime",
+    html: frame(
+      views.policyPage({
+        ...common,
+        policy,
+        revision,
+        installedApps,
+        tab: "schedules",
+        error: "That did not save. Try again.",
+        problems: [{ field: "device_owner_bedtime_end", code: "same-time" }],
+        draftBody: policyBody,
+        draft: new Map([["device_owner_bedtime_start", "07:00"], ["device_owner_bedtime_end", "07:00"]]),
+      }),
+    ),
+  },
+  {
+    source: "policyPage",
+    name: "policy safety",
+    html: frame(
+      views.policyPage({
+        ...common,
+        policy,
+        revision,
+        installedApps,
+        tab: "safety",
+      }),
+    ),
+  },
+  {
     source: "advancedPolicyPage",
     name: "advanced collection",
     html: frame(
@@ -774,21 +817,6 @@ export const RENDERS = [
         policy,
         revision,
         flash: "Saved. The phone picks this up on its next check-in.",
-      }),
-    ),
-  },
-  {
-    source: "advancedPolicyPage",
-    name: "advanced collection with a refused bedtime",
-    html: frame(
-      views.advancedPolicyPage({
-        ...common,
-        policy,
-        revision,
-        error: "That did not save. Try again.",
-        problems: [{ field: "device_owner_bedtime_end", code: "same-time" }],
-        draftBody: policyBody,
-        draft: new Map([["device_owner_bedtime_start", "07:00"], ["device_owner_bedtime_end", "07:00"]]),
       }),
     ),
   },

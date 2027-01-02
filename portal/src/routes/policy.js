@@ -5,11 +5,13 @@ import { config } from "../env.js";
 import { capturePolicyEdit } from "../lib/capture-policy.js";
 import {
   BEDTIME_WINDOW,
+  FOCUS_WINDOW,
   UPDATE_MODE_WINDOWED,
   UPDATE_WINDOW,
   clockMinutes,
   editorRequiredCategories,
   managedDevicePolicyFromEditorFields,
+  normalizePolicyTab,
   readAppBudget,
   readDailyWindow,
   withApprovedPackage,
@@ -59,6 +61,32 @@ import { ensureCsrf } from "./session-cookie.js";
 // ---------------------------------------------------------------------------
 // Policy
 // ---------------------------------------------------------------------------
+
+/**
+ * Canonical URL for a Policy Hub tab.
+ *
+ * @param {string} familyId
+ * @param {string} deviceId
+ * @param {string} tab
+ */
+function policyTabUrl(familyId, deviceId, tab) {
+  const base = `/f/${familyId}/devices/${deviceId}/policy`;
+  const normalized = normalizePolicyTab(tab);
+  return normalized === "apps" ? base : `${base}?tab=${normalized}`;
+}
+
+/**
+ * Append a query parameter to a path that may already contain `?tab=...`.
+ *
+ * @param {string} path
+ * @param {string} key
+ * @param {string} value
+ */
+function appendQuery(path, key, value) {
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+}
+
 export async function getPolicyPage(c) {
   const client = c.get("client");
   const session = c.get("session");
@@ -69,6 +97,8 @@ export async function getPolicyPage(c) {
   if (!device || device.family_id !== family.id) {
     return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
+
+  const tab = normalizePolicyTab(c.req.query("tab"));
 
   const [policy, revision, installedApps, ack, usedPackages] = await Promise.all([
     getPolicy(client, device.id),
@@ -88,6 +118,11 @@ export async function getPolicyPage(c) {
       ? "Nothing changed, so no new revision was published."
       : "";
 
+  const errorCode = c.req.query("error");
+  const error = errorCode === "invalid"
+    ? "The server rejected that managed-device policy. Check the package names, DNS hostname, account addresses, and required fields."
+    : formErrorSentence(errorCode);
+
   return html(
     c,
     familyLayout(c, {
@@ -97,14 +132,15 @@ export async function getPolicyPage(c) {
       body: policyPage({
         usageOnlyApps: usedPackages,
         device, policy, revision, family, email: session.email, csrf, installedApps, ack, flash,
-        error: formErrorSentence(c.req.query("error")),
+        error,
         q: c.req.query("q") ?? "",
+        tab,
       }),
     }),
   );
 }
 
-// A trust level is a preview, never a publish. The rung pre-fills the advanced editor and
+// A trust level is a preview, never a publish. The rung pre-fills the Data & device tab and
 // lists what it would change; the parent reads it and presses the ordinary Publish button,
 // so the signature, the revision lock and the safety linter all still run.
 export async function postPolicyPreset(c) {
@@ -112,7 +148,7 @@ export async function postPolicyPreset(c) {
   const session = c.get("session");
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
-  const back = `/f/${family.id}/devices/${deviceId}/policy/advanced`;
+  const back = policyTabUrl(family.id, deviceId, "collection");
 
   const device = await getDevice(client, deviceId);
   if (!device || device.family_id !== family.id) {
@@ -128,16 +164,16 @@ export async function postPolicyPreset(c) {
   ]);
   const preview = applyTrustPreset(revision?.body ?? {}, String(formValue(c, "level") ?? ""));
   if (!preview) {
-    return c.redirect(`${back}?error=${encodeURIComponent("That is not a trust level this portal knows.")}`, 303);
+    return c.redirect(appendQuery(back, "error", "That is not a trust level this portal knows."), 303);
   }
 
   return html(
     c,
     familyLayout(c, {
-      title: "Policy",
+      title: `Policy · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
-      body: advancedPolicyPage({
+      body: policyPage({
         device,
         policy,
         revision,
@@ -147,6 +183,7 @@ export async function postPolicyPreset(c) {
         ack,
         draftBody: preview.body,
         preset: preview,
+        tab: "collection",
       }),
     }),
     200,
@@ -154,9 +191,8 @@ export async function postPolicyPreset(c) {
 }
 
 export async function getPolicyAdvanced(c) {
-  // The page a parent uses to set a limit now holds only limits. Everything that tunes
-  // collection — intervals, categories, location sources, raw JSON — lives here, so a
-  // time limit and `usage_reseed_seconds` are not one scroll apart.
+  // Keep `/policy/advanced` working as a clean alias for the Data & device tab so existing
+  // bookmarks, links, and e2e harnesses continue to resolve without a broken page.
   const client = c.get("client");
   const session = c.get("session");
   const family = c.get("family");
@@ -175,7 +211,7 @@ export async function getPolicyAdvanced(c) {
   return html(
     c,
     familyLayout(c, {
-      title: `Advanced · ${device.nickname}`,
+      title: `Policy · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
       body: advancedPolicyPage({
@@ -217,19 +253,18 @@ export async function postPolicy(c) {
   const form = c.get("formBody");
   const rawBody = String(formValue(c, "raw_body") ?? "").trim();
 
-  // Which half of the policy this form edits, read before anything is validated or the
-  // token is checked: every refusal has to go back to the page the parent was using. A
-  // limits-only form re-rendered as the advanced editor (or the reverse) is a page she
-  // never opened, and a CSRF bounce to /policy drops an advanced edit on the floor.
-  // The raw box only exists on the advanced page, so a raw publish is an advanced edit.
+  // Which tab of the Policy Hub this form edits, read before anything is validated:
+  // every refusal and every redirect goes back to the active tab so the parent stays in
+  // context. Legacy `limits` and `advanced` section values keep working alongside the
+  // four hub sections (`apps`, `schedules`, `safety`, `collection`).
   const section = String(formValue(c, "section") ?? "").trim();
   const rawMode = String(formValue(c, "mode") ?? "").trim() === "raw";
-  const advanced = section === "advanced" || rawMode;
-  const pagePath = advanced
+  const activeTab = rawMode ? "collection" : normalizePolicyTab(section);
+  const pagePath = section === "advanced" || (rawMode && section !== "collection")
     ? `/f/${family.id}/devices/${deviceId}/policy/advanced`
-    : `/f/${family.id}/devices/${deviceId}/policy`;
+    : policyTabUrl(family.id, deviceId, activeTab);
   if (rawBody.length > 0 && !rawMode) {
-    return c.redirect(`${pagePath}?error=raw-mode-required`, 303);
+    return c.redirect(appendQuery(pagePath, "error", "raw-mode-required"), 303);
   }
 
   const render = async (opts) => {
@@ -242,12 +277,12 @@ export async function postPolicy(c) {
       latestAcknowledgement(client, deviceId),
     ]);
     const shared = { device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ack, ...opts };
-    const body = advanced
+    const body = activeTab === "collection"
       ? advancedPolicyPage(shared)
-      : policyPage({ ...shared, installedApps, usageOnlyApps: usedPackages });
+      : policyPage({ ...shared, installedApps, usageOnlyApps: usedPackages, tab: activeTab });
     return html(
       c,
-      familyLayout(c, { title: "Policy", email: session.email, familyId: family.id, body }),
+      familyLayout(c, { title: `Policy · ${device?.nickname ?? "Policy"}`, email: session.email, familyId: family.id, body }),
       opts.status ?? 400,
     );
   };
@@ -451,7 +486,7 @@ export async function postPolicy(c) {
 
     const latest = await latestRevision(client, deviceId);
     if (latest?.body && stableStringify(latest.body) === stableStringify(merged)) {
-      return c.redirect(`${pagePath}?ok=unchanged`, 303);
+      return c.redirect(appendQuery(pagePath, "ok", "unchanged"), 303);
     }
 
     const mergeSign = await requestPolicySignature({
@@ -525,7 +560,7 @@ export async function postPolicy(c) {
       return c.redirect(flashPath(captureBack, { notice: FLASH_KEYS.captureSaved }), 303);
     }
 
-    return c.redirect(`${pagePath}?ok=published`, 303);
+    return c.redirect(appendQuery(pagePath, "ok", "published"), 303);
   }
 
   /** @type {any} */
@@ -562,13 +597,12 @@ export async function postPolicy(c) {
       exceptions.push({ kind: "emergency_calling" });
     }
 
-    // Which half of the policy this form is editing, from the `section` read above. A
-    // page that edits limits must not blank the collection requirements, and the advanced
-    // page must not reset limits to an empty list — either would silently loosen a rule
-    // the parent never touched. No `section` means the old combined editor (harnesses and
-    // bookmarks still post it).
-    const editsApps = section !== "advanced";
-    const editsCollection = section !== "limits";
+    // Which tab of the Policy Hub this form is editing, from the `section` read above.
+    // Each tab merges only its own fields and preserves all other sections verbatim.
+    // No `section` means the legacy combined editor (harnesses and bookmarks still post it).
+    const editsApps = section === "" || section === "apps" || section === "limits";
+    const editsCollection = section === "" || section === "collection" || section === "advanced";
+    const editsSchedules = section === "" || section === "schedules" || section === "advanced";
 
     const required = editorRequiredCategories(form, current, editsCollection);
 
@@ -673,20 +707,21 @@ export async function postPolicy(c) {
         collection: { required },
       },
     };
-    parsed = managedDevicePolicyFromEditorFields(parsed, form);
+    parsed = managedDevicePolicyFromEditorFields(parsed, form, { section });
 
-    // A bedtime is two clock times the phone compares against its own clock, and the one
-    // pair that cannot mean anything is both the same: zero minutes, or a whole day, and
-    // Android has to pick one, so the managed block drops the window. 21:00 → 07:00 is not
-    // that — crossing midnight is the normal bedtime, and refusing it would make the only
-    // case a bedtime exists for unsettable — so the wrap is accepted and only the
-    // degenerate window is refused, beside the field it came from. Checked only when the
-    // managed block is being written: a parent who has unticked "use managed-device
-    // controls" is not saving a bedtime at all.
-    if (String(formValue(c, "managed_device_owner") ?? "").trim()) {
+    // Validate bedtime and focus schedule windows when editing Schedules (or legacy
+    // combined/advanced forms with managed_device_owner enabled).
+    const managedActive = Boolean(String(formValue(c, "managed_device_owner") ?? "").trim());
+    if (section === "schedules" || (editsSchedules && managedActive)) {
       const bedtime = readDailyWindow(/** @type {any} */ (form), BEDTIME_WINDOW);
       problems.push(...bedtime.problems);
+      const focusWindow = readDailyWindow(/** @type {any} */ (form), FOCUS_WINDOW);
+      problems.push(...focusWindow.problems);
+    }
 
+    // Validate OS update window and stale-days reminder when editing Data & device (or
+    // legacy combined/advanced forms with managed_device_owner enabled).
+    if (editsCollection && managedActive) {
       // A windowed update policy needs a window the platform can express: two clock times,
       // both on the half hour, that differ. Android accepts nothing else, and a phone that
       // silently fell back to its own 02:00-04:00 would install at hours nobody chose.
@@ -837,7 +872,7 @@ export async function postPolicy(c) {
         303,
       );
     }
-    return c.redirect(`${pagePath}?ok=unchanged`, 303);
+    return c.redirect(appendQuery(pagePath, "ok", "unchanged"), 303);
   }
 
   // The first signature, made *with* the other parent's when the household is in split
@@ -1019,5 +1054,5 @@ export async function postPolicy(c) {
       303,
     );
   }
-  return c.redirect(`${pagePath}?ok=published`, 303);
+  return c.redirect(appendQuery(pagePath, "ok", "published"), 303);
 }

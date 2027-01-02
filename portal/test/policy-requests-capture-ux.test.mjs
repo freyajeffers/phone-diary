@@ -193,17 +193,21 @@ test("the device-owner block survives the refusal, with the choices she made", (
       frp_account_ids: ["parent@example.test"],
     },
   };
-  const html = advanced({ draftBody, draft: form({ section: "advanced" }) });
+  const html = advanced({ draftBody, draft: form({ section: "collection" }) });
 
   assert.match(html, /Managed device controls/);
   assert.match(html, /name="device_owner_lock_tethering"/);
   assert.match(html, /name="device_owner_lock_factory_reset"/);
-  assert.match(html, /value="08:30"/);
   assert.match(html, /com\.example\.vpn/);
   assert.match(html, /parent@example\.test/);
   // Opaque tokens, never the category names, and both boxes are ticked from the draft.
   assert.match(html, /value="collection_6" checked/);
   assert.match(html, /value="collection_7" checked/);
+
+  // Focus schedule now lives on the Schedules tab and preserves its draft there.
+  const schedulesHtml = limits({ tab: "schedules", draftBody, draft: form({ section: "schedules" }) });
+  assert.match(schedulesHtml, /value="08:30"/);
+  assert.match(schedulesHtml, /com\.example\.study/);
 });
 
 test("the raw box keeps the text that would not parse", () => {
@@ -257,13 +261,14 @@ test("a field problem is a sentence in the summary, never [object Object]", () =
 /* The route that renders it                                                  */
 /* -------------------------------------------------------------------------- */
 
-test("the policy route re-renders the half it was posted to, with the draft", () => {
+test("the policy route re-renders the tab it was posted to, with the draft", () => {
   const handler = route('app.post("/f/:familyId/devices/:deviceId/policy"');
-  assert.match(handler, /const advanced = section === "advanced" \|\| rawMode/);
+  assert.match(handler, /const activeTab = rawMode \? "collection" : normalizePolicyTab\(section\)/);
   assert.match(handler, /advancedPolicyPage\(shared\)/);
+  assert.match(handler, /policyPage\(\{ \.\.\.shared, installedApps, usageOnlyApps: usedPackages, tab: activeTab \}\)/);
   assert.match(handler, /draftBody: parsed, draft: form, problems/);
   assert.match(handler, /policySignFailureMessage\(signResult\.reason\), draftBody: parsed, draft: form/);
-  assert.match(handler, /c\.redirect\(`\$\{pagePath\}\?ok=published`, 303\)/);
+  assert.match(handler, /c\.redirect\(appendQuery\(pagePath, "ok", "published"\), 303\)/);
 });
 
 test("a raw publish that fails to sign cannot take the editor down", () => {
