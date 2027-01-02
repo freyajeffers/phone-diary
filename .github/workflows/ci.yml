@@ -104,11 +104,21 @@ jobs:
               ),
               "android": any_match(
                   lambda p: (
-                      p.startswith("android/")
+                      p.startswith(("android/", "tools/fleet/"))
                       or p in {
                           "tools/check-gradle-pins.py",
                           "tools/test_check_gradle_pins.py",
                           "tools/release-guard.sh",
+                          "tools/verify-dpc-manifest.sh",
+                          "tools/test-verify-dpc-manifest.sh",
+                          "tools/allocate-release-code.sh",
+                          "tools/build-release.sh",
+                          "tools/check-version-order.sh",
+                          "tools/fdroid_next_version_code.py",
+                          "tools/test-version-order.sh",
+                          "tools/test-version-code.sh",
+                          "tools/test-release-code-allocation.sh",
+                          "tools/test_release_version_step.py",
                       }
                   )
               ),
@@ -124,9 +134,16 @@ jobs:
               ),
               "deploy": any_match(
                   lambda p: (
-                      p.startswith(("deploy/", "tools/", "portal/test/a11y/", "supabase/functions/"))
+                      p.startswith((
+                          "deploy/",
+                          "tools/",
+                          "portal/test/a11y/",
+                          "supabase/functions/",
+                          ".github/workflows/",
+                          "docs/release/",
+                          "docs/specs/",
+                      ))
                       or p in {
-                          ".github/workflows/signed-release.yml",
                           "android/app/build.gradle.kts",
                           "portal/package.json",
                           "portal/package-lock.json",
