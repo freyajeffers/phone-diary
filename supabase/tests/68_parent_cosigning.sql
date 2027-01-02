@@ -104,7 +104,7 @@ create function pg_temp.v2_payload(p_revision integer) returns text language sql
     'base64')
 $$;
 
-select extensions.plan(63);
+select extensions.plan(67);
 
 -- ---------------------------------------------------------------------------
 -- §1 the registry holds two kinds of key, and refuses a key it cannot verify
@@ -647,6 +647,120 @@ select extensions.is(
       and c.kind = 'reset_device'),
   1::bigint,
   'exactly one queued command: the two refusals above wrote nothing');
+
+-- With no prepared_canonical, the legacy payload.sha256 path remains authoritative even when
+-- the old authorization.canonical field is present.
+insert into public.commands (id, family_id, device_id, kind, payload, expires_at)
+values ('c4000000-0000-0000-0000-000000000010',
+        'c2000000-0000-0000-0000-00000000000a',
+        'c3000000-0000-0000-0000-00000000000a',
+        'unenroll_device_owner',
+        jsonb_build_object(
+          'authorization', jsonb_build_object('canonical', 'legacy-canonical'),
+          'sha256', encode(extensions.digest('legacy-canonical', 'sha256'), 'hex'),
+          'parent_cosignature', jsonb_build_object(
+            'parent_key_id', (select k.key_fingerprint from public.family_parent_keys k
+              where k.family_id = 'c2000000-0000-0000-0000-00000000000a'
+                and k.scheme = 'ed25519' limit 1),
+            'scheme', 'ed25519',
+            'signature_b64', repeat('A', 88),
+            'challenge_b64url', public.pd_challenge_for('legacy-canonical'))),
+        now() + interval '10 minutes');
+
+select extensions.is(
+  (select c.id::text from public.commands c
+    where c.id = 'c4000000-0000-0000-0000-000000000010'),
+  'c4000000-0000-0000-0000-000000000010',
+  'legacy v1 co-signatures still bind through payload.sha256');
+
+-- v2 carries the exact canonical bytes returned by preparation. The legacy payload hash is
+-- deliberately wrong in the success case: the trigger must use prepared_canonical instead.
+create temporary table prepared_unenroll on commit drop as
+select v.command_id,
+       public.rpc_prepare_unenroll_v1(
+         'c3000000-0000-0000-0000-00000000000a', v.command_id)::jsonb as prepared
+from (values
+        ('c4000000-0000-0000-0000-00000000000c'::uuid),
+        ('c4000000-0000-0000-0000-00000000000f'::uuid)
+     ) v(command_id);
+
+insert into public.commands (id, family_id, device_id, kind, payload, expires_at)
+select p.command_id,
+       'c2000000-0000-0000-0000-00000000000a',
+       'c3000000-0000-0000-0000-00000000000a',
+       'unenroll_device_owner',
+       jsonb_build_object(
+         'sha256', repeat('0', 64),
+         'authorization', jsonb_build_object(
+           'prepared_canonical', p.prepared ->> 'canonical'),
+         'parent_cosignature', jsonb_build_object(
+           'parent_key_id', (select k.key_fingerprint from public.family_parent_keys k
+             where k.family_id = 'c2000000-0000-0000-0000-00000000000a'
+               and k.scheme = 'ed25519' limit 1),
+           'scheme', 'ed25519',
+           'signature_b64', repeat('A', 88),
+           'challenge_b64url', p.prepared ->> 'challenge_b64url')),
+       now() + interval '10 minutes'
+  from prepared_unenroll p
+ where p.command_id = 'c4000000-0000-0000-0000-00000000000c';
+
+select extensions.is(
+  (select c.id::text from public.commands c
+    where c.id = 'c4000000-0000-0000-0000-00000000000c'),
+  'c4000000-0000-0000-0000-00000000000c',
+  'prepared_canonical binds a v2 command even when payload.sha256 is wrong');
+
+create temporary table mismatched_prepared on commit drop as
+select jsonb_set(
+         (p.prepared ->> 'canonical')::jsonb,
+         '{command_id}',
+         to_jsonb('c4000000-0000-0000-0000-00000000000e'::text)
+       )::text as canonical
+  from prepared_unenroll p
+ where p.command_id = 'c4000000-0000-0000-0000-00000000000c';
+
+select extensions.throws_ok(
+  format($$insert into public.commands (id, family_id, device_id, kind, payload, expires_at)
+           values (%L::uuid, 'c2000000-0000-0000-0000-00000000000a',
+                   'c3000000-0000-0000-0000-00000000000a',
+                   'unenroll_device_owner', %L::jsonb, now() + interval '10 minutes')$$,
+    'c4000000-0000-0000-0000-00000000000d',
+    jsonb_build_object(
+      'sha256', repeat('0', 64),
+      'authorization', jsonb_build_object(
+        'prepared_canonical', (select m.canonical from mismatched_prepared m)),
+      'parent_cosignature', jsonb_build_object(
+        'parent_key_id', (select k.key_fingerprint from public.family_parent_keys k
+          where k.family_id = 'c2000000-0000-0000-0000-00000000000a'
+            and k.scheme = 'ed25519' limit 1),
+        'scheme', 'ed25519',
+        'signature_b64', repeat('A', 88),
+        'challenge_b64url', public.pd_challenge_for(
+          (select m.canonical from mismatched_prepared m))))),
+  'PT400', 'VALIDATION_FAILED',
+  'a prepared canonical bound to another command is refused');
+
+select extensions.throws_ok(
+  format($$insert into public.commands (id, family_id, device_id, kind, payload, expires_at)
+           values (%L::uuid, 'c2000000-0000-0000-0000-00000000000a',
+                   'c3000000-0000-0000-0000-00000000000a',
+                   'unenroll_device_owner', %L::jsonb, now() + interval '10 minutes')$$,
+    'c4000000-0000-0000-0000-00000000000f',
+    jsonb_build_object(
+      'sha256', encode(extensions.digest('not-the-prepared-canonical', 'sha256'), 'hex'),
+      'authorization', jsonb_build_object(
+        'prepared_canonical',
+          (select p.prepared ->> 'canonical' from prepared_unenroll p
+           where p.command_id = 'c4000000-0000-0000-0000-00000000000f')),
+      'parent_cosignature', jsonb_build_object(
+        'parent_key_id', (select k.key_fingerprint from public.family_parent_keys k
+          where k.family_id = 'c2000000-0000-0000-0000-00000000000a'
+            and k.scheme = 'ed25519' limit 1),
+        'scheme', 'ed25519',
+        'signature_b64', repeat('A', 88),
+        'challenge_b64url', public.pd_challenge_for('not-the-prepared-canonical')))),
+  'PT400', 'VALIDATION_FAILED',
+  'prepared_canonical digest is authoritative over payload.sha256');
 
 -- ---------------------------------------------------------------------------
 -- §6b The path the portal actually uses: a prepared reset, co-signed, then queued
