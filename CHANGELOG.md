@@ -9,6 +9,8 @@
   F-Droid self-update banner now scrolls inside the page with verification digests collapsed
   behind a `Verification details` toggle.
 
+## [0.89.0] — 2027-01-02
+
 ## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
