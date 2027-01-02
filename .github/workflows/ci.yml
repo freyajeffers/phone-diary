@@ -223,6 +223,11 @@ jobs:
           node tools/governance/check-docs.mjs --self-test
           node tools/governance/check-docs.mjs
 
+      - name: Privacy disclosure drift (live capture code vs UI and docs)
+        run: |
+          python3 tools/test_check_privacy_claims.py
+          python3 tools/check-privacy-claims.py
+
   portal:
     name: Portal
     needs: changes

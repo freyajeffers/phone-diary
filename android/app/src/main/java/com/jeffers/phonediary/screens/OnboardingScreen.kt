@@ -120,23 +120,24 @@ private val DISCLOSURE =
         "Screen on and off, and when the phone is unlocked.",
         "Which apps are installed, opened, added, and removed.",
         "Notification text, and approximate location — only when the parent's policy asks for it.",
+        "Call logs and SMS messages: when the policy and your consent enable them, call " +
+            "details include phone numbers and saved contact names, and SMS records include " +
+            "phone numbers plus message bodies when SMS text is consented.",
         "Screen text and snapshots: the words visible on screen and low-resolution still " +
             "screenshots when the policy asks for it — recorded unredacted, including visible " +
-            "password fields, never from an app your family has blocked, and never video.",
+            "password fields, never from an app your family has blocked, and never continuous video.",
     )
 
 /**
- * The one thing on the setup screen that is a promise rather than a disclosure.
- *
- * It used to be the last paragraph of "What is recorded", where a reader skimming a list of
- * bullets never reached it — and it is the sentence a parent is actually anxious about: not
- * what the app records, but what it cannot. Held here so the block that draws it and the
- * test that requires it cannot drift apart.
+ * The transparency promise on the setup screen, lifted out of the bullet list so a parent or
+ * child sees the exact media-capture boundary before agreeing. Held here so the block that
+ * draws it and the test that requires it cannot drift apart.
  */
 private const val PRIVACY_GUARANTEE =
-    "You can see everything that is recorded. The app cannot record audio or video, and " +
-        "takes low-resolution still screenshots only when screen text is enabled by policy " +
-        "and your consent."
+    "You can see everything that is recorded. Low-resolution still screenshots are taken only " +
+        "when screen text is enabled by policy and your consent; on-demand photos, screenshots, " +
+        "audio, and video are captured only when a parent requests it and you accept, limited " +
+        "to 30 seconds with visible system indicators."
 
 internal sealed interface PairState {
     data object Idle : PairState

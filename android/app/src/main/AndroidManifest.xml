@@ -17,7 +17,10 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Metadata-only communication collection. Bodies, audio and raw peer values are never read. -->
+    <!-- Policy- and consent-gated communication collection (crisis hotlines dropped).
+         Call logs include raw phone numbers and cached contact names; SMS includes raw
+         addresses and, when sms_text is consented, unredacted message bodies. Call audio
+         is never recorded. -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

@@ -46,10 +46,12 @@ import java.util.concurrent.Executors
  * Applies the verified policy to what is actually on screen.
  *
  * Privacy posture: window content retrieval is enabled only because screen-text
- * collection is an explicit, policy-gated feature. The service captures no text
- * by default; when a family policy enables it, captures are bounded, skip blocked
- * apps and password fields, and are retained through the same auditable ingest path.
- * No audio/video, arbitrary app database, or hidden capture is performed.
+ * collection is an explicit, policy- and consent-gated feature. The service captures
+ * no text by default; when enabled, `gatherText` captures bounded unredacted text
+ * from visible nodes (including visible password fields) while structural snapshots
+ * redact password nodes, skips blocked apps, and retains events through the same
+ * auditable ingest path. This service performs no media capture, arbitrary app
+ * database reads, or hidden capture.
  *
  * Enforcement is local and immediate because it has to be: a budget must be
  * applied the moment an app opens, and a sync is at best fifteen minutes away.
@@ -398,13 +400,14 @@ class AppGuardService : AccessibilityService() {
     }
 
     /**
-     * Reads what is on screen when — and only when — the policy requires screen
-     * text and the family has not blocked this app.
+     * Reads what is on screen when — and only when — the policy and consent enable
+     * screen text and the family has not blocked this app.
      *
-     * Deliberate limits: password fields are skipped before their text is read,
-     * a blocked app is skipped before any traversal, at most 2 KB is kept, and a
-     * package is captured at most once per the policy's interval (10 s by default).
-     * This is a thumbnail of a screen, not a recording of a session.
+     * Deliberate limits: a blocked app is skipped before any traversal, visible node
+     * text is gathered unredacted up to the 2 KB cap (structural snapshots redact
+     * password nodes separately), and a package is captured at most once per the
+     * policy's interval (10 s by default). This is a thumbnail of a screen, not a
+     * recording of a session.
      */
     private fun captureScreenText(
         packageName: String,
