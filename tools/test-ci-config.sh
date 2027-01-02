@@ -399,6 +399,11 @@ if not witness_path.exists():
 witness_text = witness_path.read_text(encoding="utf-8")
 if "python3 tools/verify/integration_run.py" not in witness_text:
     raise SystemExit("witness-integration.yml must run python3 tools/verify/integration_run.py")
+for forbidden in ("SKIPPED", "--probe-only"):
+    if forbidden in witness_text:
+        raise SystemExit(
+            f"witness-integration.yml must fail closed rather than silently skipping ({forbidden} found)"
+        )
 if "contents: read" not in witness_text:
     raise SystemExit("witness-integration.yml must keep permissions scoped to contents: read")
 for line in witness_text.splitlines():
