@@ -81,7 +81,12 @@ jobs:
                       p.startswith(("portal/", "supabase/", "tools/licensing/", "tools/redteam/", "tools/eval/"))
                       or bool(re.fullmatch(r"compose[^/]*\.yml", p))
                       or bool(re.fullmatch(r"package[^/]*\.json", p))
-                      or p in {"tools/check-ux.sh", "tools/test_redteam.py"}
+                      or p in {
+                          "tools/check-ux.sh",
+                          "tools/test_redteam.py",
+                          "tools/test-functions.sh",
+                          "tools/verify-edge-function-routes.mjs",
+                      }
                   )
               ),
               "android": any_match(
@@ -106,7 +111,7 @@ jobs:
               ),
               "deploy": any_match(
                   lambda p: (
-                      p.startswith(("deploy/", "tools/"))
+                      p.startswith(("deploy/", "tools/", "portal/test/a11y/", "supabase/functions/"))
                       or p == ".github/workflows/signed-release.yml"
                   )
               ),

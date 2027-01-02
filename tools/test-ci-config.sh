@@ -791,6 +791,8 @@ for output in ("portal:", "android:", "reproducible:", "deploy:"):
         raise SystemExit(f"ci.yml:changes must declare output {output.rstrip(':')}")
 if "uses: actions/checkout@" not in changes_job:
     raise SystemExit("ci.yml:changes must check out the repository with SHA-pinned actions/checkout")
+if "tools/test-functions.sh" not in changes_job:
+    raise SystemExit("ci.yml:changes must trigger portal when tools/test-functions.sh changes")
 
 for job, area in (
     ("portal", "portal"),
