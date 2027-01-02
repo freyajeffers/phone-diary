@@ -26,11 +26,15 @@ class BlockScreenContractTest {
     private fun kit(): String = codeOnly(mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt"))
 
     @Test
-    fun `BlockScreen takes four parameters, the plan's ceiling`() {
-        assertEquals(4, parameterCount())
+    fun `BlockScreen stays within the four-parameter ceiling via named bundles`() {
+        assertTrue("BlockScreen must declare at most 4 parameters", parameterCount() <= 4)
         assertTrue(
             "the guard's facts and the ask's progress travel as named bundles",
             screenCode.contains("state: BlockScreenState"),
+        )
+        assertTrue(
+            "the screen's callbacks travel as one named holder",
+            screenCode.contains("actions: BlockScreenActions"),
         )
         assertTrue(
             "the reason bundle is part of the screen state, not a sixth argument",
@@ -78,12 +82,21 @@ class BlockScreenContractTest {
     }
 
     @Test
-    fun `the reasons are the kit's chips, and only while they can still matter`() {
+    fun `the reasons and durations are the kit's chips, and only while they can still matter`() {
+        assertTrue(screen.contains("PdDurationChipGroup("))
         assertTrue(screen.contains("PdReasonChipGroup("))
         assertTrue(
             "a chip that cannot change the ask is hidden, not merely locked",
             screen.contains("if (state.request.showsReasonSelector)"),
         )
+        val durationChips =
+            functionBody(
+                codeOnly(mainSource("java/com/jeffers/phonediary/ui/PdDurationChipGroup.kt")),
+                "fun PdDurationChipGroup(",
+            )
+        assertTrue("the duration chips must wrap", durationChips.contains("FlowRow("))
+        assertTrue("the duration presets must be chips", durationChips.contains("FilterChip("))
+        assertTrue("every duration chip carries the 48dp floor", durationChips.contains(".minimumTouchTarget()"))
         val chips = functionBody(kit(), "fun PdReasonChipGroup(")
         assertTrue("the chips must wrap", chips.contains("FlowRow("))
         assertTrue("the reasons must be chips", chips.contains("FilterChip("))
@@ -98,7 +111,7 @@ class BlockScreenContractTest {
         )
         assertTrue(
             "the screen sends chip taps back through its state callback",
-            screen.contains("onSelect = onSelectReason"),
+            screen.contains("onSelect = actions.onSelectReason"),
         )
         assertTrue(
             "a selected chip says so without relying on the fill",
@@ -128,8 +141,8 @@ class BlockScreenContractTest {
     @Test
     fun `the ask button and the chips answer to the status, not to the tap`() {
         assertEquals(
-            "the button and the chips both lock once a request is on its way",
-            2,
+            "the duration chips, reason chips, and ask button all lock once a request is on its way",
+            3,
             Regex("""enabled = state\.request\.canSubmit""").findAll(screen).count(),
         )
         assertTrue(screen.contains("PdPrimaryButton("))
@@ -138,6 +151,12 @@ class BlockScreenContractTest {
             "the send spinner rides the button",
             screen.contains("loading = state.request.status is AskStatus.Sending"),
         )
+        assertTrue(
+            "a sent request offers a manual check-now action",
+            screen.contains("if (state.request.status is AskStatus.Sent)"),
+        )
+        assertTrue(screen.contains("\"Check now\""))
+        assertTrue(screen.contains("actions.onCheckApproval"))
     }
 
     @Test
@@ -226,6 +245,15 @@ class BlockScreenContractTest {
             activityCode.contains("AskStatus.Approved("),
         )
         assertTrue(activityCode.contains("delay(APPROVED_DISMISS_DELAY_MS)"))
+        assertTrue(
+            "manual refresh can force a check with a cooldown",
+            activityCode.contains("checkAndMaybeFinish(force: Boolean = false)"),
+        )
+        assertTrue(activityCode.contains("MANUAL_CHECK_COOLDOWN_MS"))
+        assertTrue(
+            "always-blocked release checks overrides and bonuses",
+            activityCode.contains("OverrideStore(applicationContext).active(pkg)"),
+        )
     }
 
     @Test

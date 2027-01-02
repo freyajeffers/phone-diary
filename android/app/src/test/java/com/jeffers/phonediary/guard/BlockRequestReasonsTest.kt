@@ -110,12 +110,13 @@ class BlockRequestReasonsTest {
         val state = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockRequestUiState.kt"))
 
         assertTrue(
-            "the button must name the number it asks for",
-            state.contains("\"Ask for \$BLOCK_REQUEST_MINUTES more minutes\""),
+            "the button must name the selected duration",
+            state.contains("\"Ask for \$selectedMinutes more minutes\""),
         )
         assertTrue(
-            "the number is one constant, so the button and the request cannot disagree",
+            "the default duration stays 15 minutes",
             state.contains("const val BLOCK_REQUEST_MINUTES = 15"),
         )
+        assertEquals(listOf(15, 30, 60), BLOCK_REQUEST_DURATION_PRESETS)
     }
 }

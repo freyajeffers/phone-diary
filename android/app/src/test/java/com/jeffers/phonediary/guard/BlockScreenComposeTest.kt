@@ -63,9 +63,7 @@ class BlockScreenComposeTest {
             PhoneDiaryTheme {
                 BlockScreen(
                     state = current.value,
-                    onSelectReason = {},
-                    onAsk = {},
-                    onClose = {},
+                    actions = BlockScreenActions(),
                 )
             }
         }
@@ -83,6 +81,8 @@ class BlockScreenComposeTest {
             }
 
             if (status == AskStatus.Idle) {
+                compose.onNodeWithText("How much time do you need?").assertExists()
+                compose.onNodeWithText("15 min").assertExists()
                 compose.onNodeWithText("Why do you need more time? (optional)").assertExists()
                 compose.onNodeWithText(reasonLabels().first()).assertExists()
             } else {
@@ -90,12 +90,90 @@ class BlockScreenComposeTest {
                     .onNodeWithContentDescription("${status.statusPrefix}: ${status.statusMessage}")
                     .assertExists()
                 if (status.canSubmit) {
+                    compose.onNodeWithText("15 min").assertExists()
                     compose.onNodeWithText(reasonLabels().first()).assertExists()
                 } else {
+                    compose.onAllNodesWithText("15 min").assertCountEquals(0)
                     compose.onAllNodesWithText(reasonLabels().first()).assertCountEquals(0)
                 }
             }
+
+            if (status is AskStatus.Sent) {
+                compose.onNodeWithText("Check now").assertIsEnabled()
+            } else {
+                compose.onAllNodesWithText("Check now").assertCountEquals(0)
+            }
         }
+    }
+
+    @Test
+    fun `duration presets update the selected chip and primary button label`() {
+        val current = mutableStateOf(baseState)
+        var lastMinutes = 15
+
+        compose.setContent {
+            PhoneDiaryTheme {
+                BlockScreen(
+                    state = current.value,
+                    actions =
+                        BlockScreenActions(
+                            onSelectMinutes = { minutes ->
+                                lastMinutes = minutes
+                                current.value = current.value.withMinutes(minutes)
+                            },
+                        ),
+                )
+            }
+        }
+
+        compose.onNodeWithText("15 min").assertIsSelected()
+        compose.onNodeWithText("30 min").assertIsNotSelected()
+        compose.onNodeWithText("60 min").assertIsNotSelected()
+        compose.onNodeWithText("Ask for 15 more minutes").assertExists()
+
+        compose.onNodeWithText("30 min").performClick()
+        compose.waitForIdle()
+        assertEquals(30, lastMinutes)
+        compose.onNodeWithText("30 min").assertIsSelected()
+        compose.onNodeWithText("15 min").assertIsNotSelected()
+        compose.onNodeWithText("Ask for 30 more minutes").assertExists()
+
+        compose.onNodeWithText("60 min").performClick()
+        compose.waitForIdle()
+        assertEquals(60, lastMinutes)
+        compose.onNodeWithText("60 min").assertIsSelected()
+        compose.onNodeWithText("30 min").assertIsNotSelected()
+        compose.onNodeWithText("Ask for 60 more minutes").assertExists()
+    }
+
+    @Test
+    fun `check now button fires callback and disables while checking approval`() {
+        val current = mutableStateOf(baseState.withStatus(AskStatus.Sent("Waiting on parent.")))
+        var checkCount = 0
+
+        compose.setContent {
+            PhoneDiaryTheme {
+                BlockScreen(
+                    state = current.value,
+                    actions =
+                        BlockScreenActions(
+                            onCheckApproval = {
+                                checkCount++
+                                current.value = current.value.withCheckingApproval(true)
+                            },
+                        ),
+                )
+            }
+        }
+
+        compose.onNodeWithText("Check now").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(1, checkCount)
+        compose.onNodeWithText("Checking…").assertIsNotEnabled()
+
+        current.value = current.value.withCheckingApproval(false)
+        compose.waitForIdle()
+        compose.onNodeWithText("Check now").assertIsEnabled()
     }
 
     @Test
@@ -107,12 +185,13 @@ class BlockScreenComposeTest {
             PhoneDiaryTheme {
                 BlockScreen(
                     state = current.value,
-                    onSelectReason = { reason ->
-                        lastSelection = reason
-                        current.value = current.value.withReason(reason)
-                    },
-                    onAsk = {},
-                    onClose = {},
+                    actions =
+                        BlockScreenActions(
+                            onSelectReason = { reason ->
+                                lastSelection = reason
+                                current.value = current.value.withReason(reason)
+                            },
+                        ),
                 )
             }
         }
@@ -139,16 +218,14 @@ class BlockScreenComposeTest {
     }
 
     @Test
-    fun `all four causes render their summary and only daily limits offer an ask`() {
+    fun `all four causes render their summary and daily limits and always-blocked offer an ask`() {
         val current = mutableStateOf(baseState)
 
         compose.setContent {
             PhoneDiaryTheme {
                 BlockScreen(
                     state = current.value,
-                    onSelectReason = {},
-                    onAsk = {},
-                    onClose = {},
+                    actions = BlockScreenActions(),
                 )
             }
         }

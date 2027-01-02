@@ -73,7 +73,11 @@ sealed interface AskStatus {
     /** The request is on its way to the family. */
     data class Sending(
         val message: String = "Asking a parent for $BLOCK_REQUEST_MINUTES more minutes…",
-    ) : AskStatus
+    ) : AskStatus {
+        companion object {
+            fun forMinutes(minutes: Int): Sending = Sending("Asking a parent for $minutes more minutes…")
+        }
+    }
 
     /** The family has it; a parent will answer it in the portal. */
     data class Sent(

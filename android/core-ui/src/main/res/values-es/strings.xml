@@ -42,6 +42,7 @@
     <string name="notification_rules_title">Reglas de la familia actualizadas</string>
     <string name="notification_deadline_tomorrow">mañana a las %1$s</string>
     <string name="notification_deadline_dated">%1$s a las %2$s</string>
+    <string name="block_duration_label">¿Cuánto tiempo necesitas?</string>
     <string name="block_reason_label">¿Para qué necesitas más tiempo? (opcional)</string>
     <string name="block_reason_homework">Tarea</string>
     <string name="block_reason_message">Terminar un mensaje</string>

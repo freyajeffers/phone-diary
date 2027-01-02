@@ -13,12 +13,11 @@ import java.time.ZonedDateTime
  * are decoration, so each cause carries its own badge, its own headline and its own
  * explanation, and the words are chosen here rather than inside the composable.
  *
- * [allowsTimeRequest] is part of the cause rather than a separate flag: asking for fifteen
- * more minutes makes sense under a daily limit and nowhere else. During bedtime it would
- * open a late-night negotiation; during a pause it would contradict a decision a parent
- * just made by hand; on an always-blocked app it would promise time the rules do not
- * measure. The screen hides the ask entirely for those three, which is why a cause that
- * cannot be asked about is not merely disabled but absent.
+ * [allowsTimeRequest] is part of the cause rather than a separate flag: asking for time makes
+ * sense under a daily limit or as an exception request on an always-blocked app, and nowhere
+ * else. During bedtime it would open a late-night negotiation; during a pause it would
+ * contradict a decision a parent just made by hand. The screen hides the ask entirely for
+ * those two, which is why a cause that cannot be asked about is not merely disabled but absent.
  */
 enum class BlockCause(
     val wireValue: String,
@@ -28,7 +27,7 @@ enum class BlockCause(
     DAILY_LIMIT("daily_limit", "Daily limit", allowsTimeRequest = true),
     BEDTIME_DOWNTIME("bedtime_downtime", "Bedtime", allowsTimeRequest = false),
     PARENT_PAUSE("parent_pause", "Paused by parent", allowsTimeRequest = false),
-    ALWAYS_BLOCKED("always_blocked", "Not available", allowsTimeRequest = false),
+    ALWAYS_BLOCKED("always_blocked", "Not available", allowsTimeRequest = true),
     ;
 
     companion object {

@@ -2,6 +2,12 @@
 
 ### Added
 
+- Children can pick 15, 30, or 60 minutes when requesting more time from the block screen,
+  request exception access on always-blocked apps, and tap **Check now** after sending a
+  request to check for a parent's answer immediately (with a 5-second cooldown and
+  overlapping-tap guard). `BlockActivity.stillBlocked` now releases `ALWAYS_BLOCKED` blocks
+  when a temporary override, rule removal, or granted allowance lifts them, and
+  `BlockScreen` bundles its callbacks in `BlockScreenActions`.
 - Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
 
 ## [0.89.0] — 2027-01-02

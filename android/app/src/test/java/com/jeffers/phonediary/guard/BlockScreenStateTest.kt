@@ -172,16 +172,35 @@ class BlockScreenStateTest {
     // ------------------------------------------------------------------ can it ask
 
     @Test
-    fun `only a daily limit, on a paired phone, offers the ask`() {
+    fun `daily limits and always-blocked apps, on a paired phone, offer the ask`() {
         assertTrue(state().canAsk)
+        assertTrue(state(BlockRequest(packageName = "x", cause = BlockCause.ALWAYS_BLOCKED)).canAsk)
         assertFalse("an unpaired phone has no family to ask", state(enrolled = false).canAsk)
         assertFalse(
             "a blank package is not a block",
             state(BlockRequest(packageName = "", budgetSeconds = 60)).canAsk,
         )
-        for (cause in listOf(BlockCause.BEDTIME_DOWNTIME, BlockCause.PARENT_PAUSE, BlockCause.ALWAYS_BLOCKED)) {
+        for (cause in listOf(BlockCause.BEDTIME_DOWNTIME, BlockCause.PARENT_PAUSE)) {
             assertFalse("$cause must not offer the ask", state(BlockRequest(packageName = "x", cause = cause)).canAsk)
         }
+    }
+
+    @Test
+    fun `duration presets update the selected minutes and primary button label`() {
+        val initial = state()
+        assertEquals(15, initial.request.selectedMinutes)
+        assertEquals("Ask for 15 more minutes", initial.request.primaryButtonLabel)
+
+        val thirty = initial.withMinutes(30)
+        assertEquals(30, thirty.request.selectedMinutes)
+        assertEquals("Ask for 30 more minutes", thirty.request.primaryButtonLabel)
+
+        val sixty = thirty.withMinutes(60)
+        assertEquals(60, sixty.request.selectedMinutes)
+        assertEquals("Ask for 60 more minutes", sixty.request.primaryButtonLabel)
+
+        val invalid = sixty.withMinutes(999)
+        assertEquals("unknown preset leaves selection unchanged", 60, invalid.request.selectedMinutes)
     }
 
     // --------------------------------------------------------------------- the bar
@@ -231,7 +250,8 @@ class BlockScreenStateTest {
             state(
                 reason = R.string.block_reason_homework,
                 status = AskStatus.OfflineError("The limit still applies.", isOffline = false),
-            )
+            ).withMinutes(60)
+                .withCheckingApproval(true)
         val game =
             BlockRequest(
                 packageName = "com.example.game",
@@ -250,6 +270,8 @@ class BlockScreenStateTest {
         assertEquals(2641, next.usedSeconds)
         assertEquals(pauseEndsAtMillis, next.windowEndMillis)
         assertNull("the first block's chip followed the child", next.request.selectedReason)
+        assertEquals("the first block's duration followed the child", 15, next.request.selectedMinutes)
+        assertFalse("the first block's checking state followed the child", next.request.isCheckingApproval)
         assertEquals(AskStatus.Idle, next.request.status)
         assertTrue(next.request.canSubmit)
     }

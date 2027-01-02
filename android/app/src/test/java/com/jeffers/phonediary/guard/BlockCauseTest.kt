@@ -37,11 +37,11 @@ class BlockCauseTest {
     }
 
     @Test
-    fun `only a daily limit may ask for more time`() {
+    fun `daily limits and always-blocked apps may ask for time, bedtime and pause may not`() {
         assertTrue(BlockCause.DAILY_LIMIT.allowsTimeRequest)
+        assertTrue(BlockCause.ALWAYS_BLOCKED.allowsTimeRequest)
         assertFalse(BlockCause.BEDTIME_DOWNTIME.allowsTimeRequest)
         assertFalse(BlockCause.PARENT_PAUSE.allowsTimeRequest)
-        assertFalse(BlockCause.ALWAYS_BLOCKED.allowsTimeRequest)
     }
 
     @Test

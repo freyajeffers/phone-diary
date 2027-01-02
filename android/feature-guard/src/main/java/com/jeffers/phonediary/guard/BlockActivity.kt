@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.DiaryEnvironment
+import com.jeffers.phonediary.data.OverrideStore
 import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
@@ -35,6 +36,9 @@ import java.time.ZonedDateTime
 
 /** A parent's answer is worth a check, not a poll: the screen is reopened constantly. */
 private const val CHECK_INTERVAL_MS = 60_000L
+
+/** Minimum gap between manual approval refreshes so repeated taps cannot flood the network. */
+private const val MANUAL_CHECK_COOLDOWN_MS = 5_000L
 
 /** How often the screen asks whether the answer has arrived, without touching the network. */
 private const val RECHECK_INTERVAL_MS = 20_000L
@@ -74,6 +78,8 @@ class BlockActivity : ComponentActivity() {
 
     private var lastCheckAt = 0L
 
+    private var lastManualCheckAt = 0L
+
     /** Bumped on every block and every ask, so a stale answer cannot write over a new screen. */
     private var requestGeneration = 0L
 
@@ -108,6 +114,30 @@ class BlockActivity : ComponentActivity() {
     /** The primary button's action, for a test that has no Compose rule to tap it. */
     @VisibleForTesting
     fun submitAskForTest() = requestMoreTime()
+
+    /** Wall-clock source, replaceable in tests to exercise cooldowns without sleeping. */
+    @VisibleForTesting
+    var clock: () -> Long = System::currentTimeMillis
+
+    /** Sync hook, replaceable in tests to verify manual approval refresh without a network. */
+    @VisibleForTesting
+    var syncRunner: (suspend () -> Unit)? = null
+
+    /** Verdict hook, replaceable in tests to return pending/denied/expired without a network. */
+    @VisibleForTesting
+    var verdictFetcher: (suspend (String) -> String?)? = null
+
+    /** Duration chip selection, for a test that drives the Activity without a Compose rule. */
+    @VisibleForTesting
+    fun selectMinutesForTest(minutes: Int) {
+        if (state.request.canSubmit) state = state.withMinutes(minutes)
+    }
+
+    /** Manual refresh button action, for a test that drives the Activity without a Compose rule. */
+    @VisibleForTesting
+    fun checkApprovalForTest() {
+        lifecycleScope.launch { checkAndMaybeFinish(force = true) }
+    }
 
     /**
      * The block an intent describes, and nothing else.
@@ -199,11 +229,20 @@ class BlockActivity : ComponentActivity() {
                         Box(modifier = Modifier.weight(1f)) {
                             BlockScreen(
                                 state = state,
-                                onSelectReason = { reason ->
-                                    if (state.request.canSubmit) state = state.withReason(reason)
-                                },
-                                onAsk = { requestMoreTime() },
-                                onClose = { goHome() },
+                                actions =
+                                    BlockScreenActions(
+                                        onSelectReason = { reason ->
+                                            if (state.request.canSubmit) state = state.withReason(reason)
+                                        },
+                                        onSelectMinutes = { minutes ->
+                                            if (state.request.canSubmit) state = state.withMinutes(minutes)
+                                        },
+                                        onAsk = { requestMoreTime() },
+                                        onCheckApproval = {
+                                            lifecycleScope.launch { checkAndMaybeFinish(force = true) }
+                                        },
+                                        onClose = { goHome() },
+                                    ),
                             )
                         }
                         BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
@@ -224,16 +263,17 @@ class BlockActivity : ComponentActivity() {
     private fun requestMoreTime() {
         val askedFor = state.packageName
         if (!state.request.canSubmit || askedFor.isBlank()) return
+        val minutes = state.request.selectedMinutes
         val note = state.request.selectedReason?.let { BlockRequestReasons.noteFor(getString(it)) }
         val generation = ++requestGeneration
-        state = state.withStatus(AskStatus.Sending())
+        state = state.withStatus(AskStatus.Sending.forMinutes(minutes))
         askJob?.cancel()
         askJob =
             lifecycleScope.launch {
                 // The transport is the only edge a test replaces; the staleness rule and the
                 // status mapping are the ones production runs.
                 val send: suspend (String, Int, String?) -> Result<Unit> = askRequest ?: ::sendTimeRequest
-                val result = runAsk(send, askedFor, BLOCK_REQUEST_MINUTES, note)
+                val result = runAsk(send, askedFor, minutes, note)
                 state = applyAskResult(state, generation, requestGeneration, askedFor, result)
             }
     }
@@ -294,6 +334,7 @@ class BlockActivity : ComponentActivity() {
         setIntent(intent)
         askJob?.cancel()
         askJob = null
+        lastManualCheckAt = 0L
         requestGeneration++
         // The recheck throttle belongs to the block that just ended; a new intent must be
         // checked immediately instead of inheriting its timer window.
@@ -346,8 +387,10 @@ class BlockActivity : ComponentActivity() {
                 }
                 BlockCause.BEDTIME_DOWNTIME ->
                     BlockCause.bedtimeEndMillis(ZonedDateTime.now(), store.bedtimeWindow()) != null
-                BlockCause.ALWAYS_BLOCKED -> true
-                BlockCause.DAILY_LIMIT -> {
+                BlockCause.ALWAYS_BLOCKED, BlockCause.DAILY_LIMIT -> {
+                    // A parent's temporary override lifts the block while the window is open,
+                    // including on an always-blocked app.
+                    if (OverrideStore(applicationContext).active(pkg)) return@runCatching false
                     // A policy that cannot be read is not a policy that lifted the limit:
                     // staying blocked is the answer that cannot be wrong about the child's
                     // safety, and the screen still offers a parent and Close.
@@ -372,56 +415,88 @@ class BlockActivity : ComponentActivity() {
      *
      * The block screen is a different activity, so the app's own foreground sync never ran
      * while it was up: the grant sat queued and the child was told to ask for help that
-     * could not arrive until she happened to reopen the app. The sync is throttled; the
-     * local check is free, so the screen can look as often as it likes.
+     * could not arrive until she happened to reopen the app. The background sync is throttled
+     * to [CHECK_INTERVAL_MS]; a manual tap passes `force = true` to bypass that gate with a
+     * shorter [MANUAL_CHECK_COOLDOWN_MS] cooldown and an overlapping-tap guard.
      *
      * The same beat carries the ask's answer. A denial produces no command at all, so the
      * only way a child learns that a parent said no — instead of watching "Sent" forever —
      * is to read the request row the device is allowed to see.
      */
-    private suspend fun checkAndMaybeFinish() {
+    private suspend fun checkAndMaybeFinish(force: Boolean = false) {
         val pkg = state.packageName
         if (pkg.isBlank()) return
-        val now = System.currentTimeMillis()
-        if (now - lastCheckAt >= CHECK_INTERVAL_MS) {
-            lastCheckAt = now
-            withContext(Dispatchers.IO) { runCatching { Syncs.runNow(applicationContext) } }
-            if (state.request.status is AskStatus.Sent) {
-                val verdict =
-                    withContext(Dispatchers.IO) {
-                        runCatching {
-                            val store = DeviceStore(applicationContext)
-                            val enrollment = store.load() ?: error("not paired")
-                            val api = PhoneDiaryApi(DiaryEnvironment.supabaseUrl, DiaryEnvironment.supabaseAnonKey)
-                            api.restoreSession(enrollment.toSession())
-                            api.persistSessionTo(store)
-                            api.latestTimeRequestState(pkg)
-                        }.getOrNull()
-                    }
-                // "expired" is the same news as "denied" from the child's side: nobody
-                // added time. Approval needs no branch here — the grant itself is what
-                // releases the app, and the release path below says so.
-                if (state.packageName == pkg && (verdict == "denied" || verdict == "expired")) {
-                    state = state.withStatus(AskStatus.Denied())
+        val generation = requestGeneration
+        val now = clock()
+        if (force) {
+            if (state.request.isCheckingApproval || now - lastManualCheckAt < MANUAL_CHECK_COOLDOWN_MS) return
+            lastManualCheckAt = now
+            state = state.withCheckingApproval(true)
+        }
+        try {
+            if (force || now - lastCheckAt >= CHECK_INTERVAL_MS) {
+                lastCheckAt = now
+                syncAndCheckVerdict(pkg, generation)
+            }
+            // Deciding reads the policy file and the usage ledger, and releasing the app is a
+            // binder call into the platform. All of it is I/O: none of it may hold the frame a
+            // child is staring at, which is what happened when the unsuspend ran on Main.
+            val cause = state.cause
+            val released =
+                withContext(Dispatchers.IO) {
+                    val blocked = stillBlocked(pkg, cause)
+                    if (!blocked) DeviceOwner.unsuspend(applicationContext, setOf(pkg))
+                    !blocked
                 }
+            if (!isCurrentRequest(generation, pkg) || !released) return
+            if (state.request.status is AskStatus.Sent) {
+                state =
+                    state.withStatus(
+                        AskStatus.Approved("A parent added more time. Returning to ${state.appLabel}…"),
+                    )
+                delay(APPROVED_DISMISS_DELAY_MS)
+            }
+            if (isCurrentRequest(generation, pkg)) finish()
+        } finally {
+            if (force && isCurrentRequest(generation, pkg)) {
+                state = state.withCheckingApproval(false)
             }
         }
-        // Deciding reads the policy file and the usage ledger, and releasing the app is a
-        // binder call into the platform. All of it is I/O: none of it may hold the frame a
-        // child is staring at, which is what happened when the unsuspend ran on Main.
-        val cause = state.cause
-        val released =
+    }
+
+    private fun isCurrentRequest(
+        generation: Long,
+        pkg: String,
+    ): Boolean = requestGeneration == generation && state.packageName == pkg
+
+    private suspend fun syncAndCheckVerdict(
+        pkg: String,
+        generation: Long,
+    ) {
+        val runSync: suspend () -> Unit = syncRunner ?: { Syncs.runNow(applicationContext) }
+        withContext(Dispatchers.IO) { runCatching { runSync() } }
+        if (!isCurrentRequest(generation, pkg) || state.request.status !is AskStatus.Sent) return
+        val verdict =
             withContext(Dispatchers.IO) {
-                val blocked = stillBlocked(pkg, cause)
-                if (!blocked) DeviceOwner.unsuspend(applicationContext, setOf(pkg))
-                !blocked
+                runCatching {
+                    verdictFetcher?.invoke(pkg) ?: fetchLatestVerdict(pkg)
+                }.getOrNull()
             }
-        if (state.packageName != pkg || !released) return
-        if (state.request.status is AskStatus.Sent) {
-            state = state.withStatus(AskStatus.Approved("A parent added more time. Returning to ${state.appLabel}…"))
-            delay(APPROVED_DISMISS_DELAY_MS)
+        // "expired" is the same news as "denied" from the child's side: nobody
+        // added time. Approval needs no branch here — the grant itself is what
+        // releases the app, and the release path below says so.
+        if (isCurrentRequest(generation, pkg) && (verdict == "denied" || verdict == "expired")) {
+            state = state.withStatus(AskStatus.Denied())
         }
-        if (state.packageName == pkg) finish()
+    }
+
+    private fun fetchLatestVerdict(pkg: String): String? {
+        val store = DeviceStore(applicationContext)
+        val enrollment = store.load() ?: error("not paired")
+        val api = PhoneDiaryApi(DiaryEnvironment.supabaseUrl, DiaryEnvironment.supabaseAnonKey)
+        api.restoreSession(enrollment.toSession())
+        api.persistSessionTo(store)
+        return api.latestTimeRequestState(pkg)
     }
 
     override fun onPause() {
