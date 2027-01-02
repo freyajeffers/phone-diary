@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+### Changed
+
+- The phone's **Policy** page is now a single tabbed hub (**App budgets**, **Schedules**,
+  **Safety rules**, and **Data & device**) instead of splitting everyday rules across
+  separate *Limits* and *Advanced collection* pages. Parents can see active app limits,
+  bedtime, focus time, and safety status in a single summary strip at the top and switch
+  between tabs without JavaScript; saving one tab leaves the other tabs unchanged.
+  Implementation details: `policyPage` renders all four tabs with server-rendered
+  `aria-current="page"` navigation (`?tab=apps|schedules|safety|collection`),
+  `deviceNavigation` consolidates `Limits` and `Advanced collection` into one `Policy`
+  link, `managedDevicePolicyFromEditorFields` merges scoped `section` submissions without
+  clobbering other tabs, and `/policy/advanced` plus legacy combined POSTs remain
+  supported.
 ### Added
 
 - Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.

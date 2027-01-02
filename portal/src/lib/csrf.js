@@ -279,7 +279,10 @@ function deviceTarget([, familyId, deviceId, rest = ""], field, referer, baseUrl
 function policyPageTarget(devicePath, field) {
   const section = String(field("section") ?? "").trim();
   const rawBody = String(field("raw_body") ?? "").trim();
-  // The raw box only exists on the advanced page, so a raw publish is an advanced edit.
+  if (section === "schedules") return `${devicePath}/policy?tab=schedules`;
+  if (section === "safety") return `${devicePath}/policy?tab=safety`;
+  if (section === "collection") return `${devicePath}/policy?tab=collection`;
+  // The raw box only exists on the Data & device / advanced page, so a raw publish returns there.
   return section === "advanced" || rawBody !== "" ? `${devicePath}/policy/advanced` : `${devicePath}/policy`;
 }
 

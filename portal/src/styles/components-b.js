@@ -83,6 +83,40 @@ export const COMPONENTS_B_CSS = `
   @supports not (position: sticky) {
     .policy-actions { position: static; }
   }
+  .policy-actions-hint { margin-inline-start: auto; }
+
+  /* --- Policy Hub: cross-tab summary strip, tab bar, and workflow cards ------------ */
+  .policy-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1.25rem;
+    margin: .65rem 0 1rem; padding: .6rem .9rem;
+    background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--radius-lg);
+    font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+  .policy-summary-item { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: .3rem; min-width: 0; }
+  .policy-summary-item dt { margin: 0; color: var(--fg); font-weight: 600; }
+  .policy-summary-item dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+
+  .policy-tabs { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem;
+    margin: 0 0 1.25rem; border-bottom: 1px solid var(--card-edge); }
+  .policy-tabs a { display: inline-flex; align-items: center; min-height: 44px;
+    padding: .45rem .15rem; margin-bottom: -1px;
+    color: var(--muted); text-decoration: none; font-size: var(--text-xs); font-weight: 500;
+    border-bottom: 2px solid transparent; }
+  .policy-tabs a:hover { color: var(--fg); }
+  .policy-tabs a[aria-current="page"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
+
+  form.stack.policy-hub-form { max-width: none; }
+  .policy-cards { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 48rem) {
+    .policy-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  }
+  .policy-card { padding: var(--space-4); background: var(--card);
+    border: 1px solid var(--card-edge); border-radius: var(--radius-lg); min-width: 0; }
+  .policy-card h2 { margin: 0; font-size: var(--text-lg); }
+  .policy-card label.block { display: grid; gap: .35rem; }
+  .policy-card textarea, .policy-card input[type="text"] { width: 100%; max-width: 100%; }
+  .policy-card textarea { min-height: 5.5rem; }
+  .policy-card-footer { margin-top: .35rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+  .policy-time-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); }
+  .policy-time-grid input { width: 100%; font-variant-numeric: tabular-nums; }
   /* Two equal paths on the first screen: neither is the "advanced" one. A panel measures
      itself for its contents the same way a card does: the one control a panel usually
      holds is a button, and a button stretched the width of a desktop panel reads as the

@@ -182,12 +182,12 @@ ${scripts}
 /** @param {{id: string}} family @param {{id: string}} device @param {string} current */
 export function deviceNavigation(family, device, current) {
   const base = `/f/${family.id}/devices/${device.id}`;
+  const normalized = current === "limits" || current === "advanced" ? "policy" : current;
   const links = [
     [t("shell.nav.home"), `/f/${family.id}`, ""],
     [t("shell.nav.deviceStatus"), base, "status"],
-    [t("shell.nav.limits"), `${base}/policy`, "limits"],
+    [t("shell.nav.policy"), `${base}/policy`, "policy"],
     [t("shell.nav.stats"), `${base}/stats`, "stats"],
-    [t("shell.nav.advanced"), `${base}/policy/advanced`, "advanced"],
     [t("shell.nav.calendar"), `${base}/calendar`, "calendar"],
     [t("shell.nav.diary"), `${base}/diary`, "diary"],
     // The call log and the SMS threads are both device-local records the diary feed does
@@ -199,7 +199,7 @@ export function deviceNavigation(family, device, current) {
     [t("shell.nav.files"), `${base}/files`, "files"],
   ];
   return `<nav class="subnav" aria-label="${t("shell.nav.phone")}">${links
-    .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
+    .map(([label, href, key]) => `<a href="${href}" ${normalized === key ? 'aria-current="page"' : ""}>${label}</a>`)
     .join(" · ")}</nav>`;
 }
 

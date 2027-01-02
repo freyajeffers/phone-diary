@@ -48,13 +48,13 @@ test("restore form carries its own CSRF token", () => {
   assert.match(form, /<input type="hidden" name="csrf" value="csrf">/);
 });
 
-test("device pages expose a consistent path to status, limits, collection, diary, and home", () => {
+test("device pages expose a consistent path to status, policy, diary, and home", () => {
   const html = policyPage({
     ...common,
     policy: { current_revision: 2 },
     revision: { revision: 2, body: { rules: { apps: [] } } },
   });
-  for (const label of ["Home", "Device status", "Limits", "Advanced collection", "Diary"]) {
+  for (const label of ["Home", "Device status", "Policy", "Diary", "App budgets", "Schedules", "Safety rules", "Data &amp; device"]) {
     assert.match(html, new RegExp(`>${label}</a>`));
   }
 });
