@@ -83,6 +83,7 @@ jobs:
                           "supabase/",
                           "compose/",
                           "contracts/",
+                          "android/app/src/test/resources/",
                           "tools/licensing/",
                           "tools/redteam/",
                           "tools/eval/",
@@ -102,12 +103,15 @@ jobs:
                           "tools/check-portal-deps.py",
                           "tools/test_check_portal_deps.py",
                           "docs/ops/postgres-portability-runbook.md",
+                          "android/core-security/src/main/java/com/jeffers/phonediary/security/BreakGlass.kt",
+                          "android/app/src/main/java/com/jeffers/phonediary/update/SigningAllowlist.kt",
+                          "android/app/src/main/java/com/jeffers/phonediary/update/FdroidIndexVerifier.kt",
                       }
                   )
               ),
               "android": any_match(
                   lambda p: (
-                      p.startswith(("android/", "contracts/", "tools/fleet/"))
+                      p.startswith(("android/", "contracts/", "supabase/migrations/", "tools/fleet/"))
                       or p in {
                           "tools/check-gradle-pins.py",
                           "tools/test_check_gradle_pins.py",
