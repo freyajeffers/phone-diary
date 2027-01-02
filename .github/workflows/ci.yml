@@ -89,6 +89,9 @@ jobs:
                           "tools/eval/",
                           "tools/migrate/",
                           "tools/verify-standalone/",
+                          "tools/ops/",
+                          "tools/attest/",
+                          "tools/signing/",
                       ))
                       or bool(re.fullmatch(r"compose[^/]*\.yml", p))
                       or bool(re.fullmatch(r"package[^/]*\.json", p))
@@ -99,6 +102,8 @@ jobs:
                           "tools/verify-edge-function-routes.mjs",
                           "tools/verify-family-chain.mjs",
                           "tools/verify-family-chain.test.mjs",
+                          "tools/verify-chain-fixtures.mjs",
+                          "tools/gen-icon-assets.mjs",
                           "tools/check-migration-versions.sh",
                           "tools/check-portal-deps.py",
                           "tools/test_check_portal_deps.py",
