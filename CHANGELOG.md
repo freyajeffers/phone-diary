@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Event ingest now caches each device's latest hash-chain head in a private `public.devices.last_entry_hash` column and uses a narrow `(device_id, received_at DESC)` index (`device_events_device_received_idx`) for the 1-hour event budget count. `chain_device_events()` reads and updates the cached head by primary key (skipping `ON CONFLICT` duplicate retries via unique-index probe), eliminating quadratic per-row scans of `public.device_events` under the device sync lock while keeping index storage minimal under the 500 MB free-tier ceiling.
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01
@@ -134,7 +138,6 @@
 
 ### Changed
 
-- Event ingest now caches each device's latest hash-chain head in a private `public.devices.last_entry_hash` column and uses a narrow `(device_id, received_at DESC)` index (`device_events_device_received_idx`) for the 1-hour event budget count. `chain_device_events()` reads and updates the cached head by primary key (skipping `ON CONFLICT` duplicate retries via unique-index probe), eliminating quadratic per-row scans of `public.device_events` under the device sync lock while keeping index storage minimal under the 500 MB free-tier ceiling.
 - Capture block lists render from the signed policy (`rules.capture.blocked_apps` of the newest signed revision) whenever one exists, with every row labelled by the policy revision and digest. A device with no signed policy still renders the `app_capture_blocks` projection and keeps the direct-write path.
 
 ## [0.77.0] — 2027-01-01
