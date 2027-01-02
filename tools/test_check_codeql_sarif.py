@@ -238,5 +238,48 @@ class CheckCodeqlSarifTests(unittest.TestCase):
             self.assertIn("line=14", err.getvalue())
 
 
+    def test_replacement_finding_on_same_line_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sarif_dir = root / "sarif"
+            sarif_dir.mkdir()
+            dismissed_path = root / "dismissed.json"
+            dismissed_path.write_text(
+                json.dumps(
+                    [
+                        _dismissed(
+                            "js/file-access-to-http",
+                            "tools/embed-events.mjs",
+                            44,
+                            "Original dismissed finding",
+                        ),
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            _write_sarif(
+                sarif_dir,
+                "js.sarif",
+                [
+                    _result(
+                        "js/file-access-to-http",
+                        "tools/embed-events.mjs",
+                        44,
+                        "Different replacement finding on the same line",
+                    )
+                ],
+            )
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = gate.main([
+                    "--sarif-dir", str(sarif_dir),
+                    "--dismissed-json", str(dismissed_path),
+                    "--category", "/language:javascript-typescript",
+                ])
+            self.assertEqual(rc, 1)
+            self.assertIn("Different replacement finding", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

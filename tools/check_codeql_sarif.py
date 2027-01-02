@@ -38,6 +38,7 @@ class SarifFinding:
     path: str
     start_line: int
     message: str
+    fingerprint: str = ""
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class DismissedAlert:
     start_line: int
     message: str
     number: int | None = None
+    fingerprint: str = ""
 
 
 def normalize_path(raw: str) -> str:
@@ -138,6 +140,10 @@ def parse_sarif_file(path: Path) -> list[SarifFinding]:
                 if isinstance(raw_line, int) and raw_line >= 1:
                     start_line = raw_line
 
+            partial = result.get("partialFingerprints")
+            fingerprint = ""
+            if isinstance(partial, dict):
+                fingerprint = str(partial.get("primaryLocationLineHash") or "")
             findings.append(
                 SarifFinding(
                     rule_id=rule_id,
@@ -145,6 +151,7 @@ def parse_sarif_file(path: Path) -> list[SarifFinding]:
                     path=artifact_path,
                     start_line=start_line,
                     message=message,
+                    fingerprint=fingerprint,
                 )
             )
     return findings
@@ -216,6 +223,7 @@ def parse_dismissed_alerts(
         message_obj = instance.get("message") or {}
         message = str(message_obj.get("text") or "")
         number = item.get("number") if isinstance(item.get("number"), int) else None
+        fingerprint = str(instance.get("fingerprint") or item.get("fingerprint") or "")
         if rule_id:
             dismissed.append(
                 DismissedAlert(
@@ -224,6 +232,7 @@ def parse_dismissed_alerts(
                     start_line=start_line,
                     message=message,
                     number=number,
+                    fingerprint=fingerprint,
                 )
             )
     return dismissed
@@ -304,10 +313,26 @@ def fetch_open_alerts(
     return parse_open_alerts(raw_alerts, category=category)
 
 
+def _dismissal_identity_matches(finding: SarifFinding, alert: DismissedAlert) -> bool:
+    if alert.rule_id != finding.rule_id or alert.path != finding.path:
+        return False
+    if finding.fingerprint and alert.fingerprint:
+        return finding.fingerprint == alert.fingerprint
+    norm_finding = normalize_message(finding.message)
+    norm_alert = normalize_message(alert.message)
+    return bool(norm_finding and norm_alert and norm_finding == norm_alert)
+
+
 def filter_undismissed_findings(
     findings: list[SarifFinding], dismissed: list[DismissedAlert]
 ) -> tuple[list[SarifFinding], int]:
-    """Return ``(undismissed_findings, matched_dismissed_count)`` for offline SARIF checks."""
+    """Return ``(undismissed_findings, matched_dismissed_count)`` for offline SARIF checks.
+
+    Requires stable identity agreement (matching SARIF fingerprint when present
+    on both sides, otherwise identical non-empty message text) so replacing a
+    dismissed finding with a different finding on the same line still fails
+    closed.
+    """
     available = list(range(len(dismissed)))
     unmatched_after_pass1: list[SarifFinding] = []
     matched = 0
@@ -316,11 +341,7 @@ def filter_undismissed_findings(
         hit_idx: int | None = None
         for idx in available:
             alert = dismissed[idx]
-            if (
-                alert.rule_id == finding.rule_id
-                and alert.path == finding.path
-                and alert.start_line == finding.start_line
-            ):
+            if alert.start_line == finding.start_line and _dismissal_identity_matches(finding, alert):
                 hit_idx = idx
                 break
         if hit_idx is not None:
@@ -331,18 +352,12 @@ def filter_undismissed_findings(
 
     undismissed: list[SarifFinding] = []
     for finding in unmatched_after_pass1:
-        norm_msg = normalize_message(finding.message)
         hit_idx = None
-        if norm_msg:
-            for idx in available:
-                alert = dismissed[idx]
-                if (
-                    alert.rule_id == finding.rule_id
-                    and alert.path == finding.path
-                    and normalize_message(alert.message) == norm_msg
-                ):
-                    hit_idx = idx
-                    break
+        for idx in available:
+            alert = dismissed[idx]
+            if _dismissal_identity_matches(finding, alert):
+                hit_idx = idx
+                break
         if hit_idx is not None:
             available.remove(hit_idx)
             matched += 1
