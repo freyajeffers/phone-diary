@@ -84,6 +84,7 @@ jobs:
                           "compose/",
                           "contracts/",
                           "android/app/src/test/resources/",
+                          "android/core-ui/src/main/res/drawable/",
                           "tools/licensing/",
                           "tools/redteam/",
                           "tools/eval/",
@@ -95,6 +96,7 @@ jobs:
                       ))
                       or bool(re.fullmatch(r"compose[^/]*\.yml", p))
                       or bool(re.fullmatch(r"package[^/]*\.json", p))
+                      or (p.startswith("android/") and p.endswith("/strings.xml"))
                       or p in {
                           "tools/check-ux.sh",
                           "tools/test_redteam.py",
@@ -162,6 +164,7 @@ jobs:
                           "portal/package-lock.json",
                           "CHANGELOG.md",
                           "docs/03-backend-api.md",
+                          "portal/src/lib/qr-svg.js",
                       }
                   )
               ),
