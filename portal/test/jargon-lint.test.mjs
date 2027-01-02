@@ -14,6 +14,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { Window } from "happy-dom";
+
 import {
   PLAIN_LANGUAGE_REGISTRY,
   auditTableLabel,
@@ -39,56 +41,45 @@ import { technicalDetails } from "../src/views/primitives.js";
 const VERIFY_HTML = readFileSync(new URL("../../tools/verify-standalone/verify.html", import.meta.url), "utf8");
 
 /**
- * Remove `<script>`, `<style>`, HTML comments, and `<details ... data-technical-details>`
- * blocks (respecting nested `<details>` tags), then return visible plain text.
+ * Parse HTML into a DOM tree (with script/CSS execution disabled), remove `<script>`,
+ * `<style>`, and `<details data-technical-details>` subtrees, and return visible plain text
+ * with single-pass HTML5 entity decoding.
  *
  * @param {string} html
  * @returns {string}
  */
 export function extractPrimaryText(html) {
-  let cleaned = String(html ?? "");
-  cleaned = cleaned.replace(/<!--[\s\S]*?-->/g, " ");
-  cleaned = cleaned.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ");
-  cleaned = cleaned.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ");
-
-  // Strip `<details ... data-technical-details ...>...</details>` with nesting support.
-  const openTagRe = /<details\b[^>]*\bdata-technical-details\b[^>]*>/gi;
-  let out = "";
-  let cursor = 0;
-  for (;;) {
-    openTagRe.lastIndex = cursor;
-    const match = openTagRe.exec(cleaned);
-    if (!match) {
-      out += cleaned.slice(cursor);
-      break;
+  const win = new Window({
+    settings: {
+      disableJavaScriptEvaluation: true,
+      disableJavaScriptFileLoading: true,
+      disableCSSFileLoading: true,
+      disableIframePageLoading: true,
+    },
+  });
+  try {
+    const doc = new win.DOMParser().parseFromString(String(html ?? ""), "text/html");
+    for (const el of doc.querySelectorAll("script, style, details[data-technical-details]")) {
+      el.remove();
     }
-    out += cleaned.slice(cursor, match.index);
-    let depth = 1;
-    let scan = match.index + match[0].length;
-    const tagRe = /<\/?details\b[^>]*>/gi;
-    tagRe.lastIndex = scan;
-    while (depth > 0) {
-      const next = tagRe.exec(cleaned);
-      if (!next) {
-        scan = cleaned.length;
-        break;
+    /** @type {string[]} */
+    const parts = [];
+    /** @param {import("happy-dom").Node} node */
+    const collectText = (node) => {
+      if (node.nodeType === 3) {
+        const value = node.nodeValue?.trim();
+        if (value) parts.push(value);
+        return;
       }
-      if (next[0].startsWith("</")) depth -= 1;
-      else depth += 1;
-      scan = next.index + next[0].length;
-    }
-    cursor = scan;
+      for (const child of node.childNodes) {
+        collectText(child);
+      }
+    };
+    if (doc.documentElement) collectText(doc.documentElement);
+    return parts.join(" ").replace(/\s+/g, " ").trim();
+  } finally {
+    win.close();
   }
-
-  return out
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 /** @type {ReadonlyArray<{ name: string, pattern: RegExp }>} */
@@ -161,6 +152,18 @@ test("technical-details disclosure container exempts exact cryptographic verific
     })}
   </main>`;
   assert.deepEqual(findJargonLeaks(safeHtml), []);
+});
+
+test("extractPrimaryText strips non-standard script end tags and decodes HTML entities once", () => {
+  const html = `<main>
+    <p>Safe copy</p>
+    <script>Supabase</script >
+    <style>body { color: black; }</style >
+    <!-- Supabase comment -->
+    <p>&amp;lt;b&amp;gt;</p>
+  </main>`;
+  assert.equal(extractPrimaryText(html), "Safe copy &lt;b&gt;");
+  assert.deepEqual(findJargonLeaks(html), []);
 });
 
 // ---------------------------------------------------------------------------
