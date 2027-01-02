@@ -105,6 +105,7 @@ halves locally and is what CI runs, section for section.
 | Command | What it proves | Typical use |
 | --- | --- | --- |
 | `./tools/check-ci.sh` | everything below, in the order CI runs it | before opening a PR, and before tagging |
+| `./tools/check-offline-tools.sh` | fast offline `tools/` checks shared with CI (attestation, backup sentinel, version sync, a11y config, migration/RPC tests, signing pins, F-Droid versionCode, release audit) | fast local verification with no secrets or network |
 | `./tools/check-a11y.sh` | Portal accessibility layers 1–4: offline Node, axe-core, Pa11y WCAG2AA, and the isolated Compose profile | Portal markup, styling, or template change |
 | `./tools/check-android.sh` | `ktlintCheck detekt lintDebug :app:testDebugUnitTest :app:assembleDebug` across all six modules, then the compiled-manifest gate | Android change |
 | `./tools/check-ux.sh` | pgTAP, portal units, portal e2e, the first-run walk and the home check, against a local portal it will start itself | portal or SQL change |

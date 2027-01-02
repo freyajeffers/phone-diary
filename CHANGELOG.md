@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+## [0.85.0] — 2027-01-02
+
+## [0.84.0] — 2027-01-01
+
+## [0.83.0] — 2027-01-01
+
+## [0.82.0] — 2027-01-01
+
 ### Added
 
 - The onboarding accessibility primitives ship previews — the card, the summary and a
@@ -99,6 +107,9 @@
 ### Added
 
 - Tests for the owner-only local release gate, the confirmation-before-action contract, the "still managed" failure sentences, the F-Droid installer decision, and the update prompt's installer gate.
+### Fixed
+
+- Portal radio preset chips and collection switches now visibly mark disabled native controls while preserving their checked and focus-visible states.
 
 ## [0.78.0] — 2027-01-01
 
