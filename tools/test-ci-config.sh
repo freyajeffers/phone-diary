@@ -368,13 +368,23 @@ android_visual_artifacts = next(
 if android_visual_artifacts is None or "if: always()" not in "\n".join(android_visual_artifacts):
     raise SystemExit("Android visual artifacts must upload with if: always()")
 
+portal_db_gate = block_for_job("portal-and-database")
+portal_db_gate_text = "\n".join(portal_db_gate)
+if "name: Portal and database" not in portal_db_gate_text:
+    raise SystemExit("missing required Portal and database aggregate check name")
+if "if: always()" not in portal_db_gate_text or "needs: [portal, database]" not in portal_db_gate_text:
+    raise SystemExit("Portal and database aggregate gate must always evaluate both portal and database jobs")
+for result in ("needs.portal.result", "needs.database.result"):
+    if result not in portal_db_gate_text:
+        raise SystemExit(f"Portal and database aggregate gate must fail closed on {result}")
+
 visual_gate = block_for_job("visual-regression-gate")
 visual_gate_text = "\n".join(visual_gate)
 if "name: Visual regression gate (required)" not in visual_gate_text:
     raise SystemExit("missing required visual regression gate check name")
-if "if: always()" not in visual_gate_text or "needs: [portal, android]" not in visual_gate_text:
-    raise SystemExit("visual regression gate must always evaluate both visual jobs")
-for result in ("needs.portal.result", "needs.android.result"):
+if "if: always()" not in visual_gate_text or "needs: [portal, database, android]" not in visual_gate_text:
+    raise SystemExit("visual regression gate must always evaluate portal, database, and android jobs")
+for result in ("needs.portal.result", "needs.database.result", "needs.android.result"):
     if result not in visual_gate_text:
         raise SystemExit(f"visual regression gate must fail closed on {result}")
 
