@@ -12,6 +12,8 @@
 - Portal family and device layouts now include a compact secondary workflow navigation
   rail (`More workflows`) exposing Autonomy, Proof & integrity, Updates, Files, and
   Management (`/owner` and `/managed`) with `aria-current="page"` state.
+## [0.87.0] — 2027-01-02
+
 ### Added
 
 - The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
