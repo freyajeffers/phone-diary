@@ -21,6 +21,10 @@
     <string name="guard_notifications_sentence">Phone Diary needs notifications to show limit and safety notices. You can change this permission at any time.</string>
     <string name="guard_notifications_action">Allow notifications</string>
     <string name="guard_notifications_settings_action">Open notification settings</string>
+    <string name="guard_call_log_title">Call log access is missing</string>
+    <string name="guard_call_log_sentence">Phone Diary needs call log access to collect the call metadata you chose to share. Call contents and crisis numbers are never collected.</string>
+    <string name="guard_call_log_action">Allow call log access</string>
+    <string name="guard_call_log_request_failed">Android could not open the call log permission prompt. Try again from this screen or open the app\'s settings.</string>
 
     <!-- The file_system permission card. It only appears after the child turns the
          category on, so the sentence is about what the category does, and it names the
@@ -99,7 +103,11 @@
     <string name="screen_preview_canvas_description">Schematic preview of the captured screen</string>
     <string name="screen_preview_raw_description">Raw screen preview data</string>
     <string name="consent_call_log_label">Call history</string>
-    <string name="consent_call_log_description">Full call history including phone numbers, contact names, call types, and duration. Crisis numbers are never collected.</string>
+    <string name="consent_call_log_description">Call history access is needed when a family policy asks Phone Diary to record call activity so your family can understand contact patterns and support you. If you opt in, it collects incoming, outgoing, missed, rejected, and blocked calls; phone numbers, contact names, call types, times, durations, and other call-log metadata. You can opt in or opt out at any time from this section. Crisis numbers are never collected.</string>
+    <string name="consent_call_log_unavailable">Call log access is unavailable on this device. Android cannot request it here.</string>
+    <string name="consent_permission_unavailable">This Android access is unavailable on this device, so no permission request was opened.</string>
+    <string name="consent_call_log_request_failed">Android could not open the call log permission prompt. Try again from this screen or open the app\'s settings.</string>
+    <string name="consent_permission_request_failed">Android could not open the permission prompt. Try again from this screen or open the app\'s settings.</string>
 
     <!-- Device-local appearance preference card in Settings. -->
     <string name="appearance_title">Appearance</string>
