@@ -218,11 +218,11 @@ ${appSearch}
  * one number that was refused keeps the text she typed), and the sentences to put
  * beside their fields. On a GET all three are absent and the revision is the source.
  *
- * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, ack?: any, flash?: string, notice?: string, error?: string, retryHref?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>, preset?: any}} opts
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, ack?: any, flash?: string, notice?: string, error?: string, retryHref?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>, preset?: any, webDefaultsPreview?: {changes: Array<{path: string, sentence: string}>} | null}} opts
  */
 export function advancedPolicyPage({
   device, policy, revision, family, email, csrf, ack = null, flash = "", notice = "", error = "",
-  retryHref = "", draftBody = null, draft = null, problems = [], preset = null,
+  retryHref = "", draftBody = null, draft = null, problems = [], preset = null, webDefaultsPreview = null,
 }) {
   const body = draftBody ?? policyBody(revision);
   const exceptions = Array.isArray(body?.rules?.exceptions) && body.rules.exceptions.length
@@ -242,6 +242,8 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref 
 <p class="lede">${t("body.w11b.pages-policy.7")}</p>
 
 ${preset ? `<div class="notice" role="status"><p>A trust level is previewed below and in the editor. Nothing has been published yet — press Publish to make it real.</p></div>` : ""}
+
+${webDefaultsPreview ? `<div class="notice" role="status"><p>${webDefaultsPreview.changes.length > 0 ? t("body.w11b.pages-policy.15") : t("body.w11b.pages-policy.16")}</p>${webDefaultsPreview.changes.length > 0 ? `<ul class="list-plain">${webDefaultsPreview.changes.map((change) => `<li><span class="meta">${escapeHtml(change.path)}</span> ${escapeHtml(change.sentence)}</li>`).join("")}</ul>` : ""}</div>` : ""}
 
 ${trustLevelSection({
   familyId: family.id,

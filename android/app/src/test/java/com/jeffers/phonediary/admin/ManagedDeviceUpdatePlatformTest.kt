@@ -70,6 +70,34 @@ class ManagedDeviceUpdatePlatformTest {
     }
 
     @Test
+    fun `browser domain lists round-trip as JSON-array strings in the Bundle and fail on mismatch`() {
+        val expected =
+            ManagedBrowserRestrictions.entries(
+                BrowserPolicy(
+                    urlAllowlist = listOf("khanacademy.org", "school.edu"),
+                    urlBlocklist = listOf("*", "video.example.com"),
+                ),
+            )
+        val bundle = ManagedBrowserRestrictions.bundle(expected)
+
+        assertEquals(
+            """["khanacademy.org","school.edu"]""",
+            bundle.getString(ManagedBrowserRestrictions.URL_ALLOWLIST),
+        )
+        assertEquals(
+            """["*","video.example.com"]""",
+            bundle.getString(ManagedBrowserRestrictions.URL_BLOCKLIST),
+        )
+        assertTrue(ManagedBrowserRestrictions.matches(bundle, expected))
+
+        val altered =
+            Bundle(bundle).apply {
+                putString(ManagedBrowserRestrictions.URL_BLOCKLIST, """["video.example.com"]""")
+            }
+        assertFalse(ManagedBrowserRestrictions.matches(altered, expected))
+    }
+
+    @Test
     fun `the three update modes become the three platform policies`() {
         assertEquals(
             SystemUpdatePolicy.TYPE_INSTALL_AUTOMATIC,

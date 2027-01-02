@@ -4,7 +4,12 @@
 import { t } from "../i18n/index.js";
 import { COLLECTION_CATEGORIES } from "../lib/collection-categories.js";
 import { escapeHtml } from "../lib/format.js";
-import { managedDevicePolicyDefaults, policyEditorDefaults } from "../lib/policy-editor.js";
+import {
+  PRIVATE_DNS_PRESETS,
+  managedDevicePolicyDefaults,
+  policyEditorDefaults,
+  privateDnsPresetForHost,
+} from "../lib/policy-editor.js";
 import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "../lib/policy-errors.js";
 import {
   CAPTURE_FIELD_LABELS,
@@ -154,6 +159,20 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
   const updateEnd = draftValue(draft, "device_owner_os_update_end") ?? managed.os_update_end;
   const updateStartProblem = fieldProblem(problems, "device_owner_os_update_start");
   const updateEndProblem = fieldProblem(problems, "device_owner_os_update_end");
+  const privateDnsHost = draftValue(draft, "device_owner_private_dns_host") ?? managed.private_dns_host;
+  const privateDnsPreset =
+    draftValue(draft, "device_owner_private_dns_preset") ?? privateDnsPresetForHost(privateDnsHost);
+  const privateDnsProblem = fieldProblem(problems, "device_owner_private_dns_host");
+  const browserAllowlistText =
+    draftValue(draft, "device_owner_browser_url_allowlist") ?? managed.browser_url_allowlist.join("\n");
+  const browserBlocklistText =
+    draftValue(draft, "device_owner_browser_url_blocklist") ?? managed.browser_url_blocklist.join("\n");
+  const browserAllowlistProblem = fieldProblem(problems, "device_owner_browser_url_allowlist");
+  const browserBlocklistProblem = fieldProblem(problems, "device_owner_browser_url_blocklist");
+  const dnsPresetOptions = PRIVATE_DNS_PRESETS.map(
+    (preset) =>
+      `<option value="${escapeHtml(preset.id)}" ${privateDnsPreset === preset.id ? "selected" : ""}>${escapeHtml(preset.label)}</option>`,
+  ).join("");
   return `<fieldset class="stack">
     <legend>Managed device controls</legend>
     <p class="meta">${t("body.w11b.policy-forms.3")}</p>
@@ -246,8 +265,15 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
     </fieldset>
 
     <h3>Network and recovery</h3>
+    <label class="block" for="device_owner_private_dns_preset"><span class="meta">${t("body.w11b.policy-forms.61")}</span>
+      <select id="device_owner_private_dns_preset" name="device_owner_private_dns_preset" aria-describedby="private-dns-preset-hint">
+        ${dnsPresetOptions}
+      </select>
+    </label>
+    <p class="meta field-hint" id="private-dns-preset-hint">${t("body.w11b.policy-forms.62")}</p>
     <label class="block" for="device_owner_private_dns_host"><span class="meta">${t("body.w11b.policy-forms.33")}</span>
-      <input id="device_owner_private_dns_host" name="device_owner_private_dns_host" type="text" inputmode="url" value="${escapeHtml(managed.private_dns_host)}" placeholder="dns.example.test" autocomplete="off">
+      <input id="device_owner_private_dns_host" name="device_owner_private_dns_host" type="text" inputmode="url" value="${escapeHtml(privateDnsHost)}" placeholder="dns.example.test" autocomplete="off"${fieldAria(privateDnsProblem, "device_owner_private_dns_host", ["private-dns-preset-hint"])}>
+      ${fieldErrorHtml(privateDnsProblem, "device_owner_private_dns_host")}
     </label>
     <label class="block" for="device_owner_vpn_package"><span class="meta">${t("body.w11b.policy-forms.34")}</span>
       <input id="device_owner_vpn_package" name="device_owner_vpn_package" type="text" value="${escapeHtml(managed.vpn_package)}" placeholder="com.example.vpn" autocomplete="off">
@@ -274,6 +300,19 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
     </label>
     <label class="check"><input type="checkbox" name="device_owner_browser_safe_search" value="on" ${checked(managed.browser_safe_search)}><span>Force Google SafeSearch</span></label>
     <label class="check"><input type="checkbox" name="device_owner_browser_youtube_restricted" value="on" ${checked(managed.browser_youtube_restricted)}><span>${t("body.w11b.policy-forms.42")}</span></label>
+    <p class="meta field-hint" id="browser-domains-hint">${t("body.w11b.policy-forms.65")}</p>
+    <label class="block" for="device_owner_browser_url_allowlist"><span class="meta">${t("body.w11b.policy-forms.63")}</span>
+      <textarea id="device_owner_browser_url_allowlist" name="device_owner_browser_url_allowlist" rows="3" placeholder="khanacademy.org&#10;school.edu" spellcheck="false"${fieldAria(browserAllowlistProblem, "device_owner_browser_url_allowlist", ["browser-domains-hint"])}>${escapeHtml(browserAllowlistText)}</textarea>
+      ${fieldErrorHtml(browserAllowlistProblem, "device_owner_browser_url_allowlist")}
+    </label>
+    <label class="block" for="device_owner_browser_url_blocklist"><span class="meta">${t("body.w11b.policy-forms.64")}</span>
+      <textarea id="device_owner_browser_url_blocklist" name="device_owner_browser_url_blocklist" rows="3" placeholder="example.com" spellcheck="false"${fieldAria(browserBlocklistProblem, "device_owner_browser_url_blocklist", ["browser-domains-hint"])}>${escapeHtml(browserBlocklistText)}</textarea>
+      ${fieldErrorHtml(browserBlocklistProblem, "device_owner_browser_url_blocklist")}
+    </label>
+    <div class="row">
+      <button type="submit" name="web_defaults_action" value="restore" class="secondary" formnovalidate aria-describedby="web-defaults-hint">${t("body.w11b.policy-forms.66")}</button>
+    </div>
+    <p class="meta field-hint" id="web-defaults-hint">${t("body.w11b.policy-forms.67")}</p>
 
     <p class="meta field-hint" id="wifi-floor-hint">${t("body.w11b.policy-forms.43")}</p>
     <label class="block" for="device_owner_wifi_security"><span class="meta">${t("body.w11b.policy-forms.44")}</span>

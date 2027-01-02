@@ -82,6 +82,8 @@ const DEFAULT_MANAGED_DEVICE = Object.freeze({
   browser_packages: [],
   browser_safe_search: true,
   browser_youtube_restricted: true,
+  browser_url_allowlist: [],
+  browser_url_blocklist: [],
   wifi_security: "open",
   wifi_ssids: [],
   lock_wifi_config: false,
@@ -97,6 +99,217 @@ const DEFAULT_MANAGED_DEVICE = Object.freeze({
   quarantine_approved: [],
   ice_contact: "",
 });
+
+/** Maximum entries per Chromium URLAllowlist / URLBlocklist to stay within Android Bundle IPC limits. */
+export const MAX_BROWSER_DOMAIN_ENTRIES = 100;
+
+/** Curated Private DNS presets for one-click category-level web filtering without typing hostnames. */
+export const PRIVATE_DNS_PRESETS = Object.freeze([
+  { id: "automatic", label: "Automatic (device default)", host: "" },
+  { id: "family", label: "Family Safe — blocks adult content and malware (Cloudflare)", host: "family.cloudflare-dns.com" },
+  { id: "adguard_family", label: "AdGuard Family — blocks ads, trackers, and adult content", host: "family.adguard-dns.com" },
+  { id: "malware", label: "Malware Only — blocks malware and phishing (Cloudflare)", host: "security.cloudflare-dns.com" },
+  { id: "cleanbrowsing_family", label: "CleanBrowsing Family — blocks adult content and enforces SafeSearch", host: "family-filter-dns.cleanbrowsing.org" },
+  { id: "custom", label: "Custom hostname", host: null },
+]);
+
+const PRIVATE_DNS_PRESET_BY_ID = Object.freeze(
+  Object.fromEntries(PRIVATE_DNS_PRESETS.map((preset) => [preset.id, preset])),
+);
+
+const BROWSER_DOMAIN_PATTERN =
+  /^(?:\*|(?=.{1,253}$)(?![0-9]{1,3}(?:\.[0-9]{1,3}){3}$)(?!.*[\s/:?#\\@])(?!.*\.\.)(?![.-])(?!.*[.-]$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)$/;
+
+/**
+ * Resolve which curated Private DNS preset matches a stored hostname.
+ *
+ * @param {unknown} host
+ * @returns {string}
+ */
+export function privateDnsPresetForHost(host) {
+  const normalized = String(host ?? "").trim().toLowerCase();
+  if (normalized === "") return "automatic";
+  const match = PRIVATE_DNS_PRESETS.find((preset) => preset.host && preset.host === normalized);
+  return match ? match.id : "custom";
+}
+
+/**
+ * Resolve the Private DNS hostname from the submitted form's preset selector and manual input.
+ *
+ * Legacy forms that do not include `device_owner_private_dns_preset` continue to read
+ * `device_owner_private_dns_host` directly.
+ *
+ * @param {{has?: (name: string) => boolean, get?: (name: string) => unknown} | null | undefined} form
+ * @returns {string}
+ */
+export function resolvePrivateDnsHost(form) {
+  const manual = String(form?.get?.("device_owner_private_dns_host") ?? "").trim();
+  if (!form?.has?.("device_owner_private_dns_preset")) return manual;
+  const presetId = String(form.get("device_owner_private_dns_preset") ?? "").trim();
+  const preset = Object.hasOwn(PRIVATE_DNS_PRESET_BY_ID, presetId) ? PRIVATE_DNS_PRESET_BY_ID[presetId] : null;
+  if (!preset || preset.id === "custom") return manual;
+  return preset.host ?? "";
+}
+
+/**
+ * Normalize one domain entry from a parent's textarea input: trim whitespace, lowercase,
+ * and strip a single trailing dot.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizeBrowserDomain(value) {
+  const trimmed = String(value ?? "").trim().toLowerCase();
+  if (trimmed === "*") return "*";
+  return trimmed.endsWith(".") ? trimmed.slice(0, -1) : trimmed;
+}
+
+/**
+ * Whether a normalized entry is a valid Chromium domain rule (`*` or a DNS hostname without
+ * scheme, port, path, whitespace, or raw IPv4 address).
+ *
+ * @param {string} value
+ * @returns {boolean}
+ */
+export function isValidBrowserDomain(value) {
+  return BROWSER_DOMAIN_PATTERN.test(value);
+}
+
+/**
+ * Parse, normalize, and validate a newline- or comma-separated browser domain list from the form.
+ *
+ * @param {{get?: (name: string) => unknown} | null | undefined} form
+ * @param {string} field
+ * @param {string} label
+ * @returns {{entries: string[], problems: {field: string, message: string}[]}}
+ */
+export function readBrowserDomainList(form, field, label) {
+  const raw = String(form?.get?.(field) ?? "");
+  const tokens = raw
+    .split(/[\n,]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  /** @type {string[]} */
+  const entries = [];
+  const seen = new Set();
+  /** @type {string[]} */
+  const invalid = [];
+
+  for (const token of tokens) {
+    const normalized = normalizeBrowserDomain(token);
+    if (!isValidBrowserDomain(normalized)) {
+      if (invalid.length < 3) invalid.push(token);
+      continue;
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      entries.push(normalized);
+    }
+  }
+
+  /** @type {{field: string, message: string}[]} */
+  const problems = [];
+  if (invalid.length > 0) {
+    const hasScheme = invalid.some((item) => item.includes("://") || item.includes(":"));
+    const sample = invalid.join(", ");
+    problems.push({
+      field,
+      message: hasScheme
+        ? `${label} must be domain names without schemes (like school.edu, not https://school.edu): ${sample}`
+        : `${label} contains an invalid domain pattern (use hostnames like school.edu or *): ${sample}`,
+    });
+  }
+  if (entries.length > MAX_BROWSER_DOMAIN_ENTRIES) {
+    problems.push({
+      field,
+      message: `${label} may contain at most ${MAX_BROWSER_DOMAIN_ENTRIES} domains`,
+    });
+  }
+
+  return { entries: entries.slice(0, MAX_BROWSER_DOMAIN_ENTRIES), problems };
+}
+
+/**
+ * Reset managed browser and Private DNS settings to safe defaults without publishing.
+ *
+ * Clears custom domain allow/block lists, enables SafeSearch and YouTube Restricted Mode,
+ * and resets Private DNS to automatic. All other policy sections (limits, schedules,
+ * collection, VPN, hardening) are preserved unchanged.
+ *
+ * @param {any} body
+ * @returns {{body: any, changes: Array<{path: string, sentence: string}>}}
+ */
+export function restoreWebDefaults(body = {}) {
+  const source = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  const existingOwner =
+    source.device_owner && typeof source.device_owner === "object" && !Array.isArray(source.device_owner)
+      ? { ...source.device_owner }
+      : {};
+  const existingBrowser =
+    existingOwner.browser_policy && typeof existingOwner.browser_policy === "object" && !Array.isArray(existingOwner.browser_policy)
+      ? existingOwner.browser_policy
+      : {};
+
+  /** @type {Array<{path: string, sentence: string}>} */
+  const changes = [];
+
+  if (existingOwner.private_dns_host) {
+    changes.push({
+      path: "device_owner.private_dns_host",
+      sentence: "Private DNS resets to automatic (device default).",
+    });
+  }
+  existingOwner.private_dns_host = null;
+
+  const hadAllowlist = Array.isArray(existingBrowser.url_allowlist) && existingBrowser.url_allowlist.length > 0;
+  const hadBlocklist = Array.isArray(existingBrowser.url_blocklist) && existingBrowser.url_blocklist.length > 0;
+  if (hadAllowlist) {
+    changes.push({
+      path: "device_owner.browser_policy.url_allowlist",
+      sentence: "Custom allowed websites are cleared.",
+    });
+  }
+  if (hadBlocklist) {
+    changes.push({
+      path: "device_owner.browser_policy.url_blocklist",
+      sentence: "Custom blocked websites are cleared.",
+    });
+  }
+  if (existingBrowser.enabled !== true) {
+    changes.push({
+      path: "device_owner.browser_policy.enabled",
+      sentence: "Managed browser controls are enabled.",
+    });
+  }
+  if (existingBrowser.safe_search !== true) {
+    changes.push({
+      path: "device_owner.browser_policy.safe_search",
+      sentence: "Google SafeSearch is enabled.",
+    });
+  }
+  if (existingBrowser.youtube_restricted !== true) {
+    changes.push({
+      path: "device_owner.browser_policy.youtube_restricted",
+      sentence: "YouTube Restricted Mode is enabled.",
+    });
+  }
+
+  const nextBrowser = {
+    enabled: true,
+    ...(Array.isArray(existingBrowser.packages) && existingBrowser.packages.length > 0
+      ? { packages: [...existingBrowser.packages] }
+      : {}),
+    safe_search: true,
+    youtube_restricted: true,
+  };
+  existingOwner.browser_policy = nextBrowser;
+
+  return {
+    body: { ...source, device_owner: existingOwner },
+    changes,
+  };
+}
 
 function lines(value) {
   return String(value ?? "")
@@ -176,6 +389,8 @@ export function managedDevicePolicyDefaults(body = {}) {
     browser_packages: Array.isArray(browser.packages) ? [...browser.packages] : [],
     browser_safe_search: browser.safe_search !== false,
     browser_youtube_restricted: browser.youtube_restricted !== false,
+    browser_url_allowlist: Array.isArray(browser.url_allowlist) ? [...browser.url_allowlist] : [],
+    browser_url_blocklist: Array.isArray(browser.url_blocklist) ? [...browser.url_blocklist] : [],
     wifi_security: ["open", "personal", "enterprise"].includes(network.min_wifi_security)
       ? network.min_wifi_security
       : DEFAULT_MANAGED_DEVICE.wifi_security,
@@ -287,7 +502,7 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
       start: get("device_owner_bedtime_start"),
       end: get("device_owner_bedtime_end"),
     },
-    private_dns_host: get("device_owner_private_dns_host") || null,
+    private_dns_host: resolvePrivateDnsHost(form) || null,
     always_on_vpn: {
       package: get("device_owner_vpn_package"),
       lockdown: form.has("device_owner_vpn_lockdown"),
@@ -375,12 +590,26 @@ export function managedGuardrailBlocks(form, existingOwner) {
 
   const get = (name) => String(form.get(name) ?? "").trim();
   const browserPackages = lines(form.get("device_owner_browser_packages"));
+  const hasDomainListFields =
+    form.has("device_owner_browser_url_allowlist") || form.has("device_owner_browser_url_blocklist");
+  const urlAllowlist = hasDomainListFields
+    ? readBrowserDomainList(form, "device_owner_browser_url_allowlist", "Allowed websites").entries
+    : Array.isArray(existingOwner?.browser_policy?.url_allowlist)
+      ? [...existingOwner.browser_policy.url_allowlist]
+      : [];
+  const urlBlocklist = hasDomainListFields
+    ? readBrowserDomainList(form, "device_owner_browser_url_blocklist", "Blocked websites").entries
+    : Array.isArray(existingOwner?.browser_policy?.url_blocklist)
+      ? [...existingOwner.browser_policy.url_blocklist]
+      : [];
   const browserPolicy = form.has("device_owner_browser_enabled")
     ? {
         enabled: true,
         ...(browserPackages.length > 0 ? { packages: browserPackages } : {}),
         safe_search: form.has("device_owner_browser_safe_search"),
         youtube_restricted: form.has("device_owner_browser_youtube_restricted"),
+        ...(urlAllowlist.length > 0 ? { url_allowlist: urlAllowlist } : {}),
+        ...(urlBlocklist.length > 0 ? { url_blocklist: urlBlocklist } : {}),
       }
     : null;
 

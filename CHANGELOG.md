@@ -2,6 +2,13 @@
 
 ### Added
 
+- Parents can now allow or block specific websites in managed Chromium browsers (`url_allowlist`
+  and `url_blocklist`, up to 100 entries each), choose a curated Private DNS filter preset
+  (such as Family Safe or Malware Only) or Custom hostname, and click **Restore web defaults**
+  to preview safe defaults in the policy editor before publishing. Android Device Owner pushes
+  `URLAllowlist` and `URLBlocklist` JSON-array restrictions to Chrome, Brave, and Edge, verifies
+  them on read-back, clears them when disabled, and reports active rule counts on the child
+  status screen.
 - The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
 - `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
 ### Fixed

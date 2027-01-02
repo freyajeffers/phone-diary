@@ -9,10 +9,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  MAX_BROWSER_DOMAIN_ENTRIES,
+  PRIVATE_DNS_PRESETS,
   managedDevicePolicyDefaults,
   managedDevicePolicyFromEditorFields,
   managedGuardrailBlocks,
+  privateDnsPresetForHost,
+  readBrowserDomainList,
+  restoreWebDefaults,
 } from "../src/lib/policy-editor.js";
+import { advancedPolicyPage } from "../src/views/pages-policy.js";
 import { deviceOwnerFieldsHtml } from "../src/views/policy-forms.js";
 
 /** A managed form as the advanced page posts it: every Device Owner field is present. */
@@ -163,10 +169,15 @@ test("a document with no managed block shows the editor's defaults", () => {
 test("the page renders every guardrail field the route reads", () => {
   const html = deviceOwnerFieldsHtml({}, { info: { device_owner: "true" } }, { id: "f1" });
   for (const name of [
+    "device_owner_private_dns_preset",
+    "device_owner_private_dns_host",
     "device_owner_browser_enabled",
     "device_owner_browser_packages",
     "device_owner_browser_safe_search",
     "device_owner_browser_youtube_restricted",
+    "device_owner_browser_url_allowlist",
+    "device_owner_browser_url_blocklist",
+    "web_defaults_action",
     "device_owner_wifi_security",
     "device_owner_wifi_ssids",
     "device_owner_lock_wifi_config",
@@ -182,6 +193,134 @@ test("the page renders every guardrail field the route reads", () => {
     assert.match(html, new RegExp(`name="${name}"`), `${name} is missing from the form`);
   }
   assert.match(html, /starts and ends on the half hour/, "the window's own rule is on the page");
+  assert.match(html, /com\.android\.chrome, com\.brave\.browser, com\.microsoft\.emmx/, "Chromium-only scope is stated");
+  assert.match(html, /Firefox or in-app WebViews/, "non-Chromium limitation is stated");
   assert.match(html, /placeholder="Parent, 555-0100"/);
   assert.doesNotMatch(html, /\bMum\b/);
+});
+
+test("browser domain allowlist and blocklist normalize, serialize, and read back", () => {
+  const owner = ownerOf({
+    device_owner_browser_enabled: "on",
+    device_owner_browser_safe_search: "on",
+    device_owner_browser_youtube_restricted: "on",
+    device_owner_browser_url_allowlist: "  KhanAcademy.org \n sub.school.edu., khanacademy.org ",
+    device_owner_browser_url_blocklist: "*\nVideo.Example.COM",
+  });
+  assert.deepEqual(owner.browser_policy.url_allowlist, ["khanacademy.org", "sub.school.edu"]);
+  assert.deepEqual(owner.browser_policy.url_blocklist, ["*", "video.example.com"]);
+
+  const defaults = managedDevicePolicyDefaults({ device_owner: owner });
+  assert.deepEqual(defaults.browser_url_allowlist, ["khanacademy.org", "sub.school.edu"]);
+  assert.deepEqual(defaults.browser_url_blocklist, ["*", "video.example.com"]);
+
+  // Clearing the textareas removes the keys cleanly.
+  const cleared = ownerOf({
+    device_owner_browser_enabled: "on",
+    device_owner_browser_url_allowlist: "",
+    device_owner_browser_url_blocklist: "",
+  });
+  assert.equal("url_allowlist" in cleared.browser_policy, false);
+  assert.equal("url_blocklist" in cleared.browser_policy, false);
+});
+
+test("readBrowserDomainList rejects schemes, paths, IPv4, and lists over 100 entries", () => {
+  const withScheme = readBrowserDomainList(
+    new URLSearchParams({ device_owner_browser_url_blocklist: "https://video.example.com" }),
+    "device_owner_browser_url_blocklist",
+    "Blocked websites",
+  );
+  assert.equal(withScheme.problems.length, 1);
+  assert.equal(withScheme.problems[0].field, "device_owner_browser_url_blocklist");
+  assert.match(withScheme.problems[0].message, /without schemes/);
+
+  const withPath = readBrowserDomainList(
+    new URLSearchParams({ device_owner_browser_url_allowlist: "school.edu/math\n192.168.1.1" }),
+    "device_owner_browser_url_allowlist",
+    "Allowed websites",
+  );
+  assert.equal(withPath.problems.length, 1);
+  assert.match(withPath.problems[0].message, /invalid domain pattern/);
+
+  const tooManyRaw = Array.from({ length: MAX_BROWSER_DOMAIN_ENTRIES + 1 }, (_, i) => `site${i}.example.com`).join("\n");
+  const tooMany = readBrowserDomainList(
+    new URLSearchParams({ device_owner_browser_url_blocklist: tooManyRaw }),
+    "device_owner_browser_url_blocklist",
+    "Blocked websites",
+  );
+  assert.equal(tooMany.problems.length, 1);
+  assert.match(tooMany.problems[0].message, /at most 100 domains/);
+  assert.equal(tooMany.entries.length, MAX_BROWSER_DOMAIN_ENTRIES);
+});
+
+test("Private DNS preset selector populates curated hostnames and preserves Custom manual entry", () => {
+  const familyPreset = PRIVATE_DNS_PRESETS.find((p) => p.id === "family");
+  assert.ok(familyPreset?.host);
+  assert.equal(privateDnsPresetForHost(""), "automatic");
+  assert.equal(privateDnsPresetForHost(familyPreset.host), "family");
+  assert.equal(privateDnsPresetForHost("custom.dns.example"), "custom");
+
+  const fromPreset = ownerOf({
+    device_owner_private_dns_preset: "family",
+    device_owner_private_dns_host: "",
+  });
+  assert.equal(fromPreset.private_dns_host, familyPreset.host);
+
+  const fromCustom = ownerOf({
+    device_owner_private_dns_preset: "custom",
+    device_owner_private_dns_host: "dns.example.test",
+  });
+  assert.equal(fromCustom.private_dns_host, "dns.example.test");
+
+  const fromAutomatic = ownerOf({
+    device_owner_private_dns_preset: "automatic",
+    device_owner_private_dns_host: familyPreset.host,
+  });
+  assert.equal(fromAutomatic.private_dns_host, null);
+
+  // Legacy forms without the preset selector still preserve manual entry.
+  const legacy = ownerOf({ device_owner_private_dns_host: "dns.example.test" });
+  assert.equal(legacy.private_dns_host, "dns.example.test");
+});
+
+test("restoreWebDefaults resets domain lists, SafeSearch, YouTube Restricted Mode, and DNS preset without mutating unrelated blocks", () => {
+  const before = {
+    rules: { apps: [{ package: "com.example.game", daily_budget_seconds: 1800 }] },
+    device_owner: {
+      hardening_profile: "strict",
+      private_dns_host: "family.cloudflare-dns.com",
+      browser_policy: {
+        enabled: true,
+        packages: ["com.android.chrome"],
+        safe_search: false,
+        youtube_restricted: false,
+        url_allowlist: ["school.edu"],
+        url_blocklist: ["video.example.com"],
+      },
+    },
+  };
+  const restored = restoreWebDefaults(before);
+  assert.equal(restored.body.device_owner.private_dns_host, null);
+  assert.deepEqual(restored.body.device_owner.browser_policy, {
+    enabled: true,
+    packages: ["com.android.chrome"],
+    safe_search: true,
+    youtube_restricted: true,
+  });
+  assert.equal(restored.body.device_owner.hardening_profile, "strict");
+  assert.deepEqual(restored.body.rules, before.rules);
+  assert.ok(restored.changes.length >= 4);
+
+  const html = advancedPolicyPage({
+    device: { id: "d1", nickname: "Sam's phone", info: { device_owner: "true" } },
+    policy: { current_revision: 2 },
+    revision: { revision: 2, body: before },
+    family: { id: "f1" },
+    email: "parent@example.test",
+    csrf: "tok",
+    draftBody: restored.body,
+    webDefaultsPreview: restored,
+  });
+  assert.match(html, /Nothing has been published yet/);
+  assert.match(html, /device_owner\.browser_policy\.url_allowlist/);
 });

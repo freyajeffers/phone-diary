@@ -140,3 +140,17 @@ test("policy contract states the split-custody block the phone reads", () => {
   const deviceOwner = schema.$defs.deviceOwner;
   assert.equal(deviceOwner.properties.split_custody.$ref, "#/$defs/splitCustody");
 });
+
+test("policy contract declares browser_policy url_allowlist and url_blocklist with bounded sizes", () => {
+  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+  const browser = schema.$defs.browserPolicy;
+  assert.equal(browser.type, "object");
+  assert.equal(browser.additionalProperties, false);
+  assert.equal(browser.properties.url_allowlist.type, "array");
+  assert.equal(browser.properties.url_allowlist.maxItems, 100);
+  assert.equal(browser.properties.url_allowlist.items.$ref, "#/$defs/browserDomainPattern");
+  assert.equal(browser.properties.url_blocklist.type, "array");
+  assert.equal(browser.properties.url_blocklist.maxItems, 100);
+  assert.equal(browser.properties.url_blocklist.items.$ref, "#/$defs/browserDomainPattern");
+  assert.equal(schema.$defs.deviceOwner.properties.browser_policy.$ref, "#/$defs/browserPolicy");
+});
