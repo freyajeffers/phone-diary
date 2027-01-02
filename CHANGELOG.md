@@ -11,6 +11,10 @@
   `POST /account/passkeys/step-up` with fresh WebAuthn `amr` check, and
   `20270101120000_passkey_step_up_recovery.sql`).
 
+### Added
+
+- Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
+
 ## [0.89.0] — 2027-01-02
 
 ## [0.88.0] — 2027-01-02
