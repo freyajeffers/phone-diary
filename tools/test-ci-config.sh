@@ -46,6 +46,8 @@ def steps_for_job(lines: list[str]) -> list[list[str]]:
     return steps
 
 
+repo_checks_block = block_for_job("repo-checks")
+repo_checks_steps = steps_for_job(repo_checks_block)
 portal_steps = steps_for_job(block_for_job("portal"))
 database_steps = steps_for_job(block_for_job("database"))
 
@@ -153,16 +155,21 @@ for job_name in ("portal", "database"):
 # The licence audit has to run on every push: a dependency change that breaks the GPL
 # promise is otherwise invisible until someone reads the lockfile. Both commands are
 # asserted, because the self-tests are what make the audit's PASS mean anything.
-licence_step = step_named("Licence audit (GPL-3.0, attribution, no proprietary SDKs)")
+if any(line.startswith("    if:") for line in repo_checks_block):
+    raise SystemExit("ci.yml:repo-checks must run unconditionally without a path-filter if: gate")
+
+licence_step = step_named("Licence audit (GPL-3.0, attribution, no proprietary SDKs)", repo_checks_steps)
 licence_run = "\n".join(licence_step)
 for command in ("node tools/licensing/test_license_audit.mjs", "node tools/licensing/license-audit.mjs"):
     if command not in licence_run:
         raise SystemExit(f"licence audit step must run {command}")
 
+step_named("REUSE compliance check (SPDX metadata & LICENSES/)", repo_checks_steps)
+
 # The governance documents are asserted for the same reason: a security policy or a
 # storefront nobody validates on a pull request is a file that rots quietly. Both commands
 # are named, because the self-test is what makes the check's PASS mean anything.
-governance_step = step_named("Governance documents (security policy, contribution terms, storefront)")
+governance_step = step_named("Governance documents (security policy, contribution terms, storefront)", repo_checks_steps)
 governance_run = "\n".join(governance_step)
 for command in ("node tools/governance/check-docs.mjs --self-test", "node tools/governance/check-docs.mjs"):
     if command not in governance_run:
@@ -372,21 +379,46 @@ portal_db_gate = block_for_job("portal-and-database")
 portal_db_gate_text = "\n".join(portal_db_gate)
 if "name: Portal and database" not in portal_db_gate_text:
     raise SystemExit("missing required Portal and database aggregate check name")
-if "if: always()" not in portal_db_gate_text or "needs: [portal, database]" not in portal_db_gate_text:
-    raise SystemExit("Portal and database aggregate gate must always evaluate both portal and database jobs")
-for result in ("needs.portal.result", "needs.database.result"):
-    if result not in portal_db_gate_text:
-        raise SystemExit(f"Portal and database aggregate gate must fail closed on {result}")
+if (
+    "if: ${{ !cancelled() && always() }}" not in portal_db_gate_text
+    or "needs: [changes, portal, database]" not in portal_db_gate_text
+):
+    raise SystemExit(
+        "Portal and database aggregate gate must use if: ${{ !cancelled() && always() }} "
+        "and needs: [changes, portal, database]"
+    )
+for token in (
+    "needs.changes.result",
+    "needs.portal.result",
+    "needs.database.result",
+    "needs.changes.outputs.portal",
+):
+    if token not in portal_db_gate_text:
+        raise SystemExit(f"Portal and database aggregate gate must check {token}")
 
 visual_gate = block_for_job("visual-regression-gate")
 visual_gate_text = "\n".join(visual_gate)
 if "name: Visual regression gate (required)" not in visual_gate_text:
     raise SystemExit("missing required visual regression gate check name")
-if "if: always()" not in visual_gate_text or "needs: [portal, database, android]" not in visual_gate_text:
-    raise SystemExit("visual regression gate must always evaluate portal, database, and android jobs")
-for result in ("needs.portal.result", "needs.database.result", "needs.android.result"):
-    if result not in visual_gate_text:
-        raise SystemExit(f"visual regression gate must fail closed on {result}")
+if (
+    "if: ${{ !cancelled() && always() }}" not in visual_gate_text
+    or "needs: [changes, repo-checks, portal, database, android]" not in visual_gate_text
+):
+    raise SystemExit(
+        "visual regression gate must use if: ${{ !cancelled() && always() }} "
+        "and needs: [changes, repo-checks, portal, database, android]"
+    )
+for token in (
+    "needs.changes.result",
+    "needs.repo-checks.result",
+    "needs.portal.result",
+    "needs.database.result",
+    "needs.android.result",
+    "needs.changes.outputs.portal",
+    "needs.changes.outputs.android",
+):
+    if token not in visual_gate_text:
+        raise SystemExit(f"visual regression gate must check {token}")
 
 # diffoscope explains a reproducibility failure; the gate compares the hashes itself. It
 # is installed from the pinned packages rather than from the runner's apt index, because
@@ -751,6 +783,142 @@ if unwired_tests:
         "(wire them in CI / tools/check-offline-tools.sh / tools/test-functions.sh, or document them in "
         "TEST_DISCOVERY_ALLOWLIST): " + ", ".join(unwired_tests)
     )
+
+# --- path filtering and master-safe concurrency -----------------------------------------
+#
+# Rapid pushes to master must not cancel active Gradle cache-writing jobs (android,
+# reproducible, CodeQL analyze) or post-merge Witness runs, while pull requests and
+# duplicate same-commit runs keep cancel-in-progress: true. Unchanged job surfaces skip
+# via the `changes` job (or workflow paths: for witness-integration.yml).
+ci_text = "\n".join(workflow)
+codeql_text = "\n".join(codeql)
+
+changes_job = "\n".join(block_for_job("changes"))
+for output in ("portal:", "android:", "reproducible:", "deploy:"):
+    if f"      {output} " not in changes_job:
+        raise SystemExit(f"ci.yml:changes must declare output {output.rstrip(':')}")
+if "uses: actions/checkout@" not in changes_job:
+    raise SystemExit("ci.yml:changes must check out the repository with SHA-pinned actions/checkout")
+for required_path in (
+    "tools/test-functions.sh",
+    "tools/verify-standalone/",
+    "tools/verify-family-chain.mjs",
+    "tools/ops/",
+    "tools/attest/",
+    "tools/signing/",
+    "tools/gen-icon-assets.mjs",
+    "tools/verify-chain-fixtures.mjs",
+    "tools/migrate/",
+    "tools/check-portal-deps.py",
+    "tools/fleet/",
+    "tools/verify-dpc-manifest.sh",
+    "tools/allocate-release-code.sh",
+    "tools/check-version-order.sh",
+    ".github/workflows/",
+    "docs/release/",
+    "docs/specs/",
+    "android/app/build.gradle.kts",
+    "portal/package.json",
+    "portal/package-lock.json",
+    "--no-renames",
+    "compose/",
+    "compose.a11y.yml",
+    "contracts/",
+    "supabase/migrations/",
+    "docs/03-backend-api.md",
+    "docs/ops/postgres-portability-runbook.md",
+    "android/app/src/test/resources/",
+    "android/core-ui/src/main/res/drawable/",
+    "/strings.xml",
+    "portal/src/lib/qr-svg.js",
+    "portal/src/lib/updates.js",
+    "android/app/src/main/assets/oem-quirks.json",
+    "android/app/src/main/java/com/jeffers/phonediary/update/SilentUpdaterWorker.kt",
+    "android/core-security/src/main/java/com/jeffers/phonediary/security/BreakGlass.kt",
+    "android/app/src/main/java/com/jeffers/phonediary/update/SigningAllowlist.kt",
+    "android/app/src/main/java/com/jeffers/phonediary/update/FdroidIndexVerifier.kt",
+    "CHANGELOG.md",
+):
+    if required_path not in changes_job:
+        raise SystemExit(f"ci.yml:changes must classify {required_path}")
+
+for job, area in (
+    ("portal", "portal"),
+    ("database", "portal"),
+    ("portal-a11y-compose", "portal"),
+    ("android", "android"),
+    ("reproducible", "reproducible"),
+    ("deploy", "deploy"),
+):
+    job_text = "\n".join(block_for_job(job))
+    if "    needs: changes" not in job_text:
+        raise SystemExit(f"ci.yml:{job} must depend on the changes job")
+    expected_if = f"    if: needs.changes.outputs.{area} == 'true'"
+    if expected_if not in job_text:
+        raise SystemExit(f"ci.yml:{job} must gate on {expected_if.strip()}")
+
+MASTER_SHA_EXPR = "github.ref == 'refs/heads/master' && github.sha || github.ref"
+if f"group: ci-${{{{ {MASTER_SHA_EXPR} }}}}" not in ci_text:
+    raise SystemExit("ci.yml top-level concurrency must isolate master commits by github.sha")
+for job in ("android", "reproducible"):
+    job_text = "\n".join(block_for_job(job))
+    if f"group: ci-{job}-${{{{ {MASTER_SHA_EXPR} }}}}" not in job_text:
+        raise SystemExit(
+            f"ci.yml:{job} must use literal ci-{job}- prefix and isolate master commits by github.sha in job-level concurrency"
+        )
+    if "      cancel-in-progress: true" not in job_text:
+        raise SystemExit(f"ci.yml:{job} must keep cancel-in-progress: true")
+for workflow_name, text in (
+    ("ci.yml", ci_text),
+    ("codeql.yml", codeql_text),
+    ("witness-integration.yml", witness_text),
+):
+    for line in text.splitlines():
+        if line.strip().startswith("group:") and "github.job" in line:
+            raise SystemExit(
+                f"{workflow_name} concurrency group must not use github.job "
+                "(not populated when evaluating jobs.<job_id>.concurrency.group)"
+            )
+
+if f"group: codeql-${{{{ {MASTER_SHA_EXPR} }}}}" not in codeql_text:
+    raise SystemExit("codeql.yml concurrency must isolate master commits by github.sha")
+if "  cancel-in-progress: true" not in codeql_text:
+    raise SystemExit("codeql.yml must keep cancel-in-progress: true")
+codeql_changes = "\n".join(block_for_job("changes", codeql))
+for output in ("actions:", "java-kotlin:", "javascript-typescript:", "python:", "any:", "matrix:"):
+    if f"      {output} " not in codeql_changes:
+        raise SystemExit(f"codeql.yml:changes must declare output {output.rstrip(':')}")
+codeql_analyze = "\n".join(block_for_job("analyze", codeql))
+if "--no-renames" not in codeql_changes:
+    raise SystemExit("codeql.yml:changes must pass --no-renames to git diff")
+if "    needs: changes" not in codeql_analyze or "    if: needs.changes.outputs.any == 'true'" not in codeql_analyze:
+    raise SystemExit("codeql.yml:analyze must depend on changes and gate on needs.changes.outputs.any == 'true'")
+codeql_gate = "\n".join(block_for_job("codeql-gate", codeql))
+if "name: CodeQL gate (required)" not in codeql_gate:
+    raise SystemExit("missing required CodeQL gate check name")
+if (
+    "if: ${{ !cancelled() && always() }}" not in codeql_gate
+    or "needs: [changes, analyze]" not in codeql_gate
+):
+    raise SystemExit(
+        "codeql.yml:codeql-gate must use if: ${{ !cancelled() && always() }} "
+        "and needs: [changes, analyze]"
+    )
+for token in (
+    "needs.changes.result",
+    "needs.changes.outputs.any",
+    "needs.analyze.result",
+):
+    if token not in codeql_gate:
+        raise SystemExit(f"codeql.yml:codeql-gate must check {token}")
+
+if f"group: witness-integration-${{{{ {MASTER_SHA_EXPR} }}}}" not in witness_text:
+    raise SystemExit("witness-integration.yml concurrency must isolate master commits by github.sha")
+if "  cancel-in-progress: true" not in witness_text:
+    raise SystemExit("witness-integration.yml must keep cancel-in-progress: true")
+for path_filter in ("'tools/verify/**'", "'tools/witness/**'", "'.github/workflows/witness-integration.yml'", "workflow_dispatch:"):
+    if path_filter not in witness_text:
+        raise SystemExit(f"witness-integration.yml must include {path_filter}")
 
 print("CI config: PASS")
 PY
