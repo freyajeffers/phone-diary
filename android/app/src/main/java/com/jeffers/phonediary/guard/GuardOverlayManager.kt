@@ -9,9 +9,11 @@ import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 /**
@@ -36,12 +38,13 @@ object GuardOverlayManager {
         if (!canDraw(context) || activeView != null) return false
         val wm = context.getSystemService(WindowManager::class.java) ?: return false
 
+        val overlayBackground = android.graphics.Color.rgb(18, 20, 24)
         val container =
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 filterTouchesWhenObscured = true
-                setBackgroundColor(android.graphics.Color.rgb(18, 20, 24))
+                setBackgroundColor(overlayBackground)
                 setPaddingRelative(64, 64, 64, 64)
 
                 addView(
@@ -92,6 +95,20 @@ object GuardOverlayManager {
                 )
             }
 
+        val scrollRoot =
+            ScrollView(context).apply {
+                isFillViewport = true
+                filterTouchesWhenObscured = true
+                setBackgroundColor(overlayBackground)
+                addView(
+                    container,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+
         val params =
             WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -102,8 +119,8 @@ object GuardOverlayManager {
                 PixelFormat.TRANSLUCENT,
             )
 
-        wm.addView(container, params)
-        activeView = container
+        wm.addView(scrollRoot, params)
+        activeView = scrollRoot
         return true
     }
 

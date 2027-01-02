@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.media.QrScanSheet
 import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdDangerButton
+import com.jeffers.phonediary.ui.PdScrollableDialog
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.SectionHeading
@@ -430,14 +430,14 @@ private fun ExportClearDialog(
         PdDangerButton(label = "Export and clear") { onConfirm() }
     }
 
-    AlertDialog(
+    PdScrollableDialog(
         onDismissRequest = onCancel,
         properties = secureDialogProperties(),
+        windowHardening = { SecureDialogWindow() },
         title = { Text("Export and clear this phone?") },
         text = {
             // The list names every local state category [BackupService] clears, so the person
             // can decide with the same information the operation will use.
-            SecureDialogWindow()
             Text(
                 "The backup will be written and registered first. Then this phone will delete " +
                     "its diary database, settings and preferences, app files and caches, pairing " +

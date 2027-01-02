@@ -18,8 +18,6 @@ package com.jeffers.phonediary.screens
 // than inline in the callback.
 
 import android.util.Log
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
@@ -36,6 +33,7 @@ import com.jeffers.phonediary.data.EnrollmentLoad
 import com.jeffers.phonediary.data.PairLinkRequest
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.sync.SyncScheduler
+import com.jeffers.phonediary.ui.PdAdaptiveScreen
 import com.jeffers.phonediary.update.SelfUpdatePrompt
 import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.coroutines.Dispatchers
@@ -64,23 +62,23 @@ fun MainScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        SelfUpdatePrompt(appContext)
-
-        // A sync runs in the background, so the screen has to notice when it fails: otherwise
-        // a phone the server no longer knows keeps showing "This phone is set up" until the
-        // parent happens to reopen it.
-        LaunchedEffect(enrollment?.deviceId, rePairing) {
-            if (!shouldPollEnrollment(rePairing)) return@LaunchedEffect
-            while (true) {
-                delay(5_000)
-                val fresh = withContext(Dispatchers.IO) { DeviceStore(appContext).loadWithOutcome() }
-                loaded = fresh
-                val record = fresh.enrollment ?: break
-                if (record != enrollment) enrollment = record
-            }
+    // A sync runs in the background, so the screen has to notice when it fails: otherwise
+    // a phone the server no longer knows keeps showing "This phone is set up" until the
+    // parent happens to reopen it.
+    LaunchedEffect(enrollment?.deviceId, rePairing) {
+        if (!shouldPollEnrollment(rePairing)) return@LaunchedEffect
+        while (true) {
+            delay(5_000)
+            val fresh = withContext(Dispatchers.IO) { DeviceStore(appContext).loadWithOutcome() }
+            loaded = fresh
+            val record = fresh.enrollment ?: break
+            if (record != enrollment) enrollment = record
         }
+    }
 
+    PdAdaptiveScreen(
+        topBanner = { SelfUpdatePrompt(appContext) },
+    ) {
         val paired = enrollment
         if (paired == null) {
             OnboardingScreen(

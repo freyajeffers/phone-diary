@@ -108,25 +108,40 @@ class ManifestAndTransportTest {
     fun `every dialog in the app defends its own window (R12-AN-02)`() {
         // A Material dialog is a second window: FLAG_SECURE, hide-overlay and
         // filterTouchesWhenObscured on the activity's decor view do not reach it. Each
-        // AlertDialog therefore has to carry the dialog properties and apply the window
-        // defences inside its own composition — and a new dialog that forgets them fails
-        // here rather than in a red-team report.
+        // AlertDialog / PdScrollableDialog therefore has to carry the dialog properties and
+        // apply the window defences inside its own composition — and a new dialog that forgets
+        // them fails here rather than in a red-team report.
+        val dialogCallPattern = Regex("\\b(?:AlertDialog|PdScrollableDialog)\\s*\\(")
+        val allSources = allMainSources()
+        val wrapper = allSources.firstOrNull { it.name == "PdScrollableDialog.kt" }
+        if (wrapper != null) {
+            val wrapperCode = codeOnly(wrapper.readText())
+            assertTrue(
+                "PdScrollableDialog.kt must forward properties to AlertDialog",
+                wrapperCode.contains("properties = properties"),
+            )
+            assertTrue(
+                "PdScrollableDialog.kt must invoke windowHardening inside the dialog",
+                wrapperCode.contains("windowHardening?.invoke()"),
+            )
+        }
         val dialogs =
-            allMainSources().filter { file ->
-                Regex("\\bAlertDialog\\s*[({]").containsMatchIn(codeOnly(file.readText()))
+            allSources.filter { file ->
+                file.name != "PdScrollableDialog.kt" &&
+                    dialogCallPattern.containsMatchIn(codeOnly(file.readText()))
             }
         assertTrue("the app must have at least one dialog for this test to mean anything", dialogs.isNotEmpty())
         dialogs.forEach { file ->
             val code = codeOnly(file.readText())
             val properties = Regex("\\bsecureDialogProperties\\s*\\(").findAll(code).count()
             val windows = Regex("\\bSecureDialogWindow\\s*\\(").findAll(code).count()
-            val declared = Regex("\\bAlertDialog\\s*\\(").findAll(code).count()
+            val declared = dialogCallPattern.findAll(code).count()
             assertTrue(
-                "${file.name}: $declared AlertDialog(s) need properties = secureDialogProperties()",
+                "${file.name}: $declared dialog(s) need properties = secureDialogProperties()",
                 properties >= declared,
             )
             assertTrue(
-                "${file.name}: $declared AlertDialog(s) need SecureDialogWindow() inside the dialog",
+                "${file.name}: $declared dialog(s) need SecureDialogWindow() inside the dialog",
                 windows >= declared,
             )
         }

@@ -1,6 +1,5 @@
 package com.jeffers.phonediary.screens
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,6 +11,7 @@ import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.ApiError
 import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdScrollableDialog
 import com.jeffers.phonediary.ui.TextAction
 import com.jeffers.phonediary.ui.pdLiveRegion
 import java.io.IOException
@@ -67,12 +67,17 @@ fun PdErrorDialog(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    AlertDialog(
+    PdScrollableDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         properties = secureDialogProperties(),
+        windowHardening = { SecureDialogWindow() },
+        confirmButton = {
+            TextAction(label = actionLabel ?: stringResource(R.string.error_dialog_ok)) {
+                if (onAction != null) onAction() else onDismiss()
+            }
+        },
         text = {
-            SecureDialogWindow()
             Text(
                 text = sentence,
                 modifier =
@@ -83,11 +88,6 @@ fun PdErrorDialog(
                     },
                 style = MaterialTheme.typography.bodyMedium,
             )
-        },
-        confirmButton = {
-            TextAction(label = actionLabel ?: stringResource(R.string.error_dialog_ok)) {
-                if (onAction != null) onAction() else onDismiss()
-            }
         },
     )
 }
