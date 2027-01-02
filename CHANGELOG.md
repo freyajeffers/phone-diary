@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+### Changed
+
+- Streamlined the paired Android app navigation from five tabs to three task-focused tabs
+  (`Home`, `Diary`, and `Settings`) in a top wrapping `FlowRow` tab strip. Daily app limits
+  and guard status now sit immediately below phone status and check-in on `Home`, push
+  wake-ups move below limits, hardware proof and privacy move under `Privacy & Proof` on
+  `Diary`, and `Settings` places `Consent & Access` first with `About & Licences` above
+  re-pairing.
+- Moved `SelfUpdatePrompt` out of the fixed outer column in `MainScreen` into a compact,
+  dismissible inline card at the top of the scrollable `Home` and `Onboarding` views,
+  keeping full SHA-256 and signer verification digests inspectable behind an expandable
+  toggle (`Show verification details`).
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01

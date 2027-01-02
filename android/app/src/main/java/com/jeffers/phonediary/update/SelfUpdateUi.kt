@@ -2,7 +2,6 @@ package com.jeffers.phonediary.update
 
 import android.content.Context
 import android.util.Log
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,9 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -25,18 +24,13 @@ import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
+import com.jeffers.phonediary.ui.TextAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private const val TAG = "PD_UPDATE"
-
-/**
- * The inset every screen in this app draws its copy against, so the offer lines up with the
- * page under it instead of floating against the window's own edge.
- */
-private val CardInset = 24.dp
 
 /**
  * A download in the units a person compares downloads in.
@@ -125,7 +119,10 @@ internal sealed interface SelfUpdateUiState {
  * never the last chance to update.
  */
 @Composable
-internal fun SelfUpdatePrompt(context: Context) {
+internal fun SelfUpdatePrompt(
+    context: Context,
+    modifier: Modifier = Modifier,
+) {
     // The card is an F-Droid card: it reads F-Droid's signed index and offers a build from
     // that repository. A Play install, an `adb install` or a file-manager install has no such
     // channel, so this composable draws nothing at all rather than a card that promises an
@@ -168,6 +165,7 @@ internal fun SelfUpdatePrompt(context: Context) {
             UpdateAvailableCard(
                 context = context,
                 release = current.release,
+                modifier = modifier,
                 onDismiss = { state = SelfUpdateUiState.Idle },
                 onInstall = {
                     state = SelfUpdateUiState.Installing(current.release)
@@ -212,15 +210,17 @@ internal fun SelfUpdatePrompt(context: Context) {
                     }
                 },
             )
-        is SelfUpdateUiState.Installing -> StartingUpdateCard(current.release)
+        is SelfUpdateUiState.Installing -> StartingUpdateCard(current.release, modifier = modifier)
         is SelfUpdateUiState.Failed ->
             UpdateFailedCard(
                 message = current.message,
+                modifier = modifier,
                 onDismiss = { state = SelfUpdateUiState.Idle },
             )
         is SelfUpdateUiState.Notice ->
             UpdateNoticeCard(
                 message = current.message,
+                modifier = modifier,
                 onDismiss = { state = SelfUpdateUiState.Idle },
             )
         SelfUpdateUiState.Checking,
@@ -230,33 +230,42 @@ internal fun SelfUpdatePrompt(context: Context) {
 }
 
 /**
- * The offer, as a card rather than a dialog.
+ * The offer, as a compact, dismissible inline card inside the scrollable page.
  *
- * It names the version first because that is the question — *is this newer than mine?* — and
- * then the facts that can be checked, which is the part a dialog never had room for. The two
- * actions are a flow, so at 200% font scale *Not now* keeps its whole label instead of being
- * clipped beside *Update now*.
+ * It names the version first and offers *Update now* and *Not now* without crowding daily tasks.
+ * Full verification digests (`releaseFacts`) and install details remain inspectable on demand
+ * behind an expandable control so a reader can still verify SHA-256 and signer digests before
+ * installing. The two actions are a flow, so at 200% font scale *Not now* keeps its whole label
+ * instead of being clipped beside *Update now*.
  */
 @Composable
-private fun UpdateAvailableCard(
+internal fun UpdateAvailableCard(
     context: Context,
     release: FdroidRelease,
     onDismiss: () -> Unit,
     onInstall: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val managed = DeviceOwnerGuard.isOwner(context)
+    var showDetails by rememberSaveable(release.versionCode) { mutableStateOf(false) }
     PdCard(
-        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
+        modifier = modifier,
         title = "Update available",
     ) {
         Text("Version ${release.versionName} is ready to install.")
-        releaseFacts(release).forEach { fact -> Text(fact, style = MaterialTheme.typography.bodySmall) }
-        Text(installSentence(managed), style = MaterialTheme.typography.bodySmall)
-        Text(
-            "These are the values the installer checks against the signed repository before " +
-                "Android receives the file.",
-            style = MaterialTheme.typography.bodySmall,
+        TextAction(
+            label = if (showDetails) "Hide verification details" else "Show verification details",
+            onClick = { showDetails = !showDetails },
         )
+        if (showDetails) {
+            releaseFacts(release).forEach { fact -> Text(fact, style = MaterialTheme.typography.bodySmall) }
+            Text(installSentence(managed), style = MaterialTheme.typography.bodySmall)
+            Text(
+                "These are the values the installer checks against the signed repository before " +
+                    "Android receives the file.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         PdActionFlow {
             PdPrimaryButton(label = "Update now", onClick = onInstall)
             PdSecondaryButton(label = "Not now", onClick = onDismiss)
@@ -272,9 +281,12 @@ private fun UpdateAvailableCard(
  * is distinguishable from one that never started.
  */
 @Composable
-private fun StartingUpdateCard(release: FdroidRelease) {
+private fun StartingUpdateCard(
+    release: FdroidRelease,
+    modifier: Modifier = Modifier,
+) {
     PdCard(
-        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
+        modifier = modifier,
         title = "Starting update",
     ) {
         Text(
@@ -296,9 +308,10 @@ private fun StartingUpdateCard(release: FdroidRelease) {
 private fun UpdateFailedCard(
     message: String,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     PdCard(
-        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
+        modifier = modifier,
         title = "Update not started",
     ) {
         PdCalloutBox(sentence = message, tone = PdBadgeTone.Warn, announce = true)
@@ -320,9 +333,10 @@ private fun UpdateFailedCard(
 private fun UpdateNoticeCard(
     message: String,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     PdCard(
-        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
+        modifier = modifier,
         title = "Update waiting for approval",
     ) {
         PdCalloutBox(sentence = message, tone = PdBadgeTone.Neutral, announce = true)

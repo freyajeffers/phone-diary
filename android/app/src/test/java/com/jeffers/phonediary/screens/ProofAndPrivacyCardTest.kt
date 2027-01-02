@@ -60,17 +60,11 @@ class ProofAndPrivacyCardTest {
 
     @Test
     fun `the child home offers the card after the diary copy card`() {
-        // The copy card is on Diary and the proof card on Recorded; the order that matters
-        // is the order of the pages, so the strip is what is read.
-        val strip = functionBody(codeOnly(mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt")), "fun PairedScreen(")
-        val copy = strip.indexOf("PairedTab.Diary ->")
-        val proof = strip.indexOf("PairedTab.Recorded ->")
-        assertTrue("the proof card is on the child home", copy >= 0 && proof >= 0)
-        assertTrue("and follows the diary copy card", proof > copy)
         val diary = codeOnly(mainSource("java/com/jeffers/phonediary/screens/PairedDiaryTab.kt"))
-        val recorded = codeOnly(mainSource("java/com/jeffers/phonediary/screens/PairedRecordedTab.kt"))
-        assertTrue(diary.contains("DiaryCopyCard("))
-        assertTrue(recorded.contains("ProofAndPrivacyCard("))
+        val copy = diary.indexOf("DiaryCopyCard(")
+        val proof = diary.indexOf("ProofAndPrivacyCard(")
+        assertTrue("the proof card is on the diary tab", copy >= 0 && proof >= 0)
+        assertTrue("and follows the diary copy card", proof > copy)
     }
 
     @Test
