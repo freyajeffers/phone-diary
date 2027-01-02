@@ -1,6 +1,8 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.security.TrustedClock
 import com.jeffers.phonediary.sync.clampPauseUntil
+import com.jeffers.phonediary.sync.trustedNowOrWall
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -27,6 +29,36 @@ class CommandApplierPauseClampTest {
     @Test
     fun `an already-past deadline is not pushed forward`() {
         assertEquals(now - hour, clampPauseUntil(now - hour, now))
+    }
+
+    @Test
+    fun `a pause is measured against the trusted instant when the clock has one`() {
+        val anchored =
+            TrustedClock(
+                elapsed = { 1_000L },
+                // Both readings agree here; the point is that the answer is the anchor's, not the
+                // wall clock that was passed in as the fallback.
+                wall = { now },
+                boot = { 1L },
+                anchor =
+                    TrustedClock.Anchor(
+                        trustedWall = now,
+                        localWall = now,
+                        elapsed = 1_000L,
+                        boot = 1L,
+                        vouched = true,
+                    ),
+            )
+
+        assertEquals(now, trustedNowOrWall(anchored, wall = now + hour))
+    }
+
+    @Test
+    fun `a phone with no anchor falls back to the wall clock`() {
+        val unanchored = TrustedClock(elapsed = { 1_000L }, wall = { now + hour }, boot = { 1L })
+
+        // The clock's own wall is not trusted, so the fallback passed in is what comes back.
+        assertEquals(now - hour, trustedNowOrWall(unanchored, wall = now - hour))
     }
 
     @Test

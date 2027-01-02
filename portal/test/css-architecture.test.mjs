@@ -159,7 +159,7 @@ test("the page cannot be dragged sideways and a focused thing is never hidden be
   // the top of the window and of the bottom edge a phone draws its own bars over.
   const html = declarations(CSS, "html { overflow-x: clip");
   assert.match(html, /scroll-padding-top:\s*5rem/);
-  assert.match(html, /scroll-padding-bottom:\s*5\.5rem/);
+  assert.match(html, /scroll-padding-bottom:\s*calc\(5\.5rem \+ env\(safe-area-inset-bottom, 0px\)\)/);
   // `clip` rather than `hidden`: hidden makes the root a scroll container and breaks
   // position: sticky in the chrome that arrives in a later wave.
   assert.doesNotMatch(html, /overflow-x:\s*hidden/);
@@ -203,7 +203,7 @@ test("the phone menu is a details element carrying the same links as the bar", (
   const bar = html.indexOf('<nav class="bar-nav"');
   assert.ok(drawer > 0 && bar > drawer, "both navigations are rendered, the drawer first");
   assert.deepEqual(navLinks(html, drawer), navLinks(html, bar), "one list, so the two cannot disagree about where they go");
-  assert.deepEqual(navLinks(html, drawer), ["/f/fam1", "/f/fam1/requests", "/f/fam1/household", "/f/fam1/reports", "/account"]);
+  assert.deepEqual(navLinks(html, drawer), ["/f/fam1", "/f/fam1/requests", "/f/fam1/household", "/f/fam1/reports", "/account", "/docs"]);
 
   // Exactly one current page per nav, and it is the same one in both.
   for (const at of [drawer, bar]) {
@@ -227,7 +227,7 @@ test("only one of the two navigations is ever shown", () => {
   // The drawer is for a family's four destinations. An account page has one link and no
   // menu to hide it behind.
   const account = layout({ title: "Your account", email: "parent@example.com", body: "" });
-  assert.doesNotMatch(account, /nav-drawer/);
+  assert.match(account, /nav-drawer/);
 });
 
 test("a phone can open the menu without a script and without a 28px target", () => {

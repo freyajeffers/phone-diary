@@ -116,8 +116,12 @@ CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$PAGE" | head -1)
 [ -n "$CSRF" ] && pass "CSRF token present" || bad "empty CSRF token"
 
 echo "== the theme controls say what they are =="
-grep -q '> Light</a>' <<<"$PAGE" && pass "theme control is labelled Light" || bad "theme control has no visible label"
-grep -q '> Auto</a>' <<<"$PAGE" && pass "theme control is labelled Auto" || bad "no visible Auto label"
+# The picker is a <details>/<summary> list (0cf994bf), so the labels sit immediately
+# inside the anchor with no inter-element whitespace. Match the text, not the
+# formatting: the assertion is that a human-readable label is rendered, not that a
+# space survived a template refactor.
+grep -qE '>[[:space:]]*Light[[:space:]]*</a>' <<<"$PAGE" && pass "theme control is labelled Light" || bad "theme control has no visible label"
+grep -qE '>[[:space:]]*Auto[[:space:]]*</a>' <<<"$PAGE" && pass "theme control is labelled Auto" || bad "no visible Auto label"
 grep -q '>☀</a>' <<<"$PAGE" && bad "a bare glyph is back" || pass "no glyph-only control"
 grep -q 'aria-label="Colour theme"' <<<"$PAGE" && pass "the group is still announced to screen readers" || bad "theme group unlabelled for assistive tech"
 
@@ -978,7 +982,15 @@ check "the refused change stored nothing" "$DAYS" "14"
 
 echo "== a capture block is published as policy state =="
 BLOCK_PKG=com.instagram.android
+# The policy the click starts from, and its digest: the block must be a real edit, and
+# every assertion below compares the new revision against it rather than a constant. If
+# the app were already blocked the click would be a no-op and this would fail for the
+# wrong reason, so say that up front.
 BLOCK_REV=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+BEFORE_BLOCKED=$("${PSQL[@]}" "select coalesce(body #> '{rules,capture,blocked_apps}', '[]'::jsonb) from public.policy_revisions where device_id='$DEVICE' and revision=$BLOCK_REV;" | tr -d ' ')
+BLOCK_HASH=$("${PSQL[@]}" "select body_sha256 from public.policy_revisions where device_id='$DEVICE' and revision=$BLOCK_REV;" | tr -d ' ')
+check "the app is not already blocked, so the click is a real edit" \
+  "$(python3 -c 'import json,sys; print("t" if sys.argv[2] in json.loads(sys.argv[1]) else "f")' "$BEFORE_BLOCKED" "$BLOCK_PKG")" "f"
 BLOCK=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
   --data-urlencode "csrf=$CSRF" --data-urlencode "action=block" \
   --data-urlencode "package=$BLOCK_PKG" --data-urlencode "expected_revision=$BLOCK_REV" \
@@ -990,11 +1002,46 @@ if grep -Eq "notice=capture-reconciled&reconciled=1&revision=$((BLOCK_REV + 1))&
 else
   bad "blocking an app did not reconcile with counts ($BLOCK_URL)"
 fi
-BLOCK_PROOF=$("${PSQL[@]}" "select (policy_revision = (select current_revision from public.policies where device_id='$DEVICE')) and length(policy_sha256) = 64 from public.app_capture_blocks where device_id='$DEVICE' and package_name='$BLOCK_PKG';" | tr -d ' ')
-check "the projection names its signed revision and hash" "$BLOCK_PROOF" "t"
+BLOCK_NEW_REV=$((BLOCK_REV + 1))
+# The policy, not just the projection: the click must have published a new signed
+# revision whose rules.capture.blocked_apps contains the package. The old behaviour
+# (writing app_capture_blocks directly) leaves this body untouched and fails here, before
+# any row-shape check.
+BLOCK_POLICY_HAS=$("${PSQL[@]}" "select coalesce((body #> '{rules,capture,blocked_apps}') @> to_jsonb(ARRAY['$BLOCK_PKG']), false) from public.policy_revisions where device_id='$DEVICE' and revision=$BLOCK_NEW_REV;" | tr -d ' ')
+check "the new signed policy lists the blocked app" "$BLOCK_POLICY_HAS" "t"
+check "the policy moved to the revision the click published" \
+  "$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')" "$BLOCK_NEW_REV"
+# The projection row is stamped with that revision's own id and body digest. This is the
+# assertion a direct row write cannot pass: it carries no policy_revision/policy_sha256,
+# or points at a revision that does not list the package, or keeps the old digest.
+BLOCK_ROWS=$("${PSQL[@]}" "select count(*) from public.app_capture_blocks where device_id='$DEVICE' and package_name='$BLOCK_PKG';" | tr -d ' ')
+check "there is exactly one projection row for the app" "$BLOCK_ROWS" "1"
+BLOCK_PROOF=$("${PSQL[@]}" "select coalesce((
+  b.policy_revision = $BLOCK_NEW_REV
+  and b.policy_revision_id = (select id from public.policy_revisions where device_id='$DEVICE' and revision=$BLOCK_NEW_REV)
+  and b.policy_sha256 = (select body_sha256 from public.policy_revisions where device_id='$DEVICE' and revision=$BLOCK_NEW_REV)
+  and b.policy_sha256 <> '$BLOCK_HASH'
+  and b.signature is not null
+  and b.signed_payload_sha256 is not null
+), false)
+from public.app_capture_blocks b
+where b.device_id='$DEVICE' and b.package_name='$BLOCK_PKG';" | tr -d ' ')
+check "the projection row carries the newest signed revision and digest" "$BLOCK_PROOF" "t"
+# The parent-facing policy read (the projection the device page renders) lists the package.
+# rpc_my_capture_policy_v1 is the device's own read and resolves the device from the
+# caller's auth.uid(), so a parent token gets FORBIDDEN rather than this device; the
+# parent-facing rpc_capture_policy_v1 and the device page are asserted here instead.
+BLOCKED_LIST=$(
+  curl -s -X POST "$API/rest/v1/rpc/rpc_capture_policy_v1" \
+    -H "apikey: $ANON" -H "Authorization: Bearer $ACCESS" -H 'content-type: application/json' \
+    -d "{\"p_device\":\"$DEVICE\"}" \
+  | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin).get("blocked", [])))'
+)
+grep -qxF "$BLOCK_PKG" <<<"$BLOCKED_LIST" && pass "the capture policy lists the blocked app" || bad "the capture policy does not list $BLOCK_PKG"
 BODY=$(curl -s -b "$JAR" "$BLOCK_URL")
-grep -q "Reconciled from signed policy revision $((BLOCK_REV + 1))" <<<"$BODY" && pass "the page shows the reconcile counts" || bad "reconcile counts missing"
-grep -q "from policy rev $((BLOCK_REV + 1))" <<<"$BODY" && pass "the block names the policy revision and digest it came from" || bad "block provenance label missing"
+grep -q "Reconciled from signed policy revision $BLOCK_NEW_REV" <<<"$BODY" && pass "the page shows the reconcile counts" || bad "reconcile counts missing"
+grep -q "from policy rev $BLOCK_NEW_REV" <<<"$BODY" && pass "the block names the policy revision and digest it came from" || bad "block provenance label missing"
+grep -q "<td data-label=\"App\">$BLOCK_PKG" <<<"$BODY" && pass "the device page lists the blocked package" || bad "the device page does not list $BLOCK_PKG as blocked"
 UNBLOCK_REV=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
 UNBLOCK=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
   --data-urlencode "csrf=$CSRF" --data-urlencode "action=unblock" \
@@ -1007,6 +1054,30 @@ if grep -Eq "notice=capture-reconciled&reconciled=1&revision=$((UNBLOCK_REV + 1)
 else
   bad "unblocking did not reconcile with the removal counted ($UNBLOCK_URL)"
 fi
+UNBLOCK_NEW_REV=$((UNBLOCK_REV + 1))
+# The unblock published a new revision that no longer lists the package, and the
+# projection row is gone: the policy no longer blocks it, so rpc_apply removes the row
+# instead of leaving it stamped on a revision that no longer blocks it.
+UNBLOCK_POLICY_CLEAN=$("${PSQL[@]}" "select coalesce((body #> '{rules,capture,blocked_apps}') @> to_jsonb(ARRAY['$BLOCK_PKG']), false) from public.policy_revisions where device_id='$DEVICE' and revision=$UNBLOCK_NEW_REV;" | tr -d ' ')
+check "the new signed policy no longer lists the app" "$UNBLOCK_POLICY_CLEAN" "f"
+check "the policy moved to the revision the unblock published" \
+  "$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')" "$UNBLOCK_NEW_REV"
+check "the projection row for the app is removed" \
+  "$("${PSQL[@]}" "select count(*) from public.app_capture_blocks where device_id='$DEVICE' and package_name='$BLOCK_PKG';" | tr -d ' ')" "0"
+# Cleanup: the blocked list is exactly what it was before the click, so the run leaves
+# the device in its original capture state. (The next run also republishes a policy with
+# an empty capture block before it gets here, so a rerun starts from the same place.)
+AFTER_BLOCKED=$("${PSQL[@]}" "select coalesce(body #> '{rules,capture,blocked_apps}', '[]'::jsonb) from public.policy_revisions where device_id='$DEVICE' and revision=$UNBLOCK_NEW_REV;" | tr -d ' ')
+check "the policy's blocked list is back to its pre-click contents" "$AFTER_BLOCKED" "$BEFORE_BLOCKED"
+UNBLOCKED_LIST=$(
+  curl -s -X POST "$API/rest/v1/rpc/rpc_capture_policy_v1" \
+    -H "apikey: $ANON" -H "Authorization: Bearer $ACCESS" -H 'content-type: application/json' \
+    -d "{\"p_device\":\"$DEVICE\"}" \
+  | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin).get("blocked", [])))'
+)
+grep -qxF "$BLOCK_PKG" <<<"$UNBLOCKED_LIST" && bad "the capture policy still lists $BLOCK_PKG" || pass "the capture policy no longer lists the app"
+UNBLOCK_PAGE=$(curl -s -b "$JAR" "$UNBLOCK_URL")
+grep -q "<td data-label=\"App\">$BLOCK_PKG" <<<"$UNBLOCK_PAGE" && bad "the device page still lists the app as blocked" || pass "the device page no longer lists the app as blocked"
 
 echo "== the diary groups a conversation =="
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null
@@ -1242,7 +1313,7 @@ curl -s -b "pd_theme=oled" "$BASE/demo" | grep -q 'class="theme-oled"' && pass "
 HC_LOC=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/theme?set=hc-dark&back=/demo")
 [ "$HC_LOC" = "303" ] && pass "the high-contrast theme is accepted" || bad "hc-dark switch returned $HC_LOC"
 curl -s -b "pd_theme=hc-light" "$BASE/demo" | grep -q 'class="theme-hc-light"' && pass "the high-contrast theme is painted" || bad "hc-light class missing"
-curl -s "$BASE/demo" | grep -q 'href="/theme?set=hc-dark"' && pass "the header offers the high-contrast modes" || bad "no high-contrast theme link"
+curl -s "$BASE/demo" | grep -q 'href="/theme?set=hc-dark"' && pass "the header offers the high-contrast modes" || bad "no high-contrast theme option"
 
 # An open redirect here would be handed to a parent in an email, so it must refuse.
 EVIL=$(curl -s -o /dev/null -D - "$BASE/theme?set=dark&back=//evil.example" | grep -i "^location:" | tr -d '\r' | awk '{print $2}')
