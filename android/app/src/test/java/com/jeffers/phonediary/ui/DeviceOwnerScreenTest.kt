@@ -153,9 +153,9 @@ class DeviceOwnerScreenTest {
             "Private DNS",
             "Always-on VPN",
             "Factory reset protection accounts",
-            "Hardening profile",
+            "Protection level",
             "Affiliation",
-            "Browser managed bundle",
+            "Managed browser settings",
             "Android update policy",
             "Last update check",
         ).forEach { fact -> assertTrue("$fact is part of the phone's evidence", details.contains(fact)) }

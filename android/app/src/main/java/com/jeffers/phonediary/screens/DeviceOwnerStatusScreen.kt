@@ -45,9 +45,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 private fun formatUpdateStatus(status: UpdateStatusState): String {
     val outcome =
@@ -67,17 +64,13 @@ private fun formatUpdateStatus(status: UpdateStatusState): String {
             UpdateStatusOutcome.HALTED -> "halted after repeated failures"
         }
     if (status.checkedAtEpochMillis <= 0L) return outcome
-    val at =
-        Instant
-            .ofEpochMilli(status.checkedAtEpochMillis)
-            .atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+    val at = formatLocalDateTime(status.checkedAtEpochMillis)
     val version =
         status.versionCode
             .takeIf { it > 0 }
             ?.let { "; version $it" }
             .orEmpty()
-    return "$outcome at $at$version"
+    return "$outcome on $at$version"
 }
 
 private fun fieldUnavailable(
@@ -98,7 +91,7 @@ private fun verifiedBoolean(
     status: DeviceOwnerStatus,
     keys: Set<String>,
     value: Boolean,
-): String = if (fieldUnavailable(status, keys)) "could not verify" else value.toString()
+): String = if (fieldUnavailable(status, keys)) "could not verify" else formatYesNo(value)
 
 private fun verifiedList(
     status: DeviceOwnerStatus,
@@ -109,6 +102,19 @@ private fun verifiedList(
 
 @Composable
 internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
+    val packageManager = LocalContext.current.packageManager
+    val suspendedApps =
+        remember(packageManager, status.suspendedPackages) {
+            status.suspendedPackages.map { resolvePackageLabel(packageManager, it) }
+        }
+    val hiddenApps =
+        remember(packageManager, status.hiddenPackages) {
+            status.hiddenPackages.map { resolvePackageLabel(packageManager, it) }
+        }
+    val allowedFocusApps =
+        remember(packageManager, status.lockTaskPackages) {
+            status.lockTaskPackages.map { resolvePackageLabel(packageManager, it) }
+        }
     // A wide window holds two of these to a row: they are one-line facts (a restriction
     // list, a boolean, a profile name) and twelve of them in a single 720dp column is a
     // column of white space to the right of each sentence. The flow keeps the declaration
@@ -126,7 +132,7 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
             }",
         )
         StatusLine(
-            "Phone Diary force-stop/data controls blocked: ${
+            "Force-stop and data clearing blocked: ${
                 verifiedBoolean(status, setOf("user_control"), status.userControlDisabled)
             }",
         )
@@ -135,19 +141,19 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
                 verifiedList(
                     status,
                     setOf("package_inventory", "suspended"),
-                    status.suspendedPackages,
+                    suspendedApps,
                     "none",
                 )
             }",
         )
         StatusLine(
             "Hidden apps: ${
-                verifiedList(status, setOf("package_inventory", "hidden"), status.hiddenPackages, "none")
+                verifiedList(status, setOf("package_inventory", "hidden"), hiddenApps, "none")
             }",
         )
         StatusLine(
             "Focus allowlist: ${
-                verifiedList(status, setOf("lock_task"), status.lockTaskPackages, "not active")
+                verifiedList(status, setOf("lock_task"), allowedFocusApps, "not active")
             }",
         )
         StatusLine(
@@ -166,11 +172,11 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
             } configured",
         )
         StatusLine(
-            "Hardening profile: ${
+            "Protection level: ${
                 if (fieldUnavailable(status, setOf("policy"))) {
                     "could not verify"
                 } else {
-                    status.hardeningProfile?.name?.lowercase() ?: "unknown"
+                    formatHardeningProfile(status.hardeningProfile)
                 }
             }",
         )
@@ -186,7 +192,7 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
             }",
         )
         StatusLine(
-            "Browser managed bundle: ${
+            "Managed browser settings: ${
                 verifiedText(status, setOf("policy"), status.browserBundle, "none")
             }",
         )

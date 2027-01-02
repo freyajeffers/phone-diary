@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Changed
+
+- Primary screens across the Parent Portal, standalone verification tool, and Android app
+  now use plain family language and human-readable dates, yes/no values, app names, and
+  command labels while moving cryptographic hashes, signing keys, CLI commands, and
+  database record details into collapsed "Technical details" disclosures. All verification
+  hashes, public keys, and audit fields remain intact and selectable when expanded
+  (`portal/src/views/pages-{auth,updates,custody,device}.js`, `portal/src/lib/format.js`,
+  `tools/verify-standalone/verify.html`, `android/.../PlainLanguageFormatters.kt`,
+  `DeviceOwnerStatusScreen.kt`, `ProofAndPrivacyCard.kt`, `TransferBackupFlow.kt`, and
+  `DiaryAudit{Parts,Details}.kt`).
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01

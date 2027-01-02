@@ -135,8 +135,8 @@ ${
 <noscript>
   <div class="notice warn" role="status">
     <p><strong>Creating a hardware key needs JavaScript</strong>, because the browser runs
-    the ceremony. An offline key card works with scripts switched off: use the form below,
-    and make the card with <code>tools/signing/cosign-offline.mjs keygen</code>.</p>
+    the ceremony. An offline key card works with scripts switched off: register your card
+    using the form below.</p>
   </div>
 </noscript>`
       : `<p class="meta">An owner or a parent adds keys here. You can see which keys this
@@ -154,10 +154,13 @@ ${
   <label for="key-pem">The public key from the card</label>
   <textarea id="key-pem" name="public_key_pem" rows="4" required
     aria-describedby="key-pem-help" spellcheck="false"></textarea>
-  <p class="meta" id="key-pem-help">One block, beginning <code>-----BEGIN PUBLIC KEY-----</code>.
-  The private half stays on the printed card.</p>
+  <p class="meta" id="key-pem-help">${t("body.w11b.pages-custody.21")}</p>
   <button type="submit">Register this card</button>
 </form>
+<details>
+  <summary>Technical details</summary>
+  <p class="meta">${t("body.w11b.pages-custody.22")}<code>tools/signing/cosign-offline.mjs keygen</code>${t("body.w11b.pages-custody.23")}<code>-----BEGIN PUBLIC KEY-----</code>.</p>
+</details>
 
 <script type="application/json" id="pd-custody-config">${jsonBlock({
         action: "custody-register",

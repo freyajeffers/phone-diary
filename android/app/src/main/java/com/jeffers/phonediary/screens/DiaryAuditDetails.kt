@@ -36,35 +36,43 @@ import com.jeffers.phonediary.ui.PhoneDiarySpacing
  */
 @Composable
 internal fun AuditDetails(row: DiaryAudit.RowReport) {
-    SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
-            row.problems.forEach { problem ->
-                Text("! $problem", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            HashLine("sha256", row.computedHash, row.hashCovers)
-            row.storedHash?.let { stored ->
-                HashLine(
-                    "stored",
-                    stored,
-                    if (stored == row.computedHash) "matches the value above" else "does not match the value above",
-                )
-            }
-            row.link?.let { link ->
-                HashLine("link", link, ChainLink.COVERS)
-                HashLine("previous", row.previousLink ?: "(start of the chain)", "the link this one chains from")
-                row.expectedLink?.let { expected ->
-                    HashLine("expected", expected, "what the numbers above compute to")
+    Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
+        row.problems.forEach { problem ->
+            Text("! $problem", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
+                Text("Technical verification details", style = MaterialTheme.typography.titleSmall)
+                Text("Record: ${row.table} ${row.rowId}", style = MaterialTheme.typography.bodySmall)
+                HashLine("sha256", row.computedHash, row.hashCovers)
+                row.storedHash?.let { stored ->
+                    HashLine(
+                        "stored",
+                        stored,
+                        if (stored == row.computedHash) {
+                            "matches the value above"
+                        } else {
+                            "does not match the value above"
+                        },
+                    )
                 }
-            }
-            if (row.keyId.isNotEmpty()) {
-                Text("key: ${row.keyId}", style = MaterialTheme.typography.bodySmall)
-            }
-            Text("Every column", style = MaterialTheme.typography.labelMedium)
-            row.columns.forEach { (name, value) -> DetailLine(name, value) }
-            if (row.payload.isNotEmpty()) {
-                Text("Every payload key", style = MaterialTheme.typography.labelMedium)
-                row.payload.forEach { (name, value) ->
-                    DetailLine(name, value, unknown = name in row.unknownKeys)
+                row.link?.let { link ->
+                    HashLine("link", link, ChainLink.COVERS)
+                    HashLine("previous", row.previousLink ?: "(start of the chain)", "the link this one chains from")
+                    row.expectedLink?.let { expected ->
+                        HashLine("expected", expected, "what the numbers above compute to")
+                    }
+                }
+                if (row.keyId.isNotEmpty()) {
+                    Text("key: ${row.keyId}", style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Every column", style = MaterialTheme.typography.labelMedium)
+                row.columns.forEach { (name, value) -> DetailLine(name, value) }
+                if (row.payload.isNotEmpty()) {
+                    Text("Every payload key", style = MaterialTheme.typography.labelMedium)
+                    row.payload.forEach { (name, value) ->
+                        DetailLine(name, value, unknown = name in row.unknownKeys)
+                    }
                 }
             }
         }

@@ -12,7 +12,8 @@
 // archive against the pin, and refuses an expired or unanchored clock — none of that is
 // delegated to the browser.
 
-import { escapeHtml, isoDateTime } from "../lib/format.js";
+import { absoluteTime, escapeHtml } from "../lib/format.js";
+import { timeElement } from "./primitives.js";
 import {
   PIN_DEFAULT_DAYS,
   PIN_MAX_DAYS,
@@ -60,17 +61,28 @@ function currentPinSection({ gate, candidate }) {
   }
   const matches = gateMatchesCandidate(gate, candidate);
   const expiresAt = String(gate.expires_at ?? "");
+  const readableExpiry = absoluteTime(expiresAt, "UTC");
+  const expiryHtml = readableExpiry ? timeElement(expiresAt, `${readableExpiry} UTC`) : "unknown";
+  const versionLabel = gate.git_tag
+    ? `${escapeHtml(String(gate.git_tag))} (${escapeHtml(String(gate.allowed_version_code ?? ""))})`
+    : escapeHtml(String(gate.allowed_version_code ?? ""));
   return `<section class="card" aria-labelledby="updates-pin-heading">
   <h2 id="updates-pin-heading">What this phone is pinned to</h2>
   ${matches ? `<p class="meta">This is the build the policy currently pins.</p>` : ""}
   <dl class="facts">
-    <dt>Version code</dt><dd>${escapeHtml(String(gate.allowed_version_code ?? ""))}</dd>
-    <dt>APK SHA-256</dt><dd><code class="break">${escapeHtml(String(gate.allowed_apk_sha256 ?? ""))}</code></dd>
-    <dt>Signer SHA-256</dt><dd><code class="break">${escapeHtml(String(gate.allowed_signer_sha256 ?? ""))}</code></dd>
-    <dt>Expires</dt><dd><time datetime="${escapeHtml(isoDateTime(expiresAt))}">${escapeHtml(expiresAt || "unknown")}</time></dd>
-    ${gate.git_tag ? `<dt>Git tag</dt><dd>${escapeHtml(String(gate.git_tag))}</dd>` : ""}
-    ${Number.isInteger(gate.rekor_log_index) ? `<dt>Rekor log index</dt><dd>${escapeHtml(String(gate.rekor_log_index))}</dd>` : ""}
+    <dt>Version</dt><dd>${versionLabel}</dd>
+    <dt>Expires</dt><dd>${expiryHtml}</dd>
   </dl>
+  <details>
+    <summary>Technical details</summary>
+    <dl class="facts">
+      <dt>Version code</dt><dd>${escapeHtml(String(gate.allowed_version_code ?? ""))}</dd>
+      <dt>APK SHA-256</dt><dd><code class="break">${escapeHtml(String(gate.allowed_apk_sha256 ?? ""))}</code></dd>
+      <dt>Signer SHA-256</dt><dd><code class="break">${escapeHtml(String(gate.allowed_signer_sha256 ?? ""))}</code></dd>
+      ${gate.git_tag ? `<dt>Git tag</dt><dd>${escapeHtml(String(gate.git_tag))}</dd>` : ""}
+      ${Number.isInteger(gate.rekor_log_index) ? `<dt>Rekor log index</dt><dd>${escapeHtml(String(gate.rekor_log_index))}</dd>` : ""}
+    </dl>
+  </details>
 </section>`;
 }
 
@@ -99,12 +111,17 @@ function candidateSection({ repository, candidate }) {
   signed index with its own pinned key before it downloads anything.</p>
   <dl class="facts">
     <dt>Version</dt><dd>${escapeHtml(candidate.versionName || "unknown")} (${escapeHtml(String(candidate.versionCode))})</dd>
-    <dt>APK SHA-256</dt><dd><code class="break">${escapeHtml(candidate.sha256)}</code></dd>
-    <dt>Signer SHA-256</dt><dd><code class="break">${escapeHtml(candidate.signerDigests.join(", "))}</code></dd>
     ${size ? `<dt>Size</dt><dd>${escapeHtml(size)}</dd>` : ""}
-    <dt>File</dt><dd>${escapeHtml(candidate.fileName || "unknown")}</dd>
-    ${evidenceHref ? `<dt>Build evidence</dt><dd><a href="${escapeHtml(evidenceHref)}">Release notes for v${escapeHtml(candidate.versionName)}</a></dd>` : ""}
+    ${evidenceHref ? `<dt>Release notes</dt><dd><a href="${escapeHtml(evidenceHref)}">Release notes for v${escapeHtml(candidate.versionName)}</a></dd>` : ""}
   </dl>
+  <details>
+    <summary>Technical details</summary>
+    <dl class="facts">
+      <dt>APK SHA-256</dt><dd><code class="break">${escapeHtml(candidate.sha256)}</code></dd>
+      <dt>Signer SHA-256</dt><dd><code class="break">${escapeHtml(candidate.signerDigests.join(", "))}</code></dd>
+      <dt>File</dt><dd>${escapeHtml(candidate.fileName || "unknown")}</dd>
+    </dl>
+  </details>
 </section>`;
 }
 
@@ -130,8 +147,8 @@ function approveSection({ family, device, csrf, candidate, repository, policyBod
   if (!canCarryPin(policyBody)) {
     return `<section class="card" aria-labelledby="updates-approve-heading">
   ${heading}
-  <p class="meta">This phone's policy has no automatic-update object to store a pin in yet.
-  Save the advanced policy page once, then come back to approve this build.</p>
+  <p class="meta">Automatic updates have not been set up for this phone yet. Open the policy
+  settings, save once to enable update settings, then come back to approve this update.</p>
 </section>`;
   }
   if (!updateEnabled(policyBody)) {
