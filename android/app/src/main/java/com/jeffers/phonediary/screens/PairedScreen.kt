@@ -9,10 +9,9 @@ package com.jeffers.phonediary.screens
 //
 // This file is now the host and nothing else: it owns which page is showing, it takes the page
 // a launch intent asked for, and it hands each page its own cards. Each page is a file of its
-// own under this package (`PairedHomeTab.kt`, `PairedDiaryTab.kt`, `PairedRecordedTab.kt`,
-// `PairedSettingsTab.kt`, `PairedAboutTab.kt`), the strip and the page frame are in
-// `PairedTabs.kt`, and `PairedTabsContractTest` holds the set together: every card the old
-// screen drew is drawn on exactly one page.
+// own under this package (`PairedHomeTab.kt`, `PairedDiaryTab.kt`, `PairedSettingsTab.kt`), the
+// strip and the page frame are in `PairedTabs.kt`, and `PairedTabsContractTest` holds the set
+// together: every card the old screen drew is drawn on exactly one page.
 //
 // The diary page is the one page that must exist and the one a notice opens on: it is what
 // this phone recorded, which is what a notification about the diary is about.
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.ui.PhoneDiarySpacing
 
 /**
  * The screen a paired phone returns to.
@@ -36,16 +37,14 @@ import com.jeffers.phonediary.data.Enrollment
  * It exists because the alternative was a lie: the app used to render onboarding forever, so
  * a phone that was reporting to a family looked exactly like one that had never been set up.
  *
- * Five pages, each one a question:
+ * Three pages, each one a clear daily task:
  *
- * - **Home** — what state this phone is in, whether a limit can stop anything, what is left
- *   today, and the one action that sends a pass now;
- * - **Diary** — what has been recorded, and this child's own copy of it;
- * - **Recorded** — what the phone can prove about itself: its key, its build, who read its
- *   records, and a proof export;
- * - **Settings** — the name the family sees, device management, consent, re-pairing, the
- *   backup/transfer flow and the sneakernet;
- * - **About** — the licences the app owes attribution for.
+ * - **Home** — what state this phone is in, the one action that sends a pass now, what is left
+ *   today, whether a limit can stop anything yet, and optional push wake-ups;
+ * - **Diary** — what has been recorded, this child's own copy of it, and what this phone can
+ *   prove about itself;
+ * - **Settings** — consent and access, the name the family sees, backup and offline transfer,
+ *   device management, open-source licences, and re-pairing.
  *
  * @param tabRequest a page a launch intent asked for (a notice tapped in the shade). It is
  *   applied once per request, not once per composition: the request carries a serial so a
@@ -78,18 +77,22 @@ fun PairedScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        PairedTabStrip(
+            selected = selected,
+            onSelect = { selected = it },
+            modifier =
+                Modifier.padding(
+                    start = PhoneDiarySpacing.Xl,
+                    end = PhoneDiarySpacing.Xl,
+                    top = PhoneDiarySpacing.Lg,
+                ),
+        )
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selected) {
                 PairedTab.Home -> PairedHomeTab(enrollment, onPairAgain, onCheckedIn)
                 PairedTab.Diary -> PairedDiaryTab(enrollment)
-                PairedTab.Recorded -> PairedRecordedTab(enrollment)
                 PairedTab.Settings -> PairedSettingsTab(enrollment, onPairAgain)
-                PairedTab.About -> PairedAboutTab()
             }
         }
-        PairedTabStrip(
-            selected = selected,
-            onSelect = { selected = it },
-        )
     }
 }

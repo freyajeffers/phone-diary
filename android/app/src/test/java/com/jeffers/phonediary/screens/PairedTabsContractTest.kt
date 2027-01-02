@@ -27,10 +27,10 @@ class PairedTabsContractTest {
     private fun sourceOf(relativePath: String): String = codeOnly(mainSource("java/com/jeffers/phonediary/$relativePath"))
 
     @Test
-    fun `the tab set is the five pages, and the diary is one of them`() {
+    fun `the tab set is the three pages, and the diary is one of them`() {
         val tabs = PairedTab.entries
         assertEquals(
-            listOf(PairedTab.Home, PairedTab.Diary, PairedTab.Recorded, PairedTab.Settings, PairedTab.About),
+            listOf(PairedTab.Home, PairedTab.Diary, PairedTab.Settings),
             tabs,
         )
         assertTrue("the diary tab is mandatory", tabs.contains(PairedTab.Diary))
@@ -78,14 +78,75 @@ class PairedTabsContractTest {
     }
 
     @Test
-    fun `the diary page draws the receipt, the audit and the copy card`() {
+    fun `the diary page draws the receipt, the audit, the copy card and proof`() {
         val diary = sourceOf("screens/PairedDiaryTab.kt")
-        assertTrue(diary.contains("ChildReceipt("))
-        assertTrue("the row-by-row audit is on the page the user asked for it", diary.contains("DiaryAuditCard("))
-        assertTrue(diary.contains("DiaryCopyCard("))
+        val receipt = diary.indexOf("ChildReceipt(")
+        val audit = diary.indexOf("DiaryAuditCard(")
+        val copy = diary.indexOf("DiaryCopyCard(")
+        val proof = diary.indexOf("ProofAndPrivacyCard(")
+        assertTrue("ChildReceipt is on Diary", receipt >= 0)
+        assertTrue("the row-by-row audit is on the page the user asked for it", audit > receipt)
+        assertTrue("DiaryCopyCard follows audit", copy > audit)
+        assertTrue("ProofAndPrivacyCard follows DiaryCopyCard under Privacy & Proof", proof > copy)
+        assertTrue("Privacy & Proof heading precedes ProofAndPrivacyCard", diary.contains("Privacy & Proof"))
         val page = functionBody(sourceOf("screens/PairedTabs.kt"), "fun PairedTabPage(")
         assertTrue("each page scrolls on its own, under a strip that stays put", page.contains("verticalScroll("))
         assertTrue("and fills the space the page has", page.contains("fillMaxSize()"))
+    }
+
+    @Test
+    fun `the home page puts limits above push wake-ups and drops the tab-pointer footer`() {
+        val home = sourceOf("screens/PairedHomeTab.kt")
+        val update = home.indexOf("SelfUpdatePrompt(")
+        val banner = home.indexOf("PdStatusBanner(")
+        val sync = home.indexOf("SyncNowSection(")
+        val limits = home.indexOf("LimitsSection(")
+        val guard = home.indexOf("GuardSection(")
+        val push = home.indexOf("PairedNoticeCards(")
+        assertTrue("Home renders SelfUpdatePrompt inside the scrollable page", update >= 0)
+        assertTrue("PdStatusBanner follows SelfUpdatePrompt", banner > update)
+        assertTrue("SyncNowSection follows PdStatusBanner", sync > banner)
+        assertTrue("LimitsSection follows SyncNowSection", limits > sync)
+        assertTrue("GuardSection follows LimitsSection", guard > limits)
+        assertTrue("PairedNoticeCards follows GuardSection", push > guard)
+        assertFalse(
+            "the compensating tab-explanation sentence is removed",
+            home.contains("What was recorded is on Diary"),
+        )
+    }
+
+    @Test
+    fun `the settings page puts consent first and licences above re-pair`() {
+        val settings = sourceOf("screens/PairedSettingsTab.kt")
+        val consent = settings.indexOf("ConsentAccessSection(")
+        val device = settings.indexOf("DeviceNameCard(")
+        val backup = settings.indexOf("BackupSection(")
+        val sneakernet = settings.indexOf("SneakernetSection(")
+        val owner = settings.indexOf("DeviceOwnerStatusScreen(")
+        val admin = settings.indexOf("UserSpaceAdminSection(")
+        val licences = settings.indexOf("LicenceCard(")
+        val rePair = settings.indexOf("Pair this phone again")
+        assertTrue("ConsentAccessSection is first on Settings", consent >= 0 && device > consent)
+        assertTrue("BackupSection follows DeviceNameCard", backup > device)
+        assertTrue("SneakernetSection follows BackupSection", sneakernet > backup)
+        assertTrue("DeviceOwnerStatusScreen follows SneakernetSection", owner > sneakernet)
+        assertTrue("UserSpaceAdminSection follows DeviceOwnerStatusScreen", admin > owner)
+        assertTrue("LicenceCard follows UserSpaceAdminSection", licences > admin)
+        assertTrue("re-pair controls follow LicenceCard", rePair > licences)
+    }
+
+    @Test
+    fun `the update banner scrolls inside Home and Onboarding instead of pinning above tabs`() {
+        val mainScreen = sourceOf("screens/MainScreen.kt")
+        assertFalse(
+            "MainScreen must not pin SelfUpdatePrompt above PairedScreen",
+            mainScreen.contains("SelfUpdatePrompt("),
+        )
+        val onboarding = sourceOf("screens/OnboardingScreen.kt")
+        assertTrue(
+            "OnboardingScreen renders SelfUpdatePrompt inside its scrollable column",
+            onboarding.contains("SelfUpdatePrompt("),
+        )
     }
 
     @Test

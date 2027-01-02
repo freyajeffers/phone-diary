@@ -1,11 +1,7 @@
 package com.jeffers.phonediary.screens
 
-// The Settings page: everything about this phone rather than about the diary in it.
-//
-// The order is the order the single column had, because it was already the order a person
-// needs them in: the name the family sees, the backup/transfer flow (the thing to do before
-// an uninstall), the sneakernet for the days there is no network, then the management and
-// consent surfaces, and the way out of a phone whose setup lapsed at the very bottom.
+// The Settings page: consent and access first, then device identity, backup and offline
+// transfer, device management, open-source licences, and re-pairing at the bottom.
 //
 // The re-pair action is here and not on Home because it is a settings decision about this
 // phone's identity, and because it is destructive: it belongs where a person is deliberately
@@ -18,6 +14,7 @@ import com.jeffers.phonediary.ConsentAccessSection
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.ui.PrimaryAction
+import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
 
 @Composable
@@ -31,26 +28,32 @@ internal fun PairedSettingsTab(
     val confirming = confirmingState.isOpen
 
     PairedTabPage {
+        // Ongoing consent controls sit at the top so children and parents reach them without
+        // scrolling past technical transfer and management sections.
+        SectionHeading("Consent & Access")
+        ConsentAccessSection(enrollment)
+
         // What this phone is called.
+        SectionHeading("Device")
         DeviceNameCard(enrollment)
 
-        // What is recorded, and how to move it: the export/clear flow is what to do before an
-        // uninstall, and the pair's own card says so.
+        // What is recorded, how to move it before an uninstall, and the sneakernet substitute
+        // for days without signal.
+        SectionHeading("Backup & Offline Transfer")
         BackupSection()
-
-        // The days the phone has no signal at all: the queue leaves as a file, and the
-        // family's rules come back as one. It sits after the backup card because it is the
-        // narrower tool — a sync substitute, not a way to move to a new phone.
         SneakernetSection()
 
-        // Device management is a status list, consent is a section of consent cards, and the
-        // deterrence offer answers the same problem for the other tier: on an ordinary
-        // install Android can be made to ask before this app is removed or switched off.
+        // Device management status and the user-space deterrence offer.
+        SectionHeading("Device Management")
         DeviceOwnerStatusScreen()
         // Draws nothing on a managed phone, nothing once accepted, and nothing before a
         // family has published rules.
         UserSpaceAdminSection()
-        ConsentAccessSection(enrollment)
+
+        // Open-source attribution (SQLCipher and third-party licences) remains reachable inside
+        // the APK without network access.
+        SectionHeading("About & Licences")
+        LicenceCard()
 
         if (blocking && rePair != null) {
             PrimaryAction(label = "Pair this phone again", onClick = { confirmingState.show() })

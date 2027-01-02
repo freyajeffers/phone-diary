@@ -12,6 +12,7 @@ package com.jeffers.phonediary.screens
 
 import androidx.compose.runtime.Composable
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.ui.SectionHeading
 
 @Composable
 internal fun PairedDiaryTab(enrollment: Enrollment) {
@@ -28,5 +29,10 @@ internal fun PairedDiaryTab(enrollment: Enrollment) {
 
         // What is recorded, and the child's own copy of it.
         DiaryCopyCard(enrollment)
+
+        // What this phone can prove about itself (W12-02G): its hardware key, the approved
+        // build it is running, who has opened its records, and a one-tap proof export.
+        SectionHeading("Privacy & Proof")
+        ProofAndPrivacyCard(enrollment)
     }
 }

@@ -80,4 +80,17 @@ class SelfUpdateUiTest {
             prompt.contains("if (!InstallSource.isFdroidInstallNow(context)) return"),
         )
     }
+
+    @Test
+    fun `the update card collapses verification digests behind an expandable toggle by default`() {
+        val card = functionBody(codeOnly(ui()), "internal fun UpdateAvailableCard(")
+        assertTrue("details start collapsed", card.contains("mutableStateOf(false)"))
+        assertTrue("a 48dp TextAction toggles verification details", card.contains("TextAction("))
+        assertTrue("the toggle offers to show details", card.contains("Show verification details"))
+        assertTrue("and to hide them once open", card.contains("Hide verification details"))
+        assertTrue(
+            "releaseFacts remain inspectable when expanded",
+            card.contains("if (showDetails)") && card.contains("releaseFacts(release)"),
+        )
+    }
 }
