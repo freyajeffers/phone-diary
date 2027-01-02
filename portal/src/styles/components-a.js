@@ -67,6 +67,17 @@ export const COMPONENTS_A_CSS = `
   .pill-note > summary::after { content: "▾"; font-size: .8em; line-height: 1; }
   .pill-note[open] > summary::after { content: "▴"; }
   .pill-note > p { margin: .3rem 0 0; }
+  /* Trust and security boundary disclosures: collapsed by default so parents can inspect
+     enforced protections without alert fatigue. Logical properties only for RTL parity. */
+  .trust-disclosure { margin-block: .75rem; padding-block: .5rem; padding-inline: .75rem;
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--sunken); color: var(--fg); max-width: 100%; }
+  .trust-disclosure > summary { cursor: pointer; font-weight: 600; color: var(--muted);
+    overflow-wrap: anywhere; }
+  .trust-disclosure[open] > summary { color: var(--fg); margin-block-end: .4rem; }
+  .trust-disclosure > ul { margin-block: .25rem 0; padding-inline-start: 1.25rem; }
+  .trust-disclosure > ul > li { margin-block: .2rem; font-size: var(--text-xs);
+    color: var(--muted); overflow-wrap: anywhere; }
   /* --- Status badges ------------------------------------------------------------
      A state is carried by three things at once: a shape, a glyph and the word. The
      shape differs in geometry, not in hue, so a reader who cannot separate sage from

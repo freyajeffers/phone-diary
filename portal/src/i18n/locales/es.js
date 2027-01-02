@@ -974,4 +974,35 @@ export default {
   "docs.clFdroidEmpty": "No se encontraron versiones en este repositorio F-Droid.",
   "docs.clNoNotes": "Sin notas de versión para esta compilación.",
   "docs.clVersionCode": "Código de versión {code}",
+
+  "trust.sessions.summary": "Cómo se protege esta sesión",
+  "trust.sessions.cookieSealing": "Las cookies de sesión se sellan con AES-256-GCM y se vinculan al nombre __Host- en despliegues HTTPS.",
+  "trust.sessions.timeouts": "Las sesiones del servidor caducan tras {idleMinutes} minutos de inactividad o {absoluteHours} horas en total.",
+  "trust.sessions.rlsIsolation": "Las consultas del portal usan solo la clave anon y tu JWT de sesión bajo seguridad a nivel de fila (RLS) en Postgres; el portal no guarda ninguna clave service-role.",
+
+  "trust.diary.summary": "Cómo se guardan y auditan las entradas del diario",
+  "trust.diary.storage": "El texto del diario y las notificaciones capturadas se guardan en texto plano en Postgres (sin cifrado de extremo a extremo), con redacción por consentimiento aplicada por la base de datos.",
+  "trust.diary.audit": "Consultar las entradas del diario registra una entrada READ_SENSITIVE_DATA visible para el menor en el registro de auditoría familiar.",
+
+  "trust.calls.summary": "Cómo se guardan y auditan los registros de llamadas",
+  "trust.calls.storage": "Los registros de llamadas se guardan en texto plano en Postgres (sin cifrado de extremo a extremo) dentro del ámbito de seguridad a nivel de fila de tu hogar.",
+  "trust.calls.audit": "Consultar los registros de llamadas registra una entrada READ_SENSITIVE_DATA visible para el menor en el registro de auditoría familiar.",
+
+  "trust.sms.summary": "Cómo se guardan y auditan los mensajes SMS y MMS",
+  "trust.sms.storage": "Los mensajes y metadatos SMS y MMS se guardan en texto plano en Postgres (sin cifrado de extremo a extremo) dentro del ámbito de seguridad a nivel de fila de tu hogar.",
+  "trust.sms.audit": "Consultar hilos o mensajes SMS y MMS registra una entrada READ_SENSITIVE_DATA visible para el menor en el registro de auditoría familiar.",
+
+  "trust.snapshots.summary": "Cómo se guardan, caducan y auditan las instantáneas de pantalla",
+  "trust.snapshots.storage": "Las instantáneas de pantalla se guardan como JSONB en texto plano en Postgres (sin cifrado de extremo a extremo), con redacción por consentimiento aplicada por la base de datos.",
+  "trust.snapshots.expiry": "Las instantáneas caducan tras 72 horas por defecto (con un límite de 7 días o la ventana de retención del dispositivo) y se eliminan automáticamente.",
+  "trust.snapshots.audit": "Consultar una instantánea de pantalla registra una entrada READ_SENSITIVE_DATA visible para el menor en el registro de auditoría familiar.",
+
+  "trust.retention.summary": "Cómo se guardan y caducan los datos capturados",
+  "trust.retention.storage": "Los eventos del dispositivo y las instantáneas de pantalla se guardan en texto plano en Postgres (sin cifrado de extremo a extremo), aislados por hogar mediante RLS en Postgres.",
+  "trust.retention.expiry": "Las instantáneas de pantalla caducan tras 72 horas por defecto (con un límite de 7 días o la ventana de retención del dispositivo), y las capturas de pantalla tienen un límite de 72 horas.",
+  "trust.retention.audit": "Leer datos capturados del diario, llamadas, SMS o instantáneas registra una entrada READ_SENSITIVE_DATA visible para el menor en el registro de auditoría familiar.",
+
+  "trust.authEmailLink.summary": "Cómo funcionan las cuentas de Google y los enlaces por correo",
+  "trust.authEmailLink.googleMatch": "Un enlace enviado a tu dirección de correo también inicia sesión en esta misma cuenta: GoTrue coincide por la dirección de correo, así que no hay nada que configurar.",
+  "trust.authEmailLink.mailService": "Los enlaces por correo requieren que el servicio de correo del portal esté configurado; la página de inicio de sesión indica si el acceso por correo está disponible.",
 };

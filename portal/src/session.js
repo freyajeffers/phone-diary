@@ -12,7 +12,7 @@
 // fails closed on an explicit refusal.
 
 import { createClient } from "@supabase/supabase-js";
-import { config } from "./env.js";
+import { config, SESSION_ABSOLUTE_TIMEOUT_SECONDS } from "./env.js";
 import { safeInternalFetch } from "./lib/safe-internal-fetch.js";
 import { requestIdHeaders } from "./lib/request-context.js";
 import { openPayload, sealPayload } from "./lib/session-seal.js";
@@ -122,7 +122,7 @@ export function cookieAttributes(session) {
     sameSite: "Lax",
     path: "/",
     secure: config.secureCookies,
-    maxAge: 60 * 60 * 12,
+    maxAge: SESSION_ABSOLUTE_TIMEOUT_SECONDS,
   };
 }
 

@@ -3,6 +3,7 @@
 
 import { t } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
+import { securityBoundaryNote } from "./primitives.js";
 
 export const deviceInfoLabels = [
   ["manufacturer", "Manufacturer"],
@@ -144,6 +145,7 @@ ${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.
   <button type="submit">Save</button>
 </form>`}
 <p class="meta">${t("body.device-sections.3")}</p>
+${securityBoundaryNote("retention")}
 
 <h2>Not recorded</h2>
 <p class="meta">${t("body.device-sections.4")}</p>
