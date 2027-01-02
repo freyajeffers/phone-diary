@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -483,7 +484,12 @@ fun PdLimitProgressRow(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(PdComponentMetrics.BarHeight),
+                        .height(PdComponentMetrics.BarHeight)
+                        .border(
+                            width = PhoneDiarySpacing.Hairline,
+                            color = MaterialTheme.colorScheme.outline,
+                            shape = RoundedCornerShape(PhoneDiaryRadii.Pill),
+                        ),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 strokeCap = StrokeCap.Round,
@@ -553,6 +559,8 @@ fun PdReasonChipGroup(
                         null
                     },
                 enabled = enabled,
+                colors = pdFilterChipColors(),
+                border = pdFilterChipBorder(enabled = enabled, selected = isSelected),
                 modifier =
                     Modifier
                         .minimumTouchTarget()

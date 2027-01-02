@@ -82,6 +82,8 @@ import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
 import com.jeffers.phonediary.ui.minimumTouchTarget
+import com.jeffers.phonediary.ui.pdFilterChipBorder
+import com.jeffers.phonediary.ui.pdFilterChipColors
 
 /**
  * The consent a child ticks before pairing. It states the agreement rather than asking
@@ -591,6 +593,8 @@ private fun CodeKindChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
+        colors = pdFilterChipColors(),
+        border = pdFilterChipBorder(enabled = true, selected = selected),
         modifier =
             Modifier
                 .minimumTouchTarget()

@@ -127,6 +127,32 @@ class ScreenPreviewAccessibilityContractTest {
         }
     }
 
+    @Test
+    fun `switches draw on surface with outline borders and preview bands carry outline strokes`() {
+        val drawingCode = codeOnly(drawing)
+        val switchBranch =
+            drawingCode.substringAfter("role == \"sw\" ->").substringBefore("role == \"rad\" ->")
+        assertTrue(
+            "switch track must fill with surface so onSurface labels stay legible",
+            switchBranch.contains("drawRoundRect(fill,"),
+        )
+        assertTrue(
+            "switch track must stroke with outline",
+            switchBranch.contains("drawRoundRect(outline,") && switchBranch.contains("style = Stroke("),
+        )
+        assertTrue(
+            "switch thumb must draw with primary accent",
+            switchBranch.contains("drawCircle(accent,"),
+        )
+
+        val canvasCode = codeOnly(canvas)
+        val bandBlock = canvasCode.substringAfter("layout.bands.forEach").substringBefore("layout.elements.filter")
+        assertTrue(
+            "ime and sys preview bands must stroke with colors.outline",
+            bandBlock.contains("drawRect(colors.outline,") && bandBlock.contains("style = Stroke("),
+        )
+    }
+
     private fun contrast(
         foreground: androidx.compose.ui.graphics.Color,
         background: androidx.compose.ui.graphics.Color,

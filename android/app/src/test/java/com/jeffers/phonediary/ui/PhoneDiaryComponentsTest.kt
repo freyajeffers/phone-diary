@@ -247,6 +247,13 @@ class PhoneDiaryComponentsTest {
         assertTrue("the bar is 8dp thick", row.contains("height(PdComponentMetrics.BarHeight)"))
         assertTrue("the caps are round", row.contains("StrokeCap.Round"))
         assertTrue(
+            "the progress track carries a 1dp outline pill border",
+            row.contains(".border(") &&
+                row.contains("PhoneDiarySpacing.Hairline") &&
+                row.contains("MaterialTheme.colorScheme.outline") &&
+                row.contains("RoundedCornerShape(PhoneDiaryRadii.Pill)"),
+        )
+        assertTrue(
             "the numbers are tabular so a countdown does not move the sentence",
             row.contains("fontFeatureSettings = \"tnum\""),
         )
@@ -268,6 +275,48 @@ class PhoneDiaryComponentsTest {
             "tapping the chosen chip again clears it",
             chips.contains("onSelect(if (isSelected) null else reason)"),
         )
+        assertTrue("reason chips use the shared high-contrast colors", chips.contains("colors = pdFilterChipColors()"))
+        assertTrue(
+            "reason chips use the shared outline border",
+            chips.contains("border = pdFilterChipBorder(enabled = enabled, selected = isSelected)"),
+        )
+    }
+
+    @Test
+    fun `shared filter chip helpers enforce outline borders and primary selection across call sites`() {
+        val chipDefaults = codeOnly(mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryChipDefaults.kt"))
+        val chipColors = chipDefaults.substringAfter("fun pdFilterChipColors(").substringBefore("fun pdFilterChipBorder(")
+        val chipBorder = chipDefaults.substringAfter("fun pdFilterChipBorder(")
+
+        assertFalse("chip defaults must not spell colour literals", Regex("""\bColor\(""").containsMatchIn(chipDefaults))
+        assertTrue(
+            "selected chip container uses primary",
+            chipColors.contains("selectedContainerColor = MaterialTheme.colorScheme.primary"),
+        )
+        assertTrue(
+            "selected chip label uses onPrimary",
+            chipColors.contains("selectedLabelColor = MaterialTheme.colorScheme.onPrimary"),
+        )
+        assertTrue(
+            "selected chip leading icon uses onPrimary",
+            chipColors.contains("selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary"),
+        )
+        assertTrue(
+            "unselected chip border uses outline",
+            chipBorder.contains("borderColor = MaterialTheme.colorScheme.outline"),
+        )
+        assertTrue(
+            "chip border width uses the hairline token",
+            chipBorder.contains("borderWidth = PhoneDiarySpacing.Hairline"),
+        )
+
+        val auditToggle = functionBody(screen("screens/DiaryAuditParts.kt"), "private fun FilterToggle(")
+        assertTrue("FilterToggle uses pdFilterChipColors", auditToggle.contains("colors = pdFilterChipColors()"))
+        assertTrue("FilterToggle uses pdFilterChipBorder", auditToggle.contains("border = pdFilterChipBorder("))
+
+        val codeKindChip = functionBody(screen("screens/OnboardingScreen.kt"), "private fun CodeKindChip(")
+        assertTrue("CodeKindChip uses pdFilterChipColors", codeKindChip.contains("colors = pdFilterChipColors()"))
+        assertTrue("CodeKindChip uses pdFilterChipBorder", codeKindChip.contains("border = pdFilterChipBorder("))
     }
 
     @Test

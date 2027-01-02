@@ -117,8 +117,10 @@ internal fun DrawScope.drawRole(
             drawPath(path, accent, style = Stroke(1.5f, cap = StrokeCap.Round))
         }
         role == "sw" -> {
-            drawRoundRect(outline, rect.topLeft, rect.size, CornerRadius(rect.height / 2f, rect.height / 2f))
-            drawCircle(fill, max(1f, rect.height / 2f - 2f), Offset(rect.right - rect.height / 2f, rect.center.y))
+            val radius = CornerRadius(rect.height / 2f, rect.height / 2f)
+            drawRoundRect(fill, rect.topLeft, rect.size, radius)
+            drawRoundRect(outline, rect.topLeft, rect.size, radius, style = Stroke(1.5f))
+            drawCircle(accent, max(1f, rect.height / 2f - 2f), Offset(rect.right - rect.height / 2f, rect.center.y))
         }
         role == "rad" -> {
             drawCircle(fill, min(rect.width, rect.height) / 2f, rect.center)

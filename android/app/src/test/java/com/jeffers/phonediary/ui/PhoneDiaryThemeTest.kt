@@ -142,9 +142,9 @@ class PhoneDiaryThemeTest {
     }
 
     @Test
-    fun `all 170 contrast pairs clear their WCAG floors`() {
+    fun `all 180 contrast pairs clear their WCAG floors`() {
         val modes = modes()
-        assertEquals("34 pairs across five modes", 34 * 5, modes.size * PAIRS.size)
+        assertEquals("36 pairs across five modes", 36 * 5, modes.size * PAIRS.size)
         var measured = 0
         modes.forEach { (name, scheme) ->
             PAIRS.forEach { pair ->
@@ -157,7 +157,7 @@ class PhoneDiaryThemeTest {
             }
         }
         // The number the plan claims is a count of measurements, not of intentions.
-        assertEquals(170, measured)
+        assertEquals(180, measured)
     }
 
     @Test
@@ -444,7 +444,7 @@ class PhoneDiaryThemeTest {
     private fun luminance(color: Color): Double {
         fun linear(channel: Float): Double {
             val value = channel.toDouble()
-            return if (value <= 0.03928) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
+            return if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
         }
         return 0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue)
     }
@@ -472,7 +472,7 @@ class PhoneDiaryThemeTest {
         val THEME_FILES = setOf("PhoneDiaryPalette.kt", "PhoneDiaryTheme.kt")
 
         /**
-         * The 34 pairs, times the five modes, is the 170 the plan claims.
+         * The 36 pairs, times the five modes, is 180 measured pairs.
          *
          * Every pair is one a screen can actually draw: body text on each surface, quiet
          * text on the pages that carry it, each container's own ink on its container, the
@@ -545,7 +545,9 @@ class PhoneDiaryThemeTest {
                 Pairing("inverseOnSurface on inverseSurface", { it.inverseOnSurface }, { it.inverseSurface }, AA_TEXT),
                 Pairing("inversePrimary on inverseSurface", { it.inversePrimary }, { it.inverseSurface }, AA_TEXT),
                 Pairing("outline on surface", { it.outline }, { it.surface }, AA_NON_TEXT),
+                Pairing("outline on surfaceBright", { it.outline }, { it.surfaceBright }, AA_NON_TEXT),
                 Pairing("outline on background", { it.outline }, { it.background }, AA_NON_TEXT),
+                Pairing("primary on surfaceVariant", { it.primary }, { it.surfaceVariant }, AA_NON_TEXT),
             )
     }
 }
