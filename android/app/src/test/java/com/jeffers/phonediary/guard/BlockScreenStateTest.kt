@@ -211,9 +211,27 @@ class BlockScreenStateTest {
     // ------------------------------------------------------------------- the reset
 
     @Test
+    fun `selecting each reason preset updates BlockUiState and tapping it again clears it`() {
+        val initial = state()
+
+        for (reason in BlockRequestReasons.presets) {
+            val selected = initial.withReason(reason)
+            assertEquals(reason, selected.request.selectedReason)
+            assertEquals(AskStatus.Idle, selected.request.status)
+            assertNull(
+                "tapping the selected reason clears it",
+                selected.withReason(null).request.selectedReason,
+            )
+        }
+    }
+
+    @Test
     fun `a second block keeps nothing from the first`() {
         val used =
-            state(reason = R.string.block_reason_homework, status = AskStatus.Sent("Asked."))
+            state(
+                reason = R.string.block_reason_homework,
+                status = AskStatus.OfflineError("The limit still applies.", isOffline = false),
+            )
         val game =
             BlockRequest(
                 packageName = "com.example.game",
@@ -234,6 +252,28 @@ class BlockScreenStateTest {
         assertNull("the first block's chip followed the child", next.request.selectedReason)
         assertEquals(AskStatus.Idle, next.request.status)
         assertTrue(next.request.canSubmit)
+    }
+
+    @Test
+    fun `repeating the same block intent produces the same fresh state`() {
+        val request =
+            BlockRequest(
+                packageName = "com.example.game",
+                budgetSeconds = 960,
+                usedSeconds = 2641,
+            )
+        val stale =
+            state(
+                reason = R.string.block_reason_homework,
+                status = AskStatus.OfflineError("old", false),
+            )
+
+        val first = stale.forBlock(request, appLabel = "Game", enrolled = true)
+        val repeated = first.forBlock(request, appLabel = "Game", enrolled = true)
+
+        assertEquals(first, repeated)
+        assertNull(repeated.request.selectedReason)
+        assertEquals(AskStatus.Idle, repeated.request.status)
     }
 
     @Test

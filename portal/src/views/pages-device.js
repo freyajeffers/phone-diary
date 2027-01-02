@@ -131,7 +131,7 @@ export function devicePage({
 
   const usageTable = usageRows.length
     ? `<table class="table-cards">
-  <thead><tr><th>App</th>${hasCategory ? "<th>Category</th>" : ""}<th>Foreground</th><th>Reported</th></tr></thead>
+  <thead><tr><th scope="col">App</th>${hasCategory ? "<th scope=\"col\">Category</th>" : ""}<th scope="col">Foreground</th><th scope="col">Reported</th></tr></thead>
   <tbody>${usageRows
     .sort((a, b) => Number(b.foreground_seconds) - Number(a.foreground_seconds))
     .map(
@@ -151,7 +151,7 @@ export function devicePage({
 
   const commandRows = commands.length
     ? `<table class="table-cards">
-  <thead><tr><th>Command</th><th>Status</th><th>Issued</th><th>Result</th></tr></thead>
+  <thead><tr><th scope="col">Command</th><th scope="col">Status</th><th scope="col">Issued</th><th scope="col">Result</th></tr></thead>
   <tbody>${commands
     .map((/** @type {any} */ command) => {
       const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
