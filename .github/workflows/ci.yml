@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   portal:
-    name: Portal and database
+    name: Portal
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -597,22 +597,40 @@ jobs:
   # separate from the broad Portal and Android jobs so one stable required check represents
   # both visual surfaces; `always()` makes a skipped dependency fail closed rather than
   # letting a cancelled or missing matrix look green.
+  portal-and-database:
+    name: Portal and database
+    if: always()
+    needs: [portal, database]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require Portal and Database jobs
+        env:
+          PORTAL_RESULT: ${{ needs.portal.result }}
+          DATABASE_RESULT: ${{ needs.database.result }}
+        run: |
+          if [[ "$PORTAL_RESULT" != "success" || "$DATABASE_RESULT" != "success" ]]; then
+            echo "::error::Portal and database gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT" >&2
+            exit 1
+          fi
+          echo "Portal and database gate: Portal and Database jobs passed"
+
   visual-regression-gate:
     name: Visual regression gate (required)
     if: always()
-    needs: [portal, android]
+    needs: [portal, database, android]
     runs-on: ubuntu-24.04
     steps:
-      - name: Require Portal and Android visual jobs
+      - name: Require Portal, Database, and Android jobs
         env:
           PORTAL_RESULT: ${{ needs.portal.result }}
+          DATABASE_RESULT: ${{ needs.database.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
         run: |
-          if [[ "$PORTAL_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
-            echo "::error::Visual regression gate blocked: portal=$PORTAL_RESULT android=$ANDROID_RESULT" >&2
+          if [[ "$PORTAL_RESULT" != "success" || "$DATABASE_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
+            echo "::error::Visual regression gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT android=$ANDROID_RESULT" >&2
             exit 1
           fi
-          echo "Visual regression gate: Portal and Android jobs passed"
+          echo "Visual regression gate: Portal, Database, and Android jobs passed"
 
   # The claim "you can rebuild the APK we published" is only worth what a gate
   # proves, so the release build runs twice from two clean copies of the tracked tree
