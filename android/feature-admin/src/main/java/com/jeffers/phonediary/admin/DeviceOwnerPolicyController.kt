@@ -101,7 +101,7 @@ object DeviceOwnerPolicyController {
                 lockDebugging = policy.lockDebugging,
                 lockFactoryReset = policy.lockFactoryReset,
                 privateDnsEnabled = policy.privateDnsHost != null,
-                vpnEnabled = policy.vpnPackage != null,
+                vpnEnabled = policy.vpnPackage != null || policy.webFilter?.enabled == true,
                 tetheringLocked = policy.lockTethering,
                 // R5-05: whether the policy asks for location decides whether the settings
                 // screen may be taken away, so the answer has to come from the same source the
@@ -257,6 +257,10 @@ object DeviceOwnerPolicyController {
                     policy.vpnSignerSha256,
                 ),
             ) { "vpn_apply_failed" }
+        } else if (policy.webFilter?.enabled == true) {
+            check(AlwaysOnVpnCoordinator.applyLocalWebFilter(context)) {
+                "local_web_filter_vpn_apply_failed"
+            }
         } else {
             check(DeviceOwnerNetworkStateRestorer.restoreVpn(context).isEmpty()) {
                 "vpn_baseline_restore_failed"

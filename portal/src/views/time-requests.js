@@ -70,7 +70,12 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
   const rows = [...asks]
     .sort((a, b) => when(a) - when(b))
     .map((a) => {
-      const app = appLabels.get(a.package_name) || humanPackage(a.package_name);
+      const isWebsite = a.request_kind === "website_unblock" || Boolean(a.target_domain);
+      const targetDomain = String(a.target_domain ?? "").trim()
+        || String(a.package_name ?? "").replace(/^web:/, "");
+      const app = isWebsite
+        ? targetDomain
+        : (appLabels.get(a.package_name) || humanPackage(a.package_name));
       const phone = names.get(a.device_id) ?? "";
       // Only when the row can name the phone: "on null" is worse than saying less.
       const on = phone ? ` on ${phone}` : "";
@@ -79,7 +84,9 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
       const minutes = Math.max(0, Math.floor(Number(a.minutes_requested) || 0));
       // `label`, not `text`: "15 minutes" is what the button says and what is spoken,
       // and it is the same string the amount column shows, so they cannot disagree.
-      const spoken = accessibleDuration(minutes * 60).label;
+      const spoken = isWebsite
+        ? t("requests.websiteAccess")
+        : accessibleDuration(minutes * 60).label;
       // The child's own words, as a chip rather than a paragraph in a cell: it is the
       // reason for the ask, so it sits beside the app and the amount it is about.
       const reason = a.note
@@ -89,21 +96,31 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
       // asks for fifteen (`BLOCK_REQUEST_MINUTES`), so "+30m" on that ask is double, and
       // "Approve 15 minutes" is the ask itself. An ask at another size keeps a button of
       // its own, because the one number a parent may want to give is the one asked for.
-      const grants = ASK_GRANTS.map((preset) =>
-        answerButton({
-          value: preset,
-          label: `+${preset}m`,
-          spoken: `${preset} more minutes`,
-          app,
-          on,
-        }),
-      );
-      if (!ASK_GRANTS.includes(minutes) && minutes >= 5 && minutes <= 120) {
+      const grants = isWebsite
+        ? [
+            answerButton({
+              value: "allow_site",
+              label: t("requests.allowSite"),
+              spoken: t("requests.websiteAccess").toLowerCase(),
+              app,
+              on,
+            }),
+          ]
+        : ASK_GRANTS.map((preset) =>
+            answerButton({
+              value: preset,
+              label: `+${preset}m`,
+              spoken: `${preset} more minutes`,
+              app,
+              on,
+            }),
+          );
+      if (!isWebsite && !ASK_GRANTS.includes(minutes) && minutes >= 5 && minutes <= 120) {
         grants.push(answerButton({ value: "asked", label: `Approve ${spoken}`, app, on }));
       }
       return `<tr>
     <td data-label="Phone">${escapeHtml(phone || "This phone")}</td>
-    <td data-label="App" title="${escapeHtml(a.package_name)}">${escapeHtml(app)}</td>
+    <td data-label="App" title="${escapeHtml(isWebsite ? targetDomain : a.package_name)}">${escapeHtml(app)}</td>
     <td data-label="Asked for">${escapeHtml(spoken)}</td>
     <td data-label="They said" class="meta">${reason}</td>
     <td data-label="When" class="meta">${timeElement(a.created_at)}</td>
@@ -111,7 +128,7 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
       <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">
-        <input type="hidden" name="minutes" value="${escapeHtml(String(minutes))}">
+        ${isWebsite ? "" : `<input type="hidden" name="minutes" value="${escapeHtml(String(minutes))}">`}
         ${grants.join("\n        ")}
         <button type="submit" name="decision" value="deny" class="secondary" aria-label="${escapeHtml(`Decline: Deny the request for ${app}${on}`)}">Decline<span class="sr-only">: Deny the request for ${escapeHtml(app)}${escapeHtml(on)}</span></button>
       </form>

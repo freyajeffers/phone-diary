@@ -8,10 +8,13 @@ import {
   UPDATE_MODE_WINDOWED,
   UPDATE_WINDOW,
   clockMinutes,
+  defaultWebFilterPolicy,
   editorRequiredCategories,
   managedDevicePolicyFromEditorFields,
   readAppBudget,
   readDailyWindow,
+  readWebFilterProblems,
+  webFilterFromEditorFields,
   withApprovedPackage,
 } from "../lib/policy-editor.js";
 import {
@@ -674,6 +677,23 @@ export async function postPolicy(c) {
       },
     };
     parsed = managedDevicePolicyFromEditorFields(parsed, form);
+
+    // "Restore defaults" in the Domains section previews the default categories and empty
+    // custom domain lists without publishing yet, matching the trust-level preset preview.
+    if (String(formValue(c, "web_filter_action") ?? "").trim() === "restore_defaults") {
+      const keepEnabled = form?.has?.("web_filter_enabled") ?? parsed?.rules?.web_filter?.enabled === true;
+      const previewBody = {
+        ...parsed,
+        rules: {
+          ...(parsed?.rules ?? {}),
+          web_filter: defaultWebFilterPolicy(keepEnabled),
+        },
+      };
+      return render({ status: 200, draftBody: previewBody, webFilterRestored: true });
+    }
+
+    parsed = webFilterFromEditorFields(parsed, form);
+    problems.push(...readWebFilterProblems(form));
 
     // A bedtime is two clock times the phone compares against its own clock, and the one
     // pair that cannot mean anything is both the same: zero minutes, or a whole day, and

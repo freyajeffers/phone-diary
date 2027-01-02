@@ -262,6 +262,11 @@ object PolicyApplier {
                 com.jeffers.phonediary.apps.QuarantineController
                     .reconcile(deviceContext)
             }
+            // Reconcile the local DNS web-filter VpnService with the newly applied policy.
+            runCatching {
+                com.jeffers.phonediary.dns.WebFilterCoordinator
+                    .reconcile(deviceContext)
+            }
             // Notifications are a courtesy; policy application remains authoritative.
             runCatching {
                 com.jeffers.phonediary.notifications.ParentUpdateNotifier.rulesChanged(

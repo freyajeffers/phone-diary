@@ -134,6 +134,7 @@ object CommandApplier {
         val outcome =
             when (kind) {
                 "bonus_time" -> applyBonusTime(api, bonuses, usage, context, id, command)
+                "website_unblock" -> applyWebsiteUnblock(api, context, id, command)
                 "override_allow", "OVERRIDE_ALLOW_PACKAGE" -> CommandExtras.applyOverride(api, context, id, command)
                 "lost_mode", "LOST_MODE" -> CommandExtras.applyLostMode(api, context, id, command)
                 "pause" -> applyPause(api, pauses, context, id, command)
@@ -210,6 +211,29 @@ object CommandApplier {
         // must not hide a minute the child already has.
         notifyParentUpdate("bonus_time") {
             ParentUpdateNotifier.notifyBonusTimeApplied(context, minutes, appPackageName = packageName)
+        }
+        safeAckCommand(api, id, "applied", null)
+        return CommandResult(applied = true)
+    }
+
+    private fun applyWebsiteUnblock(
+        api: PhoneDiaryApi,
+        context: Context,
+        id: String,
+        command: JsonObject,
+    ): CommandResult {
+        val payload = command["payload"] as? JsonObject
+        val rawDomain = payload?.get("domain")?.jsonPrimitive?.contentOrNull
+        val domain =
+            rawDomain?.let(com.jeffers.phonediary.data.WebFilterPolicy::normalizeDomain)
+        if (domain == null || !com.jeffers.phonediary.data.WebFilterPolicy.isValidDomain(domain)) {
+            safeAckCommand(api, id, "rejected", "malformed_payload")
+            return CommandResult(error = "website_unblock without valid domain")
+        }
+        com.jeffers.phonediary.data.DomainAllowanceStore(context).allow(domain)
+        com.jeffers.phonediary.dns.WebFilterCoordinator.reconcile(context)
+        notifyParentUpdate("website_unblock") {
+            com.jeffers.phonediary.dns.BlockedDomainNotifier.notifyWebsiteUnblocked(context, domain)
         }
         safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true)

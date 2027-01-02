@@ -196,7 +196,7 @@ export async function latestAcknowledgement(client, deviceId) {
 export async function pendingTimeRequests(client, deviceId) {
   const { data, error } = await client
     .from("time_requests")
-    .select("id, package_name, minutes_requested, note, created_at")
+    .select("id, package_name, minutes_requested, note, created_at, request_kind, target_domain")
     .eq("device_id", deviceId)
     .eq("state", "pending")
     .order("created_at", { ascending: true });

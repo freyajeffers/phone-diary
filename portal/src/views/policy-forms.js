@@ -4,7 +4,12 @@
 import { t } from "../i18n/index.js";
 import { COLLECTION_CATEGORIES } from "../lib/collection-categories.js";
 import { escapeHtml } from "../lib/format.js";
-import { managedDevicePolicyDefaults, policyEditorDefaults } from "../lib/policy-editor.js";
+import {
+  WEB_FILTER_CATEGORIES,
+  managedDevicePolicyDefaults,
+  policyEditorDefaults,
+  webFilterDefaults,
+} from "../lib/policy-editor.js";
 import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "../lib/policy-errors.js";
 import {
   CAPTURE_FIELD_LABELS,
@@ -124,6 +129,76 @@ export function locationFieldsHtml(body, { draft = null, problems = [] } = {}) {
   </label>
   <p class="meta field-hint" id="location-provider-hint">${t("body.w11b.policy-forms.2")}</p>
   <div class="stack">${boxes}</div>`;
+}
+
+/**
+ * On-device local VPN DNS domain & category filtering controls.
+ *
+ * All prose uses `t(...)` so the file stays within the i18n coverage budget and translates
+ * cleanly into every supported locale. "Restore defaults" is a plain server-rendered submit
+ * button (`web_filter_action=restore_defaults`) for zero-JS parity.
+ *
+ * @param {any} body
+ * @param {{draft?: any, problems?: ReadonlyArray<any>, restoredDefaults?: boolean}} [opts]
+ */
+export function domainsFieldsHtml(body, { draft = null, problems = [], restoredDefaults = false } = {}) {
+  const filter = webFilterDefaults(body);
+  const useDraft = Boolean(draft && draft.has?.("web_filter_present"));
+  const enabled = useDraft ? Boolean(draft.has("web_filter_enabled")) : filter.enabled;
+  const chosenCategories = new Set(
+    useDraft ? draftValues(draft, "web_filter_category") : filter.categories,
+  );
+  const allowText = useDraft
+    ? (draftValue(draft, "web_filter_allow_domains") ?? "")
+    : filter.allow_domains.join("\n");
+  const blockText = useDraft
+    ? (draftValue(draft, "web_filter_block_domains") ?? "")
+    : filter.block_domains.join("\n");
+  const allowProblem = fieldProblem(problems, "web_filter_allow_domains");
+  const blockProblem = fieldProblem(problems, "web_filter_block_domains");
+
+  const categoryBoxes = WEB_FILTER_CATEGORIES.map(
+    (cat) => `<label class="check">
+        <input type="checkbox" name="web_filter_category" value="${cat}" aria-describedby="web-filter-categories-hint" ${chosenCategories.has(cat) ? "checked" : ""}>
+        <span>${escapeHtml(t(`webFilter.cat.${cat}`))}</span>
+      </label>`,
+  ).join("");
+
+  return `<fieldset class="stack" id="domains">
+    <legend>${escapeHtml(t("webFilter.legend"))}</legend>
+    <input type="hidden" name="web_filter_present" value="1">
+    <p class="meta">${escapeHtml(t("webFilter.lede"))}</p>
+    ${restoredDefaults ? `<div class="notice ok" role="status">${escapeHtml(t("webFilter.restoredNotice"))}</div>` : ""}
+    <label class="check">
+      <input type="checkbox" name="web_filter_enabled" value="on" aria-describedby="web-filter-enable-hint" ${enabled ? "checked" : ""}>
+      <span>${escapeHtml(t("webFilter.enableLabel"))}</span>
+    </label>
+    <p class="meta field-hint" id="web-filter-enable-hint">${escapeHtml(t("webFilter.enableHint"))}</p>
+
+    <fieldset class="stack">
+      <legend>${escapeHtml(t("webFilter.categoriesLegend"))}</legend>
+      <p class="meta field-hint" id="web-filter-categories-hint">${escapeHtml(t("webFilter.categoriesHint"))}</p>
+      <div class="stack">${categoryBoxes}</div>
+    </fieldset>
+
+    <label class="block" for="web_filter_allow_domains">
+      <span class="meta block">${escapeHtml(t("webFilter.allowLabel"))}</span>
+      <textarea id="web_filter_allow_domains" name="web_filter_allow_domains" rows="3" spellcheck="false" placeholder="wikipedia.org&#10;khanacademy.org"${fieldAria(allowProblem, "web_filter_allow_domains", ["web_filter_allow_domains-hint"])}>${escapeHtml(allowText)}</textarea>
+      ${fieldErrorHtml(allowProblem, "web_filter_allow_domains")}
+      ${hintHtml("web_filter_allow_domains-hint", t("webFilter.allowHint"))}
+    </label>
+
+    <label class="block" for="web_filter_block_domains">
+      <span class="meta block">${escapeHtml(t("webFilter.blockLabel"))}</span>
+      <textarea id="web_filter_block_domains" name="web_filter_block_domains" rows="3" spellcheck="false" placeholder="example-gambling.test&#10;distracting-site.example"${fieldAria(blockProblem, "web_filter_block_domains", ["web_filter_block_domains-hint"])}>${escapeHtml(blockText)}</textarea>
+      ${fieldErrorHtml(blockProblem, "web_filter_block_domains")}
+      ${hintHtml("web_filter_block_domains-hint", t("webFilter.blockHint"))}
+    </label>
+
+    <div class="row">
+      <button type="submit" name="web_filter_action" value="restore_defaults" class="secondary">${escapeHtml(t("webFilter.restoreDefaults"))}</button>
+    </div>
+  </fieldset>`;
 }
 
 /**

@@ -50,6 +50,7 @@ internal fun PairedSettingsTab(
         // Draws nothing on a managed phone, nothing once accepted, and nothing before a
         // family has published rules.
         UserSpaceAdminSection()
+        WebFilterVpnCard()
         ConsentAccessSection(enrollment)
 
         if (blocking && rePair != null) {

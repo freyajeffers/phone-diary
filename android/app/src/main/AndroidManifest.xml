@@ -377,6 +377,22 @@
                 <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
             </intent-filter>
         </service>
+        <!-- Local-only DNS domain & category filter VpnService. Routes only the virtual DNS
+             address (10.111.222.1/32); never decrypts HTTPS or proxies application traffic. -->
+        <service
+            android:name=".dns.LocalDnsVpnService"
+            android:enabled="true"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+        <!-- Unexported receiver for the "Request access" action on blocked-domain notifications. -->
+        <receiver
+            android:name=".dns.WebsiteUnblockRequestReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
     </application>
 </manifest>

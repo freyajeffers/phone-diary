@@ -743,3 +743,163 @@ export function withApprovedPackage(body, packageName) {
     body: { ...body, device_owner: { ...owner, quarantine: { ...quarantineBlock, approved } } },
   };
 }
+
+// ---------------------------------------------------------------------------
+// On-device local VPN DNS domain & category filtering (`rules.web_filter`)
+// ---------------------------------------------------------------------------
+export const WEB_FILTER_CATEGORIES = Object.freeze([
+  "adult",
+  "gambling",
+  "malware",
+  "violence",
+  "drugs",
+  "social_media",
+  "gaming",
+  "streaming",
+]);
+
+export const DEFAULT_WEB_FILTER_CATEGORIES = Object.freeze(["adult", "gambling", "malware"]);
+
+const WEB_FILTER_MAX_DOMAINS = 200;
+const DOMAIN_NAME_RE =
+  /^(?=.{1,253}$)(?![0-9]{1,3}(?:\.[0-9]{1,3}){3}$)(?!.*[\s/:])(?!.*\.\.)(?![.-])(?!.*[.-]$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+
+/** @param {unknown} raw @returns {string} */
+export function normalizeDomain(raw) {
+  return String(raw ?? "")
+    .trim()
+    .replace(/^\.+|\.+$/g, "")
+    .toLowerCase();
+}
+
+/** @param {unknown} value @returns {boolean} */
+export function isValidDomain(value) {
+  const normalized = normalizeDomain(value);
+  return normalized.length > 0 && DOMAIN_NAME_RE.test(normalized);
+}
+
+/**
+ * Default web_filter policy block used by the "Restore defaults" action.
+ * Preserves `enabled` if requested so restoring defaults resets categories & lists
+ * without unexpectedly turning off protection.
+ *
+ * @param {boolean} [enabled]
+ */
+export function defaultWebFilterPolicy(enabled = true) {
+  return {
+    enabled: Boolean(enabled),
+    categories: [...DEFAULT_WEB_FILTER_CATEGORIES],
+    allow_domains: [],
+    block_domains: [],
+  };
+}
+
+/** @param {any} body */
+export function webFilterDefaults(body = {}) {
+  const raw =
+    body?.rules?.web_filter && typeof body.rules.web_filter === "object" && !Array.isArray(body.rules.web_filter)
+      ? body.rules.web_filter
+      : body?.device_owner?.web_filter && typeof body.device_owner.web_filter === "object" && !Array.isArray(body.device_owner.web_filter)
+        ? body.device_owner.web_filter
+        : null;
+  if (!raw) {
+    return {
+      enabled: false,
+      categories: [...DEFAULT_WEB_FILTER_CATEGORIES],
+      allow_domains: [],
+      block_domains: [],
+    };
+  }
+  const categories = Array.isArray(raw.categories)
+    ? raw.categories.filter((c) => typeof c === "string" && WEB_FILTER_CATEGORIES.includes(c))
+    : [...DEFAULT_WEB_FILTER_CATEGORIES];
+  const cleanDomains = (list) =>
+    Array.isArray(list)
+      ? list
+          .map(normalizeDomain)
+          .filter(Boolean)
+          .filter((item, index, all) => all.indexOf(item) === index)
+      : [];
+  return {
+    enabled: raw.enabled === true,
+    categories: categories.filter((item, index, all) => all.indexOf(item) === index),
+    allow_domains: cleanDomains(raw.allow_domains),
+    block_domains: cleanDomains(raw.block_domains),
+  };
+}
+
+/**
+ * Validate allowed/blocked domain textareas from the advanced editor form.
+ *
+ * @param {URLSearchParams|FormData|null|undefined} form
+ * @returns {Array<{field: string, message: string}>}
+ */
+export function readWebFilterProblems(form) {
+  if (!form || !form.has("web_filter_present")) return [];
+  /** @type {Array<{field: string, message: string}>} */
+  const problems = [];
+  for (const [field, label] of [
+    ["web_filter_allow_domains", "Allowed domains"],
+    ["web_filter_block_domains", "Blocked domains"],
+  ]) {
+    const entries = lines(form.get(field)).map(normalizeDomain).filter(Boolean);
+    if (entries.length > WEB_FILTER_MAX_DOMAINS) {
+      problems.push({
+        field,
+        message: `${label} can list at most ${WEB_FILTER_MAX_DOMAINS} domains`,
+      });
+      continue;
+    }
+    const bad = entries.find((domain) => !isValidDomain(domain));
+    if (bad) {
+      problems.push({
+        field,
+        message: `${bad} is not a valid domain name (use hostnames like example.org without https:// or paths)`,
+      });
+    }
+  }
+  return problems;
+}
+
+/**
+ * Merge the Domains editor fields into `rules.web_filter`.
+ * When `web_filter_present` is absent (e.g., limits-only form POSTs), leaves `body` untouched.
+ *
+ * @param {any} body
+ * @param {URLSearchParams|FormData|null|undefined} form
+ */
+export function webFilterFromEditorFields(body = {}, form) {
+  if (!form || !form.has("web_filter_present")) return { ...body };
+  const enabled = form.has("web_filter_enabled");
+  const postedCategories = (form.getAll?.("web_filter_category") ?? [])
+    .map((value) => String(value).trim())
+    .filter((value) => WEB_FILTER_CATEGORIES.includes(value))
+    .filter((value, index, all) => all.indexOf(value) === index);
+  const allowDomains = lines(form.get("web_filter_allow_domains"))
+    .map(normalizeDomain)
+    .filter(isValidDomain)
+    .filter((value, index, all) => all.indexOf(value) === index)
+    .slice(0, WEB_FILTER_MAX_DOMAINS);
+  const blockDomains = lines(form.get("web_filter_block_domains"))
+    .map(normalizeDomain)
+    .filter(isValidDomain)
+    .filter((value, index, all) => all.indexOf(value) === index)
+    .slice(0, WEB_FILTER_MAX_DOMAINS);
+
+  const nextRules = {
+    ...(body?.rules && typeof body.rules === "object" ? body.rules : {}),
+    web_filter: {
+      enabled,
+      categories: postedCategories,
+      allow_domains: allowDomains,
+      block_domains: blockDomains,
+    },
+  };
+  const next = { ...body, rules: nextRules };
+  if (next.device_owner && typeof next.device_owner === "object" && "web_filter" in next.device_owner) {
+    const owner = { ...next.device_owner };
+    delete owner.web_filter;
+    next.device_owner = owner;
+  }
+  return next;
+}
