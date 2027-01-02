@@ -46,6 +46,8 @@ def steps_for_job(lines: list[str]) -> list[list[str]]:
     return steps
 
 
+repo_checks_block = block_for_job("repo-checks")
+repo_checks_steps = steps_for_job(repo_checks_block)
 portal_steps = steps_for_job(block_for_job("portal"))
 database_steps = steps_for_job(block_for_job("database"))
 
@@ -153,16 +155,21 @@ for job_name in ("portal", "database"):
 # The licence audit has to run on every push: a dependency change that breaks the GPL
 # promise is otherwise invisible until someone reads the lockfile. Both commands are
 # asserted, because the self-tests are what make the audit's PASS mean anything.
-licence_step = step_named("Licence audit (GPL-3.0, attribution, no proprietary SDKs)")
+if any(line.startswith("    if:") for line in repo_checks_block):
+    raise SystemExit("ci.yml:repo-checks must run unconditionally without a path-filter if: gate")
+
+licence_step = step_named("Licence audit (GPL-3.0, attribution, no proprietary SDKs)", repo_checks_steps)
 licence_run = "\n".join(licence_step)
 for command in ("node tools/licensing/test_license_audit.mjs", "node tools/licensing/license-audit.mjs"):
     if command not in licence_run:
         raise SystemExit(f"licence audit step must run {command}")
 
+step_named("REUSE compliance check (SPDX metadata & LICENSES/)", repo_checks_steps)
+
 # The governance documents are asserted for the same reason: a security policy or a
 # storefront nobody validates on a pull request is a file that rots quietly. Both commands
 # are named, because the self-test is what makes the check's PASS mean anything.
-governance_step = step_named("Governance documents (security policy, contribution terms, storefront)")
+governance_step = step_named("Governance documents (security policy, contribution terms, storefront)", repo_checks_steps)
 governance_run = "\n".join(governance_step)
 for command in ("node tools/governance/check-docs.mjs --self-test", "node tools/governance/check-docs.mjs"):
     if command not in governance_run:
@@ -372,21 +379,46 @@ portal_db_gate = block_for_job("portal-and-database")
 portal_db_gate_text = "\n".join(portal_db_gate)
 if "name: Portal and database" not in portal_db_gate_text:
     raise SystemExit("missing required Portal and database aggregate check name")
-if "if: always()" not in portal_db_gate_text or "needs: [portal, database]" not in portal_db_gate_text:
-    raise SystemExit("Portal and database aggregate gate must always evaluate both portal and database jobs")
-for result in ("needs.portal.result", "needs.database.result"):
-    if result not in portal_db_gate_text:
-        raise SystemExit(f"Portal and database aggregate gate must fail closed on {result}")
+if (
+    "if: ${{ !cancelled() && always() }}" not in portal_db_gate_text
+    or "needs: [changes, portal, database]" not in portal_db_gate_text
+):
+    raise SystemExit(
+        "Portal and database aggregate gate must use if: ${{ !cancelled() && always() }} "
+        "and needs: [changes, portal, database]"
+    )
+for token in (
+    "needs.changes.result",
+    "needs.portal.result",
+    "needs.database.result",
+    "needs.changes.outputs.portal",
+):
+    if token not in portal_db_gate_text:
+        raise SystemExit(f"Portal and database aggregate gate must check {token}")
 
 visual_gate = block_for_job("visual-regression-gate")
 visual_gate_text = "\n".join(visual_gate)
 if "name: Visual regression gate (required)" not in visual_gate_text:
     raise SystemExit("missing required visual regression gate check name")
-if "if: always()" not in visual_gate_text or "needs: [portal, database, android]" not in visual_gate_text:
-    raise SystemExit("visual regression gate must always evaluate portal, database, and android jobs")
-for result in ("needs.portal.result", "needs.database.result", "needs.android.result"):
-    if result not in visual_gate_text:
-        raise SystemExit(f"visual regression gate must fail closed on {result}")
+if (
+    "if: ${{ !cancelled() && always() }}" not in visual_gate_text
+    or "needs: [changes, repo-checks, portal, database, android]" not in visual_gate_text
+):
+    raise SystemExit(
+        "visual regression gate must use if: ${{ !cancelled() && always() }} "
+        "and needs: [changes, repo-checks, portal, database, android]"
+    )
+for token in (
+    "needs.changes.result",
+    "needs.repo-checks.result",
+    "needs.portal.result",
+    "needs.database.result",
+    "needs.android.result",
+    "needs.changes.outputs.portal",
+    "needs.changes.outputs.android",
+):
+    if token not in visual_gate_text:
+        raise SystemExit(f"visual regression gate must check {token}")
 
 # diffoscope explains a reproducibility failure; the gate compares the hashes itself. It
 # is installed from the pinned packages rather than from the runner's apt index, because
@@ -419,6 +451,7 @@ if "sudo apt-get install" in reproducible_runs:
 # The release-pipeline gates have to run where a workflow edit cannot drop them.
 for command in (
     "tools/test-ci-config.sh",
+    "tools/check-offline-tools.sh",
     "tools/test-release-guard.sh",
     "tools/test-release-config.sh",
     "tools/release_audit.py",
@@ -447,6 +480,37 @@ for command in (
 ):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
+
+# The shared offline runner keeps CI and tools/check-ci.sh aligned on the 10 fast
+# offline tool scripts; dropping any script from the runner would silently un-wire it
+# from both local runs and pull request CI.
+offline_runner_path = ROOT / "tools" / "check-offline-tools.sh"
+if not offline_runner_path.exists():
+    raise SystemExit("missing shared offline runner: tools/check-offline-tools.sh")
+offline_runner_text = offline_runner_path.read_text(encoding="utf-8")
+for script in (
+    "tools/attest/verify.test.mjs",
+    "tools/backup/test_run_backup.py",
+    "tools/check-version-sync.sh",
+    "tools/test-a11y-config.sh",
+    "tools/test-migrate-run-status.sh",
+    "tools/test-migration-versions.sh",
+    "tools/test-pinned-signing-keys.sh",
+    "tools/test-rpc-catalog.sh",
+    "tools/test_fdroid_next_version_code.py",
+    "tools/test_release_audit.py",
+):
+    if script not in offline_runner_text:
+        raise SystemExit(f"tools/check-offline-tools.sh must run {script}")
+
+# Both Puppeteer accessibility tests must stay wired in the portal job so mobile
+# overflow, tap-target, and zero-JS snapshot modal regressions fail pull requests.
+for suite in (
+    "test/a11y/responsive.test.mjs",
+    "test/a11y/snapshot-modal-nojs.test.mjs",
+):
+    if suite not in portal_runs:
+        raise SystemExit(f"portal job must run {suite}")
 
 # The witness integration run lives in its own workflow so headless Chromium startup
 # flakes stay isolated from Release plumbing while still checking the monitor -> bundle
@@ -628,6 +692,215 @@ if 'grep -Fxq "${CANDIDATE}" "$RUNNER_TEMP/github-asset-codes.txt"' not in alloc
     raise SystemExit("the versionCode allocator must skip codes listed as GitHub release assets")
 if "github-asset-codes.txt" not in allocator_text.split("grep -Fxq", 1)[0]:
     raise SystemExit("the versionCode allocator must write the asset listing it tests against")
+
+# --- CI test-discovery parity gate ------------------------------------------------------
+#
+# Every tracked test file under tools/, portal/test/a11y/, and supabase/functions/ must
+# be wired into .github/workflows/ci.yml (directly, via an invoked runner such as
+# tools/check-offline-tools.sh or tools/test-functions.sh, or via an invoked
+# portal/package.json npm script) unless it is explicitly listed in the allowlist below
+# with a documented reason. This prevents newly added suites from sitting silently
+# unexecuted in CI.
+import fnmatch
+import json
+import subprocess
+
+TEST_DISCOVERY_ALLOWLIST = {
+    "tools/test-device-owner-hil.sh": (
+        "Device-only USB/ADB hardware-in-the-loop bench requiring a physical Android handset; "
+        "its offline parser and stub-adb suite runs in CI via tools/test_hil_bench.py."
+    ),
+    "tools/test_device_owner_qr.py": (
+        "Requires optional qrcode dependency from tools/requirements-qr.lock not installed in CI; "
+        "the hash-pinned lockfile guard runs in CI via tools/test-qr-lock-pin.sh."
+    ),
+    "portal/test/a11y/pa11y.test.mjs": (
+        "node:test mirror of portal/test/a11y/run-pa11y.mjs sharing pa11y-options.mjs and "
+        "pa11y.config.json; CI runs the CLI runner via `npm run a11y:pa11y`."
+    ),
+}
+
+
+def is_discovered_test_file(rel_path: str) -> bool:
+    name = Path(rel_path).name
+    if rel_path.startswith("supabase/functions/"):
+        return fnmatch.fnmatch(name, "*test*.mjs")
+    if rel_path.startswith("portal/test/a11y/"):
+        return name.endswith((".test.mjs", "_test.mjs"))
+    if rel_path.startswith("tools/"):
+        return (
+            name.startswith(("test_", "test-"))
+            and name.endswith((".py", ".sh", ".mjs", ".js"))
+        ) or name.endswith((".test.mjs", "_test.mjs", ".test.js", "_test.js", "_test.py", ".test.py"))
+    return False
+
+
+tracked_candidates = subprocess.check_output(
+    ["git", "-C", str(ROOT), "ls-files", "tools/", "portal/test/a11y/", "supabase/functions/"],
+    text=True,
+).splitlines()
+discovered_test_files = sorted(p for p in tracked_candidates if is_discovered_test_file(p))
+if not discovered_test_files:
+    raise SystemExit("CI test-discovery parity gate found zero tracked test files")
+
+workflow_full_text = "\n".join(workflow)
+ci_reference_chunks = [workflow_full_text]
+
+for runner_rel in ("tools/check-offline-tools.sh", "tools/test-functions.sh"):
+    if runner_rel in workflow_full_text:
+        runner_path = ROOT / runner_rel
+        if not runner_path.exists():
+            raise SystemExit(f"ci.yml references missing runner: {runner_rel}")
+        ci_reference_chunks.append(runner_path.read_text(encoding="utf-8"))
+
+portal_pkg = json.loads((ROOT / "portal" / "package.json").read_text(encoding="utf-8"))
+for script_name, script_cmd in portal_pkg.get("scripts", {}).items():
+    if f"npm run {script_name}" in workflow_full_text:
+        ci_reference_chunks.append(str(script_cmd))
+
+ci_reference_corpus = "\n".join(ci_reference_chunks)
+
+stale_allowlist = sorted(set(TEST_DISCOVERY_ALLOWLIST) - set(discovered_test_files))
+if stale_allowlist:
+    raise SystemExit(
+        "TEST_DISCOVERY_ALLOWLIST contains path(s) that are no longer tracked test files: "
+        + ", ".join(stale_allowlist)
+    )
+
+unwired_tests = []
+for rel_path in discovered_test_files:
+    if rel_path in TEST_DISCOVERY_ALLOWLIST:
+        continue
+    candidates = [rel_path]
+    if rel_path.startswith("portal/"):
+        candidates.append(rel_path.removeprefix("portal/"))
+    if not any(token in ci_reference_corpus for token in candidates):
+        unwired_tests.append(rel_path)
+
+if unwired_tests:
+    raise SystemExit(
+        "unwired tracked test file(s) not referenced by .github/workflows/ci.yml or an invoked runner "
+        "(wire them in CI / tools/check-offline-tools.sh / tools/test-functions.sh, or document them in "
+        "TEST_DISCOVERY_ALLOWLIST): " + ", ".join(unwired_tests)
+    )
+
+# --- path filtering and master-safe concurrency -----------------------------------------
+#
+# Rapid pushes to master must not cancel active Gradle cache-writing jobs (android,
+# reproducible, CodeQL analyze) or post-merge Witness runs, while pull requests and
+# duplicate same-commit runs keep cancel-in-progress: true. Unchanged job surfaces skip
+# via the `changes` job (or workflow paths: for witness-integration.yml).
+ci_text = "\n".join(workflow)
+codeql_text = "\n".join(codeql)
+
+changes_job = "\n".join(block_for_job("changes"))
+for output in ("portal:", "android:", "reproducible:", "deploy:"):
+    if f"      {output} " not in changes_job:
+        raise SystemExit(f"ci.yml:changes must declare output {output.rstrip(':')}")
+if "uses: actions/checkout@" not in changes_job:
+    raise SystemExit("ci.yml:changes must check out the repository with SHA-pinned actions/checkout")
+for required_path in (
+    "tools/test-functions.sh",
+    "tools/verify-standalone/",
+    "tools/verify-family-chain.mjs",
+    "tools/ops/",
+    "tools/attest/",
+    "tools/signing/",
+    "tools/gen-icon-assets.mjs",
+    "tools/verify-chain-fixtures.mjs",
+    "tools/migrate/",
+    "tools/check-portal-deps.py",
+    "tools/fleet/",
+    "tools/verify-dpc-manifest.sh",
+    "tools/allocate-release-code.sh",
+    "tools/check-version-order.sh",
+    ".github/workflows/",
+    "docs/release/",
+    "docs/specs/",
+    "android/app/build.gradle.kts",
+    "portal/package.json",
+    "portal/package-lock.json",
+    "--no-renames",
+    "compose/",
+    "compose.a11y.yml",
+    "contracts/",
+    "supabase/migrations/",
+    "docs/03-backend-api.md",
+    "docs/ops/postgres-portability-runbook.md",
+    "android/app/src/test/resources/",
+    "android/core-ui/src/main/res/drawable/",
+    "/strings.xml",
+    "portal/src/lib/qr-svg.js",
+    "portal/src/lib/updates.js",
+    "android/app/src/main/assets/oem-quirks.json",
+    "android/app/src/main/java/com/jeffers/phonediary/update/SilentUpdaterWorker.kt",
+    "android/core-security/src/main/java/com/jeffers/phonediary/security/BreakGlass.kt",
+    "android/app/src/main/java/com/jeffers/phonediary/update/SigningAllowlist.kt",
+    "android/app/src/main/java/com/jeffers/phonediary/update/FdroidIndexVerifier.kt",
+    "CHANGELOG.md",
+):
+    if required_path not in changes_job:
+        raise SystemExit(f"ci.yml:changes must classify {required_path}")
+
+for job, area in (
+    ("portal", "portal"),
+    ("database", "portal"),
+    ("portal-a11y-compose", "portal"),
+    ("android", "android"),
+    ("reproducible", "reproducible"),
+    ("deploy", "deploy"),
+):
+    job_text = "\n".join(block_for_job(job))
+    if "    needs: changes" not in job_text:
+        raise SystemExit(f"ci.yml:{job} must depend on the changes job")
+    expected_if = f"    if: needs.changes.outputs.{area} == 'true'"
+    if expected_if not in job_text:
+        raise SystemExit(f"ci.yml:{job} must gate on {expected_if.strip()}")
+
+MASTER_SHA_EXPR = "github.ref == 'refs/heads/master' && github.sha || github.ref"
+if f"group: ci-${{{{ {MASTER_SHA_EXPR} }}}}" not in ci_text:
+    raise SystemExit("ci.yml top-level concurrency must isolate master commits by github.sha")
+for job in ("android", "reproducible"):
+    job_text = "\n".join(block_for_job(job))
+    if f"group: ci-{job}-${{{{ {MASTER_SHA_EXPR} }}}}" not in job_text:
+        raise SystemExit(
+            f"ci.yml:{job} must use literal ci-{job}- prefix and isolate master commits by github.sha in job-level concurrency"
+        )
+    if "      cancel-in-progress: true" not in job_text:
+        raise SystemExit(f"ci.yml:{job} must keep cancel-in-progress: true")
+for workflow_name, text in (
+    ("ci.yml", ci_text),
+    ("codeql.yml", codeql_text),
+    ("witness-integration.yml", witness_text),
+):
+    for line in text.splitlines():
+        if line.strip().startswith("group:") and "github.job" in line:
+            raise SystemExit(
+                f"{workflow_name} concurrency group must not use github.job "
+                "(not populated when evaluating jobs.<job_id>.concurrency.group)"
+            )
+
+if f"group: codeql-${{{{ {MASTER_SHA_EXPR} }}}}" not in codeql_text:
+    raise SystemExit("codeql.yml concurrency must isolate master commits by github.sha")
+if "  cancel-in-progress: true" not in codeql_text:
+    raise SystemExit("codeql.yml must keep cancel-in-progress: true")
+codeql_changes = "\n".join(block_for_job("changes", codeql))
+for output in ("actions:", "java-kotlin:", "javascript-typescript:", "python:", "any:", "matrix:"):
+    if f"      {output} " not in codeql_changes:
+        raise SystemExit(f"codeql.yml:changes must declare output {output.rstrip(':')}")
+codeql_analyze = "\n".join(block_for_job("analyze", codeql))
+if "--no-renames" not in codeql_changes:
+    raise SystemExit("codeql.yml:changes must pass --no-renames to git diff")
+if "    needs: changes" not in codeql_analyze or "    if: needs.changes.outputs.any == 'true'" not in codeql_analyze:
+    raise SystemExit("codeql.yml:analyze must depend on changes and gate on needs.changes.outputs.any == 'true'")
+
+if f"group: witness-integration-${{{{ {MASTER_SHA_EXPR} }}}}" not in witness_text:
+    raise SystemExit("witness-integration.yml concurrency must isolate master commits by github.sha")
+if "  cancel-in-progress: true" not in witness_text:
+    raise SystemExit("witness-integration.yml must keep cancel-in-progress: true")
+for path_filter in ("'tools/verify/**'", "'tools/witness/**'", "'.github/workflows/witness-integration.yml'", "workflow_dispatch:"):
+    if path_filter not in witness_text:
+        raise SystemExit(f"witness-integration.yml must include {path_filter}")
 
 print("CI config: PASS")
 PY
