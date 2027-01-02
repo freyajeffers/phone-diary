@@ -72,9 +72,9 @@ object ConsentPermissionPlan {
                     settingsAction = "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS",
                     capability = "notification_access",
                 ),
-            "call_log" to
+            ConsentPreferences.CATEGORY_CALL_LOG to
                 ConsentPermission(
-                    category = "call_log",
+                    category = ConsentPreferences.CATEGORY_CALL_LOG,
                     runtimePermissions = listOf("android.permission.READ_CALL_LOG"),
                     capability = "call_log",
                 ),
