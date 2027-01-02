@@ -503,15 +503,25 @@ export async function familyGuard(c, next) {
   // The membership role is part of the family the routes receive: pages decide what to
   // offer from `family.role` (custody keys, update approval), and the row itself does not
   // carry it. Creating the object once here means a route can never forget to ask.
-  c.set("family", { ...family, role: await familyRole(client, family.id, session.user_id) });
-
+  //
   // One count for the whole family, for the badge every family page shows in its header.
   // Asked here rather than by each route because the badge is part of the frame, and a
   // page that forgot would be a page where a child who is waiting is invisible — the
-  // defect this number exists to remove. A failure renders the page without the badge:
-  // a count is decoration, and decoration must not turn a working page into an error.
+  // defect this number exists to remove. Both reads are independent and run in parallel;
+  // a count failure renders the page without the badge: a count is decoration, and
+  // decoration must not turn a working page into an error.
+  const [role, asksResult] = await Promise.all([
+    familyRole(client, family.id, session.user_id),
+    pendingAsksCount(client, family.id).then(
+      (count) => ({ ok: true, count }),
+      () => ({ ok: false, count: 0 }),
+    ),
+  ]);
+  c.set("family", { ...family, role });
+
   try {
-    c.set("pendingAsksCount", await pendingAsksCount(client, family.id));
+    if (!asksResult.ok) throw new Error("pending asks count unavailable");
+    c.set("pendingAsksCount", asksResult.count);
   } catch {
     c.set("pendingAsksCount", 0);
   }

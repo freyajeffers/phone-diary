@@ -977,6 +977,41 @@ export async function householdMembers(client, familyId) {
 }
 
 /**
+ * The whole family overview in one read: deletion state, Release 0.3 summary, and every
+ * non-revoked device with its pending asks, latest guard event, usage basis, day usage
+ * rows, installed apps, and capabilities.
+ *
+ * Class D location reads (`homePicture`) stay outside this RPC so a failed location audit
+ * write never breaks the rest of the overview page.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function familyOverview(client, familyId) {
+  const { data, error } = await client.rpc("rpc_family_overview_v1", { p_family: familyId });
+  if (error) throw rpcFailure(error);
+  const rawDevices = Array.isArray(data?.devices) ? data.devices : [];
+  const devices = rawDevices.map((device) => ({
+    ...device,
+    pending_time_requests: Array.isArray(device?.pending_time_requests) ? device.pending_time_requests : [],
+    latest_guard_event: device?.latest_guard_event ?? null,
+    usage: device?.usage ?? { seconds: 0, basis: "today" },
+    usage_rows: Array.isArray(device?.usage_rows) ? device.usage_rows : [],
+    // R7-02: KNOWN_PACKAGES overrides a reported label, so the device's mutable inventory row
+    // cannot rename an app on the overview or in its pending ask triage.
+    apps: (Array.isArray(device?.apps) ? device.apps : []).map((app) => ({
+      ...app,
+      label: packageDisplayLabel(app.package ?? app.package_name, app.label),
+    })),
+    capabilities: Array.isArray(device?.capabilities) ? device.capabilities : [],
+  }));
+  return {
+    deletion: data?.deletion ?? null,
+    release: data?.release ?? null,
+    devices,
+  };
+}
+
+/**
  * The whole household in one read: the caller's tier, the adults, and each child's shared
  * figures. One RPC because the page has to draw all three from the same moment — an adult
  * who changed a role between two reads would otherwise be shown in a page that disagrees
