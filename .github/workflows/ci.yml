@@ -78,7 +78,15 @@ jobs:
           outputs = {
               "portal": any_match(
                   lambda p: (
-                      p.startswith(("portal/", "supabase/", "tools/licensing/", "tools/redteam/", "tools/eval/"))
+                      p.startswith((
+                          "portal/",
+                          "supabase/",
+                          "tools/licensing/",
+                          "tools/redteam/",
+                          "tools/eval/",
+                          "tools/migrate/",
+                          "tools/verify-standalone/",
+                      ))
                       or bool(re.fullmatch(r"compose[^/]*\.yml", p))
                       or bool(re.fullmatch(r"package[^/]*\.json", p))
                       or p in {
@@ -86,6 +94,11 @@ jobs:
                           "tools/test_redteam.py",
                           "tools/test-functions.sh",
                           "tools/verify-edge-function-routes.mjs",
+                          "tools/verify-family-chain.mjs",
+                          "tools/verify-family-chain.test.mjs",
+                          "tools/check-migration-versions.sh",
+                          "tools/check-portal-deps.py",
+                          "tools/test_check_portal_deps.py",
                       }
                   )
               ),
@@ -112,7 +125,13 @@ jobs:
               "deploy": any_match(
                   lambda p: (
                       p.startswith(("deploy/", "tools/", "portal/test/a11y/", "supabase/functions/"))
-                      or p == ".github/workflows/signed-release.yml"
+                      or p in {
+                          ".github/workflows/signed-release.yml",
+                          "android/app/build.gradle.kts",
+                          "portal/package.json",
+                          "portal/package-lock.json",
+                          "CHANGELOG.md",
+                      }
                   )
               ),
           }
