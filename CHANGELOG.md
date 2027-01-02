@@ -11,6 +11,8 @@
   `tools/verify-standalone/verify.html`, `android/.../PlainLanguageFormatters.kt`,
   `DeviceOwnerStatusScreen.kt`, `ProofAndPrivacyCard.kt`, `TransferBackupFlow.kt`, and
   `DiaryAudit{Parts,Details}.kt`).
+## [0.89.0] — 2027-01-02
+
 ## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
