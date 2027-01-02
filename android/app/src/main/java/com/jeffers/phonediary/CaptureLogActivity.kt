@@ -10,13 +10,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.CaptureRecord
 import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.LocaleTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** PIN-free, read-only receipt of metadata the phone has recorded. */
 class CaptureLogActivity : ComponentActivity() {
@@ -25,7 +32,13 @@ class CaptureLogActivity : ComponentActivity() {
         SecureWindow.apply(this)
         setContent {
             AppSurface {
-                val records = remember { CaptureLog.forContext(this@CaptureLogActivity).all() }
+                var records by remember { mutableStateOf<List<CaptureRecord>>(emptyList()) }
+                LaunchedEffect(Unit) {
+                    records =
+                        withContext(Dispatchers.IO) {
+                            runCatching { CaptureLog.forContext(applicationContext).all() }.getOrDefault(emptyList())
+                        }
+                }
                 Column(Modifier.fillMaxSize().padding(24.dp)) {
                     Text("What this phone has recorded", style = MaterialTheme.typography.headlineSmall)
                     Text(

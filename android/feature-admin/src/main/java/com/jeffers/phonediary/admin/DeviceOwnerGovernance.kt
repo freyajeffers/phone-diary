@@ -230,16 +230,9 @@ object DeviceOwnerPackageController {
     /** Re-applies the signed local policy after unlock/boot, without network dependence. */
     fun reconcile(context: Context): Set<String> {
         if (!DeviceOwnerGuard.isOwner(context)) return emptySet()
-        val store =
-            com.jeffers.phonediary.data
-                .PolicyStore(context)
+        val body = PolicyStore(context).load()?.body
         val managed =
-            store
-                .load()
-                ?.let {
-                    com.jeffers.phonediary.data.ManagedDevicePolicy
-                        .fromBody(it.body)
-                }
+            body?.let { ManagedDevicePolicy.fromBody(it) }
                 ?: ManagedDevicePolicy()
         val native =
             DeviceOwnerRuntimePolicy.enforcement(
@@ -252,6 +245,9 @@ object DeviceOwnerPackageController {
             return emptySet()
         }
 
+        val managedPackages = PolicyStore.managedPackagesFromBody(body)
+        val pauseScope = PolicyStore.pauseScopeFromBody(body)
+        val rules = PolicyStore.rulesFromBody(body)
         val exemptions = resolveExemptions(context)
         val bedtimeActive =
             managed.bedtime?.let { window ->
@@ -262,25 +258,26 @@ object DeviceOwnerPackageController {
             } == true
         val candidates =
             (
-                store.managedPackages() +
-                    if (store.pauseScope() == PauseScope.ALL) pausablePackages(context, exemptions) else emptySet()
+                managedPackages +
+                    if (pauseScope == PauseScope.ALL) pausablePackages(context, exemptions) else emptySet()
             ) -
                 exemptions.all
-        val pauseStore = PauseStore(context)
+        val isPaused = PauseStore(context).isPaused()
         val usage = UsageLedger(context)
         val bonuses = BonusStore(context)
+        val overrides = OverrideStore(context)
         val targets =
             candidates.filterTo(linkedSetOf()) { packageName ->
                 val paused =
-                    pauseStore.isPaused() &&
+                    isPaused &&
                         PauseScope.shouldBlock(
                             packageName,
-                            store.pauseScope(),
-                            store.managedPackages(),
+                            pauseScope,
+                            managedPackages,
                             exemptions.all,
                             exemptions.dialers,
                         )
-                val limit = store.rules()[packageName]
+                val limit = rules[packageName]
                 // A time-boxed override releases the *limit*, not bedtime or a pause: a
                 // window that undercut either would be a way around a phone the family has
                 // put down.
@@ -291,7 +288,7 @@ object DeviceOwnerPackageController {
                             bonusMinutes = bonuses.bonusToday(packageName),
                             floorSeconds = bonuses.floorToday(packageName),
                         ) <= usage.secondsToday(packageName) &&
-                        !OverrideStore(context).active(packageName)
+                        !overrides.active(packageName)
                 paused || bedtimeActive || overBudget
             }
         return applyDesired(
@@ -389,17 +386,24 @@ object DeviceOwnerPackageController {
         context: Context,
         packageName: String,
     ): Set<String> {
-        if (!isNativeEnforcement(context)) return emptySet()
-        val store = PolicyStore(context)
-        val managed = store.load()?.let { ManagedDevicePolicy.fromBody(it.body) } ?: return emptySet()
+        if (!DeviceOwnerGuard.isOwner(context)) return emptySet()
+        val body = PolicyStore(context).load()?.body ?: return emptySet()
+        val managed = ManagedDevicePolicy.fromBody(body)
+        val native =
+            DeviceOwnerRuntimePolicy.enforcement(
+                isOwner = true,
+                mode = managed.enforcementMode,
+                blocked = true,
+            ) == DeviceOwnerRuntimePolicy.Enforcement.NATIVE_SUSPEND
+        if (!native) return emptySet()
         val exemptions = resolveExemptions(context)
         if (packageName in exemptions.all) return emptySet()
         val paused =
             PauseStore(context).isPaused() &&
                 PauseScope.shouldBlock(
                     packageName,
-                    store.pauseScope(),
-                    store.managedPackages(),
+                    PolicyStore.pauseScopeFromBody(body),
+                    PolicyStore.managedPackagesFromBody(body),
                     exemptions.all,
                     exemptions.dialers,
                 )
@@ -407,7 +411,7 @@ object DeviceOwnerPackageController {
             managed.bedtime?.let { window ->
                 DeviceOwnerRuntimePolicy.isWindowActive(java.time.ZonedDateTime.now(), window)
             } == true
-        val limit = store.rules()[packageName]
+        val limit = PolicyStore.rulesFromBody(body)[packageName]
         if (limit == null && !paused && !bedtimeActive) return emptySet()
         val bonuses = BonusStore(context)
         val budget =

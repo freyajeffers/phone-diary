@@ -9,6 +9,37 @@ import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Runs a JUnit test body on a dedicated background thread so Robolectric tests exercise the
+ * real Room database with main-thread queries disallowed.
+ */
+class OffMainThreadRule : TestRule {
+    override fun apply(
+        base: Statement,
+        description: Description,
+    ): Statement =
+        object : Statement() {
+            override fun evaluate() {
+                val failure = AtomicReference<Throwable?>()
+                val worker =
+                    Thread(
+                        {
+                            try {
+                                base.evaluate()
+                            } catch (error: Throwable) {
+                                failure.set(error)
+                            }
+                        },
+                        "pd-storage-test-worker",
+                    )
+                worker.start()
+                worker.join()
+                failure.get()?.let { throw it }
+            }
+        }
+}
 
 /**
  * A real Room database for one test.
@@ -35,7 +66,21 @@ class StorageRule : TestRule {
                 name = "test-${UUID.randomUUID()}.db"
                 database = DiaryDatabase.open(context, name, FrameworkSQLiteOpenHelperFactory())
                 try {
-                    base.evaluate()
+                    val failure = AtomicReference<Throwable?>()
+                    val worker =
+                        Thread(
+                            {
+                                try {
+                                    base.evaluate()
+                                } catch (error: Throwable) {
+                                    failure.set(error)
+                                }
+                            },
+                            "pd-storage-test-worker",
+                        )
+                    worker.start()
+                    worker.join()
+                    failure.get()?.let { throw it }
                 } finally {
                     database.close()
                     context.deleteDatabase(name)

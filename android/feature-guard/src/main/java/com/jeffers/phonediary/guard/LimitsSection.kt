@@ -1,11 +1,12 @@
 package com.jeffers.phonediary.guard
 
+import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,10 +23,17 @@ import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdEmptyState
 import com.jeffers.phonediary.ui.PdLimitProgressRow
 import com.jeffers.phonediary.ui.R
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** How often the numbers on screen are recomputed while it is open. */
 private const val REFRESH_MILLIS = 30_000L
+
+private data class LimitsUiState(
+    val hasPolicy: Boolean = false,
+    val rows: List<LimitRow> = emptyList(),
+)
 
 /**
  * "Your limits" — the child's view of the budgets the guard enforces, and the second of the
@@ -51,14 +59,6 @@ private const val REFRESH_MILLIS = 30_000L
 @Composable
 fun LimitsSection(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var refresh by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(REFRESH_MILLIS)
-            refresh++
-        }
-    }
 
     // Through Compose's resource API rather than `context.getString`, so a locale or
     // configuration change is observed instead of leaving a stale sentence on screen
@@ -69,45 +69,22 @@ fun LimitsSection(modifier: Modifier = Modifier) {
     val setByParent = stringResource(R.string.limits_set_by_parent)
     val removedAppLabel = stringResource(R.string.limits_app_removed)
 
-    val store = remember(refresh) { PolicyStore(context) }
-    val hasPolicy = remember(refresh) { store.load() != null }
+    var uiState by remember { mutableStateOf(LimitsUiState()) }
+
+    LaunchedEffect(context, removedAppLabel) {
+        while (true) {
+            uiState =
+                withContext(Dispatchers.IO) {
+                    loadLimitsUiState(context, removedAppLabel)
+                }
+            delay(REFRESH_MILLIS)
+        }
+    }
+
     // No policy is not "no limits": it is "not set up yet", and the status sentence
     // above the section already says so. An empty list here would read as permission.
-    if (!hasPolicy) return
-
-    val rows =
-        remember(refresh, removedAppLabel) {
-            val ledger = UsageLedger(context)
-            val packages = context.packageManager
-            val rules = store.rules()
-            val bonuses = BonusStore(context)
-            // The guard seeds its ledger from the platform's counters; this screen did not,
-            // so a freshly armed guard blocked at once while the child read "0 used". Same
-            // source here, so the two cannot disagree.
-            val platformToday =
-                UsageCollector(context).todayBuckets().associate { it.packageName to it.foregroundSeconds }
-            LimitsSummary.rows(
-                rules = rules,
-                usedSeconds = { pkg -> maxOf(ledger.secondsToday(pkg), platformToday[pkg] ?: 0) },
-                budgetSeconds = { pkg ->
-                    Allowance.effectiveBudgetSeconds(
-                        limitSeconds = rules[pkg] ?: 0,
-                        bonusMinutes = bonuses.bonusToday(pkg),
-                        floorSeconds = bonuses.floorToday(pkg),
-                    )
-                },
-                installed = { pkg -> runCatching { packages.getApplicationInfo(pkg, 0) }.isSuccess },
-                label = { pkg ->
-                    runCatching {
-                        packages.getApplicationLabel(packages.getApplicationInfo(pkg, 0)).toString()
-                    }.getOrElse { removedAppLabel }
-                },
-                // A granted request raises the budget through Allowance; the note under
-                // the bar says where the extra time came from, because a bar that grew by
-                // itself overnight is a mystery to the child it applies to.
-                bonusSeconds = { pkg -> bonuses.bonusToday(pkg) * 60 },
-            )
-        }
+    if (!uiState.hasPolicy) return
+    val rows = uiState.rows
 
     // One of the child home's six cards, and the one that answers "how much time do I have?".
     // The title is the card's heading — a landmark a screen reader can jump between — rather
@@ -164,4 +141,44 @@ fun LimitsSection(modifier: Modifier = Modifier) {
 private fun bonusNote(row: LimitRow): String? {
     if (!row.isInstalled || row.bonusSeconds <= 0) return null
     return stringResource(R.string.limits_bonus_added, LimitsSummary.minutes(row.bonusSeconds))
+}
+
+private fun loadLimitsUiState(
+    context: Context,
+    removedAppLabel: String,
+): LimitsUiState {
+    val store = PolicyStore(context)
+    val stored = store.load() ?: return LimitsUiState(hasPolicy = false)
+    val ledger = UsageLedger(context)
+    val packages = context.packageManager
+    val rules = PolicyStore.rulesFromBody(stored.body)
+    val bonuses = BonusStore(context)
+    // The guard seeds its ledger from the platform's counters; this screen did not,
+    // so a freshly armed guard blocked at once while the child read "0 used". Same
+    // source here, so the two cannot disagree.
+    val platformToday =
+        UsageCollector(context).todayBuckets().associate { it.packageName to it.foregroundSeconds }
+    val rows =
+        LimitsSummary.rows(
+            rules = rules,
+            usedSeconds = { pkg -> maxOf(ledger.secondsToday(pkg), platformToday[pkg] ?: 0) },
+            budgetSeconds = { pkg ->
+                Allowance.effectiveBudgetSeconds(
+                    limitSeconds = rules[pkg] ?: 0,
+                    bonusMinutes = bonuses.bonusToday(pkg),
+                    floorSeconds = bonuses.floorToday(pkg),
+                )
+            },
+            installed = { pkg -> runCatching { packages.getApplicationInfo(pkg, 0) }.isSuccess },
+            label = { pkg ->
+                runCatching {
+                    packages.getApplicationLabel(packages.getApplicationInfo(pkg, 0)).toString()
+                }.getOrElse { removedAppLabel }
+            },
+            // A granted request raises the budget through Allowance; the note under
+            // the bar says where the extra time came from, because a bar that grew by
+            // itself overnight is a mystery to the child it applies to.
+            bonusSeconds = { pkg -> bonuses.bonusToday(pkg) * 60 },
+        )
+    return LimitsUiState(hasPolicy = true, rows = rows)
 }

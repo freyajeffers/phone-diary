@@ -8,6 +8,10 @@ import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.limits.LimitsWatchdog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
@@ -32,35 +36,51 @@ class ScreenStateReceiver(
         context: Context,
         intent: Intent,
     ) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            runCatching { Updates.ensurePeriodic(context) }
-                .onFailure { error -> Log.w("PD_UPDATE", "could not schedule owner update", error) }
-        }
-        if (intent.action == Intent.ACTION_USER_PRESENT || intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            runCatching { DeviceOwner.reconcile(context.applicationContext) }
-                .onFailure { error -> Log.w("PD_DEVICE_OWNER", "could not reconcile device governance", error) }
-        }
-        val settings = PolicyStore(context)
-        val required = settings.requiredCategories()
-
+        val action = intent.action
         val eventType =
-            when (intent.action) {
+            when (action) {
                 Intent.ACTION_SCREEN_ON -> "SCREEN_ON"
                 Intent.ACTION_SCREEN_OFF -> "SCREEN_OFF"
                 Intent.ACTION_USER_PRESENT -> "UNLOCK"
                 Intent.ACTION_BOOT_COMPLETED -> "BOOT"
                 else -> return
             }
+        val appContext = context.applicationContext
+        val pending = runCatching { goAsync() }.getOrNull()
+        SCOPE.launch {
+            try {
+                handleReceive(appContext, action, eventType)
+            } finally {
+                runCatching { pending?.finish() }
+            }
+        }
+    }
+
+    private fun handleReceive(
+        appContext: Context,
+        action: String,
+        eventType: String,
+    ) {
+        if (action == Intent.ACTION_BOOT_COMPLETED) {
+            runCatching { Updates.ensurePeriodic(appContext) }
+                .onFailure { error -> Log.w("PD_UPDATE", "could not schedule owner update", error) }
+        }
+        if (action == Intent.ACTION_USER_PRESENT || action == Intent.ACTION_BOOT_COMPLETED) {
+            runCatching { DeviceOwner.reconcile(appContext) }
+                .onFailure { error -> Log.w("PD_DEVICE_OWNER", "could not reconcile device governance", error) }
+        }
+        val settings = PolicyStore(appContext)
+        val required = settings.requiredCategories()
 
         // Unlock is the first reliable foreground boundary after a reboot or a
         // user disabling Accessibility in Settings. Reconcile before app usage
         // resumes so the paused state cannot remain stale for another sync cycle.
-        if (intent.action == Intent.ACTION_USER_PRESENT) {
-            runCatching { LimitsWatchdog.refresh(context.applicationContext) }
+        if (action == Intent.ACTION_USER_PRESENT) {
+            runCatching { LimitsWatchdog.refresh(appContext) }
                 .onFailure { error -> Log.w("PD_LIMITS", "could not refresh after unlock", error) }
         }
 
-        onAction(intent.action ?: "")
+        onAction(action)
 
         // Boot is device lifecycle rather than screen state; it is useful whenever
         // *anything* is being collected, because it explains every gap that starts
@@ -71,13 +91,13 @@ class ScreenStateReceiver(
             } else {
                 "screen" in required
             }
-        Log.i("PD_SCREEN", "action=${intent.action} required=$required gate=$gate")
+        Log.i("PD_SCREEN", "action=$action required=$required gate=$gate")
         if (!gate) return
 
         val now = Instant.now().toString()
         runCatching {
             Log.i("PD_SCREEN", "queuing $eventType")
-            EventStore(context).append(
+            EventStore(appContext).append(
                 DeviceEvent(
                     eventId = UUID.randomUUID().toString(),
                     eventType = eventType,
@@ -91,5 +111,9 @@ class ScreenStateReceiver(
                 ),
             )
         }
+    }
+
+    private companion object {
+        val SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

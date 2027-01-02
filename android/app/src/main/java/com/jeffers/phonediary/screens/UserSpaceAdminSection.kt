@@ -10,9 +10,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,6 +29,9 @@ import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.TextAction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The device-admin offer, as one card under the phone's management state.
@@ -44,14 +49,27 @@ import com.jeffers.phonediary.ui.TextAction
 internal fun UserSpaceAdminSection(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var offer by remember { mutableStateOf(UserSpaceAdminOffer.shouldOffer(context)) }
+    val scope = rememberCoroutineScope()
+    var offer by remember { mutableStateOf(false) }
     var declined by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        offer =
+            withContext(Dispatchers.IO) {
+                runCatching { UserSpaceAdminOffer.shouldOffer(context) }.getOrDefault(false)
+            }
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer =
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    offer = UserSpaceAdminOffer.shouldOffer(context)
+                    scope.launch {
+                        offer =
+                            withContext(Dispatchers.IO) {
+                                runCatching { UserSpaceAdminOffer.shouldOffer(context) }.getOrDefault(false)
+                            }
+                    }
                 }
             }
         lifecycleOwner.lifecycle.addObserver(observer)

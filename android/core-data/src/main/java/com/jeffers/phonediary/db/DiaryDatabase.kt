@@ -86,12 +86,6 @@ object DiaryDatabase {
                 .openHelperFactory(factory)
                 .addMigrations(*MIGRATIONS.toTypedArray())
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-                // The JSON stores were synchronous, and every caller is a receiver, a
-                // collector or a screen that reads the queue before drawing. Making the
-                // facades suspend would change four features in this card; the queries are
-                // single-row and the file is local, so they stay synchronous — but this is
-                // the compromise, not a recommendation.
-                .allowMainThreadQueries()
                 .build()
 
         // Force the open now: Room opens lazily on the first query, and a wrong key must

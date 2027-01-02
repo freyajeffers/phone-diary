@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,6 +33,9 @@ import java.util.UUID
  */
 @RunWith(RobolectricTestRunner::class)
 class QueueQuarantineTest {
+    @get:Rule
+    val offMain = OffMainThreadRule()
+
     private lateinit var context: Context
     private lateinit var name: String
     private lateinit var database: PhoneDiaryDatabase

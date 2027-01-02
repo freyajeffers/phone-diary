@@ -19,17 +19,24 @@ package com.jeffers.phonediary.screens
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.jeffers.phonediary.GuardSection
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.data.QueueQuarantine
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.db.StorageState
 import com.jeffers.phonediary.guard.LimitsSection
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdStatusBanner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun PairedHomeTab(
@@ -44,10 +51,13 @@ internal fun PairedHomeTab(
     // per composition of this page: the shelf only changes during a sync, and every sync
     // that changes it ends by re-reading the enrollment this screen already recomposes on.
     val quarantineContext = LocalContext.current
-    val quarantineHealth =
-        remember(quarantineContext) {
-            runCatching { EventStore(quarantineContext).quarantineHealth() }.getOrNull()
-        }
+    var quarantineHealth by remember { mutableStateOf<QueueQuarantine.Health?>(null) }
+    LaunchedEffect(quarantineContext, enrollment.lastSyncAtEpochMillis) {
+        quarantineHealth =
+            withContext(Dispatchers.IO) {
+                runCatching { EventStore(quarantineContext).quarantineHealth() }.getOrNull()
+            }
+    }
     // Computed once here and shared: the banner's tone and the push control both turn on
     // whether this phone's place in the family is in question.
     val blocking = enrollment.placeIsInQuestion()
@@ -83,7 +93,7 @@ internal fun PairedHomeTab(
         if (storageState == StorageState.CORRUPTED_OR_WIPED) {
             StorageHealthCard(state = storageState, onRepair = onPairAgain)
         }
-        if (quarantineHealth != null) QuarantineHealthCard(health = quarantineHealth)
+        quarantineHealth?.let { QuarantineHealthCard(health = it) }
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.
         SyncNowSection(onEnrollmentChanged = onCheckedIn)

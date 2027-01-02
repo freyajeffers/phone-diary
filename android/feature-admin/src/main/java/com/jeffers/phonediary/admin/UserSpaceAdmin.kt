@@ -83,11 +83,13 @@ class UserSpaceAdmin : DeviceAdminReceiver() {
         type: String,
         label: String,
     ) {
-        receipt(context, type, label)
+        val appContext = context.applicationContext
+        AdminReceipts.runOffMain(null) {
+            runCatching { CaptureLog.forContext(appContext).record(type, label) }
+        }
         // The pending result keeps this process alive after the callback returns, so the
-        // expedited sync can run off the main thread instead of blocking it (an ANR, not a
-        // sync). A receiver that cannot go async still queues the event; the next scheduled
-        // sync settles it.
+        // event queue write and expedited sync run off the main thread instead of blocking it
+        // (an ANR, not a sync).
         val pending = runCatching { goAsync() }.getOrNull()
         runCatching { AdminReceipts.record(context, type, pending) }
     }
@@ -107,7 +109,11 @@ class UserSpaceAdmin : DeviceAdminReceiver() {
         type: String,
         label: String,
     ) {
-        runCatching { CaptureLog.forContext(context).record(type, label) }
+        val appContext = context.applicationContext
+        val pending = runCatching { goAsync() }.getOrNull()
+        AdminReceipts.runOffMain(pending) {
+            runCatching { CaptureLog.forContext(appContext).record(type, label) }
+        }
     }
 
     companion object {

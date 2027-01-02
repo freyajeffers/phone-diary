@@ -12,6 +12,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.BlockDebounce
 import com.jeffers.phonediary.data.CaptureBlocklist
+import com.jeffers.phonediary.data.CapturePolicy
 import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DeviceEvent
@@ -41,6 +42,7 @@ import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Applies the verified policy to what is actually on screen.
@@ -80,8 +82,21 @@ class AppGuardService : AccessibilityService() {
     private lateinit var bonuses: BonusStore
     private lateinit var pauses: PauseStore
 
-    private var currentPackage: String? = null
+    @Volatile private var currentPackage: String? = null
     private var currentWindow: UsageWindow? = null
+
+    /** Latest immutable window snapshot captured on the main looper for [sidePanes]. */
+    private var pendingWindowSnapshot: List<GuardWindow> = emptyList()
+
+    /**
+     * Dedicated single-threaded executor that serializes all mutable guard state
+     * (`currentPackage`, `currentWindow`, `sidePanes`, `lastForegroundAt`, `lastLimitEventAt`,
+     * `blockDebounce`) and performs all SQLCipher/disk I/O off the Android main looper.
+     */
+    private val guardExecutor: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, GUARD_WORKER_THREAD_NAME).apply { isDaemon = true }
+        }
 
     /**
      * The panes beside the focused window — the other half of a split screen, a freeform
@@ -91,31 +106,10 @@ class AppGuardService : AccessibilityService() {
      */
     private val sidePanes by lazy {
         SidePanes(
-            onScreen = { windowsOnScreen() },
+            onScreen = { VisibleWindows.beside(pendingWindowSnapshot, currentPackage, exemptPackages) },
             onOpened = { pkg -> recordForeground(pkg) },
             onAccrue = { pkg, window, emitEvent -> flush(pkg, window, emitEvent) },
             onEnforce = { pkg -> enforce(pkg, allowWhileShowing = false) },
-        )
-    }
-
-    /**
-     * Whether a pane beside the focused app has to be watched: a family rule names it, or a
-     * pause that covers unmanaged apps is running, and it is not one of the guard's own
-     * exemptions.
-     *
-     * Usage collection is *not* part of this question — see [PaneScope]. Gating enforcement
-     * on `usage` is what let a paused or bedtime-bound phone run a second app in the other
-     * half of a split screen with no limit at all.
-     */
-    private val trackablePane: (String) -> Boolean = { pkg ->
-        PaneScope.watch(
-            packageName = pkg,
-            managed = policy.rules().keys,
-            exempt = exemptPackages,
-            pauseCoversUnmanaged =
-                homeResolved &&
-                    pauses.activeDeadline() != null &&
-                    policy.pauseScope() == PauseScope.ALL,
         )
     }
 
@@ -150,9 +144,11 @@ class AppGuardService : AccessibilityService() {
     private val screenCaptureTick =
         object : Runnable {
             override fun run() {
-                val pkg = currentPackage ?: return
-                captureScreenText(pkg, null)
-                scheduleScreenCaptureTick(pkg)
+                dispatchGuard {
+                    val pkg = currentPackage ?: return@dispatchGuard
+                    captureScreenText(pkg, null)
+                    scheduleScreenCaptureTick(pkg)
+                }
             }
         }
 
@@ -179,14 +175,18 @@ class AppGuardService : AccessibilityService() {
 
     private val screenReceiver =
         ScreenStateReceiver { action ->
-            when (action) {
-                Intent.ACTION_SCREEN_OFF -> {
-                    tickHandler.removeCallbacks(screenCaptureTick)
-                    endCurrent()
-                    sidePanes.closeAll()
-                    scheduleBudgetTick()
+            dispatchGuard {
+                if (!this::policy.isInitialized) return@dispatchGuard
+                when (action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        tickHandler.removeCallbacks(screenCaptureTick)
+                        endCurrent()
+                        sidePanes.closeAll()
+                        scheduleBudgetTick()
+                    }
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT ->
+                        currentPackage?.let(::scheduleScreenCaptureTick)
                 }
-                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> currentPackage?.let(::scheduleScreenCaptureTick)
             }
         }
 
@@ -194,8 +194,10 @@ class AppGuardService : AccessibilityService() {
 
     private val accessibilitySettingsObserver by lazy {
         AccessibilitySettingsObserver(Handler(Looper.getMainLooper())) {
-            runCatching { LimitsWatchdog.refresh(applicationContext) }
-                .onFailure { error -> Log.w(TAG, "could not refresh after Accessibility setting change", error) }
+            dispatchGuard {
+                runCatching { LimitsWatchdog.refresh(applicationContext) }
+                    .onFailure { error -> Log.w(TAG, "could not refresh after Accessibility setting change", error) }
+            }
         }
     }
 
@@ -219,45 +221,49 @@ class AppGuardService : AccessibilityService() {
     /** Re-check after Home/PiP/Bubble transitions settle in the window manager. */
     private val delayedPaneRecheck =
         Runnable {
-            sidePanes.reconcile(
-                currentPackage,
-                trackablePane,
-                SystemClock.elapsedRealtime(),
-                emitEndedEvents = true,
-            )
+            val snapshot = snapshotWindowsOnMain()
+            val now = SystemClock.elapsedRealtime()
+            dispatchGuard {
+                if (!this::policy.isInitialized) return@dispatchGuard
+                reconcileSidePanes(snapshot, currentPackage, now, emitEndedEvents = true)
+            }
         }
 
     private val budgetTick =
         object : Runnable {
             override fun run() {
-                var nextDelayMillis = BudgetTick.MAX_DELAY_MILLIS
-                try {
-                    // Retries a registration that was refused for a missing permission; a no-op
-                    // once both observers are live, so this does not start threads per tick.
-                    CommsObservers.start(applicationContext)
-                    // Usage access is an AppOps permission, not a Secure setting. The bounded
-                    // watchdog tick is its change detector; the two Secure settings above wake
-                    // this same reconciliation immediately for Accessibility and notifications.
-                    runCatching { LimitsWatchdog.refresh(applicationContext) }
-                        .onFailure { error -> Log.w(TAG, "could not refresh access state", error) }
-                    currentPackage?.let { pkg ->
-                        // Accrue the interval, but do not emit an "app ended"
-                        // event every minute: that would flood the diary with
-                        // rows for an app that never left the screen.
-                        flushCurrent(emitEvent = false)
-                        enforce(pkg, allowWhileShowing = true)
-                        nextDelayMillis = nextBudgetTickDelay(pkg)
+                val snapshot = snapshotWindowsOnMain()
+                val now = SystemClock.elapsedRealtime()
+                dispatchGuard {
+                    if (!this@AppGuardService::policy.isInitialized) return@dispatchGuard
+                    var nextDelayMillis = BudgetTick.MAX_DELAY_MILLIS
+                    try {
+                        // Retries a registration that was refused for a missing permission; a no-op
+                        // once both observers are live, so this does not start threads per tick.
+                        CommsObservers.start(applicationContext)
+                        // Usage access is an AppOps permission, not a Secure setting. The bounded
+                        // watchdog tick is its change detector; the two Secure settings above wake
+                        // this same reconciliation immediately for Accessibility and notifications.
+                        runCatching { LimitsWatchdog.refresh(applicationContext) }
+                            .onFailure { error -> Log.w(TAG, "could not refresh access state", error) }
+                        currentPackage?.let { pkg ->
+                            // Accrue the interval, but do not emit an "app ended"
+                            // event every minute: that would flood the diary with
+                            // rows for an app that never left the screen.
+                            flushCurrent(emitEvent = false)
+                            enforce(pkg, allowWhileShowing = true)
+                            nextDelayMillis = nextBudgetTickDelay(pkg)
+                        }
+                        // The same steps for the panes beside the focused one: accrue without
+                        // writing a row, re-check the limit, and let a pane's own deadline wake
+                        // the tick if it is sooner than the focused app's.
+                        reconcileSidePanes(snapshot, currentPackage, now, emitEndedEvents = false)
+                        sidePanes.soonestDeadline(::nextBudgetTickDelay)?.let { sideDelay ->
+                            nextDelayMillis = minOf(nextDelayMillis, sideDelay)
+                        }
+                    } finally {
+                        scheduleBudgetTick(nextDelayMillis)
                     }
-                    // The same steps for the panes beside the focused one: accrue without
-                    // writing a row, re-check the limit, and let a pane's own deadline wake
-                    // the tick if it is sooner than the focused app's.
-                    val now = SystemClock.elapsedRealtime()
-                    sidePanes.reconcile(currentPackage, trackablePane, now, emitEndedEvents = false)
-                    sidePanes.soonestDeadline(::nextBudgetTickDelay)?.let { sideDelay ->
-                        nextDelayMillis = minOf(nextDelayMillis, sideDelay)
-                    }
-                } finally {
-                    scheduleBudgetTick(nextDelayMillis)
                 }
             }
         }
@@ -279,17 +285,19 @@ class AppGuardService : AccessibilityService() {
         resolveExemptions()
         registerScreenReceiver()
         registerAccessibilitySettingsObserver()
-        // R7-06: SMS/call-log changes are captured as they land instead of waiting for the
-        // next sync window; the host checks permission, policy, consent and emergency stop.
-        CommsObservers.start(applicationContext)
         scheduleBudgetTick()
         tickHandler.post(screenCaptureTick)
-        Log.i(
-            TAG,
-            "guard connected; managed=${policy.rules().keys} homeResolved=$homeResolved " +
-                "exempt=$exemptPackages dialers=$dialerPackages",
-        )
-        seedFromPlatformStats(force = true)
+        dispatchGuard {
+            // R7-06: SMS/call-log changes are captured as they land instead of waiting for the
+            // next sync window; the host checks permission, policy, consent and emergency stop.
+            CommsObservers.start(applicationContext)
+            Log.i(
+                TAG,
+                "guard connected; managed=${policy.rules().keys} homeResolved=$homeResolved " +
+                    "exempt=$exemptPackages dialers=$dialerPackages",
+            )
+            seedFromPlatformStats(force = true)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -307,7 +315,11 @@ class AppGuardService : AccessibilityService() {
                 val now = SystemClock.elapsedRealtime()
                 if (isWindowListChange || now - lastPaneSweepAtMillis >= PANE_SWEEP_INTERVAL_MILLIS) {
                     lastPaneSweepAtMillis = now
-                    sidePanes.reconcile(currentPackage, trackablePane, now, emitEndedEvents = isWindowListChange)
+                    val snapshot = snapshotWindowsOnMain()
+                    dispatchGuard {
+                        if (!this::policy.isInitialized) return@dispatchGuard
+                        reconcileSidePanes(snapshot, currentPackage, now, emitEndedEvents = isWindowListChange)
+                    }
                     // Home, PiP and bubbles can publish their window list in stages. Re-read
                     // after the platform settles so a transient list cannot become a bypass.
                     tickHandler.removeCallbacks(delayedPaneRecheck)
@@ -317,23 +329,41 @@ class AppGuardService : AccessibilityService() {
             return
         }
         val pkg = event.packageName?.toString() ?: return
+        if (pkg == GuardExemptions.SYSTEM_UI) return
+
+        val snapshot = snapshotWindowsOnMain()
+        val now = SystemClock.elapsedRealtime()
 
         // Our own screens are not usage; they also end the previous app's turn.
         if (pkg == applicationContext.packageName) {
             tickHandler.removeCallbacks(screenCaptureTick)
-            endCurrent()
-            // Our own screen — the block screen included — takes focus away from the app, but
-            // a pane beside it is still visible and usable. Re-check the panes now, with no
-            // app in front, instead of leaving a second blocked app running until the tick.
-            sidePanes.reconcile(null, trackablePane, SystemClock.elapsedRealtime(), emitEndedEvents = true)
-            scheduleBudgetTick(nextTickDelay())
+            dispatchGuard {
+                if (!this::policy.isInitialized) return@dispatchGuard
+                endCurrent()
+                // Our own screen — the block screen included — takes focus away from the app, but
+                // a pane beside it is still visible and usable. Re-check the panes now, with no
+                // app in front, instead of leaving a second blocked app running until the tick.
+                reconcileSidePanes(snapshot, null, now, emitEndedEvents = true)
+                scheduleBudgetTick(nextTickDelay())
+            }
             return
         }
-        if (pkg == GuardExemptions.SYSTEM_UI) return
 
+        dispatchGuard {
+            if (!this::policy.isInitialized) return@dispatchGuard
+            handleWindowStateChangedOnWorker(pkg, event, snapshot, now)
+        }
+    }
+
+    private fun handleWindowStateChangedOnWorker(
+        pkg: String,
+        event: AccessibilityEvent,
+        snapshot: List<GuardWindow>,
+        now: Long,
+    ) {
         if (pkg == currentPackage) {
             // Same app, new window: it may have raced back on top of the block.
-            sidePanes.reconcile(currentPackage, trackablePane, SystemClock.elapsedRealtime(), emitEndedEvents = true)
+            reconcileSidePanes(snapshot, currentPackage, now, emitEndedEvents = true)
             enforce(pkg, allowWhileShowing = true)
             scheduleBudgetTick(nextTickDelay())
             return
@@ -341,13 +371,15 @@ class AppGuardService : AccessibilityService() {
 
         endCurrent()
         currentPackage = pkg
-        currentWindow = UsageWindow(pkg, SystemClock.elapsedRealtime())
+        currentWindow = UsageWindow(pkg, now)
         recordForeground(pkg)
         captureScreenText(pkg, event)
         scheduleScreenCaptureTick(pkg)
         // Before enforcement: a pane that has been on screen for the last minute is over its
         // budget at this event, and the ledger is what says so.
-        sidePanes.reconcile(currentPackage, trackablePane, SystemClock.elapsedRealtime(), true)
+        withPaneSnapshot(snapshot) {
+            sidePanes.reconcile(currentPackage, ::trackablePane, now, emitEndedEvents = true)
+        }
         enforce(pkg, allowWhileShowing = false)
         scheduleBudgetTick(nextTickDelay())
     }
@@ -398,26 +430,26 @@ class AppGuardService : AccessibilityService() {
     }
 
     /**
-     * Reads what is on screen when — and only when — the policy requires screen
-     * text and the family has not blocked this app.
-     *
-     * Deliberate limits: password fields are skipped before their text is read,
-     * a blocked app is skipped before any traversal, at most 2 KB is kept, and a
-     * package is captured at most once per the policy's interval (10 s by default).
-     * This is a thumbnail of a screen, not a recording of a session.
+     * Checks emergency stop, policy, consent, blocklist, and throttle off the main thread
+     * before asking the main looper to inspect the accessibility tree, then hands immutable
+     * data to [captureExecutor] for normalization and storage.
      */
+    @Suppress("UNUSED_PARAMETER", "LongMethod")
     private fun captureScreenText(
         packageName: String,
         event: AccessibilityEvent?,
     ) {
+        val body = policy.load()?.body
+        val screenTextSeconds = CapturePolicy.fromPolicyBody(body).screenTextSeconds
+
         // Keep the rejection order explicit: the emergency stop and category policy must
         // short-circuit before consent, blocklist, device state, or any accessibility read.
         if (!CollectionGateStore.isOpen(applicationContext)) return
-        val requiredCategories = policy.requiredCategories()
+        val requiredCategories = PolicyStore.requiredCategoriesFromBody(body)
         if ("screen_text" !in requiredCategories) return
         if (!CollectionGate.allows("screen_text")) return
         val now = System.currentTimeMillis()
-        if (now - (lastCaptureAt[packageName] ?: 0L) < policy.capture().screenTextSeconds * 1000L) return
+        if (now - (lastCaptureAt[packageName] ?: 0L) < screenTextSeconds * 1000L) return
         if (!ScreenCaptureTick.shouldCaptureOnTick(
                 packageName,
                 applicationContext.packageName,
@@ -432,51 +464,50 @@ class AppGuardService : AccessibilityService() {
             return
         }
 
-        // All AccessibilityService access stays on the main thread. Use event.source only
-        // when the active root exists but has no package; a known different package is a
-        // validation failure, not permission to inspect the event source.
-        val active = runCatching { rootInActiveWindow }.getOrNull()
-        val activePackage = active?.packageName?.toString()
-        val root =
-            when {
-                activePackage == packageName -> active
-                activePackage == null -> event?.source?.takeIf { it.packageName?.toString() == packageName }
-                else -> null
+        tickHandler.post {
+            if (currentPackage != packageName) return@post
+            // All AccessibilityService access stays on the main thread.
+            val active = runCatching { rootInActiveWindow }.getOrNull()
+            val activePackage = active?.packageName?.toString()
+            val root = if (activePackage == packageName) active else null
+            if (root == null) return@post
+            val windows =
+                runCatching {
+                    val all = getWindowsOnAllDisplays()
+                    buildList {
+                        for (index in 0 until all.size()) addAll(all.valueAt(index))
+                    }
+                }.getOrDefault(emptyList())
+            val raw = ScreenText.Gatherer()
+            gatherText(root, 0, raw)
+            val rawText = raw.toString()
+            val dp = resources.displayMetrics.density.takeIf { it.isFinite() && it > 0f } ?: 1f
+            val captureEnv = CaptureEnv(dp = dp, packageName = packageName)
+            val rawWindows =
+                runCatching {
+                    fromAccessibility(windows, root, captureEnv)
+                }.getOrNull()
+            runCatching {
+                captureExecutor.execute {
+                    if (!CollectionGateStore.isOpen(applicationContext)) return@execute
+                    val result = ScreenText.normalise(rawText)
+                    if (result.isEmpty) return@execute
+                    val bundle =
+                        rawWindows?.let {
+                            capture(it, captureEnv.copy(screenText = result.text))
+                        }
+                    val snapshotJson =
+                        bundle
+                            ?.snapshotJson
+                            ?.takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES }
+                    val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
+                    lastCaptureAt[packageName] = now
+                    persistScreenSchematicIfStale(packageName, hash, snapshotJson)
+                    if (lastCaptureHash[packageName] == hash) return@execute
+                    lastCaptureHash[packageName] = hash
+                    recordScreenTextEvent(packageName, result.text, result.truncated, hash, snapshotJson)
+                }
             }
-        if (root == null) return
-        val windows =
-            runCatching {
-                val all = getWindowsOnAllDisplays()
-                buildList {
-                    for (index in 0 until all.size()) addAll(all.valueAt(index))
-                }
-            }.getOrDefault(emptyList())
-        val raw = ScreenText.Gatherer()
-        gatherText(root, 0, raw)
-        val rawText = raw.toString()
-        val dp = resources.displayMetrics.density.takeIf { it.isFinite() && it > 0f } ?: 1f
-        val captureEnv = CaptureEnv(dp = dp, packageName = packageName)
-        val rawWindows =
-            runCatching {
-                fromAccessibility(windows, root, captureEnv)
-            }.getOrNull()
-        captureExecutor.execute {
-            val result = ScreenText.normalise(rawText)
-            if (result.isEmpty) return@execute
-            val bundle =
-                rawWindows?.let {
-                    capture(it, captureEnv.copy(screenText = result.text))
-                }
-            val snapshotJson =
-                bundle
-                    ?.snapshotJson
-                    ?.takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES }
-            val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
-            lastCaptureAt[packageName] = now
-            persistScreenSchematicIfStale(packageName, hash, snapshotJson)
-            if (lastCaptureHash[packageName] == hash) return@execute
-            lastCaptureHash[packageName] = hash
-            recordScreenTextEvent(packageName, result.text, result.truncated, hash, snapshotJson)
         }
     }
 
@@ -770,30 +801,83 @@ class AppGuardService : AccessibilityService() {
     }
 
     /**
-     * The managed packages on screen that are not the focused one, topmost first.
-     *
-     * `getWindowsOnAllDisplays()` is the only view Android offers of a second pane, and it
-     * answers with an empty list unless the service declares
-     * `flagRetrieveInteractiveWindows` — which
-     * `res/xml/accessibility_service_config.xml` does. An empty answer is therefore a real
-     * answer (one window, or a device whose window backend refuses) and never an error.
+     * Captures an immutable snapshot of visible windows on the main looper so [guardExecutor]
+     * can reconcile [sidePanes] without touching AccessibilityService handles off-thread.
      */
-    private fun windowsOnScreen(): List<String> =
+    private fun snapshotWindowsOnMain(): List<GuardWindow> =
         runCatching {
             val displays = getWindowsOnAllDisplays()
-            val windows = mutableListOf<GuardWindow>()
-            for (index in 0 until displays.size()) {
-                displays.valueAt(index).forEach { info ->
-                    windows +=
-                        GuardWindow(
-                            packageName = runCatching { info.root?.packageName?.toString() }.getOrNull(),
-                            type = info.type,
-                            layer = info.layer,
+            buildList {
+                for (index in 0 until displays.size()) {
+                    displays.valueAt(index).forEach { info ->
+                        add(
+                            GuardWindow(
+                                packageName = runCatching { info.root?.packageName?.toString() }.getOrNull(),
+                                type = info.type,
+                                layer = info.layer,
+                            ),
                         )
+                    }
                 }
             }
-            VisibleWindows.beside(windows, currentPackage, exemptPackages)
         }.getOrDefault(emptyList())
+
+    private data class PanePolicySnapshot(
+        val managed: Set<String>,
+        val pauseCoversUnmanaged: Boolean,
+    )
+
+    private var activePanePolicy: PanePolicySnapshot? = null
+
+    private inline fun withPaneSnapshot(
+        snapshot: List<GuardWindow>,
+        block: () -> Unit,
+    ) {
+        pendingWindowSnapshot = snapshot
+        val body = policy.load()?.body
+        activePanePolicy =
+            PanePolicySnapshot(
+                managed = PolicyStore.rulesFromBody(body).keys,
+                pauseCoversUnmanaged =
+                    homeResolved &&
+                        pauses.activeDeadline() != null &&
+                        PolicyStore.pauseScopeFromBody(body) == PauseScope.ALL,
+            )
+        try {
+            block()
+        } finally {
+            activePanePolicy = null
+        }
+    }
+
+    private fun reconcileSidePanes(
+        snapshot: List<GuardWindow>,
+        focused: String?,
+        nowElapsedMillis: Long,
+        emitEndedEvents: Boolean,
+    ) {
+        withPaneSnapshot(snapshot) {
+            sidePanes.reconcile(focused, ::trackablePane, nowElapsedMillis, emitEndedEvents)
+        }
+    }
+
+    private fun trackablePane(pkg: String): Boolean {
+        val snapshot = activePanePolicy
+        val managed = snapshot?.managed ?: policy.rules().keys
+        val pauseCoversUnmanaged =
+            snapshot?.pauseCoversUnmanaged
+                ?: (homeResolved && pauses.activeDeadline() != null && policy.pauseScope() == PauseScope.ALL)
+        return PaneScope.watch(
+            packageName = pkg,
+            managed = managed,
+            exempt = exemptPackages,
+            pauseCoversUnmanaged = pauseCoversUnmanaged,
+        )
+    }
+
+    private fun dispatchGuard(task: () -> Unit) {
+        runCatching { guardExecutor.execute(task) }
+    }
 
     /**
      * The five-minute warning, if this app has one coming.
@@ -951,8 +1035,10 @@ class AppGuardService : AccessibilityService() {
                     if (cause == BlockCause.PARENT_PAUSE) windowEndMillis else 0L,
                 )
             }
-        runCatching { startActivity(intent) }
-            .onFailure { error -> Log.w(TAG, "could not launch BlockActivity for $pkg", error) }
+        tickHandler.post {
+            runCatching { startActivity(intent) }
+                .onFailure { error -> Log.w(TAG, "could not launch BlockActivity for $pkg", error) }
+        }
     }
 
     /**
@@ -1009,13 +1095,25 @@ class AppGuardService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        if (this::policy.isInitialized) {
-            endCurrent()
-            sidePanes.closeAll()
-        }
         tickHandler.removeCallbacks(budgetTick)
         tickHandler.removeCallbacks(delayedPaneRecheck)
         tickHandler.removeCallbacks(screenCaptureTick)
+        runCatching {
+            val flushTask =
+                guardExecutor.submit {
+                    if (this::policy.isInitialized) {
+                        endCurrent()
+                        sidePanes.closeAll()
+                    }
+                }
+            guardExecutor.shutdown()
+            runCatching { flushTask.get(SHUTDOWN_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS) }
+            if (!guardExecutor.awaitTermination(SHUTDOWN_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
+                guardExecutor.shutdownNow()
+            }
+        }.onFailure {
+            guardExecutor.shutdownNow()
+        }
         captureExecutor.shutdownNow()
         CommsObservers.stop(applicationContext)
         unregisterAccessibilitySettingsObserver()
@@ -1084,7 +1182,8 @@ class AppGuardService : AccessibilityService() {
         /** How often a content change may make the panes re-read the window list. */
         private const val PANE_SWEEP_INTERVAL_MILLIS = 500L
 
-        /** One screen capture per package per twenty seconds. */
+        internal const val GUARD_WORKER_THREAD_NAME = "pd-guard-worker"
+        private const val SHUTDOWN_TIMEOUT_MILLIS = 2_000L
     }
 }
 

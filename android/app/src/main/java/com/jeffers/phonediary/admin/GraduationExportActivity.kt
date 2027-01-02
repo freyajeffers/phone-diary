@@ -6,7 +6,11 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.security.SecureWindow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -86,14 +90,26 @@ class GraduationExportActivity : ComponentActivity() {
         }
         val command = intent.getStringExtra(EXTRA_SIGNED_UNENROLL_COMMAND).orEmpty()
         if (command.isNotBlank()) {
-            val report =
-                runCatching {
-                    DeviceOwnerUnenroller.unenrollRemote(
-                        this,
-                        Json.parseToJsonElement(command).jsonObject,
-                    )
-                }.getOrNull()
-            if (report == null || !report.ownerCleared) return abort("owner_handback_failed")
+            val appContext = applicationContext
+            lifecycleScope.launch {
+                val report =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            DeviceOwnerUnenroller.unenrollRemote(
+                                appContext,
+                                Json.parseToJsonElement(command).jsonObject,
+                            )
+                        }.getOrNull()
+                    }
+                if (isFinishing || isDestroyed) return@launch
+                if (report == null || !report.ownerCleared) {
+                    abort("owner_handback_failed")
+                } else {
+                    setResult(RESULT_OK)
+                    finish()
+                }
+            }
+            return
         }
         setResult(RESULT_OK)
         finish()

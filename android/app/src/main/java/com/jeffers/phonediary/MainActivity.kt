@@ -80,8 +80,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        runCatching { DeviceOwnerScheduleCoordinator.applyToActivity(this) }
-            .onFailure { error -> Log.w("PD_DEVICE_OWNER", "focus lifecycle reconciliation failed", error) }
+        reconcileFocusMode("focus lifecycle reconciliation failed")
         val appContext = applicationContext
         val now = System.currentTimeMillis()
         // Keep the main thread free on warm resume from Recent Apps: watchdog refresh,
@@ -117,8 +116,23 @@ class MainActivity : ComponentActivity() {
         // A notice tapped while the app is open: the screen is already composed, so the
         // request has to arrive as state with a new serial rather than as a new composition.
         readTabRequest(intent)
-        runCatching { DeviceOwnerScheduleCoordinator.applyToActivity(this) }
-            .onFailure { error -> Log.w("PD_DEVICE_OWNER", "focus command reconciliation failed", error) }
+        reconcileFocusMode("focus command reconciliation failed")
+    }
+
+    private fun reconcileFocusMode(failureMessage: String) {
+        val appContext = applicationContext
+        val inLockTask = DeviceOwnerScheduleCoordinator.isInLockTaskMode(this)
+        lifecycleScope.launch {
+            runCatching {
+                val action =
+                    withContext(Dispatchers.IO) {
+                        DeviceOwnerScheduleCoordinator.computeFocusAction(appContext, inLockTask)
+                    }
+                if (!isFinishing && !isDestroyed) {
+                    DeviceOwnerScheduleCoordinator.applyFocusAction(this@MainActivity, action)
+                }
+            }.onFailure { error -> Log.w("PD_DEVICE_OWNER", failureMessage, error) }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

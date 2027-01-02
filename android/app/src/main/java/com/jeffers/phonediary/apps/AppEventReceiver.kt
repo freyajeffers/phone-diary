@@ -8,6 +8,10 @@ import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -36,9 +40,25 @@ class AppEventReceiver : BroadcastReceiver() {
 
         val kind = AppBroadcast.kindOf(intent.action, replacing) ?: return
         val packageName = intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: return
+        val appContext = context.applicationContext
+        val pending = runCatching { goAsync() }.getOrNull()
+        RECEIVER_SCOPE.launch {
+            try {
+                handlePackageEvent(appContext, kind, packageName, replacing)
+            } finally {
+                runCatching { pending?.finish() }
+            }
+        }
+    }
 
+    private fun handlePackageEvent(
+        context: Context,
+        kind: AppBroadcast.Kind,
+        packageName: String,
+        replacing: Boolean,
+    ) {
         if (kind != AppBroadcast.Kind.UNINSTALLED) {
-            runCatching { DeviceOwnerPackageController.reapplyIfNeeded(context.applicationContext, packageName) }
+            runCatching { DeviceOwnerPackageController.reapplyIfNeeded(context, packageName) }
         }
 
         // Nothing is generated that the policy does not ask for. An install event
@@ -90,5 +110,9 @@ class AppEventReceiver : BroadcastReceiver() {
                 pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
             }.getOrNull()
         return AppLabels.resolve(packageName, installed, AppLabelCache(context).labelFor(packageName))
+    }
+
+    companion object {
+        private val RECEIVER_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
