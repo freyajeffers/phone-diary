@@ -12,6 +12,8 @@
 - Portal family and device layouts now include a compact secondary workflow navigation
   rail (`More workflows`) exposing Autonomy, Proof & integrity, Updates, Files, and
   Management (`/owner` and `/managed`) with `aria-current="page"` state.
+## [0.89.0] — 2027-01-02
+
 ## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
