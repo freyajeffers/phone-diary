@@ -60,10 +60,7 @@ private fun formatUpdateStatus(status: UpdateStatusState): String {
             UpdateStatusOutcome.SUBMITTED -> "submitted to Android"
             UpdateStatusOutcome.USER_ACTION_REQUIRED -> "waiting for user confirmation"
             UpdateStatusOutcome.INSTALLED -> "installed"
-            UpdateStatusOutcome.FAILED ->
-                "failed${
-                    status.detail.takeIf(String::isNotBlank)?.let { " ($it)" }.orEmpty()
-                }"
+            UpdateStatusOutcome.FAILED -> "failed"
             UpdateStatusOutcome.HALTED -> "halted after repeated failures"
         }
     if (status.checkedAtEpochMillis <= 0L) return outcome
@@ -270,14 +267,33 @@ internal object UnenrollGuard {
  * [onGraduate] runs: the action releases the phone and cannot be undone from this phone, so
  * it never fires from a single tap on a card that is also used to explain the portal path.
  */
+internal data class GraduationNotice(
+    val sentence: String,
+    val tone: PdBadgeTone,
+) {
+    companion object {
+        fun from(report: UnenrollReport): GraduationNotice {
+            val sentence = graduationReportSentence(report)
+            val tone =
+                when {
+                    report.ownerCleared && report.authorized -> PdBadgeTone.Ok
+                    report.ownerCleared -> PdBadgeTone.Warn
+                    report.errors.any { it.startsWith("graduation_date_not_reached") } -> PdBadgeTone.Warn
+                    report.errors.contains("graduation_date_not_set") -> PdBadgeTone.Warn
+                    else -> PdBadgeTone.Bad
+                }
+            return GraduationNotice(sentence, tone)
+        }
+    }
+}
+
 @Composable
 private fun GuardedUnenrollCard(
     decision: GraduationGate.Decision,
     status: DeviceOwnerStatus,
     portalReady: Boolean,
     busy: Boolean,
-    notice: String?,
-    noticeIsError: Boolean,
+    notice: GraduationNotice?,
     onGraduate: () -> Unit,
     onSyncNow: () -> Unit,
 ) {
@@ -331,8 +347,8 @@ private fun GuardedUnenrollCard(
         }
         if (notice != null) {
             PdCalloutBox(
-                sentence = notice,
-                tone = if (noticeIsError) PdBadgeTone.Warn else PdBadgeTone.Ok,
+                sentence = notice.sentence,
+                tone = notice.tone,
                 announce = true,
             )
         }
@@ -366,8 +382,8 @@ internal fun graduationReportSentence(report: UnenrollReport): String =
                 "This phone is no longer managed. Its rules, its app blocks and its hidden apps " +
                     "were released, and the phone recorded that it happened."
             } else {
-                "Management was released, but the phone could not erase its own enrollment: " +
-                    report.errors.joinToString(", ") + "."
+                "Management was released, but this phone could not finish clearing its local " +
+                    "enrollment. Check with your parent if anything looks incomplete."
             }
         report.errors.any { it.startsWith("graduation_date_not_reached") } ->
             "The day this phone was promised has not arrived yet. Nothing changed."
@@ -379,13 +395,12 @@ internal fun graduationReportSentence(report: UnenrollReport): String =
                 "released and keeps its rules and blocks. Try again, or ask your parent to " +
                 "remove this phone from the family in the portal."
         report.authorized ->
-            "This phone is still managed. " +
-                report.errors.joinToString(", ") +
-                " could not be completed, so the phone was not released. " +
-                "Try again, or ask your parent to remove this phone from the family in the portal."
+            "This phone is still managed. Some settings could not be cleared, so the phone " +
+                "was not released. Try again, or ask your parent to remove this phone from " +
+                "the family in the portal."
         else ->
-            "This phone could not finish managing itself just now: " +
-                report.errors.joinToString(", ") + "."
+            "This phone could not finish stopping management just now. Try again, or ask your " +
+                "parent to remove this phone from the family in the portal."
     }
 
 /**
@@ -412,8 +427,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf(DeviceOwnerStatus.loading()) }
     var graduation by remember { mutableStateOf<GraduationGate.Decision>(GraduationGate.Decision.NotSet) }
     var graduateBusy by remember { mutableStateOf(false) }
-    var graduateNotice by remember { mutableStateOf<String?>(null) }
-    var graduateNoticeError by remember { mutableStateOf(false) }
+    var graduateNotice by remember { mutableStateOf<GraduationNotice?>(null) }
     // Whether the portal can issue a signed offboarding command for this phone at all. Read
     // once per refresh: it depends on the enrollment and the pinned policy key, not on a clock.
     var portalReady by remember { mutableStateOf(false) }
@@ -441,11 +455,15 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         if (graduateBusy) return
         graduateBusy = true
         graduateNotice = null
-        graduateNoticeError = false
         scope.launch {
             withContext(Dispatchers.IO) { SyncWorker.runNow(context) }
             graduateBusy = false
-            graduateNotice = "Checked with the portal. If the removal was approved, this phone has already applied it."
+            graduateNotice =
+                GraduationNotice(
+                    sentence =
+                        "Checked with the portal. If the removal was approved, this phone has already applied it.",
+                    tone = PdBadgeTone.Ok,
+                )
             refreshStatus()
         }
     }
@@ -468,11 +486,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                     DeviceOwnerUnenroller.unenrollSelf(context)
                 }
             graduateBusy = false
-            graduateNotice = graduationReportSentence(report)
-            graduateNoticeError =
-                !report.ownerCleared &&
-                !report.errors.any { it.startsWith("graduation_date_not_reached") } &&
-                !report.errors.contains("graduation_date_not_set")
+            graduateNotice = GraduationNotice.from(report)
             refreshStatus()
         }
     }
@@ -536,7 +550,6 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                 portalReady = portalReady,
                 busy = graduateBusy,
                 notice = graduateNotice,
-                noticeIsError = graduateNoticeError,
                 onGraduate = ::graduate,
                 onSyncNow = ::checkForPortalRemoval,
             )

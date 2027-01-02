@@ -51,7 +51,7 @@ internal fun DiaryAuditCard(
         failure = ""
         readAudit(context, enrollment).fold(
             onSuccess = { audit = it },
-            onFailure = { failure = it.message ?: "The audit could not read this phone's diary." },
+            onFailure = { failure = "The audit could not read this phone's diary. Try again in a moment." },
         )
         running = false
     }

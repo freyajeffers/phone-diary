@@ -12,6 +12,7 @@ package com.jeffers.phonediary.screens
 // boundary of this card: the audit reads local rows and makes no network call, and the one
 // thing that leaves the device is the export the child started.
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -53,32 +54,49 @@ internal fun AuditExport(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<Pair<AuditFormat, String>?>(null) }
+    var busyFormat by remember { mutableStateOf<AuditFormat?>(null) }
     var notice by remember { mutableStateOf("") }
 
-    val save =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-            val (format, text) = pending ?: return@rememberLauncherForActivityResult
-            pending = null
-            if (uri == null) {
-                notice = "Nothing was saved."
-                return@rememberLauncherForActivityResult
+    fun handleSaveResult(uri: Uri?) {
+        val (format, text) =
+            pending ?: run {
+                busyFormat = null
+                return
             }
-            scope.launch {
-                notice =
-                    withContext(Dispatchers.IO) {
-                        runCatching {
-                            context.contentResolver.openOutputStream(uri)?.use { out ->
-                                out.write(text.toByteArray(Charsets.UTF_8))
-                            } ?: error("that file could not be opened")
-                            "Saved the ${format.extension.uppercase()} audit to the file you chose."
-                        }.getOrElse { error ->
-                            "Could not write the file: ${error.message ?: "unknown error"}"
-                        }
+        pending = null
+        if (uri == null) {
+            busyFormat = null
+            notice = "Nothing was saved."
+            return
+        }
+        scope.launch {
+            notice =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(text.toByteArray(Charsets.UTF_8))
+                        } ?: error("that file could not be opened")
+                        "Saved the ${format.extension.uppercase()} audit to the file you chose."
+                    }.getOrElse {
+                        "Could not write the file. Check storage space and try again."
                     }
-            }
+                }
+            busyFormat = null
+        }
+    }
+
+    val saveJson =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            handleSaveResult(uri)
+        }
+    val saveText =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            handleSaveResult(uri)
         }
 
     fun start(format: AuditFormat) {
+        if (busyFormat != null) return
+        busyFormat = format
         pending = format to "reading"
         scope.launch {
             val text =
@@ -89,12 +107,14 @@ internal fun AuditExport(
                     }
                 }
             pending = format to text
+            val save = if (format == AuditFormat.Json) saveJson else saveText
             runCatching {
                 save.launch(
                     DiaryAuditExport.fileName(enrollment.deviceName, format.extension, Instant.now()),
                 )
             }.onFailure {
                 pending = null
+                busyFormat = null
                 notice = "No file picker is available on this phone."
             }
         }
@@ -108,8 +128,18 @@ internal fun AuditExport(
             style = MaterialTheme.typography.bodySmall,
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PdSecondaryButton(label = AuditFormat.Json.label, onClick = { start(AuditFormat.Json) })
-            PdSecondaryButton(label = AuditFormat.Text.label, onClick = { start(AuditFormat.Text) })
+            PdSecondaryButton(
+                label = AuditFormat.Json.label,
+                enabled = busyFormat == null,
+                loading = busyFormat == AuditFormat.Json,
+                onClick = { start(AuditFormat.Json) },
+            )
+            PdSecondaryButton(
+                label = AuditFormat.Text.label,
+                enabled = busyFormat == null,
+                loading = busyFormat == AuditFormat.Text,
+                onClick = { start(AuditFormat.Text) },
+            )
         }
         if (notice.isNotBlank()) {
             Text(notice, style = MaterialTheme.typography.bodySmall)

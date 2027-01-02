@@ -217,11 +217,13 @@ fun PrimaryAction(
 fun TextAction(
     label: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     TextButton(
         onClick = onClick,
         modifier = modifier.minimumTouchTarget(),
+        enabled = enabled,
     ) { Text(label) }
 }
 

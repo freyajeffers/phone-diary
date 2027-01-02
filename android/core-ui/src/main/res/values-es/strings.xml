@@ -51,6 +51,7 @@
     <string name="break_glass_open">Tengo un código de mi familia</string>
     <string name="break_glass_hint">Código de 8 dígitos</string>
     <string name="break_glass_apply">Usar código</string>
+    <string name="break_glass_cancel">Cancelar</string>
     <string name="break_glass_wrong">Ese código no coincide. Pide a tu familia que te lea los dígitos otra vez.</string>
     <string name="break_glass_replayed">Ese código ya se usó una vez.</string>
     <string name="break_glass_locked">Demasiados intentos. Espera %1$d minutos.</string>

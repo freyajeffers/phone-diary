@@ -145,7 +145,7 @@ object ErrorText {
             ApiError.FORBIDDEN, ApiError.AUTH_REFRESH_FAILED, ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED ->
                 "This phone's setup has expired, so the diary cannot be read. Pair this phone " +
                     "again, then save your copy."
-            null -> "Could not save the file: ${error?.message ?: "unknown error"}"
+            null -> "Could not save the file. Check storage space and try again."
             else -> "Could not read the diary just now. Try again in a minute."
         }
 

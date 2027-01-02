@@ -190,4 +190,13 @@ class ErrorTextTest {
         assertTrue(ErrorText.forRecovery(null).isNotBlank())
         assertTrue(ErrorText.forRecovery(IllegalStateException("boom")).isNotBlank())
     }
+
+    @Test
+    fun `export failures never leak raw exception messages`() {
+        val text = ErrorText.forExport(IllegalStateException("open failed: ENOENT /data/secret"))
+        assertTrue(text.isNotBlank())
+        assertFalse("raw exception text leaked: $text", text.contains("ENOENT"))
+        assertFalse("raw exception path leaked: $text", text.contains("/data/secret"))
+        assertTrue(ErrorText.forExport(null).isNotBlank())
+    }
 }

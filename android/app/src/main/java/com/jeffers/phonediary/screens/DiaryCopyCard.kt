@@ -52,6 +52,7 @@ import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.ScreenSchematicRecord
 import com.jeffers.phonediary.data.ScreenSchematicStore
 import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.TextAction
@@ -70,6 +71,7 @@ private data class PendingExport(
 internal fun DiaryCopyCard(enrollment: Enrollment) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
     var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
     var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     val previewsOpenState = rememberDialogOpenState()
@@ -92,7 +94,10 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
         ) { uri ->
             val pending = pendingExport
             pendingExport = null
-            if (uri == null || pending == null) return@rememberLauncherForActivityResult
+            if (uri == null || pending == null) {
+                exporting = false
+                return@rememberLauncherForActivityResult
+            }
             exportNotice = BackupNotice.working("Saving your copy…")
             scope.launch {
                 exportNotice =
@@ -111,9 +116,10 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                                 },
                             )
                         }.getOrElse {
-                            BackupNotice.failed("Could not write the file: ${it.message ?: "unknown error"}")
+                            BackupNotice.failed("Could not write the file. Check storage space and try again.")
                         }
                     }
+                exporting = false
             }
         }
 
@@ -129,9 +135,13 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
             "Your family can see this too. Nothing here is recorded secretly.",
             style = MaterialTheme.typography.bodySmall,
         )
-        PrimaryAction(
+        PdPrimaryButton(
             label = "Save my copy of this diary",
+            enabled = !exporting,
+            loading = exporting,
             onClick = {
+                if (exporting) return@PdPrimaryButton
+                exporting = true
                 exportNotice = BackupNotice.working("Reading your diary…")
                 scope.launch {
                     val outcome =
@@ -183,10 +193,14 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                                 )
                             }.onFailure {
                                 pendingExport = null
+                                exporting = false
                                 exportNotice = BackupNotice.failed("No file picker is available on this phone.")
                             }
                         },
-                        onFailure = { exportNotice = BackupNotice.failed(ErrorText.forExport(it)) },
+                        onFailure = {
+                            exporting = false
+                            exportNotice = BackupNotice.failed(ErrorText.forExport(it))
+                        },
                     )
                 }
             },
@@ -225,7 +239,10 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(stringResource(R.string.screen_previews_heading))
                             PdSecondaryButton(
-                                label = "${previews!!.label} · ${previews!!.packageName}",
+                                label =
+                                    previews!!.label.ifBlank {
+                                        stringResource(R.string.screen_preview_unknown_app)
+                                    },
                                 onClick = { selectedPreview = previews },
                             )
                         }
@@ -254,7 +271,7 @@ internal fun DiaryCopyCard(enrollment: Enrollment) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TextAction(
-                        label = stringResource(R.string.screen_previews_heading),
+                        label = stringResource(R.string.screen_preview_close),
                         onClick = { selectedPreview = null },
                     )
                     Box(

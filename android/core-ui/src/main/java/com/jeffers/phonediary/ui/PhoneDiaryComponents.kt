@@ -338,18 +338,31 @@ fun PdSecondaryButton(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    loading: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val active = enabled && !loading
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.minimumTouchTarget(),
-        enabled = enabled,
+        enabled = active,
         colors =
             ButtonDefaults.outlinedButtonColors(
                 disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
-        border = ButtonDefaults.outlinedButtonBorder(enabled = enabled),
+        border = ButtonDefaults.outlinedButtonBorder(enabled = active),
     ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier =
+                    Modifier
+                        .size(PdComponentMetrics.SpinnerSize)
+                        .clearAndSetSemantics {},
+                color = LocalContentColor.current,
+                strokeWidth = PdComponentMetrics.SpinnerStroke,
+            )
+            Spacer(Modifier.width(PhoneDiarySpacing.Sm))
+        }
         Text(label)
     }
 }

@@ -79,6 +79,7 @@
     <string name="break_glass_open">I have a parent code</string>
     <string name="break_glass_hint">8-digit parent code</string>
     <string name="break_glass_apply">Use code</string>
+    <string name="break_glass_cancel">Cancel</string>
     <string name="break_glass_wrong">That code did not match. Ask your parent to read the digits again.</string>
     <string name="break_glass_replayed">That code has already been used once.</string>
     <!-- %1$d is a whole number of minutes, rounded up. -->
