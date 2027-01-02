@@ -109,14 +109,21 @@ export async function postInvite(c) {
   const client = c.get("client");
   /** @type {any} */
   const family = c.get("family");
-  const back = `/f/${family.id}`;
+  const back = `/f/${family.id}/household`;
+
+  const role = String(formValue(c, "role") ?? "").trim().toLowerCase() || "parent";
+  const email = String(formValue(c, "email") ?? "").trim().toLowerCase();
 
   const { data, error } = await client.rpc("rpc_create_invite_v1", {
     p_family: family.id,
-    p_role: "parent",
+    p_role: role,
+    p_email: email,
   });
 
   if (error || !data?.token) {
+    if (String(error?.code ?? "").includes("PT403") && String(error?.message ?? "").includes("SECOND_PARENT_REQUIRED")) {
+      return c.redirect(`${back}?error=second-parent-required-action`, 303);
+    }
     return c.redirect(`${back}?notice=invite-failed`, 303);
   }
 

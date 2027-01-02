@@ -5,19 +5,30 @@
 // is a page a reload repeats, and a role change repeated is a second audit entry that
 // says somebody did something twice.
 
+import { publicBaseUrl } from "../auth.js";
+import {
+  INVITE_CREATED_COOKIE,
+  decodeInviteCreated,
+  inviteCreatedPath,
+  inviteLink,
+  sessionId,
+} from "../lib/portal-controls.js";
 import {
   assignDeviceProfile,
   createChildProfile,
   householdOverview,
   listDevices,
+  listInvites,
   removeMember,
+  revokeInvite,
   setMemberRole,
   updateChildProfile,
 } from "../lib/queries.js";
-import { householdPage } from "../views.js";
+import { copyLinkScript, formErrorSentence, householdPage } from "../views.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
+import { deleteCookie, getCookie } from "hono/cookie";
 
 /**
  * @param {any} c
@@ -57,6 +68,25 @@ export async function getHousehold(c) {
     listDevices(client, family.id),
   ]);
 
+  const canManageInvites = overview.role === "owner" || overview.role === "parent";
+  const invites = canManageInvites ? await listInvites(client, family.id).catch(() => []) : [];
+
+  // An invite link is a bearer credential: postInvite parks the token in a one-time
+  // cookie scoped to this household page, this GET reads it once and expires it, and
+  // the URL bar never sees it.
+  const issuedInvite = (() => {
+    const raw = getCookie(c, INVITE_CREATED_COOKIE);
+    if (!raw) return { inviteLink: "", inviteExpiresAt: "" };
+    const path = inviteCreatedPath(family.id);
+    if (path) deleteCookie(c, INVITE_CREATED_COOKIE, { path });
+    const issued = decodeInviteCreated(raw);
+    if (!issued) return { inviteLink: "", inviteExpiresAt: "" };
+    return {
+      inviteLink: inviteLink(publicBaseUrl(c.req.raw), issued.token),
+      inviteExpiresAt: issued.expiresAt,
+    };
+  })();
+
   return html(
     c,
     familyLayout(c, {
@@ -64,21 +94,42 @@ export async function getHousehold(c) {
       email: session.email,
       familyId: family.id,
       current: "household",
+      scripts: copyLinkScript(issuedInvite.inviteLink),
       body: householdPage({
         family,
         role: /** @type {any} */ (overview.role),
         members: overview.members,
         children: overview.children,
         devices,
+        invites,
+        inviteLink: issuedInvite.inviteLink,
+        inviteExpiresAt: issuedInvite.inviteExpiresAt,
         csrf: ensureCsrf(c),
         notice: c.req.query("notice") ?? "",
-        error:
-          c.req.query("error") === "session"
-            ? "That form expired, so nothing was changed. Try again."
-            : "",
+        error: formErrorSentence(c.req.query("error")),
       }),
     }),
   );
+}
+
+export async function postInviteRevoke(c) {
+  const client = c.get("client");
+  const family = c.get("family");
+  const back = householdPath(c);
+  const inviteId = sessionId(c.req.param("inviteId"));
+
+  if (!inviteId) {
+    return c.redirect(`${back}?error=invite-revoke-failed`, 303);
+  }
+
+  try {
+    await revokeInvite(client, { familyId: family.id, inviteId });
+  } catch (error) {
+    const code = String(error?.code ?? "");
+    const key = code.includes("PT403") ? "role-forbidden" : "invite-revoke-failed";
+    return c.redirect(`${back}?error=${key}`, 303);
+  }
+  return c.redirect(`${back}?notice=invite-revoked`, 303);
 }
 
 export async function postMemberRole(c) {

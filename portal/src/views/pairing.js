@@ -110,7 +110,11 @@ export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error =
   <h2>${t("body.w11b.pairing.4")}</h2>
   ${failure}
   <p>${t("body.w11b.pairing.5")}</p>
-  <p><code class="invite">${escapeHtml(link)}</code></p>
+  <div class="row invite-link-row">
+    <span id="invite-link-code"><code class="invite">${escapeHtml(link)}</code></span>
+    <button type="button" class="secondary" data-copy-target="invite-link-code" data-copy-feedback="invite-copy-status" data-copy-done="${escapeHtml(t("invite.copied"))}" data-copy-fallback="${escapeHtml(t("invite.copyFallback"))}">${escapeHtml(t("invite.copy"))}</button>
+  </div>
+  <p class="meta" id="invite-copy-status" role="status" aria-live="polite" data-enhance-only hidden></p>
   <p class="meta">It works once and expires ${expires}.</p>
 </section>`;
   }
@@ -118,11 +122,73 @@ export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error =
   <summary>${t("body.w11b.pairing.6")}</summary>
   ${failure}
   <p>${t("body.w11b.pairing.7")}</p>
-  <form method="post" action="/f/${escapeHtml(familyId)}/invite">
+  <form method="post" action="/f/${escapeHtml(familyId)}/invite" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <button type="submit">${t("body.w11b.pairing.8")}</button>
+    <label class="block" for="invite-role"><span>${escapeHtml(t("invite.roleLabel"))}</span>
+      <select id="invite-role" name="role">
+        <option value="parent" selected>${escapeHtml(t("invite.roleParent"))}</option>
+        <option value="viewer">${escapeHtml(t("invite.roleViewer"))}</option>
+      </select>
+    </label>
+    <label class="block" for="invite-email"><span>${escapeHtml(t("invite.emailLabel"))}</span>
+      <input id="invite-email" name="email" type="email" autocomplete="off" placeholder="${escapeHtml(t("invite.emailPlaceholder"))}">
+    </label>
+    <div>
+      <button type="submit">${t("body.w11b.pairing.8")}</button>
+    </div>
   </form>
 </details>`;
+}
+
+/**
+ * Active pending invites for a household, with one-click Revoke controls.
+ *
+ * Only non-accepted, non-revoked, unexpired invites are shown as active pending rows.
+ * Never renders any bearer token or hash (none is returned by `rpc_list_invites_v1`).
+ *
+ * @param {{familyId: string, invites?: any[], csrf: string, now?: number}} opts
+ */
+export function pendingInvitesSection({ familyId, invites = [], csrf, now = Date.now() }) {
+  const active = (Array.isArray(invites) ? invites : []).filter((inv) => {
+    if (!inv || inv.revoked_at || inv.accepted_at) return false;
+    const exp = Date.parse(String(inv.expires_at ?? ""));
+    return !Number.isFinite(exp) || exp > now;
+  });
+
+  if (active.length === 0) {
+    return `<section class="panel" id="pending-invites" aria-labelledby="pending-invites-heading">
+  <h2 id="pending-invites-heading">${escapeHtml(t("invite.pendingHeading"))}</h2>
+  <p class="meta">${escapeHtml(t("invite.pendingEmpty"))}</p>
+</section>`;
+  }
+
+  const rows = active
+    .map((inv) => {
+      const email = String(inv.email ?? "").trim();
+      const expiry = inv.expires_at
+        ? timeElement(inv.expires_at, timeUntil(inv.expires_at))
+        : "";
+      return `<tr>
+      <td data-label="${escapeHtml(t("invite.colRole"))}"><span class="pill">${escapeHtml(inv.role)}</span></td>
+      <td data-label="${escapeHtml(t("invite.colEmail"))}">${email ? escapeHtml(email) : `<span class="meta">${escapeHtml(t("invite.anyEmail"))}</span>`}</td>
+      <td data-label="${escapeHtml(t("invite.colExpires"))}">${expiry}</td>
+      <td data-label="${escapeHtml(t("invite.colAction"))}">
+        <form method="post" action="/f/${escapeHtml(familyId)}/household/invites/${escapeHtml(inv.id)}/revoke" class="row">
+          <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+          <button type="submit" class="secondary">${escapeHtml(t("invite.revoke"))}</button>
+        </form>
+      </td>
+    </tr>`;
+    })
+    .join("");
+
+  return `<section class="panel" id="pending-invites" aria-labelledby="pending-invites-heading">
+  <h2 id="pending-invites-heading">${escapeHtml(t("invite.pendingHeading"))}</h2>
+  <table class="table-cards">
+    <thead><tr><th scope="col">${escapeHtml(t("invite.colRole"))}</th><th scope="col">${escapeHtml(t("invite.colEmail"))}</th><th scope="col">${escapeHtml(t("invite.colExpires"))}</th><th scope="col">${escapeHtml(t("invite.colAction"))}</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+</section>`;
 }
 
 /**

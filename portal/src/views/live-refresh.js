@@ -51,3 +51,15 @@ export const COUNTDOWN_SCRIPT_URL = "/assets/recovery-countdown.js";
 export function countdownScript(code) {
   return code ? `<script src="${COUNTDOWN_SCRIPT_URL}" defer></script>` : "";
 }
+
+/** The clipboard copy enhancement, loaded only when a page shows a copyable link. */
+export const COPY_SCRIPT_URL = "/assets/portal-copy.js";
+
+/**
+ * The script tag for a page showing a copyable one-time link, or nothing.
+ *
+ * @param {unknown} hasCopyable
+ */
+export function copyLinkScript(hasCopyable) {
+  return hasCopyable ? `<script src="${COPY_SCRIPT_URL}" defer></script>` : "";
+}

@@ -15,12 +15,13 @@ import { t } from "../i18n/index.js";
 import { duration, escapeHtml } from "../lib/format.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { badNotice, noticeSentence } from "./copy.js";
+import { invitePanel, pendingInvitesSection } from "./pairing.js";
 import { timeElement } from "./primitives.js";
 
 /** @typedef {"owner" | "parent" | "viewer"} HouseholdRole */
 
 /**
- * @param {{family: any, role: HouseholdRole, members?: any[], children?: any[], devices?: any[], csrf: string, notice?: string, error?: string, flash?: string}} opts
+ * @param {{family: any, role: HouseholdRole, members?: any[], children?: any[], devices?: any[], csrf: string, notice?: string, error?: string, flash?: string, invites?: any[], inviteLink?: string, inviteExpiresAt?: string, inviteError?: string}} opts
  */
 export function householdPage({
   family,
@@ -32,8 +33,13 @@ export function householdPage({
   notice = "",
   error = "",
   flash = "",
+  invites = [],
+  inviteLink = "",
+  inviteExpiresAt = "",
+  inviteError = "",
 }) {
   const canManageAdults = role === "owner";
+  const canManageInvites = role === "owner" || role === "parent";
   const canManageChildren = role === "owner" || role === "parent";
   const activeOwners = members.filter((m) => m.role === "owner" && m.status === "active");
 
@@ -58,6 +64,12 @@ ${
   }
 
 ${membersSection({ family, members, csrf, canManageAdults, activeOwners })}
+${
+    canManageInvites
+      ? `${invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteExpiresAt, error: inviteError })}
+${pendingInvitesSection({ familyId: family.id, invites, csrf })}`
+      : ""
+  }
 ${childrenSection({ family, children, devices, csrf, canManageChildren })}
 `;
 }
@@ -90,7 +102,7 @@ function membersSection({ family, members, csrf, canManageAdults, activeOwners }
     </form>
     ${
       member.is_self
-        ? `<p class="meta">That is you. Leaving is on the <a href="/sign-out">account page</a>.</p>`
+        ? `<p class="meta">That is you. Leaving is on the <a href="/account">account page</a>.</p>`
         : `<form method="post" action="/f/${family.id}/household/members/${member.user_id}/remove" class="row">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
       <button type="submit"${onlyOwner ? ' disabled aria-describedby="last-owner-hint"' : ""}>Remove ${escapeHtml(member.display_name)}</button>
@@ -215,6 +227,35 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
   </form>`
       : "";
 
+  const copyPolicyForms =
+    canManageChildren && childDevices.length > 0 && devices.length > 1
+      ? childDevices
+          .map((/** @type {any} */ targetDevice) => {
+            const sources = devices.filter((/** @type {any} */ candidate) => candidate.id !== targetDevice.id);
+            if (sources.length === 0) return "";
+            const selectId = `copy-policy-${child.profile_id}-${targetDevice.id}`;
+            return `<form method="post" action="/f/${family.id}/devices/${targetDevice.id}/policy/copy-from" class="row">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <label for="${escapeHtml(selectId)}">${escapeHtml(t("policyCopy.childTargetPrefix", { device: targetDevice.nickname }))}</label>
+      <select id="${escapeHtml(selectId)}" name="source_device_id">
+        ${sources
+          .map((/** @type {any} */ src) => `<option value="${escapeHtml(src.id)}">${escapeHtml(src.nickname)}</option>`)
+          .join("")}
+      </select>
+      <button type="submit" class="secondary">${escapeHtml(t("policyCopy.submit"))}</button>
+    </form>`;
+          })
+          .filter(Boolean)
+          .join("")
+      : "";
+
+  const copyPolicy = copyPolicyForms
+    ? `<details>
+    <summary>${escapeHtml(t("policyCopy.childSummary"))}</summary>
+    <div class="stack">${copyPolicyForms}</div>
+  </details>`
+    : "";
+
   const edit = canManageChildren
     ? `<details>
     <summary>${t("body.w11b.pages-household.14")}</summary>
@@ -240,6 +281,7 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
   <h4>Screens</h4>
   ${screenRows}
   ${assign}
+  ${copyPolicy}
   ${edit}
 </article>`;
 }

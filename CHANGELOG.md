@@ -2,7 +2,13 @@
 
 ### Added
 
+- Household invite management moved to `/household` with role selection (`parent` or `viewer`), optional email scoping, pending-invite listing and revocation (`rpc_list_invites_v1`, `rpc_revoke_invite_v1`, `POST /f/:familyId/household/invites/:inviteId/revoke`), and a CSP-compliant Copy button for one-time invite links.
+- In-portal policy copy between devices in the same family (`POST /f/:familyId/devices/:deviceId/policy/copy-from`) with source-device selectors on `/policy` and `/household`, device-specific identifier stripping, lint preview, and publishing through the existing signed policy pipeline.
 - Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
+
+### Fixed
+
+- The current user's "You" link on `/household` now navigates to `/account` instead of `/sign-out`.
 
 ## [0.89.0] — 2027-01-02
 

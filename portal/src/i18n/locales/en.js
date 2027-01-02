@@ -85,6 +85,7 @@ export default {
   "notice.home-expired": "That form expired. Try again.",
   "notice.form-expired": "That form expired. Try again.",
   "notice.invite-failed": "An invite could not be created just now. Try again.",
+  "notice.invite-revoked": "Invite revoked. That link can no longer be used.",
   "notice.command-sent": "Command queued. The device applies it on its next check-in.",
   "notice.session-ended": "That browser is signed out. It stops on its next click.",
   "notice.sessions-ended": "The other browsers are signed out. They stop on their next click.",
@@ -191,6 +192,42 @@ export default {
     "This action needs a second parent's signature, and it has not been given yet. Nothing was changed.",
   "error.cosign-rejected":
     "The signature was not accepted, so nothing was changed. Try again, or use the offline key card.",
+  "error.invite-revoke-failed":
+    "That invite could not be revoked just now. Reload the page and try again.",
+  "error.copy-same-device":
+    "Choose a different device in this household to copy a policy from.",
+  "error.copy-no-policy":
+    "That device does not have a published policy to copy yet.",
+
+  // Invite management & policy copy
+  "invite.roleLabel": "Role",
+  "invite.roleParent": "Parent (sets limits and reads diary)",
+  "invite.roleViewer": "Viewer (sees time-limit summary only)",
+  "invite.emailLabel": "Email address (optional)",
+  "invite.emailPlaceholder": "coparent@example.com",
+  "invite.copy": "Copy link",
+  "invite.copied": "Invite link copied to clipboard.",
+  "invite.copyFallback": "Copy failed automatically. Select the invite link above and copy it.",
+  "invite.pendingHeading": "Pending invites",
+  "invite.pendingEmpty": "No pending invites right now.",
+  "invite.colRole": "Role",
+  "invite.colEmail": "Email",
+  "invite.colExpires": "Expires",
+  "invite.colAction": "Action",
+  "invite.anyEmail": "Any signed-in account",
+  "invite.revoke": "Revoke",
+  "policyCopy.heading": "Copy policy from another device",
+  "policyCopy.summary": "Copy policy from another device",
+  "policyCopy.sourceLabel": "Source device",
+  "policyCopy.submit": "Copy policy",
+  "policyCopy.previewNotice":
+    "Previewing the policy copied from {source}. Nothing has been published yet — review the limits and safety checks below, then confirm to publish.",
+  "policyCopy.confirmPublish": "Confirm and publish copied policy",
+  "policyCopy.blockedHint":
+    "Fix the blocking safety findings in Advanced settings before publishing this copied policy.",
+  "policyCopy.cancel": "Discard preview",
+  "policyCopy.childSummary": "Copy policy onto a screen",
+  "policyCopy.childTargetPrefix": "Copy onto {device}",
 
   // ---------------------------------------------------------------------------
   // A permission refusal the parent can act on (403, never a 500 and never the

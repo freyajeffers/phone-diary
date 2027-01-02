@@ -21,12 +21,13 @@ import {
   readLocationInterval,
 } from "../lib/policy-errors.js";
 import { resolvePolicyMerge, threeWayPolicyMerge } from "../lib/policy-merge.js";
+import { prepareCopiedPolicy } from "../lib/policy-copy.js";
 import { blockingFindings, lintPolicyChange } from "../lib/policy-linter.js";
 import { applyTrustPreset } from "../lib/trust-presets.js";
 import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
 import { digestMatches, requestPolicySignature } from "../lib/policy-signing.js";
 import { coSignRequired, cosignConsequence, operationSas, readCarriedBody, readCosignature } from "../lib/custody.js";
-import { formErrorPath } from "../lib/portal-controls.js";
+import { formErrorPath, sessionId } from "../lib/portal-controls.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import {
   applyCaptureBlocks,
@@ -39,6 +40,7 @@ import {
   getPolicy,
   latestAcknowledgement,
   latestRevision,
+  listDevices,
   parentKeys,
   revisionBody,
   usagePackages,
@@ -70,12 +72,13 @@ export async function getPolicyPage(c) {
     return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, installedApps, ack, usedPackages] = await Promise.all([
+  const [policy, revision, installedApps, ack, usedPackages, familyDevices] = await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     deviceApps(client, device.id),
     latestAcknowledgement(client, device.id),
     usagePackages(client, device.id),
+    listDevices(client, family.id).catch(() => []),
   ]);
 
   // The redirect carries ?ok=published. Keep a short confirmation that names the revision,
@@ -96,11 +99,94 @@ export async function getPolicyPage(c) {
       familyId: family.id,
       body: policyPage({
         usageOnlyApps: usedPackages,
+        familyDevices,
         device, policy, revision, family, email: session.email, csrf, installedApps, ack, flash,
         error: formErrorSentence(c.req.query("error")),
         q: c.req.query("q") ?? "",
       }),
     }),
+  );
+}
+
+// Copying a policy from another device in the same family is a preview, never an
+// automatic publish. It loads the source device's latest revision body, strips any
+// device-specific identifiers, runs the safety linter, and renders a confirmation form
+// that posts through postPolicy so signing, expected_revision, and split-custody
+// co-signing all still run.
+export async function postPolicyCopyFrom(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const back = `/f/${family.id}/devices/${deviceId}/policy`;
+
+  const device = await getDevice(client, deviceId);
+  if (!device || device.family_id !== family.id) {
+    return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
+  }
+
+  const sourceDeviceId = sessionId(formValue(c, "source_device_id"));
+  const sourceDevice = sourceDeviceId ? await getDevice(client, sourceDeviceId) : null;
+  if (!sourceDevice || sourceDevice.family_id !== family.id) {
+    return html(
+      c,
+      familyLayout(c, {
+        title: "Not found",
+        email: session.email,
+        familyId: family.id,
+        body: errorPage({ message: "That device is not part of this family." }),
+      }),
+      404,
+    );
+  }
+
+  if (sourceDevice.id === device.id) {
+    return c.redirect(`${back}?error=copy-same-device`, 303);
+  }
+
+  const [policy, revision, installedApps, ack, usedPackages, familyDevices, sourceRevision] = await Promise.all([
+    getPolicy(client, device.id),
+    latestRevision(client, device.id),
+    deviceApps(client, device.id),
+    latestAcknowledgement(client, device.id),
+    usagePackages(client, device.id),
+    listDevices(client, family.id),
+    latestRevision(client, sourceDevice.id),
+  ]);
+
+  if (!sourceRevision?.body) {
+    return c.redirect(`${back}?error=copy-no-policy`, 303);
+  }
+
+  const copiedBody = prepareCopiedPolicy(sourceRevision.body);
+  const lint = lintPolicyChange(copiedBody, revision?.body ?? null);
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: `Policy · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      body: policyPage({
+        usageOnlyApps: usedPackages,
+        familyDevices,
+        device,
+        policy,
+        revision,
+        family,
+        email: session.email,
+        csrf: ensureCsrf(c),
+        installedApps,
+        ack,
+        draftBody: copiedBody,
+        copyPreview: {
+          sourceDevice,
+          body: copiedBody,
+          lint,
+        },
+      }),
+    }),
+    200,
   );
 }
 
@@ -233,18 +319,19 @@ export async function postPolicy(c) {
   }
 
   const render = async (opts) => {
-    const [device, policy, revision, installedApps, usedPackages, ack] = await Promise.all([
+    const [device, policy, revision, installedApps, usedPackages, ack, familyDevices] = await Promise.all([
       getDevice(client, deviceId),
       getPolicy(client, deviceId),
       latestRevision(client, deviceId),
       deviceApps(client, deviceId),
       usagePackages(client, c.req.param("deviceId")),
       latestAcknowledgement(client, deviceId),
+      listDevices(client, family.id).catch(() => []),
     ]);
     const shared = { device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ack, ...opts };
     const body = advanced
       ? advancedPolicyPage(shared)
-      : policyPage({ ...shared, installedApps, usageOnlyApps: usedPackages });
+      : policyPage({ ...shared, installedApps, usageOnlyApps: usedPackages, familyDevices });
     return html(
       c,
       familyLayout(c, { title: "Policy", email: session.email, familyId: family.id, body }),

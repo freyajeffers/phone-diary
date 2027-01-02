@@ -72,6 +72,7 @@ export default {
   "notice.home-expired": "Ese formulario caducó. Inténtalo de nuevo.",
   "notice.form-expired": "Ese formulario caducó. Inténtalo de nuevo.",
   "notice.invite-failed": "No se pudo crear una invitación ahora mismo. Inténtalo de nuevo.",
+  "notice.invite-revoked": "Invitación revocada. Ese enlace ya no se puede usar.",
   "notice.command-sent": "Comando en cola. El dispositivo lo aplica en su próxima conexión.",
   "notice.session-ended": "Ese navegador ha cerrado la sesión. Se detendrá en su próximo clic.",
   "notice.sessions-ended": "Los otros navegadores han cerrado la sesión. Se detendrán en su próximo clic.",
@@ -177,6 +178,42 @@ export default {
     "Esta acción necesita la firma del otro progenitor, y aún no la tiene. No cambió nada.",
   "error.cosign-rejected":
     "La firma no se aceptó, así que no cambió nada. Inténtalo de nuevo, o usa la tarjeta de clave sin conexión.",
+  "error.invite-revoke-failed":
+    "No se pudo revocar esa invitación ahora mismo. Recarga la página e inténtalo de nuevo.",
+  "error.copy-same-device":
+    "Elige un dispositivo distinto de este hogar para copiar su política.",
+  "error.copy-no-policy":
+    "Ese dispositivo aún no tiene una política publicada para copiar.",
+
+  // Gestión de invitaciones y copia de políticas
+  "invite.roleLabel": "Rol",
+  "invite.roleParent": "Progenitor (pone límites y lee el diario)",
+  "invite.roleViewer": "Espectador (solo ve el resumen de límites)",
+  "invite.emailLabel": "Correo electrónico (opcional)",
+  "invite.emailPlaceholder": "progenitor@ejemplo.com",
+  "invite.copy": "Copiar enlace",
+  "invite.copied": "Enlace de invitación copiado al portapapeles.",
+  "invite.copyFallback": "No se pudo copiar automáticamente. Selecciona el enlace de arriba y cópialo.",
+  "invite.pendingHeading": "Invitaciones pendientes",
+  "invite.pendingEmpty": "No hay invitaciones pendientes ahora mismo.",
+  "invite.colRole": "Rol",
+  "invite.colEmail": "Correo",
+  "invite.colExpires": "Caduca",
+  "invite.colAction": "Acción",
+  "invite.anyEmail": "Cualquier cuenta con sesión iniciada",
+  "invite.revoke": "Revocar",
+  "policyCopy.heading": "Copiar política desde otro dispositivo",
+  "policyCopy.summary": "Copiar política desde otro dispositivo",
+  "policyCopy.sourceLabel": "Dispositivo de origen",
+  "policyCopy.submit": "Copiar política",
+  "policyCopy.previewNotice":
+    "Vista previa de la política copiada de {source}. Aún no se ha publicado nada: revisa los límites y las comprobaciones de seguridad abajo y confirma para publicar.",
+  "policyCopy.confirmPublish": "Confirmar y publicar política copiada",
+  "policyCopy.blockedHint":
+    "Corrige los problemas de seguridad bloqueantes en Configuración avanzada antes de publicar esta política copiada.",
+  "policyCopy.cancel": "Descartar vista previa",
+  "policyCopy.childSummary": "Copiar política a una pantalla",
+  "policyCopy.childTargetPrefix": "Copiar en {device}",
 
   // ---------------------------------------------------------------------------
   // Una negación de permiso que el padre pueda actuar (403, nunca un 500 ni la palabra

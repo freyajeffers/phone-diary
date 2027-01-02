@@ -2017,6 +2017,7 @@ export type Database = {
       }
       rpc_latest_context_snapshot_v1: { Args: { p_device: string }; Returns: Json }
       rpc_latest_location_v1: { Args: { p_device: string }; Returns: Json }
+      rpc_list_invites_v1: { Args: { p_family: string }; Returns: Json }
       rpc_my_capture_policy_v1: { Args: never; Returns: Json }
       rpc_notification_digest_v1: {
         Args: { p_device: string; p_limit?: number }
@@ -2072,6 +2073,10 @@ export type Database = {
       }
       rpc_resolve_time_request_v1: {
         Args: { p_approve: boolean; p_minutes?: number; p_request: string }
+        Returns: Json
+      }
+      rpc_revoke_invite_v1: {
+        Args: { p_family: string; p_invite: string }
         Returns: Json
       }
       rpc_search_events_v1: {

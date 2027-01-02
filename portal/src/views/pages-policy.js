@@ -4,7 +4,7 @@
 import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 import { APP_BUDGET_EXACT, APP_BUDGET_PRESETS, appBudgetPreset } from "../lib/policy-editor.js";
-import { lintPolicyChange } from "../lib/policy-linter.js";
+import { blockingFindings, lintPolicyChange } from "../lib/policy-linter.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { noticeSentence } from "./copy.js";
 import { fieldKey } from "./device-summary.js";
@@ -34,7 +34,7 @@ import {
  * without them a refused app limit re-renders as the *old* limit, with a sentence about
  * the new one somewhere above it.
  *
- * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, installedApps?: any[], usageOnlyApps?: any[], ack?: any, error?: string, retryHref?: string, flash?: string, notice?: string, q?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>}} opts
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, installedApps?: any[], usageOnlyApps?: any[], familyDevices?: any[], copyPreview?: {sourceDevice: any, body: any, lint?: ReadonlyArray<any>} | null, ack?: any, error?: string, retryHref?: string, flash?: string, notice?: string, q?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>}} opts
  */
 export function policyPage({
   device,
@@ -45,6 +45,8 @@ export function policyPage({
   csrf,
   installedApps = [],
   usageOnlyApps = [],
+  familyDevices = [],
+  copyPreview = null,
   error = "",
   flash = "",
   notice = "",
@@ -174,6 +176,12 @@ ${offPhone.length ? `<div class="notice warn">Already limited, but this phone ha
 ${system.length ? `<details><summary class="meta">System apps (${system.length})</summary>${table(system.map(row).join(""))}</details>` : ""}`
     : "";
 
+  const copySelector = copySelectorSection({ family, device, familyDevices, copyPreview, csrf });
+
+  const copyPreviewPanel = copyPreview
+    ? copyPreviewSection({ family, device, policy, revision, csrf, copyPreview })
+    : "";
+
   return `
 <h1>Limits · ${escapeHtml(device.nickname)}</h1>
 ${deviceNavigation(family, device, "limits")}
@@ -184,6 +192,8 @@ ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">${t("body.w11b.pages-policy.2")}</a>` : ""}</div>` : ""}
 <p class="lede">${t("body.w11b.pages-policy.3")}</p>
 
+${copyPreviewPanel}
+${copySelector}
 ${appSearch}
 
 <form method="post" action="/f/${family.id}/devices/${device.id}/policy" class="stack">
@@ -295,4 +305,63 @@ ${policyLintSection(lint)}
     <a href="/f/${family.id}/devices/${device.id}/policy">Back to limits</a>
   </div>
 </form>`;
+}
+
+/**
+ * Preview-before-publish panel when copying a policy from another device in the family.
+ *
+ * @param {{family: any, device: any, policy: any, revision: any, csrf: string, copyPreview: {sourceDevice: any, body: any, lint?: ReadonlyArray<any>}}} opts
+ */
+function copyPreviewSection({ family, device, policy, revision, csrf, copyPreview }) {
+  const previewLint = Array.isArray(copyPreview.lint)
+    ? copyPreview.lint
+    : lintPolicyChange(copyPreview.body, policyBody(revision));
+  const hasBlocks = blockingFindings(previewLint).length > 0;
+  const expectedRevision = String(revision?.revision ?? policy?.current_revision ?? 0);
+  const heading = escapeHtml(t("policyCopy.heading"));
+  const notice = escapeHtml(t("policyCopy.previewNotice", { source: copyPreview.sourceDevice?.nickname ?? "" }));
+  const blockedHint = hasBlocks ? `<p class="meta">${escapeHtml(t("policyCopy.blockedHint"))}</p>` : "";
+  return `<section class="panel" id="copy-policy-preview" aria-labelledby="copy-policy-preview-heading">
+  <h2 id="copy-policy-preview-heading">${heading}</h2>
+  <div class="notice" role="status"><p>${notice}</p></div>
+  ${policyLintSection(previewLint)}
+  ${blockedHint}
+  <form method="post" action="/f/${family.id}/devices/${device.id}/policy" class="row policy-actions">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <input type="hidden" name="expected_revision" value="${escapeHtml(expectedRevision)}">
+    <input type="hidden" name="pd_body" value="${escapeHtml(JSON.stringify(copyPreview.body))}">
+    <button type="submit"${hasBlocks ? " disabled" : ""}>${escapeHtml(t("policyCopy.confirmPublish"))}</button>
+    <a href="/f/${family.id}/devices/${device.id}/policy">${escapeHtml(t("policyCopy.cancel"))}</a>
+  </form>
+</section>`;
+}
+
+/**
+ * Source-device selector for copying a policy onto this device.
+ *
+ * @param {{family: any, device: any, familyDevices?: any[], copyPreview?: {sourceDevice: any} | null, csrf: string}} opts
+ */
+function copySelectorSection({ family, device, familyDevices = [], copyPreview = null, csrf }) {
+  /** @type {any[]} */
+  const otherDevices = [];
+  for (const candidate of Array.isArray(familyDevices) ? familyDevices : []) {
+    if (candidate && candidate.id !== device.id) otherDevices.push(candidate);
+  }
+  if (otherDevices.length === 0) return "";
+  const options = [];
+  for (const candidate of otherDevices) {
+    const selected = copyPreview?.sourceDevice?.id === candidate.id ? " selected" : "";
+    options.push(`<option value="${escapeHtml(candidate.id)}"${selected}>${escapeHtml(candidate.nickname)}</option>`);
+  }
+  return `<details class="panel" id="copy-policy"${copyPreview ? " open" : ""}>
+  <summary>${escapeHtml(t("policyCopy.summary"))}</summary>
+  <form method="post" action="/f/${family.id}/devices/${device.id}/policy/copy-from" class="row">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <label for="copy-source-device">${escapeHtml(t("policyCopy.sourceLabel"))}</label>
+    <select id="copy-source-device" name="source_device_id">
+      ${options.join("")}
+    </select>
+    <button type="submit" class="secondary">${escapeHtml(t("policyCopy.submit"))}</button>
+  </form>
+</details>`;
 }
