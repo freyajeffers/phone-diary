@@ -14,6 +14,8 @@
   clobbering other tabs, and `/policy/advanced` plus legacy combined POSTs remain
   supported.
 
+## [0.85.0] — 2027-01-02
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01
