@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+### Changed
+
+- Reorganized the primary device Policy page (`/policy`) into three everyday parenting
+  sections inside one publish form (`section="everyday"`): **App limits**, **Bedtime &
+  focus schedules**, and **Safety & new apps**, preceded by a compact active-rules
+  summary strip. Bedtime, bedtime camera off, focus schedules, new-app quarantine,
+  approved apps, and lock-screen emergency contact no longer require checking
+  `managed_device_owner` or navigating to `/policy/advanced`; non-managed phones show an
+  inline notice explaining which rules apply via the Android accessibility guard vs.
+  Device Owner provisioning. Telemetry presets, capture intervals, the nine collection
+  switches, location providers, Device Owner hardening/VPN/DNS/browser/wireless/OS update
+  controls, and raw JSON remain on `/policy/advanced`, and both `section="everyday"` and
+  `section="advanced"` publishes preserve untouched fields from the other page.
 ### Added
 
 - Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.

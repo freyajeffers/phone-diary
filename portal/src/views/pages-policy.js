@@ -3,7 +3,12 @@
 
 import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
-import { APP_BUDGET_EXACT, APP_BUDGET_PRESETS, appBudgetPreset } from "../lib/policy-editor.js";
+import {
+  APP_BUDGET_EXACT,
+  APP_BUDGET_PRESETS,
+  appBudgetPreset,
+  managedDevicePolicyDefaults,
+} from "../lib/policy-editor.js";
 import { lintPolicyChange } from "../lib/policy-linter.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { noticeSentence } from "./copy.js";
@@ -20,10 +25,12 @@ import {
   policyBody,
 } from "./policy-fields.js";
 import {
+  bedtimeAndFocusFieldsHtml,
   captureFieldsHtml,
   collectionBoxesHtml,
   deviceOwnerFieldsHtml,
   locationFieldsHtml,
+  safetyAndNewAppsFieldsHtml,
 } from "./policy-forms.js";
 
 /**
@@ -91,18 +98,48 @@ export function policyPage({
   const known = new Set(present.map((a) => a.package));
   const offPhone = apps.filter((a) => a.package && !known.has(a.package));
 
-  // What the phone is limited to, before the list. A parent opening this page to check
-  // "did my limit save?" should not have to add up rows to find out, and the answer is
-  // also the one thing the page could not previously say at all. Read from the draft
-  // document when a publish was refused, so the count is of the numbers on screen.
-  // "Nothing set" is left to `inForceSentence`, which already says it in the page's own
-  // words; a second sentence saying it would be noise.
+  // Active-rules summary strip: shows the four everyday rule groups at a glance before the
+  // form so a parent can immediately verify what is active without scrolling through rows.
   /** @type {any[]} */
   const limited = apps.filter((a) => a?.package && Number.isFinite(Number(a.daily_budget_seconds)));
   const limitedMinutes = limited.reduce((total, a) => total + Math.round(Number(a.daily_budget_seconds) / 60), 0);
-  const limitsCount = limited.length === 0
-    ? ""
-    : `<p class="meta" id="limits-count" role="status">${limited.length === 1 ? "1 app limit" : `${limited.length} app limits`} set: ${limitedMinutes === 1 ? "1 minute" : `${limitedMinutes} minutes`} a day${limited.length === 1 ? "" : " in total"}.</p>`;
+  const managed = managedDevicePolicyDefaults(body);
+  const bedtimeStart = draftValue(draft, "device_owner_bedtime_start") ?? managed.bedtime_start;
+  const bedtimeEnd = draftValue(draft, "device_owner_bedtime_end") ?? managed.bedtime_end;
+  const focusEnabled = draft ? Boolean(draft.get("device_owner_focus_enabled")) : managed.focus_enabled;
+  const focusStart = draftValue(draft, "device_owner_focus_start") ?? managed.focus_start;
+  const focusEnd = draftValue(draft, "device_owner_focus_end") ?? managed.focus_end;
+  const quarantineEnabled = draft ? Boolean(draft.get("device_owner_quarantine_enabled")) : managed.quarantine_enabled;
+  const owner = String(device?.info?.device_owner ?? "") === "true";
+
+  const summaryItems = [
+    limited.length === 0
+      ? "No app limits"
+      : `${limited.length === 1 ? "1 app limit" : `${limited.length} app limits`} (${limitedMinutes}m/day)`,
+    bedtimeStart && bedtimeEnd
+      ? `Bedtime ${bedtimeStart}\u2013${bedtimeEnd}`
+      : "No bedtime",
+    focusEnabled
+      ? focusStart && focusEnd
+        ? `Focus ${focusStart}\u2013${focusEnd}`
+        : "Focus active"
+      : "Focus off",
+    quarantineEnabled
+      ? "New apps held for approval"
+      : "New apps allowed",
+  ];
+  const hasAnyEverydayRule =
+    Boolean(limited.length) ||
+    Boolean(bedtimeStart && bedtimeEnd) ||
+    focusEnabled ||
+    quarantineEnabled ||
+    Boolean(managed.ice_contact);
+  const summaryStrip =
+    Number(policy?.current_revision ?? revision?.revision ?? 0) === 0 && !hasAnyEverydayRule && !draft
+      ? ""
+      : `<div class="policy-summary" id="limits-count" role="status">${summaryItems
+          .map((item) => `<span class="policy-summary-item">${escapeHtml(item)}</span>`)
+          .join(`<span class="policy-summary-sep" aria-hidden="true">|</span>`)}</div>`;
 
   const row = (a) => {
     const k = key(a.package);
@@ -175,33 +212,45 @@ ${system.length ? `<details><summary class="meta">System apps (${system.length})
     : "";
 
   return `
-<h1>Limits · ${escapeHtml(device.nickname)}</h1>
+<h1>Policy · ${escapeHtml(device.nickname)}</h1>
 ${deviceNavigation(family, device, "limits")}
 ${inForceSentence(policy, revision, ack)}
-${limitsCount}
+${summaryStrip}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
 ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">${t("body.w11b.pages-policy.2")}</a>` : ""}</div>` : ""}
-<p class="lede">${t("body.w11b.pages-policy.3")}</p>
+<p class="lede">${t("body.w11b.pages-policy.everyday-lede")}</p>
+${owner ? "" : `<div class="notice" role="status">${t("body.w11b.pages-policy.non-managed-notice")}</div>`}
 
 ${appSearch}
 
-<form method="post" action="/f/${family.id}/devices/${device.id}/policy" class="stack">
+<form method="post" action="/f/${family.id}/devices/${device.id}/policy" class="stack policy-form">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="mode" value="editor">
-  <input type="hidden" name="section" value="limits">
+  <input type="hidden" name="section" value="everyday">
   <!-- The revision this form was drawn from. Without it the publish re-read "current" and
        the RPC's optimistic lock could never fire, so a co-parent's edit was overwritten. -->
   <input type="hidden" name="expected_revision" value="${escapeHtml(String(revision?.revision ?? policy?.current_revision ?? 0))}">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
-  <fieldset class="stack">
-    <legend>Daily limits</legend>
+  <fieldset class="stack policy-section">
+    <legend>App limits</legend>
     <p class="meta field-hint" id="daily-limits-hint">${t("body.w11b.pages-policy.4")}</p>
     ${appTables}
   </fieldset>
+
+  <fieldset class="stack policy-section">
+    <legend>${escapeHtml(t("body.w11b.pages-policy.section-bedtime-focus"))}</legend>
+    ${bedtimeAndFocusFieldsHtml(body, { draft, problems })}
+  </fieldset>
+
+  <fieldset class="stack policy-section">
+    <legend>${escapeHtml(t("body.w11b.pages-policy.section-safety-apps"))}</legend>
+    ${safetyAndNewAppsFieldsHtml(body, { draft })}
+  </fieldset>
+
   <div class="row policy-actions">
-    <button type="submit">Publish these limits</button>
-    <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced settings</a>
+    <button type="submit">Publish policy</button>
+    <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced &amp; collection</a>
     <a href="/f/${family.id}/devices/${device.id}">Cancel</a>
   </div>
 </form>
@@ -292,7 +341,7 @@ ${policyLintSection(lint)}
 
   <div class="row policy-actions">
     <button type="submit">Publish</button>
-    <a href="/f/${family.id}/devices/${device.id}/policy">Back to limits</a>
+    <a href="/f/${family.id}/devices/${device.id}/policy">Back to policy</a>
   </div>
 </form>`;
 }

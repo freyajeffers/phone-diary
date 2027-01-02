@@ -73,16 +73,45 @@ export const COMPONENTS_B_CSS = `
     color: var(--muted); font-size: var(--text-2xs); }
 
   /* The publish row follows the parent down the page. The limits page is forty rows
-     long, and "Publish these limits" sat below every one of them; a sticky row keeps the
+     long, and "Publish policy" sat below every one of them; a sticky row keeps the
      action in sight without taking it out of the form (a fixed bar would cover the last
      row it is meant to save). The bottom padding keeps the actions above a phone's home
      indicator, while the fallback below leaves the row in normal flow on older browsers. */
   .policy-actions { position: sticky; bottom: 0; z-index: 1; margin: .75rem 0 0;
     padding: .6rem 0; padding-bottom: calc(.6rem + env(safe-area-inset-bottom, 0px));
-    background: var(--bg); border-top: 1px solid var(--card-edge); }
+    background: var(--bg); border-top: 1px solid var(--card-edge);
+    will-change: transform; }
   @supports not (position: sticky) {
     .policy-actions { position: static; }
   }
+  /* Active-rules summary strip at the top of /policy: compact horizontal bar that wraps
+     cleanly at 320px and 200% font scale without overflowing. */
+  .policy-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem;
+    margin: .5rem 0 1rem; padding: .6rem .85rem;
+    background: var(--sunken); border: 1px solid var(--card-edge); border-radius: var(--radius-md);
+    font-size: var(--text-xs); color: var(--fg); font-variant-numeric: tabular-nums; }
+  .policy-summary-item { display: inline-flex; align-items: center; gap: .35rem; }
+  .policy-summary-sep { color: var(--muted); user-select: none; }
+  /* Everyday policy form spans the main column so the App limits table and the side-by-side
+     Bedtime & Focus schedule grid have room to breathe on desktop while stacking on mobile. */
+  form.stack.policy-form { max-width: none; gap: var(--space-4); }
+  .policy-section { background: var(--card); border: 1px solid var(--card-edge);
+    border-radius: var(--radius-lg); padding: var(--space-4); min-width: 0; max-width: 100%; }
+  .policy-section > legend { font-size: var(--text-md); font-weight: 600; padding: 0 .35rem;
+    max-width: 100%; white-space: normal; }
+  .policy-schedule-grid { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 48rem) {
+    .policy-schedule-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .policy-schedule-col + .policy-schedule-col { border-inline-start: 1px solid var(--line);
+      padding-inline-start: var(--space-5); }
+  }
+  .policy-schedule-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem;
+    align-content: start; min-width: 0; }
+  .policy-schedule-col h2 { margin: 0; font-size: var(--text-base); }
+  .policy-section textarea, .policy-section input[type="text"], .policy-section input[type="time"] {
+    max-width: 100%; min-width: 0; }
+  .policy-section label.block > span.meta { display: block; margin-bottom: .25rem; }
+  .policy-section label.block > textarea { display: block; width: 100%; }
   /* Two equal paths on the first screen: neither is the "advanced" one. A panel measures
      itself for its contents the same way a card does: the one control a panel usually
      holds is a button, and a button stretched the width of a desktop panel reads as the

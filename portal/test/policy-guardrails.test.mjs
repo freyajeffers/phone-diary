@@ -13,7 +13,7 @@ import {
   managedDevicePolicyFromEditorFields,
   managedGuardrailBlocks,
 } from "../src/lib/policy-editor.js";
-import { deviceOwnerFieldsHtml } from "../src/views/policy-forms.js";
+import { deviceOwnerFieldsHtml, safetyAndNewAppsFieldsHtml } from "../src/views/policy-forms.js";
 
 /** A managed form as the advanced page posts it: every Device Owner field is present. */
 /** @param {Record<string, string>} [body] */
@@ -182,6 +182,8 @@ test("the page renders every guardrail field the route reads", () => {
     assert.match(html, new RegExp(`name="${name}"`), `${name} is missing from the form`);
   }
   assert.match(html, /starts and ends on the half hour/, "the window's own rule is on the page");
-  assert.match(html, /placeholder="Parent, 555-0100"/);
+  const safetyHtml = safetyAndNewAppsFieldsHtml({});
+  assert.match(safetyHtml, /placeholder="Parent, 555-0100"/);
+  assert.doesNotMatch(safetyHtml, /\bMum\b/);
   assert.doesNotMatch(html, /\bMum\b/);
 });

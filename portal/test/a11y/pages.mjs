@@ -778,17 +778,17 @@ export const RENDERS = [
     ),
   },
   {
-    source: "advancedPolicyPage",
-    name: "advanced collection with a refused bedtime",
+    source: "policyPage",
+    name: "policy with a refused bedtime",
     html: frame(
-      views.advancedPolicyPage({
+      views.policyPage({
         ...common,
         policy,
         revision,
         error: "That did not save. Try again.",
         problems: [{ field: "device_owner_bedtime_end", code: "same-time" }],
         draftBody: policyBody,
-        draft: new Map([["device_owner_bedtime_start", "07:00"], ["device_owner_bedtime_end", "07:00"]]),
+        draft: new Map([["section", "everyday"], ["device_owner_bedtime_start", "07:00"], ["device_owner_bedtime_end", "07:00"]]),
       }),
     ),
   },

@@ -5,6 +5,7 @@ import { config } from "../env.js";
 import { capturePolicyEdit } from "../lib/capture-policy.js";
 import {
   BEDTIME_WINDOW,
+  FOCUS_WINDOW,
   UPDATE_MODE_WINDOWED,
   UPDATE_WINDOW,
   clockMinutes,
@@ -563,12 +564,12 @@ export async function postPolicy(c) {
     }
 
     // Which half of the policy this form is editing, from the `section` read above. A
-    // page that edits limits must not blank the collection requirements, and the advanced
-    // page must not reset limits to an empty list — either would silently loosen a rule
-    // the parent never touched. No `section` means the old combined editor (harnesses and
-    // bookmarks still post it).
+    // page that edits everyday rules (`everyday` or legacy `limits`) must not blank the
+    // collection requirements, and the advanced page must not reset limits or everyday
+    // schedules — either would silently loosen a rule the parent never touched. No
+    // `section` means the old combined editor (harnesses and bookmarks still post it).
     const editsApps = section !== "advanced";
-    const editsCollection = section !== "limits";
+    const editsCollection = section !== "limits" && section !== "everyday";
 
     const required = editorRequiredCategories(form, current, editsCollection);
 
@@ -673,20 +674,24 @@ export async function postPolicy(c) {
         collection: { required },
       },
     };
-    parsed = managedDevicePolicyFromEditorFields(parsed, form);
+    parsed = managedDevicePolicyFromEditorFields(parsed, form, { section });
 
-    // A bedtime is two clock times the phone compares against its own clock, and the one
-    // pair that cannot mean anything is both the same: zero minutes, or a whole day, and
-    // Android has to pick one, so the managed block drops the window. 21:00 → 07:00 is not
-    // that — crossing midnight is the normal bedtime, and refusing it would make the only
-    // case a bedtime exists for unsettable — so the wrap is accepted and only the
-    // degenerate window is refused, beside the field it came from. Checked only when the
-    // managed block is being written: a parent who has unticked "use managed-device
-    // controls" is not saving a bedtime at all.
-    if (String(formValue(c, "managed_device_owner") ?? "").trim()) {
+    // Bedtime and Focus time windows are validated when submitted from the everyday
+    // Policy page (no Device Owner checkbox required) or from a legacy combined form with
+    // `managed_device_owner` ticked. Crossing midnight (21:00 -> 07:00) is normal; only
+    // equal, half-typed, or malformed clock times are refused beside the field they came
+    // from.
+    const validatesEverydayWindows =
+      section === "everyday" ||
+      (section !== "advanced" && Boolean(String(formValue(c, "managed_device_owner") ?? "").trim()));
+    if (validatesEverydayWindows) {
       const bedtime = readDailyWindow(/** @type {any} */ (form), BEDTIME_WINDOW);
       problems.push(...bedtime.problems);
+      const focus = readDailyWindow(/** @type {any} */ (form), FOCUS_WINDOW);
+      problems.push(...focus.problems);
+    }
 
+    if (String(formValue(c, "managed_device_owner") ?? "").trim()) {
       // A windowed update policy needs a window the platform can express: two clock times,
       // both on the half hour, that differ. Android accepts nothing else, and a phone that
       // silently fell back to its own 02:00-04:00 would install at hours nobody chose.

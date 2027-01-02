@@ -198,12 +198,15 @@ test("the device-owner block survives the refusal, with the choices she made", (
   assert.match(html, /Managed device controls/);
   assert.match(html, /name="device_owner_lock_tethering"/);
   assert.match(html, /name="device_owner_lock_factory_reset"/);
-  assert.match(html, /value="08:30"/);
   assert.match(html, /com\.example\.vpn/);
   assert.match(html, /parent@example\.test/);
   // Opaque tokens, never the category names, and both boxes are ticked from the draft.
   assert.match(html, /value="collection_6" checked/);
   assert.match(html, /value="collection_7" checked/);
+
+  // Focus schedule now lives on the primary Policy page and survives a refusal there.
+  const everydayHtml = limits({ draftBody, draft: form({ section: "everyday", device_owner_focus_start: "08:30", device_owner_focus_end: "10:15" }) });
+  assert.match(everydayHtml, /value="08:30"/);
 });
 
 test("the raw box keeps the text that would not parse", () => {
@@ -231,7 +234,7 @@ test("a refused app limit keeps the minutes on the row, ticked", () => {
   assert.match(html, /name="minutes_com_example_app" value="exact" checked/);
   assert.match(html, /name="minutes_exact_com_example_app"[^>]*value="9999"/);
   assert.match(html, /id="minutes_com_example_app-error"/);
-  assert.match(html, /Publish these limits/);
+  assert.match(html, /Publish policy/);
 });
 
 test("a page that was not refused renders the stored document and no field errors", () => {
