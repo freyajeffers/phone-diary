@@ -2,7 +2,12 @@ package com.jeffers.phonediary.update
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,9 +16,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -25,18 +36,14 @@ import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
+import com.jeffers.phonediary.ui.PhoneDiarySpacing
+import com.jeffers.phonediary.ui.minimumTouchTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private const val TAG = "PD_UPDATE"
-
-/**
- * The inset every screen in this app draws its copy against, so the offer lines up with the
- * page under it instead of floating against the window's own edge.
- */
-private val CardInset = 24.dp
 
 /**
  * A download in the units a person compares downloads in.
@@ -230,12 +237,11 @@ internal fun SelfUpdatePrompt(context: Context) {
 }
 
 /**
- * The offer, as a card rather than a dialog.
+ * The offer, as a compact scrollable card rather than a dialog or fixed header.
  *
- * It names the version first because that is the question — *is this newer than mine?* — and
- * then the facts that can be checked, which is the part a dialog never had room for. The two
- * actions are a flow, so at 200% font scale *Not now* keeps its whole label instead of being
- * clipped beside *Update now*.
+ * It names the version and actions first, and keeps the full verification digests and install
+ * explanation behind an expandable *Verification details* toggle so the banner never crowds the
+ * screen while keeping every SHA-256 and signer digest accessible on demand.
  */
 @Composable
 private fun UpdateAvailableCard(
@@ -245,21 +251,62 @@ private fun UpdateAvailableCard(
     onInstall: () -> Unit,
 ) {
     val managed = DeviceOwnerGuard.isOwner(context)
-    PdCard(
-        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
-        title = "Update available",
-    ) {
-        Text("Version ${release.versionName} is ready to install.")
-        releaseFacts(release).forEach { fact -> Text(fact, style = MaterialTheme.typography.bodySmall) }
-        Text(installSentence(managed), style = MaterialTheme.typography.bodySmall)
+    var showVerificationDetails by rememberSaveable(release.versionCode) { mutableStateOf(false) }
+    PdCard(title = "Update available") {
         Text(
-            "These are the values the installer checks against the signed repository before " +
-                "Android receives the file.",
-            style = MaterialTheme.typography.bodySmall,
+            "Version ${release.versionName} is ready to install.",
+            style = MaterialTheme.typography.bodyMedium,
         )
         PdActionFlow {
             PdPrimaryButton(label = "Update now", onClick = onInstall)
             PdSecondaryButton(label = "Not now", onClick = onDismiss)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .minimumTouchTarget()
+                    .toggleable(
+                        value = showVerificationDetails,
+                        role = Role.Button,
+                        onValueChange = { showVerificationDetails = it },
+                    ).semantics(mergeDescendants = true) {
+                        stateDescription = if (showVerificationDetails) "Expanded" else "Collapsed"
+                        if (showVerificationDetails) {
+                            collapse {
+                                showVerificationDetails = false
+                                true
+                            }
+                        } else {
+                            expand {
+                                showVerificationDetails = true
+                                true
+                            }
+                        }
+                    }.padding(vertical = PhoneDiarySpacing.Xs),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Verification details",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                if (showVerificationDetails) "Hide" else "Show",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (showVerificationDetails) {
+            releaseFacts(release).forEach { fact -> Text(fact, style = MaterialTheme.typography.bodySmall) }
+            Text(installSentence(managed), style = MaterialTheme.typography.bodySmall)
+            Text(
+                "These are the values the installer checks against the signed repository before " +
+                    "Android receives the file.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
@@ -273,10 +320,7 @@ private fun UpdateAvailableCard(
  */
 @Composable
 private fun StartingUpdateCard(release: FdroidRelease) {
-    PdCard(
-        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
-        title = "Starting update",
-    ) {
+    PdCard(title = "Starting update") {
         Text(
             "Verifying version ${release.versionName} against the signed repository…",
             style = MaterialTheme.typography.bodySmall,
@@ -297,10 +341,7 @@ private fun UpdateFailedCard(
     message: String,
     onDismiss: () -> Unit,
 ) {
-    PdCard(
-        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
-        title = "Update not started",
-    ) {
+    PdCard(title = "Update not started") {
         PdCalloutBox(sentence = message, tone = PdBadgeTone.Warn, announce = true)
         PdActionFlow {
             PdSecondaryButton(label = "Dismiss", onClick = onDismiss)
@@ -321,10 +362,7 @@ private fun UpdateNoticeCard(
     message: String,
     onDismiss: () -> Unit,
 ) {
-    PdCard(
-        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
-        title = "Update waiting for approval",
-    ) {
+    PdCard(title = "Update waiting for approval") {
         PdCalloutBox(sentence = message, tone = PdBadgeTone.Neutral, announce = true)
         PdActionFlow {
             PdSecondaryButton(label = "Dismiss", onClick = onDismiss)

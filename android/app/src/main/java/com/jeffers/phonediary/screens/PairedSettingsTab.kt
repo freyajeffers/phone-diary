@@ -14,10 +14,10 @@ package com.jeffers.phonediary.screens
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import com.jeffers.phonediary.ConsentAccessSection
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.ui.PrimaryAction
+import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
 
 @Composable
@@ -43,14 +43,17 @@ internal fun PairedSettingsTab(
         // narrower tool — a sync substitute, not a way to move to a new phone.
         SneakernetSection()
 
-        // Device management is a status list, consent is a section of consent cards, and the
-        // deterrence offer answers the same problem for the other tier: on an ordinary
-        // install Android can be made to ask before this app is removed or switched off.
+        // Device management is a status list, and the deterrence offer answers the same problem
+        // for the other tier: on an ordinary install Android can be made to ask before this app
+        // is removed or switched off.
         DeviceOwnerStatusScreen()
         // Draws nothing on a managed phone, nothing once accepted, and nothing before a
         // family has published rules.
         UserSpaceAdminSection()
-        ConsentAccessSection(enrollment)
+
+        // Offline-accessible SQLCipher and third-party open-source attribution notices.
+        SectionHeading("About & Licences")
+        LicenceCard()
 
         if (blocking && rePair != null) {
             PrimaryAction(label = "Pair this phone again", onClick = { confirmingState.show() })

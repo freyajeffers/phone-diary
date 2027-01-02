@@ -17,7 +17,6 @@ package com.jeffers.phonediary.screens
 // is answered. Each draws nothing at all when it is healthy.
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +29,7 @@ import com.jeffers.phonediary.db.StorageState
 import com.jeffers.phonediary.guard.LimitsSection
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdStatusBanner
+import com.jeffers.phonediary.update.SelfUpdatePrompt
 
 @Composable
 internal fun PairedHomeTab(
@@ -59,6 +59,9 @@ internal fun PairedHomeTab(
         )
 
     PairedTabPage {
+        // Optional F-Droid update notice scrolls with Home content instead of crowding the tabs.
+        SelfUpdatePrompt(quarantineContext.applicationContext)
+
         // What state this phone is in. What the phone says has to match what the server
         // does. It used to be a static promise made from a local file, so a phone whose
         // family was deleted went on claiming it was recording.
@@ -87,10 +90,6 @@ internal fun PairedHomeTab(
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.
         SyncNowSection(onEnrollmentChanged = onCheckedIn)
-        // How this phone is told, which is not the same question as what it is allowed: the
-        // wake-up notices live in their own file, and the rest of this screen is a receipt of
-        // the family's rules.
-        PairedNoticeCards(canChooseDistributor = !blocking)
 
         // What is left today, directly under the status sentence: "what am I allowed?" is the
         // first question this screen should answer, and a budget that only appears as a wall
@@ -105,13 +104,8 @@ internal fun PairedHomeTab(
         // nothing; it stops drawing itself the moment the service is on.
         GuardSection()
 
-        // The one sentence the diary page cannot give: this page is where the phone's state
-        // is answered, so the pointer to the pages below it lives here.
-        Text(
-            "What was recorded is on Diary; what this phone can prove is on Recorded; " +
-                "its name, consent and backup are on Settings.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        // How this phone is told, which is not the same question as what it is allowed: the
+        // wake-up notices sit below daily limits so optional push setup never pushes limits down.
+        PairedNoticeCards(canChooseDistributor = !blocking)
     }
 }

@@ -80,4 +80,34 @@ class SelfUpdateUiTest {
             prompt.contains("if (!InstallSource.isFdroidInstallNow(context)) return"),
         )
     }
+
+    @Test
+    fun `release digests stay collapsed behind a Verification details toggle until expanded`() {
+        val card = functionBody(codeOnly(ui()), "private fun UpdateAvailableCard(")
+        assertTrue(
+            "verification details default to collapsed",
+            card.contains("mutableStateOf(false)"),
+        )
+        assertTrue(
+            "the toggle uses the Verification details label",
+            card.contains("\"Verification details\""),
+        )
+        assertTrue(
+            "the toggle keeps the 48dp touch floor",
+            card.contains("minimumTouchTarget()"),
+        )
+        val togglePos = card.indexOf("\"Verification details\"")
+        val factsPos = card.indexOf("releaseFacts(release)")
+        assertTrue("releaseFacts are rendered inside the collapsible details section", togglePos in 0 until factsPos)
+    }
+
+    @Test
+    fun `the update prompt scrolls inside Home and Onboarding instead of pinning above tabs`() {
+        val main = codeOnly(mainSource("java/com/jeffers/phonediary/screens/MainScreen.kt"))
+        val home = codeOnly(mainSource("java/com/jeffers/phonediary/screens/PairedHomeTab.kt"))
+        val onboarding = codeOnly(mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt"))
+        assertFalse("MainScreen must not pin SelfUpdatePrompt above tabs", main.contains("SelfUpdatePrompt("))
+        assertTrue("PairedHomeTab renders SelfUpdatePrompt inside its scrollable page", home.contains("SelfUpdatePrompt("))
+        assertTrue("OnboardingScreen renders SelfUpdatePrompt inside its scrollable column", onboarding.contains("SelfUpdatePrompt("))
+    }
 }
