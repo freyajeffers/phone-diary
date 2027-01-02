@@ -170,7 +170,10 @@ test("extractPrimaryText strips non-standard script end tags and decodes HTML en
 // Shared registry and formatting helper tests
 // ---------------------------------------------------------------------------
 
-test("shared plain-language copy registry defines all required domain vocabularies", () => {
+test("shared plain-language copy registry matches contracts/plain-language-copy.json and defines all required domain vocabularies", () => {
+  const contractUrl = new URL("../../contracts/plain-language-copy.json", import.meta.url);
+  const contract = JSON.parse(readFileSync(contractUrl, "utf8"));
+  assert.deepEqual(PLAIN_LANGUAGE_REGISTRY, contract);
   assert.equal(PLAIN_LANGUAGE_REGISTRY.version, 1);
   assert.equal(commandKindLabel("bonus_time"), "Grant bonus time");
   assert.equal(commandKindLabel("unenroll_device_owner"), "Stop managing this phone");
