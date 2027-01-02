@@ -36,6 +36,7 @@ internal fun PairedHomeTab(
     enrollment: Enrollment,
     onPairAgain: (() -> Unit)?,
     onCheckedIn: (Enrollment) -> Unit,
+    onResumeSetup: (SetupWizardStep?) -> Unit = {},
 ) {
     val storageState = DiaryDatabase.state()
     // The queue's own state, drawn only while it is holding something back: rows the server
@@ -84,6 +85,9 @@ internal fun PairedHomeTab(
             StorageHealthCard(state = storageState, onRepair = onPairAgain)
         }
         if (quarantineHealth != null) QuarantineHealthCard(health = quarantineHealth)
+        // Compact, auto-hiding checklist for any Android grants still missing after pairing;
+        // disappears automatically once every required item is granted.
+        SetupChecklistCard(onResumeSetup = onResumeSetup)
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.
         SyncNowSection(onEnrollmentChanged = onCheckedIn)

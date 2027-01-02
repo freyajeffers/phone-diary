@@ -108,4 +108,36 @@
     <string name="consent_permission_unavailable">This Android access is unavailable on this device, so no permission request was opened.</string>
     <string name="consent_call_log_request_failed">Android could not open the call log permission prompt. Try again from this screen or open the app\'s settings.</string>
     <string name="consent_permission_request_failed">Android could not open the permission prompt. Try again from this screen or open the app\'s settings.</string>
+
+    <!-- Post-pairing setup wizard and auto-hiding Home/Settings checklist. -->
+    <string name="setup_wizard_title">Finish phone setup</string>
+    <string name="setup_wizard_subtitle">Set up permissions for %1$s so limits and the diary work right away.</string>
+    <string name="setup_wizard_progress">%1$d of %2$d setup steps complete</string>
+    <string name="setup_wizard_syncing_policy">Checking family rules…</string>
+    <string name="setup_wizard_step_heading">Step %1$d of %2$d: %3$s</string>
+    <string name="setup_wizard_skip_step">Skip for now</string>
+    <string name="setup_wizard_finish_later">Finish later</string>
+    <string name="setup_wizard_complete_title">Phone setup complete</string>
+    <string name="setup_wizard_complete_sentence">All required Android permissions and background settings are active on this phone.</string>
+    <string name="setup_wizard_complete_action">Continue to Home</string>
+    <string name="setup_open_settings_failed">Android could not open that settings page. Open Settings manually and come back here.</string>
+    <string name="setup_step_notifications_title">Notifications</string>
+    <string name="setup_step_notifications_note">Allows limit warnings and family notices. Turning this on does not change what this phone records.</string>
+    <string name="setup_step_accessibility_title">App blocking (Accessibility)</string>
+    <string name="setup_step_accessibility_note">Lets Phone Diary close an app when its daily time limit is reached. Screen text is never collected without separate opt-in.</string>
+    <string name="setup_step_usage_title">Usage Access</string>
+    <string name="setup_step_usage_sentence">Lets Android report which apps are in the foreground and for how long when your family\'s rules ask for app usage.</string>
+    <string name="setup_step_usage_note">Granting Android access alone does not turn on optional collection categories without your explicit opt-in in Settings.</string>
+    <string name="setup_step_usage_action">Open Usage Access settings</string>
+    <string name="setup_step_notification_listener_title">Notification Listener</string>
+    <string name="setup_step_notification_listener_sentence">Lets Android report which apps post notifications when your family\'s rules ask for notification activity.</string>
+    <string name="setup_step_notification_listener_note">Notification words stay off unless you separately opt in, and granting Android access never turns on optional categories automatically.</string>
+    <string name="setup_step_notification_listener_action">Open Notification access settings</string>
+    <string name="setup_step_device_admin_title">Uninstall protection (Device Admin)</string>
+    <string name="setup_step_battery_title">Background activity (Battery)</string>
+    <string name="setup_checklist_title">Setup checklist</string>
+    <string name="setup_checklist_summary">%1$d setup steps still need attention on this phone:</string>
+    <string name="setup_checklist_resume_action">Resume setup</string>
+    <string name="setup_settings_resume_title">Complete phone setup</string>
+    <string name="setup_settings_resume_sentence">%1$d required Android permissions or background settings are still off.</string>
 </resources>

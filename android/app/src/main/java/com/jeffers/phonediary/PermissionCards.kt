@@ -377,7 +377,7 @@ private fun FileSystemPermissionCard(onReturn: () -> Unit) {
 }
 
 /** This app's own page in Android's settings, where a permanently denied permission is reopened. */
-private fun appDetailsIntent(context: Context): Intent =
+internal fun appDetailsIntent(context: Context): Intent =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
         .setData(Uri.parse("package:${context.packageName}"))
 
@@ -429,7 +429,7 @@ private fun readNotificationsGranted(context: Context): Boolean =
         runtimeGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }.getOrDefault(false)
 
-private fun needsNotificationRuntimePermission(context: Context): Boolean =
+internal fun needsNotificationRuntimePermission(context: Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
         PackageManager.PERMISSION_GRANTED

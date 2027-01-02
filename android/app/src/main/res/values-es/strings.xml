@@ -82,4 +82,36 @@
     <string name="consent_permission_unavailable">Este acceso de Android no está disponible en este dispositivo, por lo que no se abrió ninguna solicitud de permiso.</string>
     <string name="consent_call_log_request_failed">Android no pudo abrir la solicitud de permiso del registro de llamadas. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
     <string name="consent_permission_request_failed">Android no pudo abrir la solicitud de permiso. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
+
+    <!-- Asistente de configuración tras el emparejamiento y lista de verificación. -->
+    <string name="setup_wizard_title">Terminar la configuración del teléfono</string>
+    <string name="setup_wizard_subtitle">Configura los permisos para %1$s para que los límites y el diario funcionen de inmediato.</string>
+    <string name="setup_wizard_progress">%1$d de %2$d pasos de configuración completos</string>
+    <string name="setup_wizard_syncing_policy">Comprobando las reglas de la familia…</string>
+    <string name="setup_wizard_step_heading">Paso %1$d de %2$d: %3$s</string>
+    <string name="setup_wizard_skip_step">Omitir por ahora</string>
+    <string name="setup_wizard_finish_later">Terminar más tarde</string>
+    <string name="setup_wizard_complete_title">Configuración del teléfono completa</string>
+    <string name="setup_wizard_complete_sentence">Todos los permisos de Android y los ajustes en segundo plano necesarios están activos en este teléfono.</string>
+    <string name="setup_wizard_complete_action">Ir al inicio</string>
+    <string name="setup_open_settings_failed">Android no pudo abrir esa página de ajustes. Abre Ajustes manualmente y vuelve aquí.</string>
+    <string name="setup_step_notifications_title">Notificaciones</string>
+    <string name="setup_step_notifications_note">Permite mostrar avisos de límites y de la familia. Activarlo no cambia lo que registra este teléfono.</string>
+    <string name="setup_step_accessibility_title">Bloqueo de apps (Accesibilidad)</string>
+    <string name="setup_step_accessibility_note">Permite que Phone Diary cierre una app cuando alcanza su límite diario. El texto de pantalla nunca se recopila sin tu consentimiento aparte.</string>
+    <string name="setup_step_usage_title">Acceso de uso</string>
+    <string name="setup_step_usage_sentence">Permite que Android informe qué apps están en primer plano y durante cuánto tiempo cuando las reglas de tu familia piden el uso de apps.</string>
+    <string name="setup_step_usage_note">Conceder el acceso en Android por sí solo no activa categorías opcionales sin tu consentimiento expreso en Ajustes.</string>
+    <string name="setup_step_usage_action">Abrir ajustes de acceso de uso</string>
+    <string name="setup_step_notification_listener_title">Acceso a notificaciones</string>
+    <string name="setup_step_notification_listener_sentence">Permite que Android informe qué apps envían notificaciones cuando las reglas de tu familia piden actividad de notificaciones.</string>
+    <string name="setup_step_notification_listener_note">Las palabras de las notificaciones siguen desactivadas salvo que las aceptes aparte, y conceder acceso en Android nunca activa categorías opcionales automáticamente.</string>
+    <string name="setup_step_notification_listener_action">Abrir ajustes de acceso a notificaciones</string>
+    <string name="setup_step_device_admin_title">Protección contra desinstalación (Administrador)</string>
+    <string name="setup_step_battery_title">Actividad en segundo plano (Batería)</string>
+    <string name="setup_checklist_title">Lista de configuración</string>
+    <string name="setup_checklist_summary">Todavía faltan %1$d pasos de configuración en este teléfono:</string>
+    <string name="setup_checklist_resume_action">Reanudar configuración</string>
+    <string name="setup_settings_resume_title">Completar la configuración del teléfono</string>
+    <string name="setup_settings_resume_sentence">Todavía hay %1$d permisos de Android o ajustes en segundo plano desactivados.</string>
 </resources>

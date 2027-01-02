@@ -24,6 +24,7 @@ import com.jeffers.phonediary.ui.TextAction
 internal fun PairedSettingsTab(
     enrollment: Enrollment,
     onPairAgain: (() -> Unit)?,
+    onResumeSetup: (SetupWizardStep?) -> Unit = {},
 ) {
     val blocking = enrollment.placeIsInQuestion()
     val rePair = onPairAgain
@@ -34,14 +35,9 @@ internal fun PairedSettingsTab(
         // What this phone is called.
         DeviceNameCard(enrollment)
 
-        // What is recorded, and how to move it: the export/clear flow is what to do before an
-        // uninstall, and the pair's own card says so.
-        BackupSection()
-
-        // The days the phone has no signal at all: the queue leaves as a file, and the
-        // family's rules come back as one. It sits after the backup card because it is the
-        // narrower tool — a sync substitute, not a way to move to a new phone.
-        SneakernetSection()
+        // Lets parents or children return to the guided permission flow while any required
+        // grant is still missing; hides automatically once everything is granted.
+        SettingsResumeSetupCard(onResumeSetup = onResumeSetup)
 
         // Device management is a status list, consent is a section of consent cards, and the
         // deterrence offer answers the same problem for the other tier: on an ordinary
@@ -51,6 +47,15 @@ internal fun PairedSettingsTab(
         // family has published rules.
         UserSpaceAdminSection()
         ConsentAccessSection(enrollment)
+
+        // What is recorded, and how to move it: the export/clear flow is what to do before an
+        // uninstall, and the pair's own card says so.
+        BackupSection()
+
+        // The days the phone has no signal at all: the queue leaves as a file, and the
+        // family's rules come back as one. It sits after the backup card because it is the
+        // narrower tool — a sync substitute, not a way to move to a new phone.
+        SneakernetSection()
 
         if (blocking && rePair != null) {
             PrimaryAction(label = "Pair this phone again", onClick = { confirmingState.show() })

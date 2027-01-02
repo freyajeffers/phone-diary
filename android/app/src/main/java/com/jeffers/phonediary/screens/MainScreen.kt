@@ -49,8 +49,15 @@ fun MainScreen(
     tabRequest: PairedTabRequest? = null,
 ) {
     val appContext = LocalContext.current.applicationContext
+    val setupStore = remember(appContext) { SetupWizardStore(appContext) }
     var loaded by remember { mutableStateOf(DeviceStore(appContext).loadWithOutcome()) }
     var enrollment by remember { mutableStateOf(loaded.enrollment) }
+    var showSetupWizard by
+        remember {
+            mutableStateOf(
+                loaded.enrollment?.let { setupStore.shouldShowWizard(it.deviceId) } == true,
+            )
+        }
     var rePairing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -93,7 +100,22 @@ fun MainScreen(
                 unreadableEnrollment = loaded.outcome == EnrollmentLoad.UNREADABLE,
                 onPaired = {
                     rePairing = false
+                    setupStore.startForNewPairing(it.deviceId)
+                    showSetupWizard = true
                     enrollment = it
+                },
+            )
+        } else if (showSetupWizard) {
+            PostPairingSetupWizard(
+                enrollment = paired,
+                setupStore = setupStore,
+                onFinishLater = {
+                    setupStore.markDeferred(paired.deviceId)
+                    showSetupWizard = false
+                },
+                onCompleted = {
+                    setupStore.markCompleted(paired.deviceId)
+                    showSetupWizard = false
                 },
             )
         } else {
@@ -116,6 +138,10 @@ fun MainScreen(
                 // A page a notice asked for (the diary). Passed through rather than handled
                 // here: the screen owns which page it shows, and this is only the value.
                 tabRequest = tabRequest,
+                onResumeSetup = { step ->
+                    setupStore.resume(paired.deviceId, step)
+                    showSetupWizard = true
+                },
                 // A managed phone may not re-pair from its own screen: the wipe this performs
                 // leaves Device Owner in place, so the handset would keep a policy it could no
                 // longer fetch and a family it could no longer reach (R9-AN-01). The gate is
@@ -137,6 +163,8 @@ fun MainScreen(
                                 // Keep device.json and InstallId. EnrollmentService requires the
                                 // server to return the same device_id during recovery.
                                 withContext(Dispatchers.Main) {
+                                    setupStore.clear()
+                                    showSetupWizard = false
                                     rePairing = true
                                     enrollment = null
                                 }
