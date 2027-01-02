@@ -67,10 +67,13 @@ class ComposeSemanticsContractTest {
             1,
             declarations.size,
         )
-        val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
+        val onboarding = sourceOf("ui/OnboardingAccessibility.kt").replace(Regex("\\s+"), " ")
         assertTrue(
-            "minimumTouchTarget() must apply the floor rather than a second number",
-            onboarding.contains("fun Modifier.minimumTouchTarget(): Modifier = heightIn(min = MinimumTouchTarget)"),
+            "minimumTouchTarget() must apply the floor in both dimensions rather than a second number",
+            onboarding.contains(
+                "fun Modifier.minimumTouchTarget(): Modifier = " +
+                    "sizeIn(minWidth = MinimumTouchTarget, minHeight = MinimumTouchTarget)",
+            ),
         )
     }
 
@@ -378,11 +381,11 @@ class ComposeSemanticsContractTest {
         assertTrue("a tab is selectable with the Tab role", strip.contains("role = Role.Tab"))
         assertTrue("and says whether it is the selected one", strip.contains("selected = isSelected"))
         assertTrue("a finger presses a tab, so it carries the 48dp floor", strip.contains("minimumTouchTarget()"))
-        assertTrue("at 200% type a row clips; a flow row wraps", strip.contains("FlowRow("))
+        assertTrue("each icon tab announces its destination label to TalkBack", strip.contains("contentDescription = tab.label"))
         assertFalse("no fixed-width row of tabs", strip.contains("TabRow("))
         assertTrue(
-            "selected is said by more than colour",
-            strip.contains("FontWeight.SemiBold") && strip.contains("TextDecoration.Underline"),
+            "selected state uses a pill indicator container as well as tint",
+            strip.contains("RoundedCornerShape(16.dp)") && strip.contains("secondaryContainer"),
         )
         assertEquals(
             "the tab set is the five pages, and Diary is one of them",

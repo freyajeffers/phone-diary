@@ -201,12 +201,11 @@ test("both high-contrast themes are selectable and paintable", () => {
 
   const page = layout({ title: "Home", familyId: "family-1", body: "<h1>Home</h1>" });
   for (const name of ["light", "dark", "oled", "system", "hc-light", "hc-dark"]) {
-    assert.match(page, new RegExp(`href="/theme\\?set=${name}"`), `the header offers no ${name} theme`);
+    assert.match(page, new RegExp(`<a href="/theme\\?set=${name}">`), `the header offers no ${name} theme`);
   }
-  // The link a parent presses says what it does; a glyph alone is invisible to touch.
   assert.match(page, />Contrast light<\/a>/);
   assert.match(page, />Contrast dark<\/a>/);
-  assert.match(page, /role="group" aria-label="Colour theme"/);
+  assert.match(page, /<details class="picker-menu theme-picker">/);
 
   // index.js starts a server at import time, so the cookie contract is pinned as source:
   // every name the stylesheet can paint is a name the /theme route may store.

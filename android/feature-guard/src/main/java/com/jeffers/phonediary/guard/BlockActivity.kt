@@ -3,7 +3,9 @@ package com.jeffers.phonediary.guard
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +25,7 @@ import com.jeffers.phonediary.data.latestTimeRequestState
 import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -60,9 +63,6 @@ class BlockActivity : ComponentActivity() {
     // reused activity quoting the first block's figures and its "already asked" line.
     private var state by mutableStateOf(BlockScreenState())
 
-    /** Whether this phone is paired. A new block on this instance cannot change that. */
-    private var enrolled = false
-
     /**
      * The offline parent code, if a parent has one. A property rather than a local in
      * `onCreate` so a second block on this reused instance keeps whatever was typed and,
@@ -78,6 +78,36 @@ class BlockActivity : ComponentActivity() {
     private var requestGeneration = 0L
 
     private var askJob: Job? = null
+
+    /**
+     * The pairing read behind the screen's "may I ask" answer.
+     *
+     * Production reads the paired record from [DeviceStore]. A test sets this to drive the
+     * screen's ask UI without a paired device; it is null in production and stays null there.
+     */
+    @VisibleForTesting
+    var pairedOverride: Boolean? = null
+
+    /**
+     * The network edge of one ask: name the app, ask for N minutes, carry the child's note.
+     *
+     * Production calls the family's API after restoring the session. A test replaces it so
+     * the Activity's own status transitions run without a network — the states, the stale
+     * answer guard and the reset in `onNewIntent` are the real code, only this I/O is faked.
+     */
+    @VisibleForTesting
+    var askRequest: (suspend (String, Int, String?) -> Result<Unit>)? = null
+
+    /**
+     * The screen's current state, for a test that drives the Activity without a Compose
+     * rule. Production never reads it.
+     */
+    @VisibleForTesting
+    val currentState: BlockScreenState get() = state
+
+    /** The primary button's action, for a test that has no Compose rule to tap it. */
+    @VisibleForTesting
+    fun submitAskForTest() = requestMoreTime()
 
     /**
      * The block an intent describes, and nothing else.
@@ -114,9 +144,18 @@ class BlockActivity : ComponentActivity() {
         )
     }
 
+    /**
+     * Whether this phone is paired, read for the block being drawn.
+     *
+     * A singleInstance activity is reused for the next app, and a rebuilt activity starts
+     * with no memory of the last one: the answer must come from the record, not from a
+     * field the previous block left behind.
+     */
+    private fun isPaired(): Boolean = pairedOverride ?: (DeviceStore(this).load() != null)
+
     /** Draw one block, replacing every part of the last one in a single assignment. */
     private fun showBlock(request: BlockRequest) {
-        state = state.forBlock(request, appLabelFor(packageManager, request.packageName), enrolled)
+        state = state.forBlock(request, appLabelFor(packageManager, request.packageName), isPaired())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,8 +165,16 @@ class BlockActivity : ComponentActivity() {
         // as touch-filtered: a code in the recents thumbnail is a code someone else can read.
         SecureWindow.apply(this, secure = true)
 
-        enrolled = DeviceStore(this).load() != null
         showBlock(readBlock(intent))
+
+        // Back is the same dismissal as Close: leave the blocked app for the launcher. A
+        // silent finish would drop back to the app that is blocked, which re-blocks and
+        // leaves the child where she started without the Close path's home.
+        onBackPressedDispatcher.addCallback(
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() = goHome()
+            },
+        )
 
         // Re-check while she waits, not only when she comes back to the screen.
         lifecycleScope.launch {
@@ -137,42 +184,6 @@ class BlockActivity : ComponentActivity() {
                     checkAndMaybeFinish()
                 }
             }
-        }
-
-        // The child's side of the bargain: the screen says to ask a parent, so it has to
-        // offer a way to ask. Deliberately not a free-time button — the request is a
-        // question, and a person answers it.
-        fun askForMore() {
-            // Read at the tap, not at onCreate: this activity is reused for a second block,
-            // and the request has to name the app on screen now — not the one that happened
-            // to open the screen first.
-            val askedFor = state.packageName
-            if (!state.request.canSubmit || askedFor.isBlank()) return
-            // The chip the child tapped is the note the parent reads. Resolved at the tap so
-            // the words are the ones on screen, in the phone's own language.
-            val note = state.request.selectedReason?.let { BlockRequestReasons.noteFor(getString(it)) }
-            val generation = ++requestGeneration
-            state = state.withStatus(AskStatus.Sending())
-            askJob?.cancel()
-            askJob =
-                lifecycleScope.launch {
-                    val result =
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                val store = DeviceStore(applicationContext)
-                                val enrollment = store.load() ?: error("not paired")
-                                val api = PhoneDiaryApi(DiaryEnvironment.supabaseUrl, DiaryEnvironment.supabaseAnonKey)
-                                api.restoreSession(enrollment.toSession())
-                                api.persistSessionTo(store)
-                                api.requestTime(askedFor, BLOCK_REQUEST_MINUTES, note)
-                            }
-                        }
-                    // A second block may have arrived while this one was in flight, and the
-                    // same app may have been asked again after a failure. Only the ask that
-                    // is still on screen may write its answer there.
-                    if (requestGeneration != generation || state.packageName != askedFor) return@launch
-                    state = state.withStatus(AskStatus.fromResult(result))
-                }
         }
 
         setContent {
@@ -191,7 +202,7 @@ class BlockActivity : ComponentActivity() {
                                 onSelectReason = { reason ->
                                     if (state.request.canSubmit) state = state.withReason(reason)
                                 },
-                                onAsk = { askForMore() },
+                                onAsk = { requestMoreTime() },
                                 onClose = { goHome() },
                             )
                         }
@@ -200,6 +211,75 @@ class BlockActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * The ask the primary button starts.
+     *
+     * Read at the tap, not at onCreate: this activity is reused for a second block, and the
+     * request has to name the app on screen now — not the one that happened to open the
+     * screen first. The chip the child tapped is the note the parent reads, resolved at the
+     * tap so the words are the ones on screen, in the phone's own language.
+     */
+    private fun requestMoreTime() {
+        val askedFor = state.packageName
+        if (!state.request.canSubmit || askedFor.isBlank()) return
+        val note = state.request.selectedReason?.let { BlockRequestReasons.noteFor(getString(it)) }
+        val generation = ++requestGeneration
+        state = state.withStatus(AskStatus.Sending())
+        askJob?.cancel()
+        askJob =
+            lifecycleScope.launch {
+                // The transport is the only edge a test replaces; the staleness rule and the
+                // status mapping are the ones production runs.
+                val send: suspend (String, Int, String?) -> Result<Unit> = askRequest ?: ::sendTimeRequest
+                val result = runAsk(send, askedFor, BLOCK_REQUEST_MINUTES, note)
+                state = applyAskResult(state, generation, requestGeneration, askedFor, result)
+            }
+    }
+
+    /**
+     * Runs one ask and turns any transport failure into a failed ask.
+     *
+     * The transport is the family's API in production and a test double otherwise, and either
+     * can fail in ways a caller cannot enumerate. The one thing that must not become a failed
+     * ask is a cancellation, so it is rethrown before the broad catch; every other failure is
+     * a child-visible failure, not a crash. Suppressing the generic-catch rule is deliberate
+     * and scoped to this function.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun runAsk(
+        send: suspend (String, Int, String?) -> Result<Unit>,
+        packageName: String,
+        minutes: Int,
+        note: String?,
+    ): Result<Unit> =
+        try {
+            withContext(Dispatchers.IO) { send(packageName, minutes, note) }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Throwable) {
+            Result.failure(failure)
+        }
+
+    /**
+     * The one place an ask's answer becomes the screen's state.
+     *
+     * A second block may have arrived while the request was in flight, and the same app may
+     * have been asked again after a failure. An answer that belongs to a block that is no
+     * longer on screen must not rewrite the current interstitial — the child would see the
+     * previous app's "Sent" on this app's screen. Returning [state] unchanged is the whole
+     * guard, so it has one shape and one test.
+     */
+    private fun applyAskResult(
+        state: BlockScreenState,
+        generation: Long,
+        currentGeneration: Long,
+        askedFor: String,
+        result: Result<Unit>,
+    ): BlockScreenState {
+        if (generation != currentGeneration || state.packageName != askedFor) return state
+        return state.withStatus(AskStatus.fromResult(result))
     }
 
     /**
@@ -215,6 +295,9 @@ class BlockActivity : ComponentActivity() {
         askJob?.cancel()
         askJob = null
         requestGeneration++
+        // The recheck throttle belongs to the block that just ended; a new intent must be
+        // checked immediately instead of inheriting its timer window.
+        lastCheckAt = 0L
         showBlock(readBlock(intent))
     }
 
@@ -350,6 +433,25 @@ class BlockActivity : ComponentActivity() {
         askJob?.cancel()
         super.onDestroy()
         BlockState.closed()
+    }
+
+    /**
+     * The real ask: restore the paired session, persist any renewal, and ask the family for
+     * time. The caller runs it on I/O; [askRequest] points here in production, so the tap
+     * handler stays about lifecycle and the generation guard.
+     */
+    private suspend fun sendTimeRequest(
+        packageName: String,
+        minutes: Int,
+        note: String?,
+    ): Result<Unit> {
+        val store = DeviceStore(applicationContext)
+        val enrollment = store.load() ?: error("not paired")
+        val api = PhoneDiaryApi(DiaryEnvironment.supabaseUrl, DiaryEnvironment.supabaseAnonKey)
+        api.restoreSession(enrollment.toSession())
+        api.persistSessionTo(store)
+        api.requestTime(packageName, minutes, note)
+        return Result.success(Unit)
     }
 
     private fun goHome() {

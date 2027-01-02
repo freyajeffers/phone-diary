@@ -27,6 +27,7 @@ import {
   readDiary,
   readDiaryWindow,
   readExport,
+  downloadScreenScreenshot,
   readScreenSnapshot,
   revokeDeviceRecoveryCode,
   searchEvents,
@@ -47,7 +48,7 @@ import { diaryPage, errorPage, statsPage, smsThreadsPage, smsMessagesPage } from
 import { t } from "../i18n/index.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
-import { familyLayout, html } from "./page-frame.js";
+import { deviceNotFound, familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
 import { setCookie } from "hono/cookie";
 
@@ -179,6 +180,63 @@ function snapshotNotFound(c, family, session, backHref) {
 }
 
 /** @param {unknown} value */
+/** @param {any} c */
+export async function getDeviceScreenSnapshotImage(c) {
+  const client = c.get("client");
+  const family = c.get("family");
+  const familyId = c.req.param("familyId");
+  const deviceId = c.req.param("deviceId");
+  const eventId = c.req.param("eventId");
+
+  if (!isUuid(familyId) || !isUuid(deviceId) || !isUuid(eventId)) {
+    return c.json({ error: "NOT_FOUND" }, 404);
+  }
+  let device;
+  try {
+    device = await deviceInFamily(client, family, deviceId);
+  } catch (error) {
+    console.error("portal: screen screenshot device lookup failed:", String(error));
+    return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
+  }
+  if (!device) return c.json({ error: "NOT_FOUND" }, 404);
+
+  let payload;
+  try {
+    payload = await readScreenSnapshot(client, deviceId, eventId);
+  } catch (error) {
+    const code = String(error?.code ?? "");
+    const message = String(error?.message ?? "");
+    if (code === "PT404" || code === "PT410" || message.includes("NOT_FOUND") || message.includes("EXPIRED")) {
+      return c.json({ error: "NOT_FOUND" }, 404);
+    }
+    console.error("portal: screen screenshot read failed:", String(error));
+    return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
+  }
+  const objectPath = typeof payload?.screenshot_path === "string" ? payload.screenshot_path : "";
+  const expectedPrefix = `${familyId.toLowerCase()}/${deviceId.toLowerCase()}/`;
+  if (!objectPath.toLowerCase().startsWith(expectedPrefix) || !objectPath.endsWith(".webp")) {
+    return c.json({ error: "NOT_FOUND" }, 404);
+  }
+
+  let asset;
+  try {
+    asset = await downloadScreenScreenshot(client, objectPath);
+  } catch (error) {
+    console.error("portal: screen screenshot download failed:", String(error));
+    return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
+  }
+  if (!asset) return c.json({ error: "NOT_FOUND" }, 404);
+
+  return new Response(asset.bytes, {
+    status: 200,
+    headers: {
+      "Content-Type": asset.contentType,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
 function isUuid(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value ?? ""));
 }
@@ -241,13 +299,7 @@ export async function getDeviceDiary(c) {
   const csrf = ensureCsrf(c);
 
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
-  if (!device) {
-    return html(
-      c,
-      familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
-      404,
-    );
-  }
+  if (!device) return deviceNotFound(c, { family, session, current: "diary" });
 
   // The query is parsed here, not in SQL: "in:signal" needs the app list to become
   // a package name, and "yesterday" needs the device's timezone.
@@ -305,11 +357,14 @@ export async function getDeviceDiary(c) {
   ]);
   // reportDates() walks back from today, and a chart is read left to right: the oldest day
   // is the leftmost bar, exactly as the screen-time chart reverses its own list.
+  const dailyByDate = new Map(
+    (weekStats?.daily ?? []).map((day) => [String(day.local_date), Number(day?.events ?? 0)]),
+  );
   const week = weekStats
-    ? [...reportDates(7, deviceTimezone(device))].reverse().map((date) => {
-        const row = (weekStats.daily ?? []).find((day) => String(day.local_date) === date);
-        return { date, events: Number(row?.events ?? 0) };
-      })
+    ? [...reportDates(7, deviceTimezone(device))].reverse().map((date) => ({
+        date,
+        events: dailyByDate.get(date) ?? 0,
+      }))
     : [];
   const entries = digest.slice(0, DIARY_PAGE_SIZE);
 
@@ -532,10 +587,19 @@ export async function postDeviceCapture(c) {
   }
 
   if (action === "retention") {
-    result = await client.rpc("rpc_set_retention_v1", {
+    const rawSnapshotTtl = formValue(c, "snapshot_ttl_hours");
+    const rawScreenshotTtl = formValue(c, "screenshot_ttl_hours");
+    const rpcArgs = {
       p_device: deviceId,
       p_days: Number(formValue(c, "days")),
-    });
+    };
+    if (rawSnapshotTtl !== undefined && rawSnapshotTtl !== "") {
+      rpcArgs.p_snapshot_ttl_hours = Number(rawSnapshotTtl);
+    }
+    if (rawScreenshotTtl !== undefined && rawScreenshotTtl !== "") {
+      rpcArgs.p_screenshot_ttl_hours = Math.min(72, Math.max(1, Number(rawScreenshotTtl)));
+    }
+    result = await client.rpc("rpc_set_retention_v1", rpcArgs);
   } else if (action === "block") {
     result = await client.rpc("rpc_block_app_v1", {
       p_device: deviceId,
@@ -595,17 +659,7 @@ export async function getDeviceStats(c) {
   const family = c.get("family");
 
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
-  if (!device) {
-    return html(
-      c,
-      familyLayout(c, {
-        title: "Not found",
-        email: session.email,
-        body: errorPage({ message: "That device is not part of this family." }),
-      }),
-      404,
-    );
-  }
+  if (!device) return deviceNotFound(c, { family, session });
 
   const days = Math.min(Math.max(Number(c.req.query("days") ?? 7) || 7, 1), 90);
   // The charts compare against what the parent allowed, so the page reads the policy it
@@ -624,11 +678,7 @@ export async function getDeviceStats(c) {
     // rather than a 500 whose body is FORBIDDEN. A real failure stays a 503 page.
     if (isForbidden(error)) return denialPage(c, { reason: "stats", family, device, current: "stats" });
     if (isNotFound(error)) {
-      return html(
-        c,
-        familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
-        404,
-      );
+      return deviceNotFound(c, { family, session });
     }
     console.error("portal: device stats unavailable:", String(error));
     return html(
@@ -906,13 +956,7 @@ export async function getDeviceSms(c) {
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
   const device = await deviceInFamily(client, family, deviceId);
-  if (!device) {
-    return html(
-      c,
-      familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
-      404,
-    );
-  }
+  if (!device) return deviceNotFound(c, { family, session, current: "diary" });
 
   const smsPath = `/f/${family.id}/devices/${device.id}/sms`;
   const peer = String(c.req.query("peer") ?? "").trim();
@@ -968,11 +1012,7 @@ export async function getDeviceSms(c) {
   } catch (error) {
     if (isForbidden(error)) return denialPage(c, { reason: "sms", family, device, current: "sms" });
     if (isNotFound(error)) {
-      return html(
-        c,
-        familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
-        404,
-      );
+      return deviceNotFound(c, { family, session });
     }
     console.error("portal: SMS read failed:", String(error));
     return html(

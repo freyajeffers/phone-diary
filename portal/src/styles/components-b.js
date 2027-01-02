@@ -20,6 +20,7 @@ export const COMPONENTS_B_CSS = `
     width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--muted); }
   .switch:has(> input:checked) .switch-track { background: var(--accent); border-color: var(--accent); }
   .switch:has(> input:checked) .switch-track::after { transform: translateX(1.25rem); background: var(--on-accent); }
+  .switch:has(> input:disabled) { cursor: not-allowed; opacity: .6; }
   /* The knob travels toward the reading end of the track. translateX is a physical
      transform, so the mirrored page needs the mirrored distance rather than a logical
      property the engine would flip on its own. */
@@ -74,10 +75,14 @@ export const COMPONENTS_B_CSS = `
   /* The publish row follows the parent down the page. The limits page is forty rows
      long, and "Publish these limits" sat below every one of them; a sticky row keeps the
      action in sight without taking it out of the form (a fixed bar would cover the last
-     row it is meant to save). The reset layer's scroll padding already reserves the room
-     this occupies when a field is scrolled into view. */
+     row it is meant to save). The bottom padding keeps the actions above a phone's home
+     indicator, while the fallback below leaves the row in normal flow on older browsers. */
   .policy-actions { position: sticky; bottom: 0; z-index: 1; margin: .75rem 0 0;
-    padding: .6rem 0; background: var(--bg); border-top: 1px solid var(--card-edge); }
+    padding: .6rem 0; padding-bottom: calc(.6rem + env(safe-area-inset-bottom, 0px));
+    background: var(--bg); border-top: 1px solid var(--card-edge); }
+  @supports not (position: sticky) {
+    .policy-actions { position: static; }
+  }
   /* Two equal paths on the first screen: neither is the "advanced" one. A panel measures
      itself for its contents the same way a card does: the one control a panel usually
      holds is a button, and a button stretched the width of a desktop panel reads as the
@@ -283,5 +288,41 @@ export const COMPONENTS_B_CSS = `
   align-items: flex-end;
   gap: var(--space-2);
 }
+
+  .signin-hero { margin-block-end: var(--space-5); }
+  .signin-features {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: var(--space-3);
+    margin-block-start: var(--space-3);
+  }
+  .signin-feature {
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+  }
+  .signin-feature h2 { font-size: var(--text-base); margin-block: 0 var(--space-1); }
+  .docs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: var(--space-4);
+    margin-block: var(--space-4);
+  }
+  .docs-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: var(--space-3);
+  }
+  .checkbox-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    font-weight: 400;
+  }
+  .checkbox-row input[type="checkbox"] { width: auto; margin-block-start: 0.25rem; }
+  .docs-qr-output { margin-block-start: var(--space-4); }
+  .docs-actions { margin-block-start: var(--space-4); }
+  .docs-source-box { margin-block-start: var(--space-4); }
 }
 `;
