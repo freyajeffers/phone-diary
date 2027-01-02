@@ -815,7 +815,9 @@ for required_path in (
     "android/app/build.gradle.kts",
     "portal/package.json",
     "portal/package-lock.json",
+    "--no-renames",
     "compose/",
+    "contracts/",
     "supabase/migrations/",
     "docs/03-backend-api.md",
     "CHANGELOG.md",
@@ -870,6 +872,8 @@ for output in ("actions:", "java-kotlin:", "javascript-typescript:", "python:", 
     if f"      {output} " not in codeql_changes:
         raise SystemExit(f"codeql.yml:changes must declare output {output.rstrip(':')}")
 codeql_analyze = "\n".join(block_for_job("analyze", codeql))
+if "--no-renames" not in codeql_changes:
+    raise SystemExit("codeql.yml:changes must pass --no-renames to git diff")
 if "    needs: changes" not in codeql_analyze or "    if: needs.changes.outputs.any == 'true'" not in codeql_analyze:
     raise SystemExit("codeql.yml:analyze must depend on changes and gate on needs.changes.outputs.any == 'true'")
 
