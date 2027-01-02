@@ -48,6 +48,12 @@
     <string name="licence_unavailable">Esta versión no pudo leer su archivo de licencias. Los mismos avisos están en NOTICE, en el repositorio del código.</string>
     <string name="licence_tab_notice">Avisos</string>
     <string name="licence_tab_apache">Apache 2.0</string>
+    <string name="trust_notice_title">Privacidad y seguridad</string>
+    <string name="trust_notice_sentence">Lee en lenguaje sencillo qué registra este teléfono, qué nunca registra, cómo funcionan las aprobaciones y dónde terminan las comprobaciones, sin conexión y aquí mismo.</string>
+    <string name="trust_notice_open">Leer privacidad y seguridad</string>
+    <string name="trust_notice_dialog_title">Privacidad y seguridad</string>
+    <string name="trust_notice_close">Cerrar</string>
+    <string name="trust_notice_unavailable">Esta versión no pudo leer su aviso integrado de privacidad y seguridad. El mismo aviso está en PRIVACY.md, en el repositorio del código.</string>
     <string name="error_dialog_ok">Aceptar</string>
 
     <!-- Previsualizaciones de pantalla propias del menor. El contenido de la captura permanece en

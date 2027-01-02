@@ -232,6 +232,12 @@ else
   echo "GOVERNANCE DOCUMENTS: FAIL" >&2
   fail=1
 fi
+if node tools/gen-trust-docs.mjs --check; then
+  echo "TRUST DOCS (canonical source vs portal, Android, PRIVACY.md): PASS"
+else
+  echo "TRUST DOCS: FAIL" >&2
+  fail=1
+fi
 
 echo
 echo "########## internationalization ##########"

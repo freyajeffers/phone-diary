@@ -95,6 +95,10 @@ export const BASE_CSS = `
   button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
   footer { color: var(--muted); font-size: var(--text-2xs); padding: 1rem 1.25rem 2rem;
     text-align: center; }
+  footer p { margin: 0 0 .35rem; }
+  footer .footer-links { display: inline-flex; flex-wrap: wrap; justify-content: center;
+    align-items: center; gap: .35rem; }
+  footer .footer-links a { padding: .25rem .35rem; }
   /* A keyboard user must be able to see where they are: the inner ring is the surface the
      control sits on, the outer ring is the accent. Both are drawn outside the border box,
      so neither eats into the control's own edge. */

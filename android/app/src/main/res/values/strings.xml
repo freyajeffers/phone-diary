@@ -69,6 +69,13 @@
     <string name="licence_unavailable">This build could not read its licence file. The same notices are in NOTICE in the source repository.</string>
     <string name="licence_tab_notice">Notice</string>
     <string name="licence_tab_apache">Apache 2.0</string>
+    <!-- Offline privacy notice, security protections, and honest limits generated from docs/trust-docs.md. -->
+    <string name="trust_notice_title">Privacy &amp; Security</string>
+    <string name="trust_notice_sentence">Read in plain language what this phone records, what it never records, how approvals work, and where verification stops — offline, right here.</string>
+    <string name="trust_notice_open">Read privacy &amp; security</string>
+    <string name="trust_notice_dialog_title">Privacy &amp; Security</string>
+    <string name="trust_notice_close">Close</string>
+    <string name="trust_notice_unavailable">This build could not read its bundled privacy and security notice. The same notice is in PRIVACY.md in the source repository.</string>
     <!-- The one acknowledgement on a blocking error dialog (PdErrorDialog). "Retry" is
          deliberately not here: it is only offered when the ErrorText sentence says the same
          attempt can be made again, and the sentence is English. -->

@@ -95,7 +95,16 @@ import {
   postTrustLevel,
 } from "./routes/release03.js";
 import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
-import { getDemo, getHealth, getHealthDetail, getLanguage, getMetrics, getTheme } from "./routes/public.js";
+import {
+  getDemo,
+  getHealth,
+  getHealthDetail,
+  getLanguage,
+  getMetrics,
+  getPrivacy,
+  getSecurity,
+  getTheme,
+} from "./routes/public.js";
 import {
   getDocsChangelogs,
   getDocsGettingStarted,
@@ -194,6 +203,8 @@ app.post("/attest/challenge", postAttestChallenge);
 app.post("/attest", postAttest);
 app.get("/theme", getTheme);
 app.get("/language", getLanguage);
+app.get("/privacy", getPrivacy);
+app.get("/security", getSecurity);
 app.get("/demo", getDemo);
 app.get("/docs", getDocsIndex);
 app.get("/docs/getting-started", getDocsGettingStarted);
