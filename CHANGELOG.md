@@ -9,18 +9,14 @@
   from the Policy and Advanced collection pages, and load a `.json` file into the Advanced
   raw policy editor (`PORTAL_POLICY_IMPORT_JS`) so imports flow through the existing
   validation, safety linter, signing, optimistic lock, and split-custody co-sign flow.
+- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
+- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
 
 ### Fixed
 
 - The self-row link on the Household page (`member.is_self`) now points to `/account`
   instead of `/sign-out`.
-- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
-- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
-### Fixed
-
 - Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
-### Fixed
-
 - Call-log collection now shows the phone's actual Android access state and keeps the child's
   collection choice separate from the `READ_CALL_LOG` prompt; retry and unavailable-device
   paths fail closed without crashing. `PermissionCards` and `ConsentAccessSection` use the
