@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,8 +57,8 @@ import androidx.compose.ui.unit.dp
 /** The smallest a control may be: 48dp, the floor for a finger and for WCAG 2.2 target size. */
 val MinimumTouchTarget: Dp = 48.dp
 
-/** Applies [MinimumTouchTarget] to a control, keeping a taller one as tall as it is. */
-fun Modifier.minimumTouchTarget(): Modifier = heightIn(min = MinimumTouchTarget)
+/** Applies [MinimumTouchTarget] to a control in both dimensions, keeping a taller or wider one as it is. */
+fun Modifier.minimumTouchTarget(): Modifier = sizeIn(minWidth = MinimumTouchTarget, minHeight = MinimumTouchTarget)
 
 /**
  * A section title TalkBack announces as a heading.
