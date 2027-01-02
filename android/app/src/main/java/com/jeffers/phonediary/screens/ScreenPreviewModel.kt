@@ -101,17 +101,22 @@ data class ScreenPreviewDocument(
  */
 fun screenPreviewBoundaryDescriptions(document: ScreenPreviewDocument): List<String> =
     buildList {
-        document.elements.forEachIndexed { index, element ->
-            val text = element.text
-            val labelPart = if (text.isNullOrBlank()) "" else ", $text"
-            add(
-                "Boundary ${index + 1}: ${screenPreviewRoleLabel(element.role)}$labelPart, " +
-                    "${screenPreviewBoundsLabel(element.geometry)}, window ${element.windowTag}",
-            )
-        }
-        document.gaps.forEachIndexed { index, gap ->
-            add("Unmapped area ${index + 1}, ${screenPreviewBoundsLabel(gap)}")
-        }
+        document.elements
+            .filter { it.role.lowercase() !in bandRoles }
+            .forEachIndexed { index, element ->
+                val text = element.text
+                val labelPart = if (text.isNullOrBlank()) "" else ", $text"
+                add(
+                    "Boundary ${index + 1}: ${screenPreviewRoleLabel(element.role)}$labelPart, " +
+                        "${screenPreviewBoundsLabel(element.geometry)}, window ${element.windowTag}",
+                )
+            }
+        document.gaps
+            .filter { it.isDrawable() }
+            .take(MAX_GAPS)
+            .forEachIndexed { index, gap ->
+                add("Unmapped area ${index + 1}, ${screenPreviewBoundsLabel(gap)}")
+            }
     }
 
 private fun screenPreviewBoundsLabel(geometry: ScreenPreviewGeometry): String =
@@ -130,7 +135,12 @@ private fun screenPreviewRoleLabel(role: String): String =
         "ime" -> "keyboard window"
         "txt" -> "text boundary"
         "btn" -> "button boundary"
+        "fab" -> "floating action button boundary"
         "edit" -> "text-entry boundary"
+        "chk" -> "checkbox boundary"
+        "sw" -> "switch boundary"
+        "rad" -> "radio button boundary"
+        "rng" -> "slider boundary"
         "img", "surf", "vid", "web" -> "media boundary"
         else -> "window boundary"
     }

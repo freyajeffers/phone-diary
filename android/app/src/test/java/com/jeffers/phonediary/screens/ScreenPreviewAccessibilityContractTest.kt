@@ -22,6 +22,10 @@ class ScreenPreviewAccessibilityContractTest {
     fun `preview exposes role, unredacted text, and unmapped-area boundary descriptions`() {
         assertTrue("ScreenPreviewCanvas must expose Compose semantics", canvas.contains("semantics"))
         assertTrue(
+            "ScreenPreviewCanvas must isolate TalkBack focus inside a traversal group",
+            canvas.contains("isTraversalGroup = true"),
+        )
+        assertTrue(
             "each preview boundary must have its own semantics node",
             canvas.contains("ScreenPreviewSemanticsNode(") &&
                 canvas.contains("contentDescription = description"),
@@ -35,6 +39,10 @@ class ScreenPreviewAccessibilityContractTest {
     @Test
     fun `every viewer action delegates to controls with a 48dp minimum target`() {
         assertTrue("viewer back action must be a TextAction", diaryCopy.contains("TextAction("))
+        assertTrue(
+            "full-screen preview dismiss button must use a clear close label",
+            diaryCopy.contains("screen_preview_close"),
+        )
         assertTrue(
             "snapshot list must use a shared secondary button",
             diaryCopy.contains("PdSecondaryButton(") && diaryCopy.contains("onClick = { selectedPreview = previews }"),

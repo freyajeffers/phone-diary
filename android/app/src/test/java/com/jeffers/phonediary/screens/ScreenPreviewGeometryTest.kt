@@ -334,6 +334,59 @@ class ScreenPreviewGeometryTest {
     }
 
     @Test
+    fun `boundary descriptions announce accurate labels for fab, chk, sw, rad, and rng roles`() {
+        val document =
+            ScreenPreviewDocument(
+                environment = ScreenPreviewEnvironment(360f, 720f),
+                elements =
+                    listOf(
+                        element("fab", 10f, 10f, 48f, 48f),
+                        element("chk", 10f, 70f, 48f, 48f),
+                        element("sw", 10f, 130f, 64f, 48f),
+                        element("rad", 10f, 190f, 48f, 48f),
+                        element("rng", 10f, 250f, 200f, 48f),
+                    ),
+            )
+
+        val descriptions = screenPreviewBoundaryDescriptions(document)
+
+        assertEquals(5, descriptions.size)
+        assertTrue(descriptions[0].contains("Boundary 1: floating action button boundary"))
+        assertTrue(descriptions[1].contains("Boundary 2: checkbox boundary"))
+        assertTrue(descriptions[2].contains("Boundary 3: switch boundary"))
+        assertTrue(descriptions[3].contains("Boundary 4: radio button boundary"))
+        assertTrue(descriptions[4].contains("Boundary 5: slider boundary"))
+        assertTrue(descriptions.none { it.contains("window boundary") })
+    }
+
+    @Test
+    fun `boundary descriptions skip sys and ime bands so numbering stays contiguous`() {
+        val document =
+            ScreenPreviewDocument(
+                environment = ScreenPreviewEnvironment(360f, 720f),
+                elements =
+                    listOf(
+                        ScreenPreviewElement("sys", ScreenPreviewGeometry(0f, 0f, 360f, 24f), windowTag = "sys"),
+                        element("txt", 16f, 40f, 200f, 32f),
+                        ScreenPreviewElement("IME", ScreenPreviewGeometry(0f, 480f, 360f, 240f), windowTag = "ime"),
+                        element("btn", 16f, 100f, 120f, 48f),
+                    ),
+                gaps =
+                    listOf(
+                        ScreenPreviewGeometry(0f, 0f, 0f, 0f),
+                        ScreenPreviewGeometry(16f, 160f, 100f, 40f),
+                    ),
+            )
+
+        val descriptions = screenPreviewBoundaryDescriptions(document)
+
+        assertEquals(3, descriptions.size)
+        assertTrue(descriptions[0].startsWith("Boundary 1: text boundary, "))
+        assertTrue(descriptions[1].startsWith("Boundary 2: button boundary, "))
+        assertTrue(descriptions[2].startsWith("Unmapped area 1, bounds left 16, top 160, width 100, height 40"))
+    }
+
+    @Test
     fun `ime band is clamped to the viewport and sys band is pinned to its top`() {
         val document =
             ScreenPreviewDocument(
