@@ -21,7 +21,6 @@ internal object SelfUpdateInstaller {
     const val INDEX_URL = SelfUpdateRepository.INDEX_URL
     private val updateLock = Any()
 
-    @Suppress("DEPRECATION")
     fun checkForUpdate(context: Context): FdroidRelease? =
         synchronized(updateLock) {
             findAvailableAndRecord(context)
@@ -35,7 +34,6 @@ internal object SelfUpdateInstaller {
             DeviceOwnerLifecycleCoordinator.withLock { installIfAllowed(context, release) }
         }
 
-    @Suppress("DEPRECATION")
     fun checkAndInstall(context: Context): UpdateAttempt =
         synchronized(updateLock) {
             DeviceOwnerLifecycleCoordinator.withLock {
@@ -151,7 +149,6 @@ internal object SelfUpdateInstaller {
         throw error
     }
 
-    @Suppress("DEPRECATION")
     private fun findAvailable(context: Context): FdroidRelease? {
         val managedPolicy = currentUpdatePolicy(context)
         if (!managedPolicy.autoUpdate ||
@@ -176,7 +173,6 @@ internal object SelfUpdateInstaller {
         )
     }
 
-    @Suppress("DEPRECATION")
     private fun installRelease(
         context: Context,
         release: FdroidRelease,
@@ -261,9 +257,11 @@ internal object SelfUpdateInstaller {
                 ?: ManagedDevicePolicy()
         }
 
-    @Suppress("DEPRECATION")
     private fun installedPackage(context: Context) =
-        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+        )
 }
 
 private object CuratedUpdateInstaller {
@@ -379,14 +377,16 @@ private object CuratedUpdateInstaller {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun installedPackage(
         context: Context,
         packageName: String,
     ): PackageInfo? {
         val result =
             runCatching {
-                context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                context.packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                )
             }
         return result.getOrNull()
     }

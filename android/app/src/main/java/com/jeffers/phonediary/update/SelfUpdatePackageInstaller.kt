@@ -61,14 +61,12 @@ private fun requireSecurity(
  * installed rather than against a copy on disk.
  */
 internal object SelfUpdatePackageInstaller {
-    @Suppress("DEPRECATION")
     fun verifyArchiveIdentity(
         context: Context,
         apk: File,
         release: FdroidRelease,
     ) = verifyArchiveIdentity(context, apk, release, BuildConfig.APPLICATION_ID)
 
-    @Suppress("DEPRECATION")
     fun verifyArchiveIdentity(
         context: Context,
         apk: File,
@@ -80,7 +78,7 @@ internal object SelfUpdatePackageInstaller {
             requireArchive(
                 packageManager.getPackageArchiveInfo(
                     apk.path,
-                    PackageManager.GET_SIGNING_CERTIFICATES,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
                 ),
             )
         requireSecurity(archive.packageName == expectedPackageName, "downloaded APK package differs")
@@ -106,7 +104,10 @@ internal object SelfUpdatePackageInstaller {
 
         val installed =
             runCatching {
-                packageManager.getPackageInfo(expectedPackageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                packageManager.getPackageInfo(
+                    expectedPackageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                )
             }.getOrNull()
         if (installed != null) {
             requireSecurity(
@@ -151,7 +152,6 @@ internal object SelfUpdatePackageInstaller {
         apk: File,
     ) = submit(context, BuildConfig.APPLICATION_ID, release, apk)
 
-    @Suppress("DEPRECATION")
     fun submit(
         context: Context,
         packageName: String,
@@ -160,7 +160,9 @@ internal object SelfUpdatePackageInstaller {
     ) {
         val installedVersionCode =
             runCatching {
-                context.packageManager.getPackageInfo(packageName, 0).longVersionCode
+                context.packageManager
+                    .getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+                    .longVersionCode
             }.getOrDefault(0L)
         UpdateInstallPolicy.requireAllowed(context, packageName, release, installedVersionCode)
         check(FdroidIndexVerifier.verifyIndexEntry(release, packageName, installedVersionCode)) {
@@ -248,7 +250,7 @@ internal object SelfUpdatePackageInstaller {
         val installed =
             runCatching {
                 context.packageManager
-                    .getPackageInfo(packageName, 0)
+                    .getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
                     .applicationInfo
                     ?.sourceDir
                     ?.let(::File)
@@ -289,12 +291,14 @@ internal object SelfUpdatePackageInstaller {
      * is the same reader Android uses to decide whether an update may replace an installed
      * package, so a disagreement here is one the platform would honour.
      */
-    @Suppress("DEPRECATION")
     internal fun archiveSignerDigests(
         context: Context,
         apk: File,
     ): Set<String>? =
         runCatching {
-            context.packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
+            context.packageManager.getPackageArchiveInfo(
+                apk.path,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            )
         }.getOrNull()?.let(::signingCertificateDigests)
 }
