@@ -3,7 +3,7 @@ package com.jeffers.phonediary.apps
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import java.security.MessageDigest
+import com.jeffers.phonediary.security.Sha256
 
 /**
  * The apps this phone has installed.
@@ -94,8 +94,7 @@ object AppInventory {
             entries.joinToString("\n") {
                 "${it.packageName}|${it.label}|${it.versionName}|${it.isSystem}|${it.quarantined}"
             }
-        val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
+        return Sha256.hex(material)
     }
 
     /**
@@ -131,9 +130,7 @@ object AppInventory {
                     ).joinToString("|")
                 }.sorted()
         val material = lines.joinToString("\n")
-        return MessageDigest.getInstance("SHA-256").digest(material.toByteArray()).joinToString("") {
-            "%02x".format(it)
-        }
+        return Sha256.hex(material)
     }
 
     /**

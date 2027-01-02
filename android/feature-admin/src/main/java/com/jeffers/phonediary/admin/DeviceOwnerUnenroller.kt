@@ -12,6 +12,7 @@ import com.jeffers.phonediary.data.StoredPolicy
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.security.PinnedParentKey
 import com.jeffers.phonediary.security.PolicyEnvelopeCheck
+import com.jeffers.phonediary.security.Sha256
 import com.jeffers.phonediary.security.TrustedClock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -20,7 +21,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.security.MessageDigest
 import java.time.Instant
 
 /** Identity and pinned policy state that a remote offboarding authorization must name. */
@@ -514,7 +514,7 @@ private fun verifiesCanonical(
             canonical.toByteArray(),
             signature,
             expectedSha,
-            ::sha256Hex,
+            Sha256::hex,
         )
     return check is PolicyEnvelopeCheck.Result.Valid
 }
@@ -533,14 +533,8 @@ private fun verifiesEnvelope(
             ?: return false
     // The hash the server queued is the hash of the bytes it signed, so a payload swapped
     // after the queue RPC checked it fails here.
-    if (!sha256Hex(parsed.signedBytes).equals(expectedSha, ignoreCase = true)) return false
+    if (!Sha256.hex(parsed.signedBytes).equals(expectedSha, ignoreCase = true)) return false
     val envelope = parsed.envelope
     if (envelope.familyId != binding.familyId || envelope.policyKeyId != stored.keyId) return false
     return PolicyEnvelopeCheck.checkSignature(stored.signingKeyPem, parsed.signedBytes, signature) == null
-}
-
-/** One SHA-256, lowercase hex — the form the server stores and the envelope compares. */
-private fun sha256Hex(bytes: ByteArray): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-    return digest.joinToString("") { "%02x".format(it) }
 }

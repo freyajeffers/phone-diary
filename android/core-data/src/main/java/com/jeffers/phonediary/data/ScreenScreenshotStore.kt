@@ -2,9 +2,9 @@ package com.jeffers.phonediary.data
 
 import android.content.Context
 import com.jeffers.phonediary.security.DeviceKeyVault
+import com.jeffers.phonediary.security.Sha256
 import com.jeffers.phonediary.security.VaultDomains
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * Bounded on-device cache of low-resolution WebP screenshots awaiting upload to
@@ -172,10 +172,6 @@ class ScreenScreenshotStore(
             return maxWidth to scaledHeight
         }
 
-        fun sha256Hex(bytes: ByteArray): String =
-            MessageDigest
-                .getInstance("SHA-256")
-                .digest(bytes)
-                .joinToString("") { "%02x".format(it) }
+        fun sha256Hex(bytes: ByteArray): String = Sha256.hex(bytes)
     }
 }
