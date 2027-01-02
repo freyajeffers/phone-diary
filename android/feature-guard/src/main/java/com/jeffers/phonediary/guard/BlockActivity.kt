@@ -25,6 +25,7 @@ import com.jeffers.phonediary.data.latestTimeRequestState
 import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
+import com.jeffers.phonediary.ui.rememberPhoneDiaryThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -187,7 +188,8 @@ class BlockActivity : ComponentActivity() {
         }
 
         setContent {
-            PhoneDiaryTheme {
+            val themeMode = rememberPhoneDiaryThemeMode()
+            PhoneDiaryTheme(mode = themeMode) {
                 // The same window as the app's own screen: edge to edge, clear of the status
                 // bar and the gesture area, and a 600dp column in the middle of a tablet
                 // rather than one sentence stretched across it. Blocking is still the whole

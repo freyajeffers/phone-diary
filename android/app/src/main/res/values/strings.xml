@@ -108,4 +108,20 @@
     <string name="consent_permission_unavailable">This Android access is unavailable on this device, so no permission request was opened.</string>
     <string name="consent_call_log_request_failed">Android could not open the call log permission prompt. Try again from this screen or open the app\'s settings.</string>
     <string name="consent_permission_request_failed">Android could not open the permission prompt. Try again from this screen or open the app\'s settings.</string>
+
+    <!-- Device-local appearance preference card in Settings. -->
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_sentence">Choose how Phone Diary looks on this phone.</string>
+    <string name="appearance_option_system">System</string>
+    <string name="appearance_option_system_desc">Follows your phone\'s light, dark, and contrast settings.</string>
+    <string name="appearance_option_high_contrast">High contrast</string>
+    <string name="appearance_option_high_contrast_desc">Stronger text and border contrast.</string>
+    <string name="appearance_option_oled">OLED</string>
+    <string name="appearance_option_oled_desc">True black background for dark rooms.</string>
+
+    <!-- Read-only capture log receipt activity. -->
+    <string name="capture_log_title">What this phone has recorded</string>
+    <string name="capture_log_subtitle">This list shows categories and times only. It never shows message words, calls, or numbers.</string>
+    <string name="capture_log_empty_title">Nothing recorded yet</string>
+    <string name="capture_log_empty_body">Categories and times will appear here once this phone records activity.</string>
 </resources>

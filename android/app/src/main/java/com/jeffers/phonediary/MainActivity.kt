@@ -32,6 +32,7 @@ import com.jeffers.phonediary.screens.PairedTabRequest
 import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
+import com.jeffers.phonediary.ui.rememberPhoneDiaryThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -174,7 +175,8 @@ class MainActivity : ComponentActivity() {
         // know about the activity, and the place a cold start's pairing link becomes the code
         // the setup screen fills in.
         setContent {
-            PhoneDiaryTheme {
+            val themeMode = rememberPhoneDiaryThemeMode()
+            PhoneDiaryTheme(mode = themeMode) {
                 AppSurface {
                     MainScreen(
                         pairLink = pairLink.request,

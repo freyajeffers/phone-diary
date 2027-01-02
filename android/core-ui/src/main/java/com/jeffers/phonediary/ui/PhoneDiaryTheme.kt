@@ -1,6 +1,5 @@
 package com.jeffers.phonediary.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -52,8 +51,29 @@ enum class PhoneDiaryThemeMode(
     ;
 
     companion object {
-        /** What the system's light/dark answer means before a parent has chosen. */
-        fun forSystem(dark: Boolean): PhoneDiaryThemeMode = if (dark) Dark else Light
+        /** Android 14+ `UiModeManager.getContrast()` floor at which high contrast activates. */
+        const val SYSTEM_HIGH_CONTRAST_THRESHOLD: Float = 0.5f
+
+        /** Whether a platform contrast value meets or exceeds the high-contrast floor. */
+        fun isHighContrast(contrast: Float): Boolean = contrast >= SYSTEM_HIGH_CONTRAST_THRESHOLD
+
+        /** What the system's light/dark and contrast settings mean before a user overrides them. */
+        fun forSystem(
+            dark: Boolean,
+            highContrast: Boolean = false,
+        ): PhoneDiaryThemeMode =
+            when {
+                highContrast && dark -> HcDark
+                highContrast -> HcLight
+                dark -> Dark
+                else -> Light
+            }
+
+        /** Resolves [dark] and an Android 14+ [contrast] reading to the active system mode. */
+        fun forSystemContrast(
+            dark: Boolean,
+            contrast: Float,
+        ): PhoneDiaryThemeMode = forSystem(dark = dark, highContrast = isHighContrast(contrast))
 
         /** The mode [id] names, or null for anything this build does not draw. */
         fun fromId(id: String?): PhoneDiaryThemeMode? = entries.firstOrNull { it.id == id }
@@ -321,7 +341,7 @@ val PhoneDiaryShapes: Shapes =
  */
 @Composable
 fun PhoneDiaryTheme(
-    mode: PhoneDiaryThemeMode = PhoneDiaryThemeMode.forSystem(isSystemInDarkTheme()),
+    mode: PhoneDiaryThemeMode = rememberPhoneDiaryThemeMode(),
     content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(LocalPhoneDiaryExtendedColors provides phoneDiaryExtendedColors(mode)) {

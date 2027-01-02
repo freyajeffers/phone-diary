@@ -34,6 +34,9 @@ internal fun PairedSettingsTab(
         // What this phone is called.
         DeviceNameCard(enrollment)
 
+        // How Phone Diary looks on this phone: System, High Contrast, or OLED.
+        AppearanceCard()
+
         // What is recorded, and how to move it: the export/clear flow is what to do before an
         // uninstall, and the pair's own card says so.
         BackupSection()
