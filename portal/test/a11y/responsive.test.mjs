@@ -215,3 +215,74 @@ test("the diary search row for a call and a text names them and links where they
   assert.ok(sms.href.endsWith("/sms"), "the SMS row does not link to the SMS threads");
   await page.close();
 });
+
+test("table-card pages stack at phone widths and keep native tables on desktop", async () => {
+  const names = ["policy", "device", "sessions", "requests", "reports"];
+  const viewports = [
+    { width: 320, height: 900, fontScale: 1 },
+    { width: 360, height: 900, fontScale: 2 },
+    { width: 1200, height: 900, fontScale: 1 },
+  ];
+
+  for (const name of names) {
+    const index = RENDERS.findIndex((entry) => entry.name === name);
+    assert.ok(index >= 0, `the ${name} render is missing`);
+
+    for (const viewport of viewports) {
+      const page = await open(index, viewport);
+      const state = await page.evaluate(() => {
+        const tables = [...document.querySelectorAll("table.table-cards")];
+        return {
+          scroll: document.documentElement.scrollWidth,
+          client: document.documentElement.clientWidth,
+          tables: tables.map((table) => {
+            const cells = [...table.querySelectorAll("tbody td")];
+            const labelled = cells.filter((cell) => cell.hasAttribute("data-label"));
+            return {
+              display: getComputedStyle(table).display,
+              headerPosition: table.tHead ? getComputedStyle(table.tHead).position : null,
+              rowHeaders: table.querySelectorAll("tbody > tr > th").length,
+              cellDisplays: [...new Set(cells.map((cell) => getComputedStyle(cell).display))],
+              missingLabels: cells.filter(
+                (cell) => !cell.hasAttribute("data-label") && !cell.hasAttribute("colspan"),
+              ).length,
+              pseudoLabels: labelled.slice(0, 2).map((cell) => getComputedStyle(cell, "::before").content),
+              overflowingCells: cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).length,
+            };
+          }),
+        };
+      });
+
+      assert.ok(
+        state.scroll <= state.client + 1,
+        `${name} overflows at ${viewport.width}px/${viewport.fontScale * 100}%: ` +
+          `${state.scroll}px of content in a ${state.client}px window`,
+      );
+      assert.ok(state.tables.length > 0, `${name} has no table-card fixture`);
+
+      for (const table of state.tables) {
+        if (viewport.width < 640) {
+          assert.equal(table.display, "block", `${name} did not become a card at ${viewport.width}px`);
+          if (table.headerPosition === null) {
+            assert.ok(table.rowHeaders > 0, `${name} has a card table without a column or row header`);
+          } else {
+            assert.equal(table.headerPosition, "absolute", `${name} removed its semantic header row`);
+          }
+          assert.equal(table.missingLabels, 0, `${name} has an unlabeled mobile cell`);
+          assert.ok(
+            table.pseudoLabels.some((content) => content !== "none" && content !== '""'),
+            `${name} has no visible data-label in its card cells`,
+          );
+          assert.equal(table.overflowingCells, 0, `${name} has an overflowing card cell`);
+        } else {
+          assert.equal(table.display, "table", `${name} changed its desktop table display`);
+          if (table.headerPosition !== null) {
+            assert.equal(table.headerPosition, "static", `${name} changed its desktop header layout`);
+          }
+          assert.deepEqual(table.cellDisplays, ["table-cell"], `${name} changed its desktop cell layout`);
+        }
+      }
+      await page.close();
+    }
+  }
+});

@@ -254,7 +254,7 @@ ${
   unavailable
     ? `<div class="notice bad" role="alert" aria-live="assertive">Could not load signed-in sessions. Reload this page to try again.</div>`
     : sessions.length
-      ? `<table class="table-cards"><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th><th>Sign out</th></tr></thead>
+      ? `<table class="table-cards"><thead><tr><th scope="col">Browser</th><th scope="col">Last used</th><th scope="col">Ends if unused</th><th scope="col">Sign out</th></tr></thead>
 <tbody>${rows}</tbody></table>`
       : `<p class="meta">No other browsers are signed in.</p>`
 }

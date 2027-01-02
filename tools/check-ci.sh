@@ -63,6 +63,20 @@ else
   fail=1
 fi
 
+if ( cd portal && node --test test/a11y/snapshot-modal-nojs.test.mjs ); then
+  echo "A11Y LAYER 2c (snapshot modal without JS, link navigation): PASS"
+else
+  echo "A11Y LAYER 2c (snapshot modal without JS, link navigation): FAIL" >&2
+  fail=1
+fi
+
+if ( cd portal && node --test test/a11y/responsive.test.mjs ); then
+  echo "A11Y RESPONSIVE (320px/360px overflow and tap targets): PASS"
+else
+  echo "A11Y RESPONSIVE (320px/360px overflow and tap targets): FAIL" >&2
+  fail=1
+fi
+
 # Layer 3: config-driven Pa11y, WCAG2AA, errors only.
 if ( cd portal && npm run a11y:pa11y ); then
   echo "A11Y LAYER 3 (Pa11y, WCAG2AA): PASS"
@@ -224,12 +238,6 @@ else
   echo "TRUST DOCS: FAIL" >&2
   fail=1
 fi
-if bash tools/test-rpc-catalog.sh; then
-  echo "RPC CATALOG: PASS"
-else
-  echo "RPC CATALOG: FAIL" >&2
-  fail=1
-fi
 
 echo
 echo "########## internationalization ##########"
@@ -280,18 +288,6 @@ if ./tools/check-migration-versions.sh; then
   echo "MIGRATION VERSIONS (unique timestamps): PASS"
 else
   echo "MIGRATION VERSIONS: FAIL" >&2
-  fail=1
-fi
-if bash tools/test-migration-versions.sh; then
-  echo "MIGRATION VERSION TESTS (with negative controls): PASS"
-else
-  echo "MIGRATION VERSION TESTS: FAIL" >&2
-  fail=1
-fi
-if bash tools/test-migrate-run-status.sh; then
-  echo "MIGRATE RUNNER STATUS TESTS (with negative controls): PASS"
-else
-  echo "MIGRATE RUNNER STATUS TESTS: FAIL" >&2
   fail=1
 fi
 if python3 tools/migrate/policy.py --check; then
@@ -618,14 +614,10 @@ python3 deploy/test_embed_worker.py || plumbing=1
 python3 deploy/test_stack_firewall.py || plumbing=1
 node --test tools/ops/test_worker_token.mjs || plumbing=1
 bash tools/ops/test_status.sh || plumbing=1
-# The backup unit and its completion sentinel: the one ops script whose failure is silent
-# by design, run against a fake pg_dump/age so both the published and failed paths are
-# exercised. /metrics and the SLO watchdog both read the file it writes.
-python3 tools/backup/test_run_backup.py || plumbing=1
 python3 tools/backup/test_dr_drill.py || plumbing=1
-# The compiled-in policy signing pin (R12-A2-02): the value build-release.sh passes to
-# Gradle, and the refusals that stop a plausible-but-wrong one from dropping the pin.
-./tools/test-pinned-signing-keys.sh || plumbing=1
+# Shared offline tool checks (attestation, backup sentinel, version sync, a11y config,
+# migration/RPC tests, pinned signing keys, F-Droid versionCode, release audit).
+bash tools/check-offline-tools.sh || plumbing=1
 # The workflow itself, read as text: the licence and governance steps are asserted to be
 # there and to run both halves, and the Supabase CLI is asserted to come from the lockfile
 # rather than a floating install. Without this, "the audit runs in CI" is a sentence in a
