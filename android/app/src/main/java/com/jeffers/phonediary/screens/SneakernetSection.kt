@@ -127,12 +127,14 @@ fun SneakernetSection() {
             )
         }
         PdActionFlow {
-            TextAction(label = "Load a policy from a file") {
-                if (ready) {
+            TextAction(
+                label = "Load a policy from a file",
+                enabled = ready,
+                onClick = {
                     runCatching { openDocument.launch(arrayOf("*/*")) }
                         .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
-                }
-            }
+                },
+            )
         }
         notice?.let { current -> BackupNoticeLine(current) }
     }

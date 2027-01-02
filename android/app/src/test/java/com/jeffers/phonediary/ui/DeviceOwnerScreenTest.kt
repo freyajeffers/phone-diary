@@ -7,6 +7,7 @@ import com.jeffers.phonediary.admin.UnenrollReport
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.screens.GraduationNotice
 import com.jeffers.phonediary.screens.UnenrollGuard
 import com.jeffers.phonediary.screens.canReleaseLocally
 import com.jeffers.phonediary.screens.graduationReportSentence
@@ -139,6 +140,76 @@ class DeviceOwnerScreenTest {
                 ),
             ).contains("No graduation date"),
         )
+    }
+
+    @Test
+    fun `graduation notices carry explicit tones and never leak raw error lists`() {
+        val ok =
+            GraduationNotice.from(
+                UnenrollReport(authorized = true, ownerCleared = true, restoredSystemApps = 0, errors = emptyList()),
+            )
+        assertEquals(PdBadgeTone.Ok, ok.tone)
+
+        val partial =
+            GraduationNotice.from(
+                UnenrollReport(
+                    authorized = false,
+                    ownerCleared = true,
+                    restoredSystemApps = 0,
+                    errors = listOf("erase_enrollment:io_boom"),
+                ),
+            )
+        assertEquals(PdBadgeTone.Warn, partial.tone)
+        assertFalse(partial.sentence.contains("erase_enrollment:io_boom"))
+
+        val notYet =
+            GraduationNotice.from(
+                UnenrollReport(
+                    authorized = false,
+                    ownerCleared = false,
+                    restoredSystemApps = 0,
+                    errors = listOf("graduation_date_not_reached:2031-06-01"),
+                ),
+            )
+        assertEquals(PdBadgeTone.Warn, notYet.tone)
+
+        val notSet =
+            GraduationNotice.from(
+                UnenrollReport(
+                    authorized = false,
+                    ownerCleared = false,
+                    restoredSystemApps = 0,
+                    errors = listOf("graduation_date_not_set"),
+                ),
+            )
+        assertEquals(PdBadgeTone.Warn, notSet.tone)
+
+        val failed =
+            GraduationNotice.from(
+                UnenrollReport(
+                    authorized = true,
+                    ownerCleared = false,
+                    restoredSystemApps = 0,
+                    errors = listOf("restore_restrictions:boom"),
+                ),
+            )
+        assertEquals(PdBadgeTone.Bad, failed.tone)
+        assertFalse(failed.sentence.contains("restore_restrictions:boom"))
+
+        val genericFailure =
+            GraduationNotice.from(
+                UnenrollReport(
+                    authorized = false,
+                    ownerCleared = false,
+                    restoredSystemApps = 0,
+                    errors = listOf("internal_error_code"),
+                ),
+            )
+        assertEquals(PdBadgeTone.Bad, genericFailure.tone)
+        assertFalse(genericFailure.sentence.contains("internal_error_code"))
+
+        val updateFn = functionBody(codeOnly(screen()), "private fun formatUpdateStatus(")
+        assertFalse("formatUpdateStatus must not expose raw status.detail", updateFn.contains("status.detail"))
     }
 
     @Test

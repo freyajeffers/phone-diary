@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Fixed
+
+- Android async screens now show skeletons while loading, offer direct Retry controls on
+  load failure, disable export buttons with inline progress indicators while writing, and
+  present plain user-facing error sentences instead of raw exception messages or internal
+  codes. Graduation notices carry explicit `PdBadgeTone` styling (`Ok`, `Warn`, `Bad`),
+  JSON audit exports use `application/json`, `SneakernetSection` disables its load action
+  until ready, `DiaryCopyCard` omits raw package names and labels the full-screen preview
+  dismiss button "Close", `OnboardingScreen` preserves toggle state across rotation via
+  `rememberSaveable`, and `BreakGlassFooter` can be collapsed with Cancel inside a
+  keyboard-aware scrollable `BlockActivity`.
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01

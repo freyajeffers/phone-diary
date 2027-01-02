@@ -9,6 +9,9 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -206,7 +209,14 @@ class BlockActivity : ComponentActivity() {
                                 onClose = { goHome() },
                             )
                         }
-                        BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                        ) {
+                            BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
+                        }
                     }
                 }
             }
