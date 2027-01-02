@@ -217,7 +217,7 @@ export async function postDeviceCommands(c) {
       return c.redirect(`/f/${family.id}/devices/${deviceId}?error=not-managed`, 303);
     }
     if (String(formValue(c, "confirmation")).trim().toUpperCase() !== UNENROLL_CONFIRMATION) {
-      return c.redirect(`/f/${family.id}/devices/${deviceId}?error=Type+UNENROLL+to+confirm`, 303);
+      return c.redirect(formErrorPath(`/f/${family.id}/devices/${deviceId}`, "confirm-unenroll"), 303);
     }
   }
 

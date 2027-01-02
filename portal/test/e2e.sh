@@ -552,7 +552,7 @@ UNENROLL_BEFORE=$("${PSQL[@]}" "select count(*) from public.commands where devic
 WRONG=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" \
   -d "csrf=$CSRF" -d "kind=unenroll_device_owner" -d "confirmation=nope" \
   "$BASE/f/$FAMILY/devices/$DEVICE/commands")
-[[ "$WRONG" == *"error=Type+UNENROLL+to+confirm"* ]] && pass "an untyped unenrollment is refused" || bad "wrong unenrollment confirmation went to $WRONG"
+[[ "$WRONG" == *"error=confirm-unenroll"* ]] && pass "an untyped unenrollment is refused" || bad "wrong unenrollment confirmation went to $WRONG"
 UNENROLL_AFTER_WRONG=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='unenroll_device_owner' and state='queued';")
 check "a refused unenrollment queues nothing" "$UNENROLL_AFTER_WRONG" "$UNENROLL_BEFORE"
 

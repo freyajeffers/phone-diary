@@ -7,11 +7,10 @@ package com.jeffers.phonediary.screens
 // an uninstall), the sneakernet for the days there is no network, then the management and
 // consent surfaces, and the way out of a phone whose setup lapsed at the very bottom.
 //
-// The re-pair action is here and not on Home because it is a settings decision about this
-// phone's identity, and because it is destructive: it belongs where a person is deliberately
-// changing things, not beside the button they press every day.
+// The re-pair action stays available here for deliberate identity changes, and also surfaces
+// inline on Home when this phone's place in the family is in question so recovery is never a
+// dead end.
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.jeffers.phonediary.ConsentAccessSection
@@ -63,30 +62,9 @@ internal fun PairedSettingsTab(
     }
 
     if (confirming && rePair != null) {
-        // Without this, a phone whose family was removed or reset keeps a session that fails
-        // every call, and the only way out the app offered was uninstalling it — which erases
-        // a diary that may not have been exported. The question is drawn outside the page's
-        // scroll so it is a dialog and not a card that can be scrolled past.
-        AlertDialog(
-            onDismissRequest = { confirmingState.dismiss() },
-            properties = secureDialogProperties(),
-            title = { Text("Pair this phone again?") },
-            text = {
-                SecureDialogWindow()
-                Text(
-                    "This forgets what is stored on this phone and takes you back to " +
-                        "setup, where you enter a new code. Anything not exported is lost.",
-                )
-            },
-            confirmButton = {
-                TextAction(label = "Pair again") {
-                    confirmingState.dismiss()
-                    rePair()
-                }
-            },
-            dismissButton = {
-                TextAction(label = "Keep this phone") { confirmingState.dismiss() }
-            },
+        RePairConfirmationDialog(
+            confirmingState = confirmingState,
+            onConfirm = rePair,
         )
     }
 }

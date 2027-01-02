@@ -103,4 +103,38 @@ class PairedTabsContractTest {
         assertTrue("an intent with no tab leaves the last request alone", read.contains("?: return"))
         assertTrue("a request is a new serial", read.contains("tabRequestSerial + 1"))
     }
+
+    @Test
+    fun `the home status banner offers an inline re-pair action when blocking and allowed`() {
+        val home = functionBody(sourceOf("screens/PairedHomeTab.kt"), "fun PairedHomeTab(")
+        assertTrue(
+            "the Home banner renders an inline action gated on blocking and onPairAgain",
+            Regex("""PdStatusBanner\([\s\S]*action\s*=\s*if\s*\(\s*blocking\s*&&\s*onPairAgain\s*!=\s*null\s*\)""")
+                .containsMatchIn(home),
+        )
+        assertTrue(
+            "the inline action opens the confirmation dialog via PrimaryAction",
+            home.contains("PrimaryAction(") && home.contains("confirmingState.show()"),
+        )
+        assertTrue(
+            "the Home tab shares the re-pair confirmation dialog",
+            home.contains("RePairConfirmationDialog("),
+        )
+    }
+
+    @Test
+    fun `home and settings share the re-pair dialog with accurate non-destructive copy`() {
+        val settings = functionBody(sourceOf("screens/PairedSettingsTab.kt"), "fun PairedSettingsTab(")
+        assertTrue("Settings uses the shared re-pair dialog", settings.contains("RePairConfirmationDialog("))
+
+        val dialog = sourceOf("screens/RePairConfirmationDialog.kt")
+        assertTrue("the dialog hardens its own window", dialog.contains("secureDialogProperties()"))
+        assertTrue("the dialog guards its window against overlays", dialog.contains("SecureDialogWindow()"))
+        assertTrue("the dialog explains returning to setup", dialog.contains("back to setup"))
+        assertTrue("the dialog accurately states local data stays on disk", dialog.contains("stays on disk"))
+        assertFalse(
+            "the dialog must not warn of false data loss",
+            dialog.contains("Anything not exported is lost"),
+        )
+    }
 }

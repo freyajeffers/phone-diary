@@ -124,6 +124,7 @@ export default {
   "error.csrf": "That form expired, so nothing was changed. Try again.",
   "error.confirm-name": "That is not this phone's name, so nothing was changed.",
   "error.confirm-reset": "That is not this phone's name, so the phone was not reset.",
+  "error.confirm-unenroll": "Type UNENROLL to confirm, so nothing was changed.",
   "error.confirm-cosign": "That is not the name shown, so nothing was signed.",
   "error.second-parent-required":
     "This household is in split custody, so removing a phone needs both parents to approve it first.",

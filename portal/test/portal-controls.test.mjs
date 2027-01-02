@@ -342,7 +342,7 @@ test("resetting a phone is checked against its name on the server, and UNENROLL 
   assert.match(commands, /typedConfirmationMatches\(formValue\(c, "confirm"\), resetName\)/);
   assert.match(commands, /error=confirm-reset/);
   assert.doesNotMatch(commands, /"RESET"/, "the reset command must not fall back to the word as a second way in");
-  // Offboarding still compares the signed word, and still names it in the refusal.
+  // Offboarding still compares the signed word and redirects with the registered error code.
   assert.match(commands, /String\(formValue\(c, "confirmation"\)\)\.trim\(\)\.toUpperCase\(\) !== UNENROLL_CONFIRMATION/);
-  assert.match(commands, /error=Type\+UNENROLL\+to\+confirm/);
+  assert.match(commands, /formErrorPath\(`\/f\/\$\{family\.id\}\/devices\/\$\{deviceId\}`\s*,\s*"confirm-unenroll"\)/);
 });
