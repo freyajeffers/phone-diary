@@ -45,39 +45,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
-private fun formatUpdateStatus(status: UpdateStatusState): String {
+internal fun formatUpdateStatus(status: UpdateStatusState): String {
     val outcome =
         when (status.outcome) {
-            UpdateStatusOutcome.NEVER_CHECKED -> "never checked"
-            UpdateStatusOutcome.NO_UPDATE -> "no update available"
-            UpdateStatusOutcome.AVAILABLE -> "update available"
-            UpdateStatusOutcome.AWAITING_PARENT -> "waiting for a parent to approve the update"
-            UpdateStatusOutcome.AWAITING_PARENT_PIN -> "waiting for a parent to pin the next update"
-            UpdateStatusOutcome.SUBMITTED -> "submitted to Android"
-            UpdateStatusOutcome.USER_ACTION_REQUIRED -> "waiting for user confirmation"
-            UpdateStatusOutcome.INSTALLED -> "installed"
+            UpdateStatusOutcome.AWAITING_PARENT -> PlainLanguageCopy.updateOutcomeLabel(status.outcome.name)
             UpdateStatusOutcome.FAILED ->
-                "failed${
+                "${PlainLanguageCopy.updateOutcomeLabel(status.outcome.name)}${
                     status.detail.takeIf(String::isNotBlank)?.let { " ($it)" }.orEmpty()
                 }"
-            UpdateStatusOutcome.HALTED -> "halted after repeated failures"
+            else -> PlainLanguageCopy.updateOutcomeLabel(status.outcome.name)
         }
     if (status.checkedAtEpochMillis <= 0L) return outcome
-    val at =
-        Instant
-            .ofEpochMilli(status.checkedAtEpochMillis)
-            .atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+    val at = PlainLanguageCopy.formatEpochTimestamp(status.checkedAtEpochMillis)
     val version =
         status.versionCode
             .takeIf { it > 0 }
             ?.let { "; version $it" }
             .orEmpty()
-    return "$outcome at $at$version"
+    return "$outcome ($at)$version"
 }
 
 private fun fieldUnavailable(
@@ -94,21 +80,28 @@ private fun verifiedText(
     emptyValue: String,
 ): String = if (fieldUnavailable(status, keys)) "could not verify" else value.ifBlank { emptyValue }
 
-private fun verifiedBoolean(
+internal fun verifiedBoolean(
     status: DeviceOwnerStatus,
     keys: Set<String>,
     value: Boolean,
-): String = if (fieldUnavailable(status, keys)) "could not verify" else value.toString()
+): String = if (fieldUnavailable(status, keys)) "could not verify" else PlainLanguageCopy.yesNo(value)
 
-private fun verifiedList(
+internal fun verifiedAppList(
     status: DeviceOwnerStatus,
     keys: Set<String>,
     value: List<String>,
     emptyValue: String,
-): String = verifiedText(status, keys, value.joinToString(), emptyValue)
+): String =
+    if (fieldUnavailable(status, keys)) {
+        "could not verify"
+    } else {
+        PlainLanguageCopy.formatAppList(value, emptyValue)
+    }
 
 @Composable
 internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
+    val context = LocalContext.current
+    PlainLanguageCopy.ensureLoaded(context)
     // A wide window holds two of these to a row: they are one-line facts (a restriction
     // list, a boolean, a profile name) and twelve of them in a single 720dp column is a
     // column of white space to the right of each sentence. The flow keeps the declaration
@@ -117,7 +110,7 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
     PdCardColumns {
         StatusLine(
             "Active restrictions: ${
-                verifiedList(status, setOf("restrictions"), status.restrictions, "none")
+                verifiedText(status, setOf("restrictions"), status.restrictions.joinToString(), "none")
             }",
         )
         StatusLine(
@@ -132,7 +125,7 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
         )
         StatusLine(
             "Suspended apps: ${
-                verifiedList(
+                verifiedAppList(
                     status,
                     setOf("package_inventory", "suspended"),
                     status.suspendedPackages,
@@ -142,12 +135,12 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
         )
         StatusLine(
             "Hidden apps: ${
-                verifiedList(status, setOf("package_inventory", "hidden"), status.hiddenPackages, "none")
+                verifiedAppList(status, setOf("package_inventory", "hidden"), status.hiddenPackages, "none")
             }",
         )
         StatusLine(
             "Focus allowlist: ${
-                verifiedList(status, setOf("lock_task"), status.lockTaskPackages, "not active")
+                verifiedAppList(status, setOf("lock_task"), status.lockTaskPackages, "not active")
             }",
         )
         StatusLine(
@@ -166,15 +159,24 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
             } configured",
         )
         StatusLine(
+            "Android update policy: ${
+                verifiedText(status, setOf("policy"), status.updatePolicy, "automatic")
+            }",
+        )
+        StatusLine("Last update check: ${formatUpdateStatus(status.updateStatus)}")
+    }
+    TechnicalDetailsDisclosure(title = "Technical details") {
+        Text(
             "Hardening profile: ${
                 if (fieldUnavailable(status, setOf("policy"))) {
                     "could not verify"
                 } else {
-                    status.hardeningProfile?.name?.lowercase() ?: "unknown"
+                    PlainLanguageCopy.hardeningProfileLabel(status.hardeningProfile?.name)
                 }
             }",
+            style = MaterialTheme.typography.bodySmall,
         )
-        StatusLine(
+        Text(
             "Affiliation: ${
                 if (fieldUnavailable(status, setOf("affiliation"))) {
                     "could not verify"
@@ -184,18 +186,32 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
                     "not verified"
                 }
             }",
+            style = MaterialTheme.typography.bodySmall,
         )
-        StatusLine(
+        Text(
             "Browser managed bundle: ${
                 verifiedText(status, setOf("policy"), status.browserBundle, "none")
             }",
+            style = MaterialTheme.typography.bodySmall,
         )
-        StatusLine(
-            "Android update policy: ${
-                verifiedText(status, setOf("policy"), status.updatePolicy, "automatic")
-            }",
-        )
-        StatusLine("Last update check: ${formatUpdateStatus(status.updateStatus)}")
+        if (status.suspendedPackages.isNotEmpty()) {
+            Text(
+                "Suspended package IDs: ${status.suspendedPackages.joinToString()}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (status.hiddenPackages.isNotEmpty()) {
+            Text(
+                "Hidden package IDs: ${status.hiddenPackages.joinToString()}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (status.lockTaskPackages.isNotEmpty()) {
+            Text(
+                "Focus package IDs: ${status.lockTaskPackages.joinToString()}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 }
 

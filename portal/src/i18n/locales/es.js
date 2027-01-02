@@ -855,7 +855,7 @@ export default {
   "signIn.demoCta": "Explorar la demostración",
   "signIn.feature1Title": "Transparente por diseño",
   "signIn.feature1Body": "Sin rastreo oculto. Tu hijo ve las mismas reglas activas, presupuestos diarios y ventanas de retención directamente en la aplicación.",
-  "signIn.feature2Title": "Propietario del dispositivo y F-Droid",
+  "signIn.feature2Title": "Teléfonos gestionados y actualizaciones verificadas",
   "signIn.feature2Body": "Aprovisiona teléfonos gestionados con un código QR Zero-Touch, políticas firmadas y compilaciones reproducibles de código abierto.",
   "signIn.feature3Title": "Retención corta y verificable",
   "signIn.feature3Body": "TTL de retención configurables (capturas limitadas a 72 horas), inicio con clave de acceso y verificación criptográfica sin conexión.",
@@ -974,4 +974,11 @@ export default {
   "docs.clFdroidEmpty": "No se encontraron versiones en este repositorio F-Droid.",
   "docs.clNoNotes": "Sin notas de versión para esta compilación.",
   "docs.clVersionCode": "Código de versión {code}",
+
+  "custody.card.help": "Pega la clave pública de tu tarjeta impresa. La parte privada permanece en la tarjeta.",
+  "custody.card.technicalIntro": "Crea una tarjeta sin conexión con",
+  "custody.card.technicalPem": "El bloque de clave pública comienza con",
+  "device.updateCheck.plain": "Comprueba el catálogo firmado de aplicaciones y verifica la actualización antes de instalarla.",
+  "device.updateCheck.technical":
+    "La comprobación usa el repositorio F-Droid firmado; el teléfono verifica el índice, el hash del APK, el tamaño y el firmante antes de instalar.",
 };

@@ -881,7 +881,7 @@ export default {
   "signIn.demoCta": "Explore the live demo",
   "signIn.feature1Title": "Transparent by design",
   "signIn.feature1Body": "No hidden tracking. Your child sees the exact active rules, daily budgets, and retention windows right inside the app.",
-  "signIn.feature2Title": "Device Owner & F-Droid",
+  "signIn.feature2Title": "Managed phones & verified updates",
   "signIn.feature2Body": "Provision fully managed phones with a Zero-Touch QR code, signed policies, and reproducible open-source APK releases.",
   "signIn.feature3Title": "Short-lived & verifiable",
   "signIn.feature3Body": "Configurable retention TTLs (screenshots capped at 72 hours), passkey sign-in, and cryptographic offline audit verification.",
@@ -1000,4 +1000,11 @@ export default {
   "docs.clFdroidEmpty": "No F-Droid release entries were found for this repository.",
   "docs.clNoNotes": "No release notes provided for this build.",
   "docs.clVersionCode": "Version code {code}",
+
+  "custody.card.help": "Paste the public key from your printed card. The private half stays on the card.",
+  "custody.card.technicalIntro": "Create an offline card with",
+  "custody.card.technicalPem": "The public key block begins with",
+  "device.updateCheck.plain": "Checks the signed app catalog and verifies the update before installing.",
+  "device.updateCheck.technical":
+    "The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.",
 };

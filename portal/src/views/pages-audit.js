@@ -13,9 +13,9 @@
 // `portal/test/i18n-coverage.test.mjs` refuses a new renderer that arrives untranslated.
 
 import { t } from "../i18n/index.js";
-import { escapeHtml } from "../lib/format.js";
+import { escapeHtml, sensitiveReadCategoryLabel } from "../lib/format.js";
 import { deletionScheduleBanner } from "./pages-deletion.js";
-import { timeElement } from "./primitives.js";
+import { technicalDetails, timeElement } from "./primitives.js";
 
 /** @param {string|null|undefined} value @param {number} [length] */
 function shortHash(value, length = 12) {
@@ -156,11 +156,14 @@ ${devices
   .join("\n")}
 </ul>`
 }
-<p class="meta">${
-  rekor
-    ? `<a href="https://search.sigstore.dev/?logIndex=${escapeHtml(rekor)}" rel="noopener noreferrer">${t("audit.rekor.link")}</a> — logIndex ${escapeHtml(rekor)}.`
-    : t("audit.rekor.none")
-}</p>
+${technicalDetails({
+  summary: "Technical details",
+  body: `<p class="meta">${
+    rekor
+      ? `<a href="https://search.sigstore.dev/?logIndex=${escapeHtml(rekor)}" rel="noopener noreferrer">${t("audit.rekor.link")}</a> — logIndex ${escapeHtml(rekor)}.`
+      : t("audit.rekor.none")
+  }</p>`,
+})}
 <p class="meta"><a href="/f/${escapeHtml(familyId)}/audit/verify-bundle">${t("audit.devices.downloadLink")}</a> ${t("audit.devices.downloadHint")}</p>`;
 }
 
@@ -179,7 +182,7 @@ ${reads
   .slice(0, 5)
   .map((/** @type {Record<string, any>} */ read) => {
     const device = devices.get(read.target_id);
-    const category = words(read.detail?.category, "records");
+    const category = sensitiveReadCategoryLabel(read.detail?.category);
     const rows = Number(read.detail?.rows ?? 0);
     return `  <li class="card">
     <h3>${escapeHtml(category)}</h3>

@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
@@ -207,6 +208,7 @@ internal fun AuditRow(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    PlainLanguageCopy.ensureLoaded(LocalContext.current)
     Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
         Row(horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm)) {
             Text(
@@ -219,20 +221,15 @@ internal fun AuditRow(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm)) {
             PdStatusBadge(label = row.integrity.word, tone = row.integrity.tone())
             PdStatusBadge(label = "signature ${row.signature.word}", tone = row.signature.tone())
-            Text("${row.table} ${row.rowId}", style = MaterialTheme.typography.labelMedium)
+            Text(PlainLanguageCopy.auditTableLabel(row.table), style = MaterialTheme.typography.labelMedium)
         }
-        androidx.compose.material3.TextButton(
-            onClick = onToggle,
-            modifier =
-                Modifier
-                    .minimumTouchTarget()
-                    .semantics {
-                        stateDescription = if (expanded) "Expanded" else "Collapsed"
-                    },
+        TechnicalDetailsDisclosure(
+            title = "Technical details",
+            expanded = expanded,
+            onToggle = onToggle,
         ) {
-            Text(if (expanded) "Hide details" else "Show details")
+            AuditDetails(row)
         }
-        if (expanded) AuditDetails(row)
     }
 }
 
