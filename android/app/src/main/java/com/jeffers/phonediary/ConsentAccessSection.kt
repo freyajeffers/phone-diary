@@ -139,16 +139,19 @@ private val CONSENT_LABELS =
                     "A short unredacted text excerpt (including visible password fields) and a " +
                     "low-resolution still WebP screenshot, never continuous video."
             ),
-        "sms_metadata" to
+        ConsentPreferences.CATEGORY_SMS_METADATA to
             (
-                "Text message activity" to
-                    "When text messages are sent or received, without their words. Crisis numbers are never collected."
+                "Text message envelope and thread metadata" to
+                    "Sender and recipient, timestamps, a normalized address, and thread ID " +
+                    "for texts you send or receive. Message body content is not included; " +
+                    "crisis numbers are never collected."
             ),
-        "sms_text" to
+        ConsentPreferences.CATEGORY_SMS_TEXT to
             (
-                "Text message content" to
-                    "Text message words, only with this separate opt-in. " +
-                    "Crisis numbers and one-time codes are excluded."
+                "Text message body content" to
+                    "The words in your messages, including message body content. This is more sensitive than " +
+                    "envelope and thread metadata and is off until you explicitly enable it. Crisis numbers and " +
+                    "one-time codes are excluded."
             ),
         // The metadata boundary is the sentence, not a footnote: this category reads the
         // shape of a file (its name and where it lives) and never opens it past a short

@@ -124,7 +124,7 @@
 
     <!-- Consent access section -->
     <string name="consent_access_heading">Collection access</string>
-    <string name="consent_access_intro">A family policy can ask for a category, but this phone records it only after the child opts in and Android reports the matching access as granted. Notification text and precise location are off by default, and opting in can be taken back on this phone at any time.</string>
+    <string name="consent_access_intro">A family policy can ask for a category, but this phone records it only after the child opts in and Android reports the matching access as granted. SMS envelope metadata and message body content are separate decisions; the body is the more sensitive choice. Notification text and precise location are off by default, and opting in can be taken back on this phone at any time.</string>
     <string name="consent_access_empty">The parent has not asked this phone to collect an optional category yet.</string>
 
     <!-- QR scan sheet -->

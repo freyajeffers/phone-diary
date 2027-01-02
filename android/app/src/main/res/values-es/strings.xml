@@ -98,7 +98,7 @@
 
     <!-- Sección de acceso y consentimiento -->
     <string name="consent_access_heading">Acceso de recopilación</string>
-    <string name="consent_access_intro">Una política familiar puede solicitar una categoría, pero este teléfono solo la registra después de que el menor acepte y Android informe de que el acceso correspondiente está concedido. El texto de las notificaciones y la ubicación precisa están desactivados de forma predeterminada, y el consentimiento puede retirarse en este teléfono en cualquier momento.</string>
+    <string name="consent_access_intro">Una política familiar puede solicitar una categoría, pero este teléfono solo la registra después de que el menor acepte y Android informe de que el acceso correspondiente está concedido. Los metadatos de los mensajes SMS y el contenido del mensaje son decisiones separadas; el contenido es la opción más sensible. El texto de las notificaciones y la ubicación precisa están desactivados de forma predeterminada, y el consentimiento puede retirarse en este teléfono en cualquier momento.</string>
     <string name="consent_access_empty">El padre o madre todavía no ha pedido que este teléfono recopile ninguna categoría opcional.</string>
 
     <!-- Escaneo de código QR -->
