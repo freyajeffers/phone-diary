@@ -63,7 +63,7 @@ jobs:
                   run_all = True
               else:
                   diff = subprocess.run(
-                      ["git", "-c", "core.quotepath=false", "diff", "--name-only", base_sha, "HEAD"],
+                      ["git", "-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", base_sha, "HEAD"],
                       check=True,
                       capture_output=True,
                       text=True,
@@ -82,6 +82,7 @@ jobs:
                           "portal/",
                           "supabase/",
                           "compose/",
+                          "contracts/",
                           "tools/licensing/",
                           "tools/redteam/",
                           "tools/eval/",
@@ -105,7 +106,7 @@ jobs:
               ),
               "android": any_match(
                   lambda p: (
-                      p.startswith(("android/", "tools/fleet/"))
+                      p.startswith(("android/", "contracts/", "tools/fleet/"))
                       or p in {
                           "tools/check-gradle-pins.py",
                           "tools/test_check_gradle_pins.py",

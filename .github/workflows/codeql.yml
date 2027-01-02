@@ -69,7 +69,7 @@ jobs:
                   run_all = True
               else:
                   diff = subprocess.run(
-                      ["git", "-c", "core.quotepath=false", "diff", "--name-only", base_sha, "HEAD"],
+                      ["git", "-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", base_sha, "HEAD"],
                       check=True,
                       capture_output=True,
                       text=True,
