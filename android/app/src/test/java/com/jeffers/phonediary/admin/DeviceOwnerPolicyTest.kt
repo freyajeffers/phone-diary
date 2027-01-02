@@ -208,6 +208,68 @@ class DeviceOwnerPolicyTest {
     }
 
     @Test
+    fun `parses rules schedules daily cap and category budgets`() {
+        val body =
+            """
+            {
+              "rules": {
+                "daily_cap_seconds": 7200,
+                "categories": [
+                  {"category": "games", "daily_budget_seconds": 1800},
+                  {"category": "social", "daily_budget_seconds": 900}
+                ],
+                "schedules": {
+                  "bedtime": {
+                    "weekdays": [{"start": "21:00", "end": "07:00"}],
+                    "weekends": [{"start": "22:30", "end": "08:30"}],
+                    "fri": [{"start": "22:00", "end": "08:00"}]
+                  },
+                  "focus": [
+                    {
+                      "name": "Homework",
+                      "enabled": true,
+                      "allow_packages": ["org.kiwix.kiwixmobile"],
+                      "weekdays": [{"start": "16:00", "end": "18:00"}]
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent()
+
+        val policy = ManagedDevicePolicy.fromBody(body)
+        assertEquals(
+            listOf(ManagedDevicePolicy.DailyWindow(java.time.LocalTime.of(21, 0), java.time.LocalTime.of(7, 0))),
+            policy.effectiveBedtimeWindows(java.time.DayOfWeek.MONDAY),
+        )
+        assertEquals(
+            listOf(ManagedDevicePolicy.DailyWindow(java.time.LocalTime.of(22, 0), java.time.LocalTime.of(8, 0))),
+            policy.effectiveBedtimeWindows(java.time.DayOfWeek.FRIDAY),
+        )
+        assertEquals(
+            listOf(ManagedDevicePolicy.DailyWindow(java.time.LocalTime.of(22, 30), java.time.LocalTime.of(8, 30))),
+            policy.effectiveBedtimeWindows(java.time.DayOfWeek.SATURDAY),
+        )
+        assertEquals(1, policy.effectiveFocusRoutines(java.time.DayOfWeek.WEDNESDAY).size)
+        assertEquals(0, policy.effectiveFocusRoutines(java.time.DayOfWeek.SUNDAY).size)
+        assertEquals(
+            7200,
+            com.jeffers.phonediary.data.PolicyStore
+                .dailyCapSecondsFromBody(body),
+        )
+        assertEquals(
+            mapOf("games" to 1800, "social" to 900),
+            com.jeffers.phonediary.data.PolicyStore
+                .categoryBudgetsFromBody(body),
+        )
+        assertEquals(
+            com.jeffers.phonediary.data.AppCategoryResolver.GAMES,
+            com.jeffers.phonediary.data.AppCategoryResolver
+                .fromApplicationCategory(android.content.pm.ApplicationInfo.CATEGORY_GAME),
+        )
+    }
+
+    @Test
     fun `hardening tiers are symmetric and sideload locks apply to every managed profile`() {
         val dev = DeviceOwnerDecision.restrictions(HardeningProfile.DEV, false, false)
         val standard = DeviceOwnerDecision.restrictions(HardeningProfile.STANDARD, false, false)

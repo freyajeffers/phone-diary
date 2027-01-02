@@ -126,6 +126,18 @@ class PolicyStore private constructor(
     fun bedtimeWindow(): ManagedDevicePolicy.DailyWindow? =
         runCatching { load()?.let { ManagedDevicePolicy.fromBody(it.body).bedtime } }.getOrNull()
 
+    /** Overall daily screen-time cap in seconds across non-exempt apps, or null when unset. */
+    fun dailyCapSeconds(): Int? = dailyCapSecondsFromBody(load()?.body)
+
+    /** Shared daily screen-time budgets keyed by canonical app category (`games`, `social`, ...). */
+    fun categoryBudgets(): Map<String, Int> = categoryBudgetsFromBody(load()?.body)
+
+    /** Weekday, weekend, and per-day Bedtime and Focus routines from `rules.schedules`. */
+    fun schedules(): ManagedDevicePolicy.PolicySchedules =
+        runCatching { load()?.let { ManagedDevicePolicy.fromBody(it.body).schedules } }
+            .getOrNull()
+            ?: ManagedDevicePolicy.PolicySchedules()
+
     /**
      * Categories the current policy requires collected.
      *
@@ -157,6 +169,57 @@ class PolicyStore private constructor(
                         ?: return emptySet()
                 required.mapNotNull { it.jsonPrimitive.contentOrNull }.toSet()
             }.getOrDefault(emptySet())
+
+        fun dailyCapSecondsFromBody(body: String?): Int? =
+            runCatching {
+                if (body == null) return null
+                val raw =
+                    Json
+                        .parseToJsonElement(body)
+                        .jsonObject["rules"]
+                        ?.jsonObject
+                        ?.get("daily_cap_seconds")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        ?.toIntOrNull()
+                        ?: return null
+                raw.takeIf { it in 0..SECONDS_PER_DAY }
+            }.getOrNull()
+
+        fun categoryBudgetsFromBody(body: String?): Map<String, Int> =
+            runCatching {
+                if (body == null) return emptyMap()
+                val categories =
+                    Json
+                        .parseToJsonElement(body)
+                        .jsonObject["rules"]
+                        ?.jsonObject
+                        ?.get("categories")
+                        ?.jsonArray
+                        ?: return emptyMap()
+                categories
+                    .mapNotNull { entry ->
+                        val obj = entry as? JsonObject ?: return@mapNotNull null
+                        val category =
+                            obj["category"]
+                                ?.jsonPrimitive
+                                ?.contentOrNull
+                                ?.trim()
+                                ?.lowercase()
+                                ?.takeIf { it in AppCategoryResolver.ALLOWED }
+                                ?: return@mapNotNull null
+                        val budget =
+                            obj["daily_budget_seconds"]
+                                ?.jsonPrimitive
+                                ?.contentOrNull
+                                ?.toIntOrNull()
+                                ?.takeIf { it in 0..SECONDS_PER_DAY }
+                                ?: return@mapNotNull null
+                        category to budget
+                    }.toMap()
+            }.getOrDefault(emptyMap())
+
+        private const val SECONDS_PER_DAY = 86_400
     }
 
     /**

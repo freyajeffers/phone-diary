@@ -17,6 +17,9 @@ export const VISUAL_RENDERING_CSS = `
     font-family: "HermesVisualTest", sans-serif !important;
     -webkit-font-smoothing: antialiased !important;
   }
+  .policy-actions {
+    contain: paint !important;
+  }
 `;
 
 // Fixtures have no production-only clocks or network-fed widgets, but explicit opt-in masks

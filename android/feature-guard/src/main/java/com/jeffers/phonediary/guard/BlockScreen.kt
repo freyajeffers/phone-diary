@@ -162,10 +162,12 @@ private fun BlockSummaryCard(state: BlockScreenState) {
                     .padding(top = PhoneDiarySpacing.Sm),
         )
 
-        // Only a daily limit has a fraction to draw. A pause or a bedtime has no budget at
-        // all, and an always-blocked app would show 0/0 — a bar that measures nothing is a
-        // worse lie than no bar.
-        if (state.cause == BlockCause.DAILY_LIMIT && state.budgetSeconds > 0) {
+        // Only budget-based limits have a fraction to draw. A pause, bedtime, or focus routine
+        // has no budget at all, and an always-blocked app would show 0/0 — a bar that measures
+        // nothing is a worse lie than no bar.
+        if (state.cause in setOf(BlockCause.DAILY_LIMIT, BlockCause.DAILY_CAP, BlockCause.CATEGORY_LIMIT) &&
+            state.budgetSeconds > 0
+        ) {
             PdLimitProgressRow(
                 sentence = "Used: ${minutesText(state.usedMinutes)}",
                 fraction = state.progressFraction,
@@ -180,10 +182,10 @@ private fun BlockSummaryCard(state: BlockScreenState) {
 
         if (windowEnd != null) {
             val pill =
-                if (state.cause == BlockCause.BEDTIME_DOWNTIME) {
-                    "Quiet hours until $windowEnd"
-                } else {
-                    "Paused until $windowEnd"
+                when (state.cause) {
+                    BlockCause.BEDTIME_DOWNTIME -> "Quiet hours until $windowEnd"
+                    BlockCause.FOCUS_ROUTINE -> "Focus routine until $windowEnd"
+                    else -> "Paused until $windowEnd"
                 }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -318,7 +320,10 @@ private fun toneFor(status: AskStatus): PdBadgeTone =
 private fun causeIcon(cause: BlockCause): Int =
     when (cause) {
         BlockCause.DAILY_LIMIT -> R.drawable.ic_pd_hourglass
+        BlockCause.DAILY_CAP -> R.drawable.ic_pd_hourglass
+        BlockCause.CATEGORY_LIMIT -> R.drawable.ic_pd_hourglass
         BlockCause.BEDTIME_DOWNTIME -> R.drawable.ic_pd_moon
+        BlockCause.FOCUS_ROUTINE -> R.drawable.ic_pd_clock
         BlockCause.PARENT_PAUSE -> R.drawable.ic_pd_pause
         BlockCause.ALWAYS_BLOCKED -> R.drawable.ic_pd_lock
     }

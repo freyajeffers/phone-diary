@@ -3,7 +3,16 @@
 
 import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
-import { APP_BUDGET_EXACT, APP_BUDGET_PRESETS, appBudgetPreset } from "../lib/policy-editor.js";
+import {
+  APP_BUDGET_EXACT,
+  APP_BUDGET_PRESETS,
+  APP_CATEGORY_LIMITS,
+  SCHEDULE_WEEKDAYS_INDIVIDUAL,
+  appBudgetPreset,
+  categoryBudgetsMap,
+  dailyCapMinutes,
+  schedulesPolicyDefaults,
+} from "../lib/policy-editor.js";
 import { lintPolicyChange } from "../lib/policy-linter.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { noticeSentence } from "./copy.js";
@@ -12,6 +21,7 @@ import { deviceNavigation } from "./frame.js";
 import { policyLintSection } from "./policy-lint.js";
 import { trustLevelSection } from "./trust-presets.js";
 import {
+  dayWindowSentence,
   draftValue,
   fieldAria,
   fieldErrorHtml,
@@ -174,6 +184,102 @@ ${offPhone.length ? `<div class="notice warn">Already limited, but this phone ha
 ${system.length ? `<details><summary class="meta">System apps (${system.length})</summary>${table(system.map(row).join(""))}</details>` : ""}`
     : "";
 
+  const capStored = dailyCapMinutes(body);
+  const capShown = draftValue(draft, "daily_cap_minutes") ?? (capStored === null ? "" : String(capStored));
+  const capProblem = fieldProblem(problems, "daily_cap_minutes");
+
+  const schedules = schedulesPolicyDefaults(body);
+  const categoryBudgets = categoryBudgetsMap(body);
+
+  /**
+   * Render one start/end time pair for a routine day slot.
+   * @param {string} prefix
+   * @param {string} label
+   * @param {string} storedStart
+   * @param {string} storedEnd
+   * @param {string} hintId
+   * @param {string} [suffix]
+   */
+  const windowPairHtml = (prefix, label, storedStart, storedEnd, hintId, suffix = "") => {
+    const startField = `${prefix}_start${suffix}`;
+    const endField = `${prefix}_end${suffix}`;
+    const startVal = draftValue(draft, startField) ?? storedStart;
+    const endVal = draftValue(draft, endField) ?? storedEnd;
+    const startProb = fieldProblem(problems, startField);
+    const endProb = fieldProblem(problems, endField);
+    const sentence = dayWindowSentence({ start: startVal, end: endVal }, label, `${prefix}${suffix}-summary`);
+    return `<div class="stack">
+      <p class="meta"><strong>${escapeHtml(label)}</strong></p>
+      <div class="row">
+        <label class="block" for="${escapeHtml(startField)}"><span class="meta">${t("body.limits.startLabel")}</span>
+          <input id="${escapeHtml(startField)}" name="${escapeHtml(startField)}" type="time" value="${escapeHtml(startVal)}"${fieldAria(startProb, startField, [hintId])}>
+          ${fieldErrorHtml(startProb, startField)}
+        </label>
+        <label class="block" for="${escapeHtml(endField)}"><span class="meta">${t("body.limits.endLabel")}</span>
+          <input id="${escapeHtml(endField)}" name="${escapeHtml(endField)}" type="time" value="${escapeHtml(endVal)}"${fieldAria(endProb, endField, [hintId])}>
+          ${fieldErrorHtml(endProb, endField)}
+        </label>
+      </div>
+      ${sentence}
+    </div>`;
+  };
+
+  /**
+   * Render weekdays + weekends (with optional 2nd window and per-day overrides in `<details>`).
+   * @param {string} prefix
+   * @param {Record<string, {start: string, end: string}[]>} windowsByDay
+   * @param {string} hintId
+   */
+  const routineScheduleHtml = (prefix, windowsByDay, hintId) => {
+    const wd0 = windowsByDay.weekdays?.[0] ?? { start: "", end: "" };
+    const wd1 = windowsByDay.weekdays?.[1] ?? { start: "", end: "" };
+    const we0 = windowsByDay.weekends?.[0] ?? { start: "", end: "" };
+    const we1 = windowsByDay.weekends?.[1] ?? { start: "", end: "" };
+    const hasSecond = Boolean(
+      wd1.start || wd1.end || we1.start || we1.end
+      || draftValue(draft, `${prefix}_weekdays_start_2`)
+      || draftValue(draft, `${prefix}_weekends_start_2`),
+    );
+    const hasPerDay = SCHEDULE_WEEKDAYS_INDIVIDUAL.some(
+      (d) => (windowsByDay[d.key]?.length ?? 0) > 0 || draftValue(draft, `${prefix}_${d.key}_start`),
+    );
+    const perDayRows = SCHEDULE_WEEKDAYS_INDIVIDUAL.map((d) => {
+      const w0 = windowsByDay[d.key]?.[0] ?? { start: "", end: "" };
+      return windowPairHtml(`${prefix}_${d.key}`, d.label, w0.start, w0.end, hintId);
+    }).join("");
+    return `${windowPairHtml(`${prefix}_weekdays`, t("body.limits.weekdaysLabel"), wd0.start, wd0.end, hintId)}
+    ${windowPairHtml(`${prefix}_weekends`, t("body.limits.weekendsLabel"), we0.start, we0.end, hintId)}
+    <details${hasSecond ? " open" : ""}>
+      <summary class="meta">${t("body.limits.secondWindowSummary")}</summary>
+      <div class="stack">
+        ${windowPairHtml(`${prefix}_weekdays`, `${t("body.limits.weekdaysLabel")} (#2)`, wd1.start, wd1.end, hintId, "_2")}
+        ${windowPairHtml(`${prefix}_weekends`, `${t("body.limits.weekendsLabel")} (#2)`, we1.start, we1.end, hintId, "_2")}
+      </div>
+    </details>
+    <details${hasPerDay ? " open" : ""}>
+      <summary class="meta">${t("body.limits.perDaySummary")}</summary>
+      <p class="meta">${t("body.limits.perDayHint")}</p>
+      <div class="stack">${perDayRows}</div>
+    </details>`;
+  };
+
+  const focusNameShown = draftValue(draft, "schedule_focus_name") ?? schedules.focus.name;
+  const focusNameProblem = fieldProblem(problems, "schedule_focus_name");
+
+  const categoryRows = APP_CATEGORY_LIMITS.map((cat) => {
+    const field = `category_minutes_${cat.key}`;
+    const stored = categoryBudgets.get(cat.key);
+    const shown = draftValue(draft, field) ?? (stored === undefined ? "" : String(stored));
+    const prob = fieldProblem(problems, field);
+    return `<tr>
+      <td data-label="${escapeHtml(t("body.limits.categoryCol"))}"><label for="${escapeHtml(field)}">${escapeHtml(cat.label)}</label></td>
+      <td data-label="${escapeHtml(t("body.limits.categoryMinutesCol"))}">
+        <input id="${escapeHtml(field)}" name="${escapeHtml(field)}" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${escapeHtml(shown)}"${fieldAria(prob, field, ["categories-hint"])}>
+        ${fieldErrorHtml(prob, field)}
+      </td>
+    </tr>`;
+  }).join("");
+
   return `
 <h1>Limits · ${escapeHtml(device.nickname)}</h1>
 ${deviceNavigation(family, device, "limits")}
@@ -190,10 +296,41 @@ ${appSearch}
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="mode" value="editor">
   <input type="hidden" name="section" value="limits">
+  <input type="hidden" name="schedule_editor" value="1">
   <!-- The revision this form was drawn from. Without it the publish re-read "current" and
        the RPC's optimistic lock could never fire, so a co-parent's edit was overwritten. -->
   <input type="hidden" name="expected_revision" value="${escapeHtml(String(revision?.revision ?? policy?.current_revision ?? 0))}">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
+  <fieldset class="stack">
+    <legend>${t("body.limits.dailyCapLegend")}</legend>
+    <p class="meta field-hint" id="daily-cap-hint">${t("body.limits.dailyCapHint")}</p>
+    <label class="block" for="daily_cap_minutes">
+      <span class="meta">${t("body.limits.dailyCapLabel")}</span>
+      <input id="daily_cap_minutes" name="daily_cap_minutes" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${escapeHtml(capShown)}"${fieldAria(capProblem, "daily_cap_minutes", ["daily-cap-hint"])}>
+      ${fieldErrorHtml(capProblem, "daily_cap_minutes")}
+    </label>
+  </fieldset>
+  <fieldset class="stack">
+    <legend>${t("body.limits.routinesLegend")}</legend>
+    <p class="meta field-hint" id="routines-hint">${t("body.limits.routinesHint")}</p>
+    <h2>${t("body.limits.bedtimeHeading")}</h2>
+    ${routineScheduleHtml("schedule_bedtime", schedules.bedtime, "routines-hint")}
+    <h2>${t("body.limits.focusHeading")}</h2>
+    <label class="block" for="schedule_focus_name">
+      <span class="meta">${t("body.limits.focusNameLabel")}</span>
+      <input id="schedule_focus_name" name="schedule_focus_name" type="text" maxlength="48" value="${escapeHtml(focusNameShown)}"${fieldAria(focusNameProblem, "schedule_focus_name", ["routines-hint"])}>
+      ${fieldErrorHtml(focusNameProblem, "schedule_focus_name")}
+    </label>
+    ${routineScheduleHtml("schedule_focus", schedules.focus.windows, "routines-hint")}
+  </fieldset>
+  <fieldset class="stack">
+    <legend>${t("body.limits.categoriesLegend")}</legend>
+    <p class="meta field-hint" id="categories-hint">${t("body.limits.categoriesHint")}</p>
+    <table class="table-cards">
+      <thead><tr><th scope="col">${t("body.limits.categoryCol")}</th><th scope="col">${t("body.limits.categoryMinutesCol")}</th></tr></thead>
+      <tbody>${categoryRows}</tbody>
+    </table>
+  </fieldset>
   <fieldset class="stack">
     <legend>Daily limits</legend>
     <p class="meta field-hint" id="daily-limits-hint">${t("body.w11b.pages-policy.4")}</p>

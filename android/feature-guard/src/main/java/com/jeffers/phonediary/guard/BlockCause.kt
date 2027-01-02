@@ -26,7 +26,10 @@ enum class BlockCause(
     val allowsTimeRequest: Boolean,
 ) {
     DAILY_LIMIT("daily_limit", "Daily limit", allowsTimeRequest = true),
+    DAILY_CAP("daily_cap", "Daily cap", allowsTimeRequest = false),
+    CATEGORY_LIMIT("category_limit", "Category limit", allowsTimeRequest = false),
     BEDTIME_DOWNTIME("bedtime_downtime", "Bedtime", allowsTimeRequest = false),
+    FOCUS_ROUTINE("focus_routine", "Focus routine", allowsTimeRequest = false),
     PARENT_PAUSE("parent_pause", "Paused by parent", allowsTimeRequest = false),
     ALWAYS_BLOCKED("always_blocked", "Not available", allowsTimeRequest = false),
     ;

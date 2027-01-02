@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.time.DayOfWeek
 import java.time.LocalTime
 
 /**
@@ -78,7 +79,40 @@ data class ManagedDevicePolicy(
     val cameraDuringBedtime: Boolean = false,
     /** Who to call if the phone is found; shown on the lock screen by the Device Owner. */
     val iceContact: String? = null,
+    /**
+     * Weekday, weekend, and per-day Bedtime and Focus routines from `rules.schedules`.
+     *
+     * Available to both unmanaged Accessibility-only phones and managed Device Owner phones;
+     * when absent, [effectiveBedtimeWindows] and [effectiveFocusRoutines] fall back to the
+     * legacy single-window [bedtime] and [focusSchedule] fields.
+     */
+    val schedules: PolicySchedules = PolicySchedules(),
 ) {
+    /** Bedtime windows active for [dayOfWeek], falling back to legacy single-window [bedtime]. */
+    fun effectiveBedtimeWindows(dayOfWeek: DayOfWeek): List<DailyWindow> =
+        schedules.bedtime?.windowsFor(dayOfWeek) ?: listOfNotNull(bedtime)
+
+    /** Enabled Focus routines with windows on [dayOfWeek], falling back to legacy [focusSchedule]. */
+    fun effectiveFocusRoutines(dayOfWeek: DayOfWeek): List<FocusRoutine> {
+        if (schedules.focus.isNotEmpty()) {
+            return schedules.focus.filter { it.enabled && it.schedule.windowsFor(dayOfWeek).isNotEmpty() }
+        }
+        if (!focusLockTask) return emptyList()
+        val legacyWindow = focusSchedule ?: return emptyList()
+        return listOf(
+            FocusRoutine(
+                name = "Focus",
+                enabled = true,
+                allowPackages = focusPackages,
+                schedule =
+                    WeeklySchedule(
+                        weekdays = listOf(legacyWindow),
+                        weekends = listOf(legacyWindow),
+                    ),
+            ),
+        )
+    }
+
     enum class HardeningProfile { DEV, STANDARD, STRICT }
 
     enum class EnforcementMode {
@@ -91,6 +125,36 @@ data class ManagedDevicePolicy(
         val start: LocalTime,
         val end: LocalTime,
     )
+
+    data class WeeklySchedule(
+        val weekdays: List<DailyWindow> = emptyList(),
+        val weekends: List<DailyWindow> = emptyList(),
+        val byDay: Map<DayOfWeek, List<DailyWindow>> = emptyMap(),
+    ) {
+        fun windowsFor(dayOfWeek: DayOfWeek): List<DailyWindow> {
+            byDay[dayOfWeek]?.let { return it }
+            return when (dayOfWeek) {
+                DayOfWeek.SATURDAY, DayOfWeek.SUNDAY -> weekends
+                else -> weekdays
+            }
+        }
+
+        fun isEmpty(): Boolean = weekdays.isEmpty() && weekends.isEmpty() && byDay.isEmpty()
+    }
+
+    data class FocusRoutine(
+        val name: String,
+        val enabled: Boolean = true,
+        val allowPackages: Set<String> = emptySet(),
+        val schedule: WeeklySchedule = WeeklySchedule(),
+    )
+
+    data class PolicySchedules(
+        val bedtime: WeeklySchedule? = null,
+        val focus: List<FocusRoutine> = emptyList(),
+    ) {
+        fun isEmpty(): Boolean = (bedtime == null || bedtime.isEmpty()) && focus.isEmpty()
+    }
 
     /**
      * One parent-approved binary: this package, this version code, these bytes (R9-UP-03).
@@ -231,6 +295,7 @@ data class ManagedDevicePolicy(
                         ?.trim()
                         ?.takeIf(String::isNotEmpty)
                         ?.take(MAX_ICE_CONTACT_LENGTH),
+                schedules = schedulesFrom(rootObject),
             )
         }
 
@@ -284,17 +349,74 @@ data class ManagedDevicePolicy(
                 }
             }
 
-        private fun JsonObject.dailyWindow(key: String): DailyWindow? {
-            val window = this[key] as? JsonObject ?: return null
-            val start = window.string("start")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            val end = window.string("end")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            return if (start != null && end != null && start != end) DailyWindow(start, end) else null
+        private fun JsonObject.dailyWindow(key: String): DailyWindow? = parseDailyWindow(this[key])
+
+        internal fun schedulesFrom(rootObject: JsonObject): PolicySchedules {
+            val rules = rootObject["rules"] as? JsonObject ?: return PolicySchedules()
+            val schedulesObj = rules["schedules"] as? JsonObject ?: return PolicySchedules()
+            val bedtime = (schedulesObj["bedtime"] as? JsonObject)?.let(::parseWeeklySchedule)
+            val focus =
+                (schedulesObj["focus"] as? JsonArray)
+                    ?.mapNotNull { entry ->
+                        val obj = entry as? JsonObject ?: return@mapNotNull null
+                        val name = obj.string("name")?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                        val enabled = obj.boolean("enabled") ?: true
+                        val allow = obj.packageSet("allow_packages", "packages")
+                        FocusRoutine(
+                            name = name,
+                            enabled = enabled,
+                            allowPackages = allow,
+                            schedule = parseWeeklySchedule(obj),
+                        )
+                    }.orEmpty()
+            return PolicySchedules(bedtime = bedtime, focus = focus)
         }
-
-        private fun JsonPrimitive.booleanValue(): Boolean = contentOrNull?.equals("true", ignoreCase = true) == true
-
-        private fun JsonObject.strings(key: String): List<String> =
-            ((this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
-                .orEmpty()
     }
 }
+
+private val DAY_KEY_MAP: Map<String, DayOfWeek> =
+    mapOf(
+        "mon" to DayOfWeek.MONDAY,
+        "tue" to DayOfWeek.TUESDAY,
+        "wed" to DayOfWeek.WEDNESDAY,
+        "thu" to DayOfWeek.THURSDAY,
+        "fri" to DayOfWeek.FRIDAY,
+        "sat" to DayOfWeek.SATURDAY,
+        "sun" to DayOfWeek.SUNDAY,
+    )
+
+private fun parseDailyWindow(element: kotlinx.serialization.json.JsonElement?): ManagedDevicePolicy.DailyWindow? {
+    val window = element as? JsonObject ?: return null
+    val start =
+        (window["start"] as? JsonPrimitive)
+            ?.contentOrNull
+            ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    val end =
+        (window["end"] as? JsonPrimitive)
+            ?.contentOrNull
+            ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    return if (start != null && end != null && start != end) ManagedDevicePolicy.DailyWindow(start, end) else null
+}
+
+private fun parseWindowList(element: kotlinx.serialization.json.JsonElement?): List<ManagedDevicePolicy.DailyWindow> =
+    (element as? JsonArray)?.mapNotNull(::parseDailyWindow).orEmpty()
+
+private fun parseWeeklySchedule(obj: JsonObject): ManagedDevicePolicy.WeeklySchedule {
+    val byDay = linkedMapOf<DayOfWeek, List<ManagedDevicePolicy.DailyWindow>>()
+    DAY_KEY_MAP.forEach { (key, dayOfWeek) ->
+        if (obj.containsKey(key)) {
+            byDay[dayOfWeek] = parseWindowList(obj[key])
+        }
+    }
+    return ManagedDevicePolicy.WeeklySchedule(
+        weekdays = parseWindowList(obj["weekdays"]),
+        weekends = parseWindowList(obj["weekends"]),
+        byDay = byDay,
+    )
+}
+
+private fun JsonPrimitive.booleanValue(): Boolean = contentOrNull?.equals("true", ignoreCase = true) == true
+
+private fun JsonObject.strings(key: String): List<String> =
+    ((this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+        .orEmpty()

@@ -80,6 +80,8 @@ data class DayPlan(
     val badge: String?,
     val calendarKind: SchoolDayKind? = null,
     val closed: Boolean = false,
+    val bedtimeWindows: List<ManagedDevicePolicy.DailyWindow> = listOfNotNull(bedtime),
+    val focusWindows: List<ManagedDevicePolicy.DailyWindow> = listOfNotNull(focusWindow),
 ) {
     companion object {
         /**
@@ -97,14 +99,43 @@ data class DayPlan(
         ): DayPlan {
             val calendar = policy.calendar
             val today = now.toLocalDate()
+            val dayOfWeek = today.dayOfWeek
+            val baseBedtimeWindows = policy.effectiveBedtimeWindows(dayOfWeek)
+            val hasRoutineFocus = policy.schedules.focus.isNotEmpty()
+            val routineFocusToday =
+                if (hasRoutineFocus) policy.effectiveFocusRoutines(dayOfWeek) else emptyList()
+            val baseFocusWindows =
+                if (hasRoutineFocus) {
+                    routineFocusToday.flatMap { it.schedule.windowsFor(dayOfWeek) }
+                } else {
+                    listOfNotNull(policy.focusSchedule)
+                }
+            val baseFocusEnabled =
+                if (hasRoutineFocus) routineFocusToday.isNotEmpty() else policy.focusLockTask
+            val baseFocusPackages =
+                if (hasRoutineFocus) {
+                    routineFocusToday.flatMap { it.allowPackages }.toSet() + policy.focusPackages
+                } else {
+                    policy.focusPackages
+                }
 
             if (override.appliesOn(today)) {
-                return closed(PlanSource.MANUAL_OVERRIDE, policy, override.kind.label)
+                return closed(
+                    PlanSource.MANUAL_OVERRIDE,
+                    baseBedtimeWindows,
+                    baseFocusPackages,
+                    override.kind.label,
+                )
             }
 
             val exception = calendar?.exceptionOn(today)
             if (exception?.kind == SchoolDayKind.NO_SCHOOL || exception?.kind == SchoolDayKind.SUMMER_BREAK) {
-                return closed(PlanSource.CALENDAR_EXCEPTION, policy, exception.summary.ifBlank { "No school" })
+                return closed(
+                    PlanSource.CALENDAR_EXCEPTION,
+                    baseBedtimeWindows,
+                    baseFocusPackages,
+                    exception.summary.ifBlank { "No school" },
+                )
             }
 
             val overlay = overlayFor(policy, place)
@@ -112,39 +143,47 @@ data class DayPlan(
             val earlyEnd = if (earlyRelease) calendar.earlyDismissalOn(today) else null
 
             if (overlay != null) {
-                val window = shorten(policy.focusSchedule, earlyEnd)
-                val packages = overlay.focusPackages.ifEmpty { policy.focusPackages }
+                val windows = baseFocusWindows.mapNotNull { shorten(it, earlyEnd) }
+                val overlayBedtime = overlay.bedtime?.let(::listOf) ?: baseBedtimeWindows
+                val packages = overlay.focusPackages.ifEmpty { baseFocusPackages }
                 return DayPlan(
                     source = PlanSource.GEOFENCE_OVERLAY,
-                    bedtime = overlay.bedtime ?: policy.bedtime,
-                    focusEnabled = overlay.focus ?: policy.focusLockTask,
-                    focusWindow = window,
+                    bedtime = overlayBedtime.firstOrNull(),
+                    focusEnabled = overlay.focus ?: baseFocusEnabled,
+                    focusWindow = windows.firstOrNull(),
                     focusPackages = packages,
                     badge = place?.profile?.label,
                     calendarKind = exception?.kind,
+                    bedtimeWindows = overlayBedtime,
+                    focusWindows = windows,
                 )
             }
 
             if (earlyEnd != null) {
+                val windows = baseFocusWindows.mapNotNull { shorten(it, earlyEnd) }
                 return DayPlan(
                     source = PlanSource.CALENDAR_EXCEPTION,
-                    bedtime = policy.bedtime,
-                    focusEnabled = policy.focusLockTask,
-                    focusWindow = shorten(policy.focusSchedule, earlyEnd),
-                    focusPackages = policy.focusPackages,
+                    bedtime = baseBedtimeWindows.firstOrNull(),
+                    focusEnabled = baseFocusEnabled,
+                    focusWindow = windows.firstOrNull(),
+                    focusPackages = baseFocusPackages,
                     badge = "School ends early",
                     calendarKind = exception?.kind,
+                    bedtimeWindows = baseBedtimeWindows,
+                    focusWindows = windows,
                 )
             }
 
             return DayPlan(
                 source = PlanSource.BASE_SCHEDULE,
-                bedtime = policy.bedtime,
-                focusEnabled = policy.focusLockTask,
-                focusWindow = policy.focusSchedule,
-                focusPackages = policy.focusPackages,
+                bedtime = baseBedtimeWindows.firstOrNull(),
+                focusEnabled = baseFocusEnabled,
+                focusWindow = baseFocusWindows.firstOrNull(),
+                focusPackages = baseFocusPackages,
                 badge = null,
                 calendarKind = exception?.kind,
+                bedtimeWindows = baseBedtimeWindows,
+                focusWindows = baseFocusWindows,
             )
         }
 
@@ -160,23 +199,119 @@ data class DayPlan(
             plan: DayPlan,
         ): Boolean {
             if (!plan.focusEnabled || plan.closed) return false
-            val window = plan.focusWindow ?: return true
-            return ScheduleEvaluator.isActive(now, window.start, window.end)
+            val windows = plan.focusWindows.ifEmpty { listOfNotNull(plan.focusWindow) }
+            if (windows.isEmpty()) return true
+            return windows.any { window -> ScheduleEvaluator.isActive(now, window.start, window.end) }
+        }
+
+        /**
+         * When the bedtime window active at [now] ends, or null when it is not bedtime.
+         *
+         * Checks both today's windows (same-day and overnight-starting-tonight) and
+         * yesterday's overnight windows (still active before their morning end time), so a
+         * Friday 21:00–07:00 bedtime still holds at Saturday 06:00 even when Saturday's own
+         * bedtime starts at 22:30.
+         */
+        fun bedtimeEndMillis(
+            now: ZonedDateTime,
+            policy: ManagedDevicePolicy,
+            plan: DayPlan,
+        ): Long? {
+            val todayWindows = plan.bedtimeWindows.ifEmpty { listOfNotNull(plan.bedtime) }
+            val yesterdayWindows =
+                if (plan.source == PlanSource.GEOFENCE_OVERLAY && plan.bedtime != null) {
+                    todayWindows
+                } else {
+                    policy.effectiveBedtimeWindows(now.minusDays(1).dayOfWeek)
+                }
+            return activeWindowEndMillis(now, todayWindows, yesterdayWindows)
+        }
+
+        /**
+         * When the Focus routine window active at [now] ends, or null when no scheduled
+         * Focus window is currently active.
+         */
+        fun focusEndMillis(
+            now: ZonedDateTime,
+            policy: ManagedDevicePolicy,
+            plan: DayPlan,
+        ): Long? {
+            if (plan.closed) return null
+            val todayWindows =
+                if (plan.focusEnabled) {
+                    plan.focusWindows.ifEmpty { listOfNotNull(plan.focusWindow) }
+                } else {
+                    emptyList()
+                }
+            val yesterdayWindows =
+                policy
+                    .effectiveFocusRoutines(now.minusDays(1).dayOfWeek)
+                    .flatMap { it.schedule.windowsFor(now.minusDays(1).dayOfWeek) }
+            return activeWindowEndMillis(now, todayWindows, yesterdayWindows)
+        }
+
+        private fun activeWindowEndMillis(
+            now: ZonedDateTime,
+            todayWindows: List<ManagedDevicePolicy.DailyWindow>,
+            yesterdayWindows: List<ManagedDevicePolicy.DailyWindow>,
+        ): Long? {
+            val time = now.toLocalTime()
+            val today = now.toLocalDate()
+            val zone = now.zone
+            val ends = mutableListOf<Long>()
+
+            todayWindows.forEach { window ->
+                if (window.start == window.end) return@forEach
+                if (window.start < window.end) {
+                    if (time >= window.start && time < window.end) {
+                        ends +=
+                            today
+                                .atTime(window.end)
+                                .atZone(zone)
+                                .toInstant()
+                                .toEpochMilli()
+                    }
+                } else if (time >= window.start) {
+                    ends +=
+                        today
+                            .plusDays(1)
+                            .atTime(window.end)
+                            .atZone(zone)
+                            .toInstant()
+                            .toEpochMilli()
+                }
+            }
+
+            yesterdayWindows.forEach { window ->
+                if (window.start > window.end && time < window.end) {
+                    ends +=
+                        today
+                            .atTime(window.end)
+                            .atZone(zone)
+                            .toInstant()
+                            .toEpochMilli()
+                }
+            }
+
+            return ends.maxOrNull()
         }
 
         private fun closed(
             source: PlanSource,
-            policy: ManagedDevicePolicy,
+            bedtimeWindows: List<ManagedDevicePolicy.DailyWindow>,
+            focusPackages: Set<String>,
             badge: String,
         ): DayPlan =
             DayPlan(
                 source = source,
-                bedtime = policy.bedtime,
+                bedtime = bedtimeWindows.firstOrNull(),
                 focusEnabled = false,
                 focusWindow = null,
-                focusPackages = policy.focusPackages,
+                focusPackages = focusPackages,
                 badge = badge,
                 closed = true,
+                bedtimeWindows = bedtimeWindows,
+                focusWindows = emptyList(),
             )
 
         private fun overlayFor(

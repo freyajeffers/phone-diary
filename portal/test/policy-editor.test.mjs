@@ -11,6 +11,7 @@ import {
   dailyWindowCrossesMidnight,
   dailyWindowMinutes,
   editorRequiredCategories,
+  limitsPolicyFromEditorFields,
   managedDevicePolicyDefaults,
   CARRIED_OWNER_BLOCKS,
   managedDevicePolicyFromEditorFields,
@@ -18,8 +19,11 @@ import {
   policyFromEditorFields,
   readAppBudget,
   readDailyWindow,
+  schedulesPolicyDefaults,
+  windowsOverlap,
   withApprovedPackage,
 } from "../src/lib/policy-editor.js";
+import { policyBody } from "../src/views/policy-fields.js";
 
 const family = { id: "f1", name: "Household" };
 const device = {
@@ -833,4 +837,111 @@ test("the VPN signer pin round-trips and a blank field omits the key (R12-AN-03)
     csrf: "csrf",
   });
   assert.match(html, /name="device_owner_vpn_signer_sha256"[^>]*value="AB:CD"/);
+});
+
+test("default policyBody omits unused top-level bedtime", () => {
+  const body = policyBody(null);
+  assert.equal(Object.hasOwn(body, "bedtime"), false);
+  assert.deepEqual(body.rules.apps, []);
+  assert.deepEqual(body.rules.exceptions, [{ kind: "emergency_calling" }]);
+});
+
+test("limits editor serializes weekday/weekend routines, daily cap, and category limits without Device Owner", () => {
+  const form = new URLSearchParams([
+    ["schedule_editor", "1"],
+    ["daily_cap_minutes", "120"],
+    ["category_minutes_games", "45"],
+    ["category_minutes_social", "30"],
+    ["category_minutes_video", ""],
+    ["schedule_bedtime_weekdays_start", "21:00"],
+    ["schedule_bedtime_weekdays_end", "07:00"],
+    ["schedule_bedtime_weekends_start", "22:30"],
+    ["schedule_bedtime_weekends_end", "08:30"],
+    ["schedule_focus_name", "School"],
+    ["schedule_focus_weekdays_start", "08:30"],
+    ["schedule_focus_weekdays_end", "12:00"],
+    ["schedule_focus_weekdays_start_2", "13:00"],
+    ["schedule_focus_weekdays_end_2", "15:00"],
+  ]);
+
+  const { body, problems } = limitsPolicyFromEditorFields(
+    { rules: { apps: [], exceptions: [{ kind: "emergency_calling" }] } },
+    form,
+  );
+  assert.deepEqual(problems, []);
+  assert.equal(body.device_owner, undefined);
+  assert.equal(body.rules.daily_cap_seconds, 7200);
+  assert.deepEqual(body.rules.categories, [
+    { category: "games", daily_budget_seconds: 2700 },
+    { category: "social", daily_budget_seconds: 1800 },
+  ]);
+  assert.deepEqual(body.rules.schedules.bedtime, {
+    weekdays: [{ start: "21:00", end: "07:00" }],
+    weekends: [{ start: "22:30", end: "08:30" }],
+  });
+  assert.deepEqual(body.rules.schedules.focus, [
+    {
+      name: "School",
+      enabled: true,
+      weekdays: [
+        { start: "08:30", end: "12:00" },
+        { start: "13:00", end: "15:00" },
+      ],
+    },
+  ]);
+});
+
+test("limits editor rejects duration ceiling violations, overlapping windows, and out-of-range caps", () => {
+  assert.equal(windowsOverlap({ start: "08:30", end: "12:00" }, { start: "11:30", end: "15:00" }), true);
+  assert.equal(windowsOverlap({ start: "08:30", end: "12:00" }, { start: "12:00", end: "15:00" }), false);
+  assert.equal(windowsOverlap({ start: "21:00", end: "07:00" }, { start: "06:00", end: "08:00" }), true);
+
+  const form = new URLSearchParams([
+    ["schedule_editor", "1"],
+    ["daily_cap_minutes", "1500"],
+    ["category_minutes_games", "-5"],
+    ["schedule_bedtime_weekdays_start", "18:00"],
+    ["schedule_bedtime_weekdays_end", "09:00"],
+    ["schedule_focus_weekdays_start", "08:00"],
+    ["schedule_focus_weekdays_end", "19:00"],
+    ["schedule_focus_weekends_start", "09:00"],
+    ["schedule_focus_weekends_end", "12:00"],
+    ["schedule_focus_weekends_start_2", "11:00"],
+    ["schedule_focus_weekends_end_2", "14:00"],
+  ]);
+
+  const { problems } = limitsPolicyFromEditorFields({ rules: { apps: [] } }, form);
+  const fields = problems.map((p) => p.field);
+  assert.ok(fields.includes("daily_cap_minutes"));
+  assert.ok(fields.includes("category_minutes_games"));
+  assert.ok(fields.includes("schedule_bedtime_weekdays_end"));
+  assert.ok(fields.includes("schedule_focus_weekdays_end"));
+  assert.ok(fields.includes("schedule_focus_weekends_start_2"));
+});
+
+test("limits page renders legacy device_owner bedtime and focus schedules accurately", () => {
+  const legacy = {
+    rules: { apps: [], exceptions: [{ kind: "emergency_calling" }] },
+    device_owner: {
+      bedtime: { start: "21:00", end: "07:00" },
+      focus_lock_task: { enabled: true, schedule: { start: "08:30", end: "15:00" } },
+    },
+  };
+  const defaults = schedulesPolicyDefaults(legacy);
+  assert.deepEqual(defaults.bedtime.weekdays, [{ start: "21:00", end: "07:00" }]);
+  assert.deepEqual(defaults.bedtime.weekends, [{ start: "21:00", end: "07:00" }]);
+  assert.deepEqual(defaults.focus.windows.weekdays, [{ start: "08:30", end: "15:00" }]);
+
+  const html = policyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision(legacy),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+  });
+  assert.match(html, /name="schedule_bedtime_weekdays_start" type="time" value="21:00"/);
+  assert.match(html, /name="schedule_bedtime_weekdays_end" type="time" value="07:00"/);
+  assert.match(html, /name="schedule_focus_weekdays_start" type="time" value="08:30"/);
+  assert.match(html, /name="schedule_focus_weekdays_end" type="time" value="15:00"/);
 });

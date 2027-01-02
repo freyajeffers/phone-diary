@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import com.jeffers.phonediary.data.AppCategoryResolver
 import com.jeffers.phonediary.data.BlockDebounce
 import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.CollectionGate
@@ -747,18 +748,18 @@ class AppGuardService : AccessibilityService() {
     }
 
     /**
-     * Tonight's bedtime, after the day's own inputs.
+     * Today's resolved plan, after the day's own inputs.
      *
      * A place profile may move bedtime (a child at a grandparent's house), and a policy
-     * that names no place leaves the base window untouched. The policy store reads the
+     * that names no place leaves the base schedule untouched. The policy store reads the
      * signed body; the place and any one-tap override come from local state.
      */
-    private fun dayBedtime(now: ZonedDateTime): ManagedDevicePolicy.DailyWindow? {
-        val model =
-            runCatching { policy.load()?.let { stored -> ManagedDevicePolicy.fromBody(stored.body) } }.getOrNull()
-                ?: return policy.bedtimeWindow()
+    private fun dayPlan(
+        now: ZonedDateTime,
+        model: ManagedDevicePolicy,
+    ): DayPlan {
         val state = ProfileState(this)
-        return DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate())).bedtime
+        return DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate()))
     }
 
     private fun endCurrent() {
@@ -820,6 +821,92 @@ class AppGuardService : AccessibilityService() {
         LimitHeadsUp.reconsider(applicationContext, pkg, remaining, ledger.today())
     }
 
+    private fun enforceScheduleWindows(
+        pkg: String,
+        used: Int,
+    ): Boolean {
+        val wallNow = ZonedDateTime.now()
+        val model =
+            runCatching { policy.load()?.let { stored -> ManagedDevicePolicy.fromBody(stored.body) } }
+                .getOrNull()
+                ?: ManagedDevicePolicy()
+        val plan = dayPlan(wallNow, model)
+
+        val bedtimeEnd = DayPlan.bedtimeEndMillis(wallNow, model, plan)
+        if (bedtimeEnd != null) {
+            block(
+                pkg,
+                budgetSeconds = 0,
+                usedSeconds = used,
+                cause = BlockCause.BEDTIME_DOWNTIME,
+                windowEndMillis = bedtimeEnd,
+            )
+            return true
+        }
+
+        val focusEnd = DayPlan.focusEndMillis(wallNow, model, plan)
+        if (focusEnd != null && pkg !in plan.focusPackages) {
+            block(
+                pkg,
+                budgetSeconds = 0,
+                usedSeconds = used,
+                cause = BlockCause.FOCUS_ROUTINE,
+                windowEndMillis = focusEnd,
+            )
+            return true
+        }
+        return false
+    }
+
+    private fun enforceAggregateCaps(
+        pkg: String,
+        allowWhileShowing: Boolean,
+    ): Boolean {
+        if (OverrideStore(applicationContext).active(pkg)) return false
+        val dailyCap = policy.dailyCapSeconds()
+        if (dailyCap != null) {
+            val totalUsed =
+                ledger
+                    .allSecondsToday()
+                    .filterKeys { it !in exemptPackages && it !in dialerPackages }
+                    .values
+                    .sum()
+            if (totalUsed >= dailyCap) {
+                blockWithDebounce(pkg, dailyCap, totalUsed, BlockCause.DAILY_CAP, allowWhileShowing)
+                return true
+            }
+        }
+        val category = AppCategoryResolver.resolve(applicationContext, pkg)
+        val categoryBudget = policy.categoryBudgets()[category] ?: return false
+        val categoryUsed =
+            ledger
+                .allSecondsToday()
+                .filterKeys {
+                    it !in exemptPackages &&
+                        it !in dialerPackages &&
+                        AppCategoryResolver.resolve(applicationContext, it) == category
+                }.values
+                .sum()
+        if (categoryUsed >= categoryBudget) {
+            blockWithDebounce(pkg, categoryBudget, categoryUsed, BlockCause.CATEGORY_LIMIT, allowWhileShowing)
+            return true
+        }
+        return false
+    }
+
+    private fun blockWithDebounce(
+        pkg: String,
+        budgetSeconds: Int,
+        usedSeconds: Int,
+        cause: BlockCause,
+        allowWhileShowing: Boolean,
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        if (BlockState.showing && BlockState.blockedPackage == pkg && !allowWhileShowing) return
+        if (!blockDebounce.admit(pkg, now)) return
+        block(pkg, budgetSeconds = budgetSeconds, usedSeconds = usedSeconds, cause = cause)
+    }
+
     private fun enforce(
         pkg: String,
         allowWhileShowing: Boolean,
@@ -867,26 +954,14 @@ class AppGuardService : AccessibilityService() {
             return
         }
 
-        val limit = rules[pkg] ?: return
+        if (pkg in exemptPackages || pkg in dialerPackages) return
 
-        // Bedtime is a rule about managed apps, like a budget is, so it is checked once the
-        // app is known to be managed and before the budget: a spent budget and an active
-        // bedtime can both be true, and bedtime is the cause a child can act on (sleep)
-        // rather than one they can negotiate. Until this card only the Device Owner
-        // reconcile path enforced bedtime, so an overlay-mode phone honoured the window in
-        // the portal and not on the phone.
-        val wallNow = ZonedDateTime.now()
-        val bedtimeEnd = BlockCause.bedtimeEndMillis(wallNow, dayBedtime(wallNow))
-        if (bedtimeEnd != null) {
-            block(
-                pkg,
-                budgetSeconds = 0,
-                usedSeconds = used,
-                cause = BlockCause.BEDTIME_DOWNTIME,
-                windowEndMillis = bedtimeEnd,
-            )
-            return
-        }
+        // Bedtime, Focus routines, overall daily cap, and shared category limits apply to
+        // all non-exempt apps (not only apps with a per-app row) on unmanaged Accessibility
+        // phones as well as managed phones.
+        if (enforceScheduleWindows(pkg, used) || enforceAggregateCaps(pkg, allowWhileShowing)) return
+
+        val limit = rules[pkg] ?: return
 
         // A parent's yes adds to today's allowance and raises a floor measured from the
         // moment of the grant, so "fifteen more minutes" is worth fifteen more minutes even
@@ -897,12 +972,10 @@ class AppGuardService : AccessibilityService() {
                 bonusMinutes = bonuses.bonusToday(pkg),
                 floorSeconds = bonuses.floorToday(pkg),
             )
-        if (used < budget) return
-
         // A parent's time-boxed yes: the app is allowed while the window is open, and the
         // same rule that blocked it takes over the moment it closes. It never outranks
         // bedtime (returned above) or a pause, which is why this sits after both.
-        if (OverrideStore(applicationContext).active(pkg)) return
+        if (used < budget || OverrideStore(applicationContext).active(pkg)) return
 
         val now = SystemClock.elapsedRealtime()
         // The block screen stands in for the one app it names. A different app beside it is a
@@ -913,14 +986,15 @@ class AppGuardService : AccessibilityService() {
             // The app is on top again while our screen is still alive: re-block.
             Log.i(TAG, "re-blocking $pkg after a launch race")
         }
-        if (!blockDebounce.admit(pkg, now)) return
-        // A rule of zero seconds is not a budget that ran out — it is an app this family
-        // set to "not available", and the screen must not offer fifteen minutes for it.
-        val cause = if (limit <= 0 && budget <= 0) BlockCause.ALWAYS_BLOCKED else BlockCause.DAILY_LIMIT
-        // Pass the *gap* between budget and limit, not the counted bonus: a grant leaves
-        // a floor behind even after its minutes stop counting today, and a parent who set
-        // one minute then reads "59 minutes" on the block screen with no explanation.
-        block(pkg, budget, used, cause = cause, grantedSeconds = (budget - limit).coerceAtLeast(0))
+        if (blockDebounce.admit(pkg, now)) {
+            // A rule of zero seconds is not a budget that ran out — it is an app this family
+            // set to "not available", and the screen must not offer fifteen minutes for it.
+            val cause = if (limit <= 0 && budget <= 0) BlockCause.ALWAYS_BLOCKED else BlockCause.DAILY_LIMIT
+            // Pass the *gap* between budget and limit, not the counted bonus: a grant leaves
+            // a floor behind even after its minutes stop counting today, and a parent who set
+            // one minute then reads "59 minutes" on the block screen with no explanation.
+            block(pkg, budget, used, cause = cause, grantedSeconds = (budget - limit).coerceAtLeast(0))
+        }
     }
 
     private fun block(

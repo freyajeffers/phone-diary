@@ -140,3 +140,40 @@ test("policy contract states the split-custody block the phone reads", () => {
   const deviceOwner = schema.$defs.deviceOwner;
   assert.equal(deviceOwner.properties.split_custody.$ref, "#/$defs/splitCustody");
 });
+
+test("policy contract declares additive routines, overall daily cap, and category budgets under rules", () => {
+  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+  const rules = schema.properties.rules.properties;
+
+  assert.equal(rules.daily_cap_seconds.oneOf[0].type, "integer");
+  assert.equal(rules.daily_cap_seconds.oneOf[0].minimum, 0);
+  assert.equal(rules.daily_cap_seconds.oneOf[0].maximum, 86400);
+  assert.equal(rules.daily_cap_seconds.oneOf[1].type, "null");
+
+  assert.equal(rules.categories.type, "array");
+  assert.equal(rules.categories.items.$ref, "#/$defs/categoryBudget");
+  assert.deepEqual(schema.$defs.appCategory.enum, [
+    "games",
+    "social",
+    "video",
+    "audio",
+    "image",
+    "news",
+    "maps",
+    "productivity",
+    "other",
+  ]);
+  assert.deepEqual(schema.$defs.categoryBudget.required, ["category", "daily_budget_seconds"]);
+  assert.equal(schema.$defs.categoryBudget.properties.daily_budget_seconds.minimum, 0);
+  assert.equal(schema.$defs.categoryBudget.properties.daily_budget_seconds.maximum, 86400);
+
+  assert.equal(rules.schedules.$ref, "#/$defs/policySchedules");
+  assert.equal(schema.$defs.policySchedules.properties.bedtime.$ref, "#/$defs/weeklySchedule");
+  assert.equal(schema.$defs.policySchedules.properties.focus.items.$ref, "#/$defs/focusRoutine");
+  for (const key of ["weekdays", "weekends", "mon", "tue", "wed", "thu", "fri", "sat", "sun"]) {
+    assert.equal(schema.$defs.weeklySchedule.properties[key].$ref, "#/$defs/windowList");
+    assert.equal(schema.$defs.focusRoutine.properties[key].$ref, "#/$defs/windowList");
+  }
+  assert.equal(schema.$defs.windowList.maxItems, 4);
+  assert.equal(schema.$defs.windowList.items.$ref, "#/$defs/dailyWindow");
+});

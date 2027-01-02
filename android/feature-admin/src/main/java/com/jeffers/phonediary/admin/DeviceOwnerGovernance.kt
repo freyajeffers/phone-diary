@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.inputmethod.InputMethodManager
+import com.jeffers.phonediary.data.AppCategoryResolver
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.EmergencySafetyFloor
 import com.jeffers.phonediary.data.ManagedDevicePolicy
@@ -13,10 +14,12 @@ import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.Allowance
 import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.guard.DayPlan
 import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
 import com.jeffers.phonediary.guard.DialerPackages
 import com.jeffers.phonediary.guard.LauncherPackages
 import com.jeffers.phonediary.guard.PauseStore
+import com.jeffers.phonediary.guard.ProfileState
 import com.jeffers.phonediary.guard.UsageLedger
 
 /** Best-effort restoration of system packages stripped by QR provisioning. */
@@ -230,17 +233,8 @@ object DeviceOwnerPackageController {
     /** Re-applies the signed local policy after unlock/boot, without network dependence. */
     fun reconcile(context: Context): Set<String> {
         if (!DeviceOwnerGuard.isOwner(context)) return emptySet()
-        val store =
-            com.jeffers.phonediary.data
-                .PolicyStore(context)
-        val managed =
-            store
-                .load()
-                ?.let {
-                    com.jeffers.phonediary.data.ManagedDevicePolicy
-                        .fromBody(it.body)
-                }
-                ?: ManagedDevicePolicy()
+        val store = PolicyStore(context)
+        val managed = store.load()?.let { ManagedDevicePolicy.fromBody(it.body) } ?: ManagedDevicePolicy()
         val native =
             DeviceOwnerRuntimePolicy.enforcement(
                 isOwner = true,
@@ -253,52 +247,37 @@ object DeviceOwnerPackageController {
         }
 
         val exemptions = resolveExemptions(context)
-        val bedtimeActive =
-            managed.bedtime?.let { window ->
-                DeviceOwnerRuntimePolicy.isWindowActive(
-                    java.time.ZonedDateTime.now(),
-                    window,
-                )
-            } == true
+        val usage = UsageLedger(context)
+        val snapshot = buildReconcileSnapshot(context, store, managed, exemptions, usage)
+        val includeAllPausable =
+            store.pauseScope() == PauseScope.ALL ||
+                snapshot.bedtimeActive ||
+                snapshot.focusActive ||
+                snapshot.overDailyCap ||
+                snapshot.overCategories.isNotEmpty()
         val candidates =
             (
                 store.managedPackages() +
-                    if (store.pauseScope() == PauseScope.ALL) pausablePackages(context, exemptions) else emptySet()
-            ) -
-                exemptions.all
-        val pauseStore = PauseStore(context)
-        val usage = UsageLedger(context)
-        val bonuses = BonusStore(context)
+                    if (includeAllPausable) pausablePackages(context, exemptions) else emptySet()
+            ) - exemptions.all
+        val state = ReconcileState(context, store, exemptions, snapshot, usage)
         val targets =
             candidates.filterTo(linkedSetOf()) { packageName ->
-                val paused =
-                    pauseStore.isPaused() &&
-                        PauseScope.shouldBlock(
-                            packageName,
-                            store.pauseScope(),
-                            store.managedPackages(),
-                            exemptions.all,
-                            exemptions.dialers,
-                        )
-                val limit = store.rules()[packageName]
-                // A time-boxed override releases the *limit*, not bedtime or a pause: a
-                // window that undercut either would be a way around a phone the family has
-                // put down.
-                val overBudget =
-                    limit != null &&
-                        Allowance.effectiveBudgetSeconds(
-                            limitSeconds = limit,
-                            bonusMinutes = bonuses.bonusToday(packageName),
-                            floorSeconds = bonuses.floorToday(packageName),
-                        ) <= usage.secondsToday(packageName) &&
-                        !OverrideStore(context).active(packageName)
-                paused || bedtimeActive || overBudget
+                evaluatePackageRestriction(packageName, state).shouldSuspend
+            }
+        val reason =
+            when {
+                snapshot.bedtimeActive -> "Bedtime is active"
+                snapshot.focusActive -> "Focus routine is active"
+                snapshot.overDailyCap -> "Daily screen-time cap reached"
+                snapshot.overCategories.isNotEmpty() -> "Category limit reached"
+                else -> "local policy reconciliation"
             }
         return applyDesired(
             context = context,
             desired = targets,
             exemptions = exemptions,
-            reason = if (bedtimeActive) "Bedtime is active" else "local policy reconciliation",
+            reason = reason,
         )
     }
 
@@ -394,35 +373,20 @@ object DeviceOwnerPackageController {
         val managed = store.load()?.let { ManagedDevicePolicy.fromBody(it.body) } ?: return emptySet()
         val exemptions = resolveExemptions(context)
         if (packageName in exemptions.all) return emptySet()
-        val paused =
-            PauseStore(context).isPaused() &&
-                PauseScope.shouldBlock(
-                    packageName,
-                    store.pauseScope(),
-                    store.managedPackages(),
-                    exemptions.all,
-                    exemptions.dialers,
-                )
-        val bedtimeActive =
-            managed.bedtime?.let { window ->
-                DeviceOwnerRuntimePolicy.isWindowActive(java.time.ZonedDateTime.now(), window)
-            } == true
-        val limit = store.rules()[packageName]
-        if (limit == null && !paused && !bedtimeActive) return emptySet()
-        val bonuses = BonusStore(context)
-        val budget =
-            limit?.let {
-                Allowance.effectiveBudgetSeconds(
-                    limitSeconds = it,
-                    bonusMinutes = bonuses.bonusToday(packageName),
-                    floorSeconds = bonuses.floorToday(packageName),
-                )
-            }
-        val overBudget =
-            budget != null &&
-                UsageLedger(context).secondsToday(packageName) >= budget &&
-                !OverrideStore(context).active(packageName)
-        if (DeviceOwnerRuntimePolicy.shouldClearNativeSuspension(paused, bedtimeActive, overBudget)) {
+        val usage = UsageLedger(context)
+        val snapshot = buildReconcileSnapshot(context, store, managed, exemptions, usage)
+        val state = ReconcileState(context, store, exemptions, snapshot, usage)
+        val restriction = evaluatePackageRestriction(packageName, state)
+        if (!restriction.hasRestriction) return emptySet()
+        if (DeviceOwnerRuntimePolicy.shouldClearNativeSuspension(
+                paused = restriction.paused,
+                bedtimeActive = restriction.bedtimeActive || restriction.blockedByFocus,
+                overBudget =
+                    restriction.overBudget ||
+                        restriction.blockedByDailyCap ||
+                        restriction.blockedByCategory,
+            )
+        ) {
             unsuspend(context, setOf(packageName))
             return emptySet()
         }
@@ -433,12 +397,7 @@ object DeviceOwnerPackageController {
             dialerPackages = exemptions.dialers,
             imePackages = exemptions.ime,
             emergencyPackages = exemptions.emergency,
-            reason =
-                when {
-                    bedtimeActive -> "Bedtime is active"
-                    paused -> "A parent has paused this app"
-                    else -> "Daily app limit reached"
-                },
+            reason = restriction.reason(),
         )
     }
 
@@ -461,75 +420,214 @@ object DeviceOwnerPackageController {
         }
         CaptureLog.forContext(context).record("DO_PACKAGES_UNSUSPENDED", "${packages.size} app(s) are available again")
     }
+}
 
-    private data class Exemptions(
-        val all: Set<String>,
-        val launcher: String?,
-        val dialers: Set<String>,
-        val ime: Set<String>,
-        val emergency: Set<String>,
-    )
+private data class Exemptions(
+    val all: Set<String>,
+    val launcher: String?,
+    val dialers: Set<String>,
+    val ime: Set<String>,
+    val emergency: Set<String>,
+)
 
-    private fun resolveExemptions(context: Context): Exemptions {
-        // The same definition the accessibility guard uses: a FallbackHome answer that is
-        // really Settings is discarded, and an empty resolver falls back to a query. A pause
-        // that suspends the home screen is a phone with no way back, and a launcher exempted
-        // only on some images is the inconsistency this shares away.
-        val launcher = LauncherPackages.resolve(context.packageManager)
-        // Every way this phone places or answers a call, not just the one package that
-        // answers ACTION_DIAL: a Samsung image keeps its in-call screen in a package of its
-        // own, and suspending that would end the call screen rather than a pause (T41).
-        val dialers = DialerPackages.resolve(context)
-        val emergency =
-            DialerPackages.resolveEmergency(context) + PauseScope.EMERGENCY_PACKAGES
-        val ime =
-            runCatching {
-                context
-                    .getSystemService(InputMethodManager::class.java)
-                    .enabledInputMethodList
-                    .map { it.packageName }
-                    .toSet()
-            }.getOrDefault(emptySet())
-        return Exemptions(
-            all =
-                setOfNotNull(context.packageName, "com.android.systemui", launcher) +
-                    dialers + ime + emergency,
-            launcher = launcher,
-            dialers = dialers,
-            ime = ime,
-            emergency = emergency,
+private data class ReconcileSnapshot(
+    val plan: DayPlan,
+    val bedtimeActive: Boolean,
+    val focusActive: Boolean,
+    val overDailyCap: Boolean,
+    val overCategories: Set<String>,
+)
+
+private class ReconcileState(
+    val context: Context,
+    val store: PolicyStore,
+    val exemptions: Exemptions,
+    val snapshot: ReconcileSnapshot,
+    val usage: UsageLedger,
+) {
+    val pauseStore = PauseStore(context)
+    val bonuses = BonusStore(context)
+    val overrides = OverrideStore(context)
+    val rules = store.rules()
+}
+
+private data class PackageRestriction(
+    val paused: Boolean,
+    val bedtimeActive: Boolean,
+    val blockedByFocus: Boolean,
+    val blockedByDailyCap: Boolean,
+    val blockedByCategory: Boolean,
+    val overBudget: Boolean,
+    val hasLimit: Boolean,
+) {
+    val shouldSuspend: Boolean
+        get() =
+            paused ||
+                bedtimeActive ||
+                blockedByFocus ||
+                blockedByDailyCap ||
+                blockedByCategory ||
+                overBudget
+
+    val hasRestriction: Boolean
+        get() =
+            hasLimit ||
+                paused ||
+                bedtimeActive ||
+                blockedByFocus ||
+                blockedByDailyCap ||
+                blockedByCategory
+
+    fun reason(): String =
+        when {
+            bedtimeActive -> "Bedtime is active"
+            blockedByFocus -> "Focus routine is active"
+            paused -> "A parent has paused this app"
+            blockedByDailyCap -> "Daily screen-time cap reached"
+            blockedByCategory -> "Category limit reached"
+            else -> "Daily app limit reached"
+        }
+}
+
+private fun buildReconcileSnapshot(
+    context: Context,
+    store: PolicyStore,
+    managed: ManagedDevicePolicy,
+    exemptions: Exemptions,
+    usage: UsageLedger,
+): ReconcileSnapshot {
+    val now = java.time.ZonedDateTime.now()
+    val profileState = ProfileState(context)
+    val plan =
+        DayPlan.resolve(
+            now,
+            managed,
+            profileState.placeIn(managed),
+            profileState.override(now.toLocalDate()),
         )
-    }
+    val allUsage = usage.allSecondsToday().filterKeys { it !in exemptions.all }
+    val dailyCap = store.dailyCapSeconds()
+    val overDailyCap = dailyCap != null && allUsage.values.sum() >= dailyCap
+    val overCategories =
+        store
+            .categoryBudgets()
+            .filter { (category, budget) ->
+                allUsage
+                    .filterKeys { AppCategoryResolver.resolve(context, it) == category }
+                    .values
+                    .sum() >= budget
+            }.keys
+    return ReconcileSnapshot(
+        plan = plan,
+        bedtimeActive = DayPlan.bedtimeEndMillis(now, managed, plan) != null,
+        focusActive = DayPlan.focusEndMillis(now, managed, plan) != null,
+        overDailyCap = overDailyCap,
+        overCategories = overCategories,
+    )
+}
 
-    /**
-     * Every app on this phone a person can open, including the OEM's own preloads.
-     *
-     * See [PausablePackages]: the inventory is the launcher's, not "the apps the user
-     * installed", because a phone whose parent chose `PauseScope.ALL` should not stay open
-     * because the browser arrived with the firmware (R12-A1-04). The emergency floor is
-     * subtracted with the exemptions [reconcile] already resolved, so "everything" never
-     * includes the way out of the house.
-     */
-    private fun pausablePackages(
-        context: Context,
-        exemptions: Exemptions,
-    ): Set<String> {
-        val manager = context.packageManager
-        val launchable =
-            PausablePackages.launchable { intent ->
-                manager
-                    .queryIntentActivities(intent, 0)
-                    .mapNotNull { it.activityInfo?.packageName }
-            }
-        return runCatching {
-            PausablePackages.pausableTargets(
-                installed = manager.getInstalledApplications(0),
-                launchable = launchable,
-                applicationId = context.packageName,
-                emergencyPackages = exemptions.emergency,
+private fun evaluatePackageRestriction(
+    packageName: String,
+    state: ReconcileState,
+): PackageRestriction {
+    val paused =
+        state.pauseStore.isPaused() &&
+            PauseScope.shouldBlock(
+                packageName,
+                state.store.pauseScope(),
+                state.store.managedPackages(),
+                state.exemptions.all,
+                state.exemptions.dialers,
             )
+    val blockedByFocus = state.snapshot.focusActive && packageName !in state.snapshot.plan.focusPackages
+    val overrideActive = state.overrides.active(packageName)
+    val blockedByDailyCap = state.snapshot.overDailyCap && !overrideActive
+    val blockedByCategory =
+        state.snapshot.overCategories.isNotEmpty() &&
+            AppCategoryResolver.resolve(state.context, packageName) in state.snapshot.overCategories &&
+            !overrideActive
+    val limit = state.rules[packageName]
+    // A time-boxed override releases budget limits, not bedtime, focus, or a pause:
+    // a window that undercut those would be a way around a phone the family has
+    // put down.
+    val overBudget =
+        limit != null &&
+            Allowance.effectiveBudgetSeconds(
+                limitSeconds = limit,
+                bonusMinutes = state.bonuses.bonusToday(packageName),
+                floorSeconds = state.bonuses.floorToday(packageName),
+            ) <= state.usage.secondsToday(packageName) &&
+            !overrideActive
+    return PackageRestriction(
+        paused = paused,
+        bedtimeActive = state.snapshot.bedtimeActive,
+        blockedByFocus = blockedByFocus,
+        blockedByDailyCap = blockedByDailyCap,
+        blockedByCategory = blockedByCategory,
+        overBudget = overBudget,
+        hasLimit = limit != null,
+    )
+}
+
+private fun resolveExemptions(context: Context): Exemptions {
+    // The same definition the accessibility guard uses: a FallbackHome answer that is
+    // really Settings is discarded, and an empty resolver falls back to a query. A pause
+    // that suspends the home screen is a phone with no way back, and a launcher exempted
+    // only on some images is the inconsistency this shares away.
+    val launcher = LauncherPackages.resolve(context.packageManager)
+    // Every way this phone places or answers a call, not just the one package that
+    // answers ACTION_DIAL: a Samsung image keeps its in-call screen in a package of its
+    // own, and suspending that would end the call screen rather than a pause (T41).
+    val dialers = DialerPackages.resolve(context)
+    val emergency =
+        DialerPackages.resolveEmergency(context) + PauseScope.EMERGENCY_PACKAGES
+    val ime =
+        runCatching {
+            context
+                .getSystemService(InputMethodManager::class.java)
+                .enabledInputMethodList
+                .map { it.packageName }
+                .toSet()
         }.getOrDefault(emptySet())
-    }
+    return Exemptions(
+        all =
+            setOfNotNull(context.packageName, "com.android.systemui", launcher) +
+                dialers + ime + emergency,
+        launcher = launcher,
+        dialers = dialers,
+        ime = ime,
+        emergency = emergency,
+    )
+}
+
+/**
+ * Every app on this phone a person can open, including the OEM's own preloads.
+ *
+ * See [PausablePackages]: the inventory is the launcher's, not "the apps the user
+ * installed", because a phone whose parent chose `PauseScope.ALL` should not stay open
+ * because the browser arrived with the firmware (R12-A1-04). The emergency floor is
+ * subtracted with the exemptions [DeviceOwnerPackageController.reconcile] already resolved,
+ * so "everything" never includes the way out of the house.
+ */
+private fun pausablePackages(
+    context: Context,
+    exemptions: Exemptions,
+): Set<String> {
+    val manager = context.packageManager
+    val launchable =
+        PausablePackages.launchable { intent ->
+            manager
+                .queryIntentActivities(intent, 0)
+                .mapNotNull { it.activityInfo?.packageName }
+        }
+    return runCatching {
+        PausablePackages.pausableTargets(
+            installed = manager.getInstalledApplications(0),
+            launchable = launchable,
+            applicationId = context.packageName,
+            emergencyPackages = exemptions.emergency,
+        )
+    }.getOrDefault(emptySet())
 }
 
 object DeviceOwnerFocusController {

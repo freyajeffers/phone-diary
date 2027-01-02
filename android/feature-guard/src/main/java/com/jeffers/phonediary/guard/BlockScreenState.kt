@@ -74,9 +74,13 @@ data class BlockScreenState(
         locale: Locale = Locale.getDefault(),
     ): String? =
         when (cause) {
-            BlockCause.PARENT_PAUSE, BlockCause.BEDTIME_DOWNTIME ->
+            BlockCause.PARENT_PAUSE, BlockCause.BEDTIME_DOWNTIME, BlockCause.FOCUS_ROUTINE ->
                 if (windowEndMillis > 0L) PauseDeadline.endTimeText(windowEndMillis, zone, locale) else null
-            BlockCause.DAILY_LIMIT, BlockCause.ALWAYS_BLOCKED -> null
+            BlockCause.DAILY_LIMIT,
+            BlockCause.DAILY_CAP,
+            BlockCause.CATEGORY_LIMIT,
+            BlockCause.ALWAYS_BLOCKED,
+            -> null
         }
 
     /**
@@ -111,7 +115,10 @@ data class BlockScreenState(
 fun headlineFor(state: BlockScreenState): String =
     when (state.cause) {
         BlockCause.DAILY_LIMIT -> "Time's up for ${state.appLabel}"
+        BlockCause.DAILY_CAP -> "Daily screen-time limit reached"
+        BlockCause.CATEGORY_LIMIT -> "Category limit reached for ${state.appLabel}"
         BlockCause.BEDTIME_DOWNTIME -> "${state.appLabel} is paused for bedtime"
+        BlockCause.FOCUS_ROUTINE -> "${state.appLabel} is paused for focus"
         BlockCause.PARENT_PAUSE -> "${state.appLabel} is paused for now"
         BlockCause.ALWAYS_BLOCKED -> "${state.appLabel} isn't available"
     }
@@ -131,11 +138,23 @@ fun bodyCopyFor(
                 "The limit for today was ${minutesText(state.budgetMinutes)}, " +
                     "and you have used ${minutesText(state.usedMinutes)}."
             }
+        BlockCause.DAILY_CAP ->
+            "Today's overall screen-time cap was ${minutesText(state.budgetMinutes)}, " +
+                "and you have used ${minutesText(state.usedMinutes)} across your apps."
+        BlockCause.CATEGORY_LIMIT ->
+            "The shared category limit for today was ${minutesText(state.budgetMinutes)}, " +
+                "and you have used ${minutesText(state.usedMinutes)}."
         BlockCause.BEDTIME_DOWNTIME ->
             if (windowEndText != null) {
                 "Quiet hours are active right now, so ${state.appLabel} will open again at $windowEndText."
             } else {
                 "Quiet hours are active right now, so ${state.appLabel} isn't available until morning."
+            }
+        BlockCause.FOCUS_ROUTINE ->
+            if (windowEndText != null) {
+                "A focus routine is active right now, so ${state.appLabel} will open again at $windowEndText."
+            } else {
+                "A focus routine is active right now, so ${state.appLabel} isn't available until it ends."
             }
         BlockCause.PARENT_PAUSE ->
             if (windowEndText != null) {
@@ -151,8 +170,14 @@ fun bodyCopyFor(
 fun footerCopyFor(cause: BlockCause): String =
     when (cause) {
         BlockCause.DAILY_LIMIT -> "A parent can change this in the family portal. Emergency calls always work."
+        BlockCause.DAILY_CAP ->
+            "A parent can change the daily cap in the family portal. Emergency calls always work."
+        BlockCause.CATEGORY_LIMIT ->
+            "A parent can change category limits in the family portal. Emergency calls always work."
         BlockCause.BEDTIME_DOWNTIME ->
             "A parent can adjust bedtime in the family portal. Emergency calls always work."
+        BlockCause.FOCUS_ROUTINE ->
+            "A parent can adjust focus routines in the family portal. Emergency calls always work."
         BlockCause.PARENT_PAUSE ->
             "It comes back on its own when the pause ends. Emergency calls always work."
         BlockCause.ALWAYS_BLOCKED ->

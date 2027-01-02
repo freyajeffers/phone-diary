@@ -743,3 +743,432 @@ export function withApprovedPackage(body, packageName) {
     body: { ...body, device_owner: { ...owner, quarantine: { ...quarantineBlock, approved } } },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Weekday-weekend routines, overall daily cap, and shared app category limits
+// ---------------------------------------------------------------------------
+
+/** Safety ceilings matching Supabase `policy_schedule_span_issues` and §5.2 of the threat model. */
+export const BEDTIME_MAX_HOURS = 14;
+export const FOCUS_MAX_HOURS = 10;
+
+/** Canonical day-group and individual day keys for `rules.schedules`. */
+export const SCHEDULE_DAY_KEYS = Object.freeze([
+  "weekdays",
+  "weekends",
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+]);
+
+/** Individual days of the week with short labels. */
+export const SCHEDULE_WEEKDAYS_INDIVIDUAL = Object.freeze([
+  { key: "mon", label: "Monday" },
+  { key: "tue", label: "Tuesday" },
+  { key: "wed", label: "Wednesday" },
+  { key: "thu", label: "Thursday" },
+  { key: "fri", label: "Friday" },
+  { key: "sat", label: "Saturday" },
+  { key: "sun", label: "Sunday" },
+]);
+
+/**
+ * Shared app category pools supported on standard and managed Android phones.
+ * Category values match Android `ApplicationInfo.category` canonical strings.
+ */
+export const APP_CATEGORY_LIMITS = Object.freeze([
+  { key: "games", label: "Games" },
+  { key: "social", label: "Social" },
+  { key: "video", label: "Video" },
+  { key: "audio", label: "Audio & Music" },
+  { key: "image", label: "Photos & Images" },
+  { key: "news", label: "News" },
+  { key: "maps", label: "Maps" },
+  { key: "productivity", label: "Productivity" },
+  { key: "other", label: "Other apps" },
+]);
+
+const VALID_APP_CATEGORIES = new Set(APP_CATEGORY_LIMITS.map((item) => item.key));
+
+/**
+ * Whether two valid `{start, end}` windows overlap within a 24-hour day.
+ * Overnight windows (`start > end`) are split into `[start, 1440)` and `[0, end)`.
+ *
+ * @param {{start: string, end: string}} a
+ * @param {{start: string, end: string}} b
+ * @returns {boolean}
+ */
+export function windowsOverlap(a, b) {
+  const s1 = clockMinutes(a?.start);
+  const e1 = clockMinutes(a?.end);
+  const s2 = clockMinutes(b?.start);
+  const e2 = clockMinutes(b?.end);
+  if (s1 === null || e1 === null || s2 === null || e2 === null || s1 === e1 || s2 === e2) {
+    return false;
+  }
+  const segs1 = s1 < e1 ? [[s1, e1]] : [[s1, DAY_MINUTES], [0, e1]];
+  const segs2 = s2 < e2 ? [[s2, e2]] : [[s2, DAY_MINUTES], [0, e2]];
+  for (const [aStart, aEnd] of segs1) {
+    for (const [bStart, bEnd] of segs2) {
+      if (aStart < bEnd && bStart < aEnd) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Extract the overall daily screen-time cap in minutes, or `null` when unset.
+ *
+ * @param {any} body
+ * @returns {number | null}
+ */
+export function dailyCapMinutes(body = {}) {
+  const seconds = body?.rules?.daily_cap_seconds;
+  if (seconds === null || seconds === undefined) return null;
+  const num = Number(seconds);
+  if (!Number.isFinite(num) || num < 0 || num > MAX_BUDGET_MINUTES * 60) return null;
+  return Math.round(num / 60);
+}
+
+/**
+ * Map of `category -> daily_budget_minutes` from `rules.categories`.
+ *
+ * @param {any} body
+ * @returns {Map<string, number>}
+ */
+export function categoryBudgetsMap(body = {}) {
+  /** @type {Map<string, number>} */
+  const map = new Map();
+  const list = body?.rules?.categories;
+  if (!Array.isArray(list)) return map;
+  for (const entry of list) {
+    const category = String(entry?.category ?? "").trim();
+    const seconds = Number(entry?.daily_budget_seconds);
+    if (VALID_APP_CATEGORIES.has(category) && Number.isFinite(seconds) && seconds >= 0 && seconds <= MAX_BUDGET_MINUTES * 60) {
+      map.set(category, Math.round(seconds / 60));
+    }
+  }
+  return map;
+}
+
+/**
+ * Normalize a day-keyed schedule block from `rules.schedules`, with optional legacy single-window fallback.
+ *
+ * @param {any} scheduleBlock
+ * @param {{start?: string, end?: string} | null | undefined} legacyWindow
+ * @returns {Record<string, {start: string, end: string}[]>}
+ */
+function normalizeWeeklySchedule(scheduleBlock, legacyWindow) {
+  /** @type {Record<string, {start: string, end: string}[]>} */
+  const out = Object.fromEntries(SCHEDULE_DAY_KEYS.map((key) => [key, []]));
+  let hasAny = false;
+  if (scheduleBlock && typeof scheduleBlock === "object" && !Array.isArray(scheduleBlock)) {
+    for (const dayKey of SCHEDULE_DAY_KEYS) {
+      const list = scheduleBlock[dayKey];
+      if (Array.isArray(list)) {
+        const clean = list
+          .filter((w) => w && typeof w.start === "string" && typeof w.end === "string" && w.start && w.end)
+          .map((w) => ({ start: w.start, end: w.end }));
+        out[dayKey] = clean;
+        if (clean.length > 0) hasAny = true;
+      }
+    }
+  }
+  if (!hasAny && legacyWindow && typeof legacyWindow.start === "string" && typeof legacyWindow.end === "string" && legacyWindow.start && legacyWindow.end) {
+    const win = { start: legacyWindow.start, end: legacyWindow.end };
+    out.weekdays = [win];
+    out.weekends = [win];
+  }
+  return out;
+}
+
+/**
+ * Defaults for the Limits page's Schedules and Routines section, reading `rules.schedules`
+ * first and falling back to legacy `device_owner.bedtime` and `device_owner.focus_lock_task.schedule`.
+ *
+ * @param {any} body
+ */
+export function schedulesPolicyDefaults(body = {}) {
+  const schedules = body?.rules?.schedules && typeof body.rules.schedules === "object" ? body.rules.schedules : {};
+  const owner = body?.device_owner && typeof body.device_owner === "object"
+    ? body.device_owner
+    : body?.rules?.device_owner && typeof body.rules.device_owner === "object"
+      ? body.rules.device_owner
+      : null;
+  const legacyBedtime = owner?.bedtime ?? null;
+  const legacyFocusObj = owner?.focus_lock_task && typeof owner.focus_lock_task === "object" ? owner.focus_lock_task : null;
+  const legacyFocusWindow = legacyFocusObj?.schedule ?? null;
+
+  const bedtime = normalizeWeeklySchedule(schedules.bedtime, legacyBedtime);
+  const focusList = Array.isArray(schedules.focus) ? schedules.focus : [];
+  const primaryFocus = focusList[0] ?? null;
+  const focusName = typeof primaryFocus?.name === "string" && primaryFocus.name.trim()
+    ? primaryFocus.name.trim()
+    : "School";
+  const focusEnabled = primaryFocus ? primaryFocus.enabled !== false : Boolean(legacyFocusWindow);
+  const focusAllowPackages = Array.isArray(primaryFocus?.allow_packages)
+    ? [...primaryFocus.allow_packages]
+    : Array.isArray(legacyFocusObj?.packages)
+      ? [...legacyFocusObj.packages]
+      : Array.isArray(legacyFocusObj?.allow_packages)
+        ? [...legacyFocusObj.allow_packages]
+        : [];
+  const focusWindows = normalizeWeeklySchedule(primaryFocus, legacyFocusWindow);
+
+  return {
+    bedtime,
+    focus: {
+      name: focusName,
+      enabled: focusEnabled,
+      allow_packages: focusAllowPackages,
+      windows: focusWindows,
+      extraRoutines: focusList.slice(1),
+    },
+  };
+}
+
+/**
+ * Read the overall daily cap from the Limits form.
+ * Blank means "no overall cap" (`null`).
+ *
+ * @param {{get?: (name: string) => unknown, has?: (name: string) => boolean} | null | undefined} form
+ * @returns {{present: boolean, seconds: number | null, problem: {field: string, message: string} | null}}
+ */
+export function readDailyCapFromForm(form) {
+  if (!form || typeof form.has !== "function" || !form.has("daily_cap_minutes")) {
+    return { present: false, seconds: null, problem: null };
+  }
+  const raw = String(form.get("daily_cap_minutes") ?? "").trim();
+  if (raw === "") return { present: true, seconds: null, problem: null };
+  const minutes = Number(raw);
+  if (!Number.isFinite(minutes) || !Number.isInteger(minutes) || minutes < 0 || minutes > MAX_BUDGET_MINUTES) {
+    return {
+      present: true,
+      seconds: null,
+      problem: {
+        field: "daily_cap_minutes",
+        message: "Overall daily cap must be a whole number of minutes between 0 and 1440",
+      },
+    };
+  }
+  return { present: true, seconds: minutes * 60, problem: null };
+}
+
+/**
+ * Read shared app category budgets from the Limits form.
+ *
+ * @param {{get?: (name: string) => unknown, has?: (name: string) => boolean} | null | undefined} form
+ * @returns {{present: boolean, categories: {category: string, daily_budget_seconds: number}[], problems: {field: string, message: string}[]}}
+ */
+export function readCategoryBudgetsFromForm(form) {
+  if (!form || typeof form.has !== "function") {
+    return { present: false, categories: [], problems: [] };
+  }
+  const present = APP_CATEGORY_LIMITS.some((cat) => form.has(`category_minutes_${cat.key}`));
+  if (!present) return { present: false, categories: [], problems: [] };
+
+  /** @type {{category: string, daily_budget_seconds: number}[]} */
+  const categories = [];
+  /** @type {{field: string, message: string}[]} */
+  const problems = [];
+
+  for (const cat of APP_CATEGORY_LIMITS) {
+    const field = `category_minutes_${cat.key}`;
+    if (!form.has(field)) continue;
+    const raw = String(form.get(field) ?? "").trim();
+    if (raw === "") continue;
+    const minutes = Number(raw);
+    if (!Number.isFinite(minutes) || !Number.isInteger(minutes) || minutes < 0 || minutes > MAX_BUDGET_MINUTES) {
+      problems.push({
+        field,
+        message: `${cat.label} limit must be a whole number of minutes between 0 and 1440`,
+      });
+      continue;
+    }
+    categories.push({ category: cat.key, daily_budget_seconds: minutes * 60 });
+  }
+
+  return { present: true, categories, problems };
+}
+
+/**
+ * Read a pair of optional windows (slot 0 and optional slot 1) for one day key of a routine.
+ *
+ * @param {any} form
+ * @param {string} prefix
+ * @param {string} label
+ * @param {number} maxHours
+ * @returns {{windows: {start: string, end: string}[], problems: {field: string, message: string}[]}}
+ */
+function readDayWindows(form, prefix, label, maxHours) {
+  /** @type {{start: string, end: string}[]} */
+  const windows = [];
+  /** @type {{field: string, message: string}[]} */
+  const problems = [];
+
+  for (let slot = 0; slot < 2; slot += 1) {
+    const suffix = slot === 0 ? "" : `_${slot + 1}`;
+    const startField = `${prefix}_start${suffix}`;
+    const endField = `${prefix}_end${suffix}`;
+    if (!form.has(startField) && !form.has(endField)) continue;
+    const result = readDailyWindow(form, { startField, endField, label });
+    problems.push(...result.problems);
+    if (result.window) {
+      const mins = dailyWindowMinutes(result.window);
+      if (mins !== null && mins > maxHours * 60) {
+        problems.push({
+          field: endField,
+          message: `${label} cannot be longer than ${maxHours} hours`,
+        });
+      } else {
+        windows.push(result.window);
+      }
+    }
+  }
+
+  if (windows.length > 1) {
+    for (let i = 0; i < windows.length - 1; i += 1) {
+      for (let j = i + 1; j < windows.length; j += 1) {
+        if (windowsOverlap(windows[i], windows[j])) {
+          problems.push({
+            field: `${prefix}_start_${j + 1}`,
+            message: `${label} windows must not overlap`,
+          });
+        }
+      }
+    }
+  }
+
+  return { windows, problems };
+}
+
+/**
+ * Read weekday-weekend and per-day Bedtime and Focus routines from the Limits form.
+ *
+ * @param {any} form
+ * @param {any} existingBody
+ * @returns {{present: boolean, schedules: any, problems: {field: string, message: string}[]}}
+ */
+export function readSchedulesFromForm(form, existingBody = {}) {
+  if (!form || typeof form.has !== "function") {
+    return { present: false, schedules: undefined, problems: [] };
+  }
+  const present = form.has("schedule_editor")
+    || SCHEDULE_DAY_KEYS.some((day) => form.has(`schedule_bedtime_${day}_start`) || form.has(`schedule_focus_${day}_start`));
+  if (!present) {
+    return { present: false, schedules: existingBody?.rules?.schedules, problems: [] };
+  }
+
+  /** @type {{field: string, message: string}[]} */
+  const problems = [];
+  /** @type {Record<string, {start: string, end: string}[]>} */
+  const bedtime = {};
+  for (const dayKey of SCHEDULE_DAY_KEYS) {
+    const label = dayKey === "weekdays"
+      ? "Weekday bedtime"
+      : dayKey === "weekends"
+        ? "Weekend bedtime"
+        : `Bedtime (${dayKey.toUpperCase()})`;
+    const res = readDayWindows(form, `schedule_bedtime_${dayKey}`, label, BEDTIME_MAX_HOURS);
+    problems.push(...res.problems);
+    if (res.windows.length > 0) bedtime[dayKey] = res.windows;
+  }
+
+  /** @type {Record<string, {start: string, end: string}[]>} */
+  const focusDays = {};
+  let hasFocusWindows = false;
+  for (const dayKey of SCHEDULE_DAY_KEYS) {
+    const label = dayKey === "weekdays"
+      ? "Weekday focus"
+      : dayKey === "weekends"
+        ? "Weekend focus"
+        : `Focus (${dayKey.toUpperCase()})`;
+    const res = readDayWindows(form, `schedule_focus_${dayKey}`, label, FOCUS_MAX_HOURS);
+    problems.push(...res.problems);
+    if (res.windows.length > 0) {
+      focusDays[dayKey] = res.windows;
+      hasFocusWindows = true;
+    }
+  }
+
+  const defaults = schedulesPolicyDefaults(existingBody);
+  const rawFocusName = String(form.get("schedule_focus_name") ?? "").trim();
+  const focusName = rawFocusName || "School";
+  if (rawFocusName.length > 48) {
+    problems.push({
+      field: "schedule_focus_name",
+      message: "Focus routine name must be 48 characters or fewer",
+    });
+  }
+
+  const focusRoutines = [];
+  if (hasFocusWindows) {
+    focusRoutines.push({
+      name: focusName.slice(0, 48),
+      enabled: true,
+      ...(defaults.focus.allow_packages.length > 0 ? { allow_packages: defaults.focus.allow_packages } : {}),
+      ...focusDays,
+    });
+  }
+  if (defaults.focus.extraRoutines.length > 0) {
+    focusRoutines.push(...defaults.focus.extraRoutines);
+  }
+
+  /** @type {Record<string, any>} */
+  const schedules = {};
+  if (Object.keys(bedtime).length > 0) schedules.bedtime = bedtime;
+  if (focusRoutines.length > 0) schedules.focus = focusRoutines;
+
+  return {
+    present: true,
+    schedules: Object.keys(schedules).length > 0 ? schedules : null,
+    problems,
+  };
+}
+
+/**
+ * Apply Limits-page daily cap, category budgets, and schedules to a policy body
+ * without requiring Device Owner mode.
+ *
+ * @param {any} body
+ * @param {any} form
+ * @returns {{body: any, problems: {field: string, message: string}[]}}
+ */
+export function limitsPolicyFromEditorFields(body = {}, form) {
+  const nextRules = { ...(body?.rules ?? {}) };
+  /** @type {{field: string, message: string}[]} */
+  const problems = [];
+
+  const cap = readDailyCapFromForm(form);
+  if (cap.problem) problems.push(cap.problem);
+  if (cap.present) {
+    if (cap.seconds === null) delete nextRules.daily_cap_seconds;
+    else nextRules.daily_cap_seconds = cap.seconds;
+  }
+
+  const cats = readCategoryBudgetsFromForm(form);
+  problems.push(...cats.problems);
+  if (cats.present) {
+    if (cats.categories.length === 0) delete nextRules.categories;
+    else nextRules.categories = cats.categories;
+  }
+
+  const sched = readSchedulesFromForm(form, body);
+  problems.push(...sched.problems);
+  if (sched.present) {
+    if (sched.schedules === null) delete nextRules.schedules;
+    else nextRules.schedules = sched.schedules;
+  }
+
+  return {
+    body: {
+      ...body,
+      rules: nextRules,
+    },
+    problems,
+  };
+}

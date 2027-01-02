@@ -67,9 +67,14 @@ class BlockScreenContractTest {
     }
 
     @Test
-    fun `the bar is drawn only for a daily limit`() {
+    fun `the bar is drawn only for a budget-based limit`() {
         val summary = functionBody(screenCode, "private fun BlockSummaryCard(")
-        assertTrue(summary.contains("state.cause == BlockCause.DAILY_LIMIT && state.budgetSeconds > 0"))
+        assertTrue(
+            summary.contains(
+                "state.cause in setOf(BlockCause.DAILY_LIMIT, BlockCause.DAILY_CAP, BlockCause.CATEGORY_LIMIT) &&",
+            ),
+        )
+        assertTrue(summary.contains("state.budgetSeconds > 0"))
         assertTrue(summary.contains("PdLimitProgressRow("))
         assertTrue(
             "the bar announces the numbers it draws",

@@ -68,6 +68,20 @@ class UsageLedger(
         zone: ZoneId = ZoneId.systemDefault(),
     ): Int = prefs.getInt(key(currentDay(zone), packageName), 0)
 
+    /** All per-package foreground seconds recorded for today. */
+    fun allSecondsToday(zone: ZoneId = ZoneId.systemDefault()): Map<String, Int> {
+        val prefix = "${currentDay(zone)}|"
+        val totals = linkedMapOf<String, Int>()
+        prefs.all.forEach { (storedKey, rawValue) ->
+            if (!storedKey.startsWith(prefix)) return@forEach
+            val seconds = (rawValue as? Number)?.toInt() ?: return@forEach
+            if (seconds > 0) {
+                totals[storedKey.removePrefix(prefix)] = seconds
+            }
+        }
+        return totals
+    }
+
     /**
      * The day these counters belong to.
      *

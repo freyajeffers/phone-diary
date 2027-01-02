@@ -18,7 +18,6 @@ export const DAY_MINUTES = 24 * 60;
 export function policyBody(revision) {
   return revision?.body ?? {
     rules: { apps: [], exceptions: [{ kind: "emergency_calling" }] },
-    bedtime: { start: "21:00", end: "07:00" },
   };
 }
 
