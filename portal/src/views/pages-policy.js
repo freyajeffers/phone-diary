@@ -122,18 +122,13 @@ export function policyPage({
     const exactShown = draft
       ? draftValue(draft, `minutes_exact_${k}`) ?? (chosen === APP_BUDGET_EXACT && posted !== APP_BUDGET_EXACT ? posted ?? "" : "")
       : chosen === APP_BUDGET_EXACT ? String(stored ?? "") : "";
-    // A posted form says which boxes were ticked by which boxes it carried; with no
-    // draft, the document's own budget list is the answer.
-    const ticked = draft ? Boolean(draft.get(`pick_${k}`)) : budgets.has(a.package);
     const problem = fieldProblem(problems, `minutes_${k}`);
     const name = a.label || a.package;
     const chips = APP_BUDGET_PRESETS.map(
       (preset) => `<label class="chip"><input type="radio" name="minutes_${k}" value="${preset.value}"${chosen === preset.value ? " checked" : ""}><span>${escapeHtml(preset.label)}</span></label>`,
     ).join("");
     return `<tr id="app-${escapeHtml(k)}">
-      <td data-label="Include"><label class="check"><input type="checkbox" name="pick_${k}" ${ticked ? "checked" : ""}>
-        <span>${escapeHtml(name)}</span></label></td>
-      <td data-label="App" class="meta">${escapeHtml(a.package)}${a.quarantined ? `<br><span class="pill warn">Waiting for approval</span> <button type="submit" name="approve" value="${escapeHtml(a.package)}" class="link">Approve</button>` : ""}${a.usedOnly ? `<br><span class="pill warn" title="The phone reports which apps are installed; this one appears only in its usage totals, which happens when the phone cannot see it as installed. It can still be limited.">used, not listed</span>` : ""}</td>
+      <td data-label="App"><div><strong>${escapeHtml(name)}</strong><br><span class="meta">${escapeHtml(a.package)}</span>${a.quarantined ? `<br><span class="pill warn">Waiting for approval</span> <button type="submit" name="approve" value="${escapeHtml(a.package)}" class="link">Approve</button>` : ""}${a.usedOnly ? `<br><span class="pill warn" title="The phone reports which apps are installed; this one appears only in its usage totals, which happens when the phone cannot see it as installed. It can still be limited.">used, not listed</span>` : ""}</div></td>
       <td data-label="Minutes per day"><fieldset class="chips" aria-label="Minutes a day for ${escapeHtml(name)}"${fieldAria(problem, `minutes_${k}`, ["daily-limits-hint"])}>
         <div class="chips-row">${chips}<label class="chip"><input type="radio" name="minutes_${k}" value="${APP_BUDGET_EXACT}"${chosen === APP_BUDGET_EXACT ? " checked" : ""}><span>Exact</span></label>
           <label class="chip-exact"><span class="sr-only">Exact minutes a day for ${escapeHtml(name)}</span>
@@ -145,7 +140,7 @@ export function policyPage({
 
   /** @param {string} rows */
   const table = (rows) => `<table class="table-cards">
-    <thead><tr><th scope="col">Include</th><th scope="col">App</th><th scope="col">Minutes per day</th></tr></thead>
+    <thead><tr><th scope="col">App</th><th scope="col">Minutes per day</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>`;
 
@@ -194,6 +189,7 @@ ${appSearch}
        the RPC's optimistic lock could never fire, so a co-parent's edit was overwritten. -->
   <input type="hidden" name="expected_revision" value="${escapeHtml(String(revision?.revision ?? policy?.current_revision ?? 0))}">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
+  <input type="hidden" name="q" value="${escapeHtml(q)}">
   <fieldset class="stack">
     <legend>Daily limits</legend>
     <p class="meta field-hint" id="daily-limits-hint">${t("body.w11b.pages-policy.4")}</p>

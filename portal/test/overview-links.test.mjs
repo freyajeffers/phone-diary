@@ -56,8 +56,8 @@ test("the link target is the same anchor the form fields use, so a submit still 
   const pkg = "com.example.my-app";
   const html = policy([pkg]);
   assert.match(html, /id="app-com_example_my_app"/);
-  assert.match(html, /name="pick_com_example_my_app"/, "row anchor and input stay in step");
-  assert.match(html, /name="minutes_com_example_my_app"/);
+  assert.doesNotMatch(html, /name="pick_com_example_my_app"/);
+  assert.match(html, /name="minutes_com_example_my_app"/, "row anchor and input stay in step");
 });
 
 test("with no usage reported there is nothing to link, and nothing is invented", () => {

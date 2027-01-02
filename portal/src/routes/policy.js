@@ -232,6 +232,7 @@ export async function postPolicy(c) {
     return c.redirect(`${pagePath}?error=raw-mode-required`, 303);
   }
 
+  const searchQuery = String(formValue(c, "q") ?? "");
   const render = async (opts) => {
     const [device, policy, revision, installedApps, usedPackages, ack] = await Promise.all([
       getDevice(client, deviceId),
@@ -244,7 +245,7 @@ export async function postPolicy(c) {
     const shared = { device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ack, ...opts };
     const body = advanced
       ? advancedPolicyPage(shared)
-      : policyPage({ ...shared, installedApps, usageOnlyApps: usedPackages });
+      : policyPage({ ...shared, installedApps, usageOnlyApps: usedPackages, q: opts.q ?? searchQuery });
     return html(
       c,
       familyLayout(c, { title: "Policy", email: session.email, familyId: family.id, body }),
@@ -578,20 +579,23 @@ export async function postPolicy(c) {
     /** @type {import("./lib/policy-errors.js").PolicyFieldProblem[]} */
     const problems = [];
 
-    // Ticked apps from the phone's own list. The package name is taken from the
-    // server's inventory, never from the form, so a tampered key cannot inject a
-    // package the parent was not shown.
+    // Apps from the phone's own list that were actually submitted in this form. The
+    // package name is taken from the server's inventory, never from the form, so a
+    // tampered key cannot inject a package the parent was not shown. Rows omitted by a
+    // search filter are skipped here and carried forward below.
     const reported = editsApps ? await deviceApps(client, deviceId) : [];
+    const submittedPackages = new Set();
     for (const app of reported) {
       if (app.removed) continue;
       const key = String(app.package).replace(/[^A-Za-z0-9]/g, "_");
-      if (!form?.get(`pick_${key}`)) continue;
+      if (!form?.has(`minutes_${key}`)) continue;
+      submittedPackages.add(app.package);
 
       // The row posts one of the presets (15, 30, 60, unlimited, blocked) or `exact`
       // beside its number box; an older form posts the number itself, and all three
-      // shapes have to keep publishing. `unlimited` is a ticked row that carries no
-      // rule at all — storing 1440 minutes instead would count and enforce a limit the
-      // parent just said she does not want.
+      // shapes have to keep publishing. `unlimited` carries no rule at all — storing
+      // 1440 minutes instead would count and enforce a limit the parent just said she
+      // does not want.
       const budget = readAppBudget(form, key);
       if (budget.limit === "invalid") {
         problems.push({ field: `minutes_${key}`, message: `minutes for ${app.package} must be between 0 and 1440` });
@@ -620,14 +624,14 @@ export async function postPolicy(c) {
       else apps.push(rule);
     });
 
-    // A limit for an app this phone has not reported cannot be ticked, so it would
-    // silently disappear on every publish. Carry it forward: a parent who limited an app
-    // before a reinstall should not have to notice its absence.
+    // Carry forward every prior rule whose package was not submitted in this form: both
+    // installed apps hidden by an active search filter and off-phone apps this device has
+    // not reported. Only rows explicitly posted in this form (including Unlimited) can
+    // change or clear their rule.
     if (editsApps) {
-      const reportedPackages = new Set(reported.map((a) => a.package));
       for (const prior of Array.isArray(current?.rules?.apps) ? current.rules.apps : []) {
         const pkg = prior?.package;
-        if (!pkg || reportedPackages.has(pkg) || apps.some((a) => a.package === pkg)) continue;
+        if (!pkg || submittedPackages.has(pkg) || apps.some((a) => a.package === pkg)) continue;
         apps.push(prior);
       }
     }
