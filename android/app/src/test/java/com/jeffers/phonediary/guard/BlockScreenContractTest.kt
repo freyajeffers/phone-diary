@@ -145,9 +145,10 @@ class BlockScreenContractTest {
         val band = functionBody(screenCode, "private fun AskStatusBanner(")
         val tone = functionBody(screenCode, "private fun toneFor(")
 
-        assertTrue(band.contains("liveRegion = pdLiveRegion(tone)"))
-        assertTrue("the band is one spoken sentence", band.contains("contentDescription = announcement"))
-        assertTrue(band.contains("mergeDescendants = true"))
+        assertTrue("AskStatusBanner delegates to PdBanner", band.contains("PdBanner("))
+        assertTrue("the band announces updates as a live region", band.contains("announce = true"))
+        assertTrue("the band body carries the formatted status announcement", band.contains("body = announcement"))
+        assertFalse("the band must not duplicate child Text in contentDescription", band.contains("contentDescription = announcement"))
         assertTrue(
             "a failure is announced assertively",
             tone.contains("is AskStatus.OfflineError -> PdBadgeTone.Bad"),

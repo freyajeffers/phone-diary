@@ -2,8 +2,10 @@ package com.jeffers.phonediary.ui
 
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.moduleResFile
 import com.jeffers.phonediary.stringResources
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -280,9 +282,30 @@ class LimitsProgressTest {
             source.contains("progressBarRangeInfo = range"),
         )
         assertTrue(
-            "the merged node announces the concrete used/limit values",
+            "the merged node announces the concrete used/limit values with localized minute labels",
             source.contains("contentDescription = description") &&
-                source.contains("R.string.limits_progress_description"),
+                source.contains("R.string.limits_progress_description") &&
+                source.contains("pluralStringResource(") &&
+                source.contains("R.plurals.notification_minutes"),
+        )
+        val row = functionBody(limitsComponentSource(), "fun PdLimitProgressRow(")
+        assertTrue(
+            "LinearProgressIndicator must clear its own semantics so TalkBack hears one progress range per row",
+            row.substringAfter("LinearProgressIndicator(").substringBefore("color =").contains("clearAndSetSemantics"),
+        )
+        val englishStrings = moduleResFile("core-ui", "values/strings.xml").readText()
+        val spanishStrings = moduleResFile("core-ui", "values-es/strings.xml").readText()
+        assertTrue(
+            "English limits_progress_description must format localized unit strings",
+            englishStrings.contains("<string name=\"limits_progress_description\">%1\$s of %2\$s used</string>"),
+        )
+        assertTrue(
+            "Spanish limits_progress_description must format localized unit strings",
+            spanishStrings.contains("<string name=\"limits_progress_description\">%1\$s de %2\$s usados</string>"),
+        )
+        assertFalse(
+            "LimitsSection must not pass raw seconds to limits_progress_description",
+            limitsScreenSource().contains("R.string.limits_progress_description,\n                                row.usedSeconds"),
         )
     }
 

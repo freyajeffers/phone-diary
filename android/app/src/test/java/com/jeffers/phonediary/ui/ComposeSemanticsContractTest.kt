@@ -176,12 +176,22 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `a summary block is one focus stop with one sentence`() {
+        val components = sourceOf("ui/PhoneDiaryComponents.kt")
+        val summaryCard = functionBody(components, "fun PdSummaryCard(")
+        assertTrue(
+            "PdSummaryCard must clear child semantics so speech is not duplicated",
+            summaryCard.contains("clearAndSetSemantics"),
+        )
+        assertTrue(
+            "PdSummaryCard must carry the sentence summarySpeech builds",
+            summaryCard.contains("contentDescription = speech"),
+        )
         val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
         val block = functionBody(onboarding, "fun SummaryBlock(")
-        assertTrue("SummaryBlock must merge its descendants", block.contains("mergeDescendants = true"))
-        assertTrue(
-            "SummaryBlock must carry the sentence summarySpeech builds",
-            block.contains("contentDescription = speech"),
+        assertTrue("SummaryBlock must delegate to PdSummaryCard", block.contains("PdSummaryCard("))
+        assertFalse(
+            "SummaryBlock must not combine mergeDescendants with contentDescription",
+            block.contains("mergeDescendants = true"),
         )
         // The bullet is decoration: five of them in a row must not be five focus stops.
         assertTrue(
@@ -198,7 +208,7 @@ class ComposeSemanticsContractTest {
             consent.contains("status = statusText(row)") && consent.contains("title = row.label"),
         )
         val card = functionBody(sourceOf("ui/PhoneDiaryComponents.kt"), "fun PdConsentCard(")
-        assertTrue("the card is one merged focus stop", card.contains("SummaryBlock("))
+        assertTrue("the card is one cleared summary focus stop", card.contains("PdSummaryCard("))
         assertTrue(
             "the spoken sentence is built from the card's own three strings",
             card.contains("summarySpeech(title, body, status)"),
@@ -221,14 +231,22 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the block screen announces the answer to an ask`() {
-        val screen = functionBody(sourceOf("guard/BlockScreen.kt"), "private fun AskStatusBanner(")
+        val askBanner = functionBody(sourceOf("guard/BlockScreen.kt"), "private fun AskStatusBanner(")
         assertTrue(
-            "the ask's answer must be a live region, or it arrives silently",
-            screen.contains("liveRegion = pdLiveRegion(tone)"),
+            "AskStatusBanner must delegate to PdBanner",
+            askBanner.contains("PdBanner("),
         )
         assertTrue(
-            "the band is one spoken sentence, prefix included",
-            screen.contains("contentDescription = announcement"),
+            "the ask's answer must opt into live-region announcements",
+            askBanner.contains("announce = true"),
+        )
+        assertTrue(
+            "the banner body carries the formatted prefix and message",
+            askBanner.contains("body = announcement"),
+        )
+        assertFalse(
+            "AskStatusBanner must not duplicate child Text in contentDescription",
+            askBanner.contains("contentDescription = announcement"),
         )
         assertTrue(
             "a failure is the state that interrupts the reader",
@@ -407,7 +425,12 @@ class ComposeSemanticsContractTest {
             "the banner carries the one action that fixes it",
             guard.contains("action = {") && guard.contains("PdPrimaryButton("),
         )
-        val banner = functionBody(sourceOf("ui/PhoneDiaryComponents.kt"), "fun PdStatusBanner(")
+        val statusBanner = functionBody(sourceOf("ui/PhoneDiaryComponents.kt"), "fun PdStatusBanner(")
+        assertTrue(
+            "PdStatusBanner must delegate to PdBanner",
+            statusBanner.contains("PdBanner("),
+        )
+        val banner = functionBody(sourceOf("ui/PhoneDiaryComponents.kt"), "fun PdBanner(")
         assertTrue(
             "politeness follows the tone, as it does for a callout",
             banner.contains("if (announce) liveRegion = pdLiveRegion(tone)"),
@@ -416,7 +439,227 @@ class ComposeSemanticsContractTest {
             "the action is drawn inside the banner rather than beside it",
             banner.contains("if (action != null)"),
         )
+        assertTrue(
+            "leading decorative visuals are cleared from semantics",
+            banner.contains("clearAndSetSemantics"),
+        )
     }
+
+    // -----------------------------------------------------------------------
+    // 5b. Repo-wide semantic-safety guardrails
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `no merged container attaches a redundant contentDescription`() {
+        // Only two non-duplicating containers are permitted:
+        // - CalmSkeleton: every child Box is cleared via clearAndSetSemantics {}, no child Text.
+        // - PdLimitProgressRow: supplies complementary used/budget minutes alongside remaining-time Text.
+        val allowed =
+            setOf(
+                "CalmSkeleton.kt:CalmSkeleton",
+                "PhoneDiaryComponents.kt:PdLimitProgressRow",
+            )
+        val offenders =
+            appSources().flatMap { file ->
+                mergedContentDescriptionViolations(file.name, codeOnly(file.readText()))
+                    .filterNot { it in allowed }
+            }
+        assertTrue(
+            "mergeDescendants = true must not be combined with contentDescription (use clearAndSetSemantics " +
+                "or let child Text provide the label); found $offenders",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `no merged container wraps SectionHeading`() {
+        val offenders =
+            appSources().flatMap { file ->
+                mergedSectionHeadingViolations(file.name, codeOnly(file.readText()))
+            }
+        assertTrue(
+            "SectionHeading must remain an unmerged heading node, never inside mergeDescendants = true; " +
+                "found $offenders",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `the repo-wide semantics guards catch regressions`() {
+        val duplicateSnippet =
+            """
+            fun BadSummary(text: String) {
+                Column(modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = text }) {
+                    Text(text)
+                }
+            }
+            """.trimIndent()
+        assertEquals(
+            listOf("Bad.kt:BadSummary"),
+            mergedContentDescriptionViolations("Bad.kt", duplicateSnippet),
+        )
+
+        val mergedHeadingSnippet =
+            """
+            fun BadBanner(title: String, body: String) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                ) {
+                    Column {
+                        SectionHeading(text = title)
+                        Text(text = body)
+                    }
+                }
+            }
+            """.trimIndent()
+        assertEquals(
+            listOf("Bad.kt:BadBanner"),
+            mergedSectionHeadingViolations("Bad.kt", mergedHeadingSnippet),
+        )
+    }
+
+    private fun mergedContentDescriptionViolations(
+        fileName: String,
+        code: String,
+    ): List<String> {
+        val violations = mutableListOf<String>()
+        val pattern = Regex("""semantics\s*\(\s*mergeDescendants\s*=\s*true\s*\)\s*\{""")
+        for (match in pattern.findAll(code)) {
+            val braceStart = code.indexOf('{', match.range.first)
+            val lambdaBody = extractBraceBlock(code, braceStart) ?: continue
+            if (Regex("""\bcontentDescription\s*=""").containsMatchIn(lambdaBody)) {
+                val fnName = enclosingFunctionName(code, match.range.first)
+                violations.add("$fileName:$fnName")
+            }
+        }
+        return violations
+    }
+
+    private fun mergedSectionHeadingViolations(
+        fileName: String,
+        code: String,
+    ): List<String> {
+        val violations = mutableListOf<String>()
+        val pattern = Regex("""semantics\s*\(\s*mergeDescendants\s*=\s*true\s*\)""")
+        for (match in pattern.findAll(code)) {
+            val contentLambda = enclosingTrailingLambda(code, match.range.last + 1) ?: continue
+            if (contentLambda.contains("SectionHeading(")) {
+                val fnName = enclosingFunctionName(code, match.range.first)
+                violations.add("$fileName:$fnName")
+            }
+        }
+        return violations
+    }
+
+    private fun enclosingTrailingLambda(
+        code: String,
+        afterSemanticsParen: Int,
+    ): String? {
+        var cursor = skipWhitespace(code, afterSemanticsParen)
+        if (cursor < code.length && code[cursor] == '{') {
+            cursor = endOfBraceBlock(code, cursor) ?: return null
+        }
+        var parenDepth = 1
+        var inString = false
+        var escaped = false
+        while (cursor < code.length && parenDepth > 0) {
+            val ch = code[cursor]
+            when {
+                inString -> {
+                    when {
+                        escaped -> escaped = false
+                        ch == '\\' -> escaped = true
+                        ch == '"' -> inString = false
+                    }
+                    cursor++
+                }
+                ch == '"' -> {
+                    inString = true
+                    cursor++
+                }
+                ch == '(' -> {
+                    parenDepth++
+                    cursor++
+                }
+                ch == ')' -> {
+                    parenDepth--
+                    cursor++
+                }
+                ch == '{' -> {
+                    cursor = endOfBraceBlock(code, cursor) ?: return null
+                }
+                ch == '}' -> return null
+                else -> cursor++
+            }
+        }
+        if (parenDepth != 0) return null
+        val lambdaStart = skipWhitespace(code, cursor)
+        if (lambdaStart >= code.length || code[lambdaStart] != '{') return null
+        return extractBraceBlock(code, lambdaStart)
+    }
+
+    private fun skipWhitespace(
+        code: String,
+        start: Int,
+    ): Int {
+        var cursor = start
+        while (cursor < code.length && code[cursor].isWhitespace()) cursor++
+        return cursor
+    }
+
+    private fun extractBraceBlock(
+        code: String,
+        braceStart: Int,
+    ): String? {
+        val end = endOfBraceBlock(code, braceStart) ?: return null
+        return code.substring(braceStart, end)
+    }
+
+    private fun endOfBraceBlock(
+        code: String,
+        braceStart: Int,
+    ): Int? {
+        if (braceStart !in code.indices || code[braceStart] != '{') return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var index = braceStart
+        while (index < code.length) {
+            val ch = code[index]
+            when {
+                inString ->
+                    when {
+                        escaped -> escaped = false
+                        ch == '\\' -> escaped = true
+                        ch == '"' -> inString = false
+                    }
+                ch == '"' -> inString = true
+                ch == '{' -> depth++
+                ch == '}' -> {
+                    depth--
+                    if (depth == 0) return index + 1
+                }
+            }
+            index++
+        }
+        return null
+    }
+
+    private fun enclosingFunctionName(
+        code: String,
+        offset: Int,
+    ): String =
+        Regex("""\bfun\s+(?:[A-Za-z0-9_<>.,\s]+\.)?([A-Za-z0-9_]+)\s*\(""")
+            .findAll(code.substring(0, offset))
+            .lastOrNull()
+            ?.groupValues
+            ?.get(1)
+            ?: "<top-level>"
 
     @Test
     fun `the receipt collapses and says which way it is`() {

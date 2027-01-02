@@ -24,10 +24,11 @@
          budget through Allowance; this line explains the longer bar instead of letting
          extra time appear on its own. -->
     <string name="limits_bonus_added">Your parent added %1$d min today.</string>
-    <!-- %1$d is usage and %2$d is the effective daily limit, both in seconds. The row's
-         visible sentence remains the child-friendly minutes-left copy; this description
-         gives the merged progress node a concrete used/limit announcement. -->
-    <string name="limits_progress_description">%1$d of %2$d used</string>
+    <!-- %1$s is formatted usage and %2$s is the formatted effective daily limit (e.g.
+         "10 minutes", "30 minutes"). The row's visible sentence remains the child-friendly
+         minutes-left copy; this description gives the merged progress node a concrete
+         used/limit announcement with localized time units. -->
+    <string name="limits_progress_description">%1$s of %2$s used</string>
     <!-- The four states a row's badge can name. Words, not the plan's OK/LOW/SPENT/REMOVED:
          a child reads these, and "SPENT" is not a sentence. The tone each one carries is in
          LimitUrgency, so the badge a child sees and the colour it is drawn in cannot

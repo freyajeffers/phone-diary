@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -87,7 +86,7 @@ class BlockScreenComposeTest {
                 compose.onNodeWithText(reasonLabels().first()).assertExists()
             } else {
                 compose
-                    .onNodeWithContentDescription("${status.statusPrefix}: ${status.statusMessage}")
+                    .onNodeWithText("${status.statusPrefix}: ${status.statusMessage}")
                     .assertExists()
                 if (status.canSubmit) {
                     compose.onNodeWithText(reasonLabels().first()).assertExists()

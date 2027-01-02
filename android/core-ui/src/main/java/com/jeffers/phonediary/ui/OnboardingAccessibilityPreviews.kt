@@ -28,7 +28,7 @@ private fun CardContent() {
     PdCard(title = "What is recorded") {
         BulletLine("The app can see which apps are in the foreground.")
         BulletLine("It can see how long you have used them.")
-        SummaryBlock(
+        PdSummaryCard(
             speech =
                 summarySpeech(
                     "Usage access",
@@ -57,7 +57,7 @@ private fun CardContent() {
 /** One fact, heard as one stop, in the state a permission flips between. */
 @Composable
 private fun SummaryContent() {
-    SummaryBlock(
+    PdSummaryCard(
         speech = summarySpeech("App usage", "Which apps are in the foreground and for how long.", "Not enabled."),
         announce = true,
     ) {

@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.UsageCollector
@@ -126,10 +127,24 @@ fun LimitsSection(modifier: Modifier = Modifier) {
                     announced = if (row.isInstalled) LimitsSummary.progress(row) else null,
                     contentDescription =
                         if (row.isInstalled) {
+                            val usedMinutes = LimitsSummary.minutes(row.usedSeconds.coerceAtLeast(0))
+                            val budgetMinutes = LimitsSummary.minutes(row.budgetSeconds.coerceAtLeast(0))
+                            val usedLabel =
+                                pluralStringResource(
+                                    R.plurals.notification_minutes,
+                                    usedMinutes,
+                                    usedMinutes,
+                                )
+                            val budgetLabel =
+                                pluralStringResource(
+                                    R.plurals.notification_minutes,
+                                    budgetMinutes,
+                                    budgetMinutes,
+                                )
                             stringResource(
                                 R.string.limits_progress_description,
-                                row.usedSeconds.coerceAtLeast(0),
-                                row.budgetSeconds.coerceAtLeast(0),
+                                usedLabel,
+                                budgetLabel,
                             )
                         } else {
                             null
