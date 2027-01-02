@@ -5,6 +5,7 @@ import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.mainSourceFile
+import com.jeffers.phonediary.moduleResFile
 import com.jeffers.phonediary.screens.PairedTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,6 +75,52 @@ class ComposeSemanticsContractTest {
                 "fun Modifier.minimumTouchTarget(): Modifier = " +
                     "sizeIn(minWidth = MinimumTouchTarget, minHeight = MinimumTouchTarget)",
             ),
+        )
+    }
+
+    @Test
+    fun `no bare Material button calls exist outside core-ui`() {
+        val coreUiSegment = "${File.separator}core-ui${File.separator}"
+        val bareOutlinedOrText = Regex("""(?<![A-Za-z0-9_])(OutlinedButton|TextButton)\(""")
+        val qualifiedMaterialButton = Regex("""androidx\.compose\.material3\.Button\(""")
+        val bareButton = Regex("""(?<![A-Za-z0-9_])Button\(""")
+        val offenders =
+            appSources()
+                .filter { file -> !file.canonicalPath.contains(coreUiSegment) }
+                .filter { file ->
+                    val code = codeOnly(file.readText())
+                    val importsAndroidWidgetButton =
+                        Regex("""\bimport\s+android\.widget\.Button\b""").containsMatchIn(code)
+                    val importsMaterialButton =
+                        Regex("""\bimport\s+androidx\.compose\.material3\.Button\b""").containsMatchIn(code)
+                    bareOutlinedOrText.containsMatchIn(code) ||
+                        qualifiedMaterialButton.containsMatchIn(code) ||
+                        (bareButton.containsMatchIn(code) && (!importsAndroidWidgetButton || importsMaterialButton))
+                }.map { file -> file.path }
+        assertTrue(
+            "bare Material Button, OutlinedButton, and TextButton calls belong in core-ui wrappers; " +
+                "also found in $offenders",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `policy compliance XML continue button declares 48dp minimum width and height`() {
+        val layout = moduleResFile("feature-admin", "layout/activity_policy_compliance.xml")
+        assertTrue("activity_policy_compliance.xml must exist in feature-admin", layout.isFile)
+        val xml = layout.readText()
+        val continueButton =
+            Regex("""<Button\b[^>]*android:id="@\+id/policy_continue"[^>]*/>""")
+                .find(xml)
+                ?.value
+        assertTrue("activity_policy_compliance.xml must declare @+id/policy_continue", continueButton != null)
+        assertTrue(
+            "@+id/policy_continue must declare android:minHeight=\"48dp\"",
+            continueButton!!.contains("""android:minHeight="48dp""""),
+        )
+        assertTrue(
+            "@+id/policy_continue must declare android:minWidth=\"48dp\"",
+            continueButton.contains("""android:minWidth="48dp""""),
         )
     }
 

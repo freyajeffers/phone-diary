@@ -107,6 +107,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="32dp"
+            android:minHeight="48dp"
+            android:minWidth="48dp"
             android:text="@string/policy_compliance_continue" />
     </LinearLayout>
 </ScrollView>

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -30,8 +29,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.DiaryAudit
 import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
+import com.jeffers.phonediary.ui.TextAction
 import com.jeffers.phonediary.ui.minimumTouchTarget
 
 /**
@@ -54,13 +55,11 @@ internal fun AuditIntro(
             "itself. Nothing is compared against a server and nothing leaves the phone.",
         style = MaterialTheme.typography.bodySmall,
     )
-    OutlinedButton(
-        onClick = onVerify,
-        modifier = Modifier.minimumTouchTarget(),
+    PdSecondaryButton(
+        label = if (running) "Checking…" else "Verify everything",
         enabled = canVerify,
-    ) {
-        Text(if (running) "Checking…" else "Verify everything")
-    }
+        onClick = onVerify,
+    )
 }
 
 /** A read that failed, said once and loudly enough that it is not mistaken for an empty diary. */
@@ -221,17 +220,14 @@ internal fun AuditRow(
             PdStatusBadge(label = "signature ${row.signature.word}", tone = row.signature.tone())
             Text("${row.table} ${row.rowId}", style = MaterialTheme.typography.labelMedium)
         }
-        androidx.compose.material3.TextButton(
-            onClick = onToggle,
+        TextAction(
+            label = if (expanded) "Hide details" else "Show details",
             modifier =
-                Modifier
-                    .minimumTouchTarget()
-                    .semantics {
-                        stateDescription = if (expanded) "Expanded" else "Collapsed"
-                    },
-        ) {
-            Text(if (expanded) "Hide details" else "Show details")
-        }
+                Modifier.semantics {
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                },
+            onClick = onToggle,
+        )
         if (expanded) AuditDetails(row)
     }
 }

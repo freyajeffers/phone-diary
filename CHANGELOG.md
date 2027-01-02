@@ -54,6 +54,12 @@
   `[REDACTED_VERIFICATION_CODE]` without changing the raw stored message body; chart and
   meter accessibility coverage now includes forced-colors, print, empty, single-point,
   negative and unsafe-label cases.
+- Every interactive Android control now enforces the 48×48dp touch target floor in both
+  width and height. The five remaining bare Material buttons in `QrScanSheet`,
+  `DiaryAuditParts`, and `LicenceScreen` now use `core-ui` wrappers (`TextAction` /
+  `PdSecondaryButton`), `@+id/policy_continue` in `activity_policy_compliance.xml`
+  declares explicit `48dp` minimum dimensions, and `ComposeSemanticsContractTest` guards
+  against future bare Material buttons outside `:core-ui`.
 
 ## [0.81.0] — 2027-01-01
 
