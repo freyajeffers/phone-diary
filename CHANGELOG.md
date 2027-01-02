@@ -13,6 +13,9 @@
   switches, location providers, Device Owner hardening/VPN/DNS/browser/wireless/OS update
   controls, and raw JSON remain on `/policy/advanced`, and both `section="everyday"` and
   `section="advanced"` publishes preserve untouched fields from the other page.
+### Added
+
+- Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
 
 ## [0.89.0] — 2027-01-02
 
