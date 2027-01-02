@@ -36,6 +36,13 @@ export const COMPONENTS_A_CSS = `
        are the same box. */
     display: inline-flex; align-items: center; min-height: 2.75rem; }
   .card h2 a:hover { text-decoration: underline; }
+  /* Quick actions sit at the bottom of a device card and wrap cleanly on narrow screens
+     so status badges and usage summaries remain readable. */
+  .card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2);
+    margin-block-start: var(--space-3); padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--rule); }
+  .card-actions form { display: inline-flex; margin: 0; }
+  .card-actions button { padding: .35rem .65rem; font-size: var(--text-xs); }
   /* A pill is one label. It used to refuse to wrap at all, which held for a count and broke
      at 200% type: a phrase like "named by the phone" is 294px wide at that size, wider than
      the card it sits in, and the page scrolled sideways to show it. A short count still

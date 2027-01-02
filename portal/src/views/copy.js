@@ -146,6 +146,11 @@ export const FORM_ERROR_CODES = Object.freeze([
   "recovery-failed",
   "cosign-required",
   "cosign-rejected",
+  "pause-existing",
+  "release-forbidden",
+  "release-invalid",
+  "release-conflict",
+  "release-failed",
 ]);
 
 /** @type {Set<string>} */

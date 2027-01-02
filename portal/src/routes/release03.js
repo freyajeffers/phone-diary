@@ -15,7 +15,7 @@
 
 import { config } from "../env.js";
 import { graduationFilename, mediaKind, pauseSeconds, storageObjectUrl } from "../lib/release03.js";
-import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
+import { FLASH_KEYS, flashPath, returnToTarget } from "../lib/ux-helpers.js";
 import {
   deviceMediaArtifacts,
   deviceMediaRequests,
@@ -89,6 +89,19 @@ async function callRpc(client, name, params) {
  */
 function releasePath(c) {
   return `/f/${c.get("family").id}/autonomy`;
+}
+
+/**
+ * Where a family pause POST returns to: the validated form `return_to` path when supplied
+ * (for example `/f/:familyId` from the Family Overview card), otherwise the autonomy page.
+ *
+ * @param {any} c
+ */
+function pauseReturnPath(c) {
+  return returnToTarget({
+    returnTo: String(formValue(c, "return_to") ?? ""),
+    fallback: releasePath(c),
+  });
 }
 
 /**
@@ -168,7 +181,7 @@ export async function getReleasePage(c) {
 export async function postFamilyPause(c) {
   const client = c.get("client");
   const family = c.get("family");
-  const back = releasePath(c);
+  const back = pauseReturnPath(c);
 
   const seconds = pauseSeconds(formValue(c, "minutes"));
   if (seconds === null) {
@@ -191,7 +204,7 @@ export async function postFamilyPause(c) {
 export async function postEndFamilyPause(c) {
   const client = c.get("client");
   const family = c.get("family");
-  const back = releasePath(c);
+  const back = pauseReturnPath(c);
 
   try {
     await callRpc(client, "rpc_end_family_pause_v1", { p_family: family.id });

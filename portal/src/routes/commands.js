@@ -27,7 +27,7 @@ import {
   readCosignature,
 } from "../lib/custody.js";
 import { queueDigest, unenrollAuthorization } from "../lib/policy-envelope.js";
-import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../lib/ux-helpers.js";
+import { FLASH_KEYS, flashPath, returnToTarget, timeRequestReturnTarget } from "../lib/ux-helpers.js";
 import { coSignPage, errorPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
@@ -189,7 +189,7 @@ export async function postDeviceCommands(c) {
   }
 
   const kind = String(formValue(c, "kind"));
-  const minutes = Number(formValue(c, "minutes") || 15);
+  const minutes = Number(formValue(c, "bonus_preset") || formValue(c, "minutes") || 15);
   const ttlSeconds = 600;
 
   // A pause is a length of time, and the phone ends it at the command's own
@@ -407,6 +407,14 @@ export async function postDeviceCommands(c) {
 
   const { error } = await client.rpc("rpc_issue_command_v1", rpcArgs);
 
+  const defaultTarget = dayOverride
+    ? `/f/${family.id}/devices/${deviceId}/calendar`
+    : `/f/${family.id}/devices/${deviceId}`;
+  const target = returnToTarget({
+    returnTo: String(formValue(c, "return_to") ?? ""),
+    fallback: defaultTarget,
+  });
+
   if (error) {
     // A latched household's destructive command is refused by the database until a prepared
     // action has been co-signed. Saying "try again" there would be a lie; the parent is sent
@@ -429,7 +437,7 @@ export async function postDeviceCommands(c) {
         body: errorPage({
           heading: "Could not send command",
           message: "The command could not be sent to the phone. Go back and try again.",
-          actionHref: `/f/${family.id}/devices/${deviceId}`,
+          actionHref: target,
           actionLabel: "Try again",
         }),
       }),
@@ -438,7 +446,7 @@ export async function postDeviceCommands(c) {
   }
 
   return c.redirect(
-    flashPath(dayOverride ? `/f/${family.id}/devices/${deviceId}/calendar` : `/f/${family.id}/devices/${deviceId}`, {
+    flashPath(target, {
       notice: FLASH_KEYS.commandSent,
     }),
     303,

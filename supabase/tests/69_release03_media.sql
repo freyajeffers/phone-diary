@@ -102,9 +102,19 @@ select extensions.throws_ok(
   'asking for a photo is refused while the gate is closed');
 
 select extensions.throws_ok(
-  $$select public.rpc_issue_family_pause_v1('c2000000-0000-0000-0000-000000000001'::uuid, 3600, 'dinner')$$,
+  $$select public.rpc_media_playback_v1('c5000000-0000-0000-0000-000000000001'::uuid)$$,
   'PT503', 'FEATURE_DISABLED',
-  'a family pause is refused while the gate is closed');
+  'media playback is refused while the gate is closed');
+
+select extensions.is(
+  public.rpc_issue_family_pause_v1('c2000000-0000-0000-0000-000000000001'::uuid, 3600, 'dinner') ->> 'device_count',
+  '2',
+  'a family pause succeeds even when media sign-offs are absent');
+
+select extensions.is(
+  public.rpc_end_family_pause_v1('c2000000-0000-0000-0000-000000000001'::uuid) ->> 'resumed',
+  '2',
+  'ending a family pause succeeds even when media sign-offs are absent');
 
 -- ---------------------------------------------------------------------------
 -- 2. Both sign-offs, and the gate opens
@@ -393,13 +403,23 @@ select extensions.is(
   (select count(*)::int from public.commands
    where family_id = 'c2000000-0000-0000-0000-000000000001'
      and kind = 'pause'
-     and payload ? 'family_pause_id'),
+     and payload ->> 'family_pause_id' = (
+       select p.id::text from public.family_pauses p
+       where p.family_id = 'c2000000-0000-0000-0000-000000000001'
+       order by p.paused_at desc limit 1
+     )),
   1,
   'exactly one pause command was queued, for the eligible phone');
 
 select extensions.is(
   (select count(*)::int from public.commands
-   where device_id = 'c3000000-0000-0000-0000-000000000002' and kind = 'pause'),
+   where device_id = 'c3000000-0000-0000-0000-000000000002'
+     and kind = 'pause'
+     and payload ->> 'family_pause_id' = (
+       select p.id::text from public.family_pauses p
+       where p.family_id = 'c2000000-0000-0000-0000-000000000001'
+       order by p.paused_at desc limit 1
+     )),
   0,
   'the graduated phone was not sent a pause command');
 
@@ -419,9 +439,8 @@ select extensions.ok(
    order by p.paused_at desc limit 1),
   'the pause row records when it ended');
 
--- 7b. Ending a pause is never behind the gate. Starting one is a control that needs the
--- sign-offs; ending one is how the phones come back, and a gate that closed while a pause
--- was live would leave a family waiting out the twenty-four-hour ceiling it cannot shorten.
+-- 7b. Family pause stays available when media sign-offs are withdrawn, while consented
+-- media capture and playback remain strictly blocked by the gate.
 select extensions.is(
   public.rpc_issue_family_pause_v1('c2000000-0000-0000-0000-000000000001'::uuid, 600, 'gate probe') ->> 'device_count',
   '1',
@@ -433,14 +452,32 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated"}';
 
 select extensions.throws_ok(
-  $$select public.rpc_issue_family_pause_v1('c2000000-0000-0000-0000-000000000001'::uuid, 600, 'closed')$$,
+  $$select public.rpc_request_media_v1('c3000000-0000-0000-0000-000000000001'::uuid, 'photo')$$,
   'PT503', 'FEATURE_DISABLED',
-  'with the sign-offs withdrawn, a new pause is refused');
+  'with the sign-offs withdrawn, media capture is refused');
+
+select extensions.throws_ok(
+  $$select public.rpc_media_playback_v1(
+      (select a.id from public.media_artifacts a
+       where a.device_id = 'c3000000-0000-0000-0000-000000000001'
+       order by a.created_at desc limit 1))$$,
+  'PT503', 'FEATURE_DISABLED',
+  'with the sign-offs withdrawn, media playback is refused');
 
 select extensions.is(
   public.rpc_end_family_pause_v1('c2000000-0000-0000-0000-000000000001'::uuid) ->> 'resumed',
   '1',
-  'and the pause already running can still be ended');
+  'the pause already running can be ended without media sign-offs');
+
+select extensions.is(
+  public.rpc_issue_family_pause_v1('c2000000-0000-0000-0000-000000000001'::uuid, 600, 'ungated') ->> 'device_count',
+  '1',
+  'a new family pause can be started without media sign-offs');
+
+select extensions.is(
+  public.rpc_end_family_pause_v1('c2000000-0000-0000-0000-000000000001'::uuid) ->> 'resumed',
+  '1',
+  'and that ungated family pause can be ended cleanly');
 
 reset role;
 insert into public.release_signoffs (name, artifact_sha256, note) values

@@ -148,14 +148,14 @@ const base = {
   devices: [],
 };
 
-test("a gated page offers no control that would be refused", () => {
+test("a gated page keeps family pause enabled while blocking media capture controls", () => {
   const html = views.release03Page({
     ...base,
     gate: { legal: false, storage: false, enabled: false },
   });
-  // The pause form and the ask forms are absent; the banner names what is missing.
-  assert.ok(!html.includes('action="/f/f1/pause"'), "no pause form while gated");
-  assert.ok(!html.includes("/media\""), "no ask form while gated");
+  // Family pause is decoupled from media sign-offs; media ask forms stay absent and the banner names what is missing.
+  assert.ok(html.includes('action="/f/f1/pause"'), "family pause form stays enabled while media gate is closed");
+  assert.ok(!html.includes('/media"'), "no ask form while gated");
   assert.match(html, /WP-D4/);
   assert.match(html, /WP-C18/);
 });

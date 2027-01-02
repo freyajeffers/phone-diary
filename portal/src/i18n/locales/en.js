@@ -191,6 +191,12 @@ export default {
     "This action needs a second parent's signature, and it has not been given yet. Nothing was changed.",
   "error.cosign-rejected":
     "The signature was not accepted, so nothing was changed. Try again, or use the offline key card.",
+  "error.pause-existing": "A pause is already running. End it before starting another.",
+  "error.release-forbidden": "Only an owner or a parent can do that.",
+  "error.release-invalid": "That value is not one this page sends. Nothing was changed.",
+  "error.release-conflict":
+    "That is not a change this phone can make from where it is. Nothing was recorded.",
+  "error.release-failed": "That did not go through. Nothing was changed.",
 
   // ---------------------------------------------------------------------------
   // A permission refusal the parent can act on (403, never a 500 and never the
@@ -307,7 +313,6 @@ export default {
   // Release 0.3 page body translations
   "body.pages-release03.1": "These controls are switched off until two approvals are on file.",
   "body.pages-release03.2": "Ask for a photo, set a trust level, or hand the phone back",
-  "body.pages-release03.3": "Family pause is switched off until the Release 0.3 approvals are on file. No\n  form is shown, because a form the database would refuse is worse than none.",
   "body.pages-release03.4": "Each phone ends the pause on its own clock, so a phone that loses the network is\n    still free when the time you chose runs out.",
   "body.pages-release03.5": "No phone is paused. Only an owner or a parent can pause the family's phones.",
   "body.pages-release03.6": "One pause, every managed phone, in one step. Each phone ends it on its own clock.",
