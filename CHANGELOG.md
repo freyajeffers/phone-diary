@@ -11,6 +11,9 @@
 - Distinct managed-device quarantine defaults for `balanced` (`quarantine_enabled: true`) and
   `autonomous` (`quarantine_enabled: false`) in `trustLevelChanges` (`portal/src/lib/trust-presets.js`)
   with matching plain-language descriptions in `describeOwnerChange`.
+## [0.89.0] — 2027-01-02
+
+## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
 
