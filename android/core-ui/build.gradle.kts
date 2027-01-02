@@ -13,7 +13,8 @@ plugins {
  * the API stops being a kit — every screen would then be free to arrive with its own
  * notion of what a card or a floor of 48dp is. The rule this module enforces is that
  * the app, the guard and the admin receiver all draw from the same vocabulary, and that
- * vocabulary cannot see any of them.
+ * vocabulary cannot see any of them. The one exception is the preview tooling: it is an
+ * authoring dependency, every app already carries it, and it reaches no screen at runtime.
  *
  * The resources live here rather than in :app for the same reason: a library cannot
  * reference an app's resources, so the strings and icons a component draws have to
@@ -69,4 +70,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.runtime)
     implementation(libs.androidx.compose.animation)
+    // Previews for the accessibility primitives. An authoring dependency, not a runtime one:
+    // the app already carries the artifact, and nothing on a screen calls into it.
+    implementation(libs.androidx.compose.ui.tooling.preview)
 }
