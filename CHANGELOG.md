@@ -13,6 +13,8 @@
   keeping full SHA-256 and signer verification digests inspectable behind an expandable
   toggle (`Show verification details`).
 
+## [0.85.0] — 2027-01-02
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01
