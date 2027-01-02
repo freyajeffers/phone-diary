@@ -12,6 +12,8 @@
   `rememberSaveable`, and `BreakGlassFooter` can be collapsed with Cancel inside a
   keyboard-aware scrollable `BlockActivity`.
 
+## [0.85.0] — 2027-01-02
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01
