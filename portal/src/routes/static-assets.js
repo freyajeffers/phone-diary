@@ -26,8 +26,9 @@ const STANDALONE_VERIFIER = readFileSync(
   new URL("../../../tools/verify-standalone/verify.html", import.meta.url),
   "utf8",
 );
-const STANDALONE_CSP =
-  (STANDALONE_VERIFIER.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/) ?? [null, ""])[1];
+const STANDALONE_CSP = (
+  STANDALONE_VERIFIER.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/) ?? [null, ""]
+)[1].trim();
 
 /** @param {string} name */
 export const publicFile = (name) => readFileSync(new URL(`../../public/${name}`, import.meta.url));
@@ -192,7 +193,9 @@ export function getSupabaseJs(c) {
 /** The standalone browser verifier, byte-identical to `tools/verify-standalone/verify.html`. */
 export function getStandaloneVerifier(c) {
   c.header("content-type", "text/html; charset=utf-8");
-  c.header("content-security-policy", STANDALONE_CSP);
+  if (STANDALONE_CSP) {
+    c.header("content-security-policy", STANDALONE_CSP);
+  }
   c.header("cache-control", "no-store");
   return c.body(STANDALONE_VERIFIER);
 }
