@@ -349,7 +349,7 @@ test("publish follows the parent down the page, inside the form it publishes", (
   // Opaque, because it scrolls over rows of numbers.
   assert.match(sticky, /background:\s*var\(--bg\)/);
   assert.match(sticky, /border-top:\s*1px solid var\(--card-edge\)/);
-  assert.match(sticky, /padding-bottom:\s*calc\(\.6rem \+ env\(safe-area-inset-bottom, 0px\)\)/);
+  assert.match(sticky, /padding-bottom:\s*calc\(\.5rem \+ env\(safe-area-inset-bottom, 0px\)\)/);
 
   // A browser without sticky positioning must leave the action row in normal flow rather
   // than making an unsupported overlay that can cover the last field.
