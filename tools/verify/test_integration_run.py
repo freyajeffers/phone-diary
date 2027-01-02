@@ -197,5 +197,34 @@ class IntegrationRetryTests(unittest.TestCase):
         self.assertIn("simulated chromium startup flake #3", combined)
 
 
+    def test_browser_check_fails_closed_after_exhausting_launch_attempts(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pd-test-bc-retry-") as tmp:
+            root = Path(tmp)
+            fake_chrome = root / "fake-chrome.mjs"
+            fake_chrome.write_text(FAKE_CHROME_JS, encoding="utf-8")
+            fake_chrome.chmod(fake_chrome.stat().st_mode | stat.S_IXUSR)
+
+            attempts_file = root / "attempts.txt"
+            env = os.environ.copy()
+            env["PD_TEST_ATTEMPTS_FILE"] = str(attempts_file)
+            env["PD_TEST_FAIL_COUNT"] = "5"
+            env["PD_CHROME_LAUNCH_ATTEMPTS"] = "3"
+            env["PD_CHROME_PORT_POLLS"] = "15"
+            env["PD_CHROME_RETRY_BACKOFF_MS"] = "10"
+
+            result = subprocess.run(
+                ["node", str(HERE / "browser_check.mjs"), "--chrome", str(fake_chrome)],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
+            )
+            attempts = int(attempts_file.read_text(encoding="utf-8").strip()) if attempts_file.exists() else 0
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(attempts, 3)
+            combined = result.stdout + result.stderr
+            self.assertIn("no DevTools port (attempt 3/3", combined)
+            self.assertIn("simulated chromium startup flake #3", combined)
+
 if __name__ == "__main__":
     unittest.main()
