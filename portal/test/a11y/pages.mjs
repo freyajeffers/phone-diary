@@ -1734,4 +1734,98 @@ export const RENDERS = [
       }),
     }),
   },
+  {
+    name: "setup-step-1",
+    source: "setupWizardPage",
+    html: views.layout({
+      title: `Setup · ${device.nickname}`,
+      email,
+      familyId: family.id,
+      body: views.setupWizardPage({
+        device,
+        family,
+        csrf,
+        step: 1,
+        managed: true,
+        expectedRevision: 0,
+        draft: { trustLevel: "balanced", bedtimeStart: "21:30", bedtimeEnd: "07:00", apps: [] },
+      }),
+    }),
+  },
+  {
+    name: "setup-step-2-apps",
+    source: "setupWizardPage",
+    html: views.layout({
+      title: `Setup · ${device.nickname}`,
+      email,
+      familyId: family.id,
+      body: views.setupWizardPage({
+        device,
+        family,
+        csrf,
+        step: 2,
+        managed: true,
+        expectedRevision: 0,
+        draft: {
+          trustLevel: "balanced",
+          bedtimeStart: "21:30",
+          bedtimeEnd: "07:00",
+          apps: [
+            { package: "com.android.chrome", label: "Chrome", key: "com_android_chrome", preset: "60", exact: "", minutes: 60 },
+            { package: "com.example.game", label: "Blocks", key: "com_example_game", preset: "30", exact: "", minutes: 30 },
+          ],
+        },
+      }),
+    }),
+  },
+  {
+    name: "setup-step-2-empty",
+    source: "setupWizardPage",
+    html: views.layout({
+      title: `Setup · ${device.nickname}`,
+      email,
+      familyId: family.id,
+      body: views.setupWizardPage({
+        device,
+        family,
+        csrf,
+        step: 2,
+        managed: true,
+        expectedRevision: 0,
+        draft: { trustLevel: "guided", bedtimeStart: "20:30", bedtimeEnd: "07:00", apps: [] },
+      }),
+    }),
+  },
+  {
+    name: "setup-step-3",
+    source: "setupWizardPage",
+    html: views.layout({
+      title: `Setup · ${device.nickname}`,
+      email,
+      familyId: family.id,
+      body: views.setupWizardPage({
+        device,
+        family,
+        csrf,
+        step: 3,
+        managed: true,
+        expectedRevision: 0,
+        draft: {
+          trustLevel: "balanced",
+          bedtimeStart: "21:30",
+          bedtimeEnd: "07:00",
+          apps: [
+            { package: "com.android.chrome", label: "Chrome", key: "com_android_chrome", preset: "60", exact: "", minutes: 60 },
+          ],
+        },
+        changes: [
+          { path: "rules.trust_level", sentence: "Trust level is set to “Balanced” — Limits stay, but the phone stops treating the child as a suspect." },
+          { path: "device_owner.quarantine_enabled", sentence: "Newly installed apps wait for a parent's approval before they can open." },
+          { path: "device_owner.bedtime", sentence: "Bedtime runs from 21:30 to 07:00." },
+          { path: "rules.apps.com.android.chrome", sentence: "Chrome (com.android.chrome): 60 minutes per day." },
+        ],
+        lint: [],
+      }),
+    }),
+  },
 ];

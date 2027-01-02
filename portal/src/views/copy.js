@@ -57,6 +57,7 @@ const NOTICE_TONES = {
   "pause-ended": "ok",
   "media-requested": "ok",
   "trust-recorded": "ok",
+  "setup-published": "ok",
   "cosigned": "ok",
   "recovery-revoked": "ok",
   "recovery-superseded": "ok",

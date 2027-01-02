@@ -84,6 +84,7 @@ import {
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
 import { getPolicyAdvanced, getPolicyPage, postPolicy, postPolicyPreset } from "./routes/policy.js";
+import { getDeviceSetup, postDeviceSetup } from "./routes/setup.js";
 import { getDeviceUpdates, postDeviceUpdates } from "./routes/updates.js";
 import {
   getGraduationManifest,
@@ -362,6 +363,8 @@ app.get("/f/:familyId/devices/:deviceId/policy", getPolicyPage);
 app.get("/f/:familyId/devices/:deviceId/policy/advanced", getPolicyAdvanced);
 app.post("/f/:familyId/devices/:deviceId/policy", postPolicy);
 app.post("/f/:familyId/devices/:deviceId/policy/preset", postPolicyPreset);
+app.get("/f/:familyId/devices/:deviceId/setup", getDeviceSetup);
+app.post("/f/:familyId/devices/:deviceId/setup", postDeviceSetup);
 // Approving the phone's own next build: one pinned archive in the signed policy, with the
 // same 2-of-2 parent co-sign step a policy publish uses (KB-W12-02D).
 app.get("/f/:familyId/devices/:deviceId/updates", getDeviceUpdates);

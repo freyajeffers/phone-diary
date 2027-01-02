@@ -12,7 +12,7 @@ import { familyPauseBar } from "./pages-release03.js";
 import { homeLine, homePanel, invitePanel, pairingPanel } from "./pairing.js";
 import { timeRequestTriage } from "./time-requests.js";
 
-/** @param {{devices: any[], usage: Record<string, any>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, error?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>, asks?: any[], appLabels?: Map<string, string>, isOwner?: boolean, isParent?: boolean, deletion?: any, release?: any}} opts */
+/** @param {{devices: any[], usage: Record<string, any>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, error?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>, asks?: any[], appLabels?: Map<string, string>, isOwner?: boolean, isParent?: boolean, deletion?: any, release?: any, setupNeededByDevice?: Record<string, boolean>}} opts */
 export function overviewPage({
   devices, usage, family, email, csrf, topByDevice = {},
   pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "", error = "",
@@ -27,6 +27,7 @@ export function overviewPage({
   isParent = false,
   deletion = null,
   release = null,
+  setupNeededByDevice = {},
 }) {
   const guardBanner = guardOff.length
     ? `<div class="notice bad" role="alert">
@@ -130,9 +131,14 @@ export function overviewPage({
       // both and two when it has not. The measurement is the card's own width, in the
       // stylesheet: a card is a third of the dashboard on a laptop and the whole page on a
       // phone, and a viewport query cannot know which one it is looking at.
+      const setupPrompt = setupNeededByDevice[d.id]
+        ? `<div class="notice" role="status"><p><strong>${escapeHtml(t("setup.prompt.heading"))}</strong> ${escapeHtml(t("setup.prompt.body"))} <a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(d.id)}/setup">${escapeHtml(t("setup.prompt.cta"))}</a></p></div>`
+        : "";
+
       return `<article class="card">
   <div class="card-head"><h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h2>${namedByPill(d)}</div>
   <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}${pillBadge(label, tone)}</p>
+  ${setupPrompt}
   <p class="meta">${checkIn}</p>
   ${silence}
   ${whereLine}

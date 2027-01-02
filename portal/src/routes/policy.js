@@ -1021,3 +1021,228 @@ export async function postPolicy(c) {
   }
   return c.redirect(`${pagePath}?ok=published`, 303);
 }
+
+/**
+ * Shared sign-and-publish pipeline for policy-writing routes outside the main editor
+ * (such as the post-pairing setup wizard).
+ *
+ * Enforces the same pre-publish safety linter, canonical digest check, 2-of-2 split-custody
+ * co-signing handoff (`coSignRequired`), and `expected_revision` optimistic lock as
+ * `postPolicy`, while letting the caller supply its own error renderer, co-sign return
+ * target, and success redirect.
+ *
+ * @param {any} c Hono context
+ * @param {{
+ *   deviceId: string,
+ *   body: any,
+ *   expectedRevision: number | null,
+ *   pagePath: string,
+ *   successRedirect: string,
+ *   unchangedRedirect?: string,
+ *   section: string,
+ *   cosignIntent?: Record<string, string>,
+ *   renderError: (opts: {error: string, draftBody?: any, status?: number}) => Promise<Response>
+ * }} opts
+ */
+export async function publishPolicyDocument(c, {
+  deviceId,
+  body,
+  expectedRevision,
+  pagePath,
+  successRedirect,
+  unchangedRedirect = successRedirect,
+  section,
+  cosignIntent = {},
+  renderError,
+}) {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+
+  const revisionNumber = (value) => {
+    const text = String(value ?? "").trim();
+    if (!/^[0-9]{1,9}$/.test(text)) return null;
+    return Number(text);
+  };
+
+  const custody = await parentKeys(client, family.id);
+  const needsCosign = coSignRequired(custody);
+  const cosignature = needsCosign
+    ? readCosignature((name) => String(formValue(c, name) ?? ""))
+    : null;
+
+  const inForce = await latestRevision(client, deviceId);
+  const safety = lintPolicyChange(body, inForce?.body ?? null);
+  const introduced = blockingFindings(safety);
+  if (introduced.length > 0) {
+    return renderError({
+      error:
+        introduced.length === 1
+          ? `Nothing was published: ${introduced[0].sentence}`
+          : `Nothing was published. ${introduced.length} settings would leave the phone unable to recover.`,
+      draftBody: body,
+      status: 400,
+    });
+  }
+
+  if (inForce?.body && stableStringify(inForce.body) === stableStringify(body)) {
+    return c.redirect(unchangedRedirect, 303);
+  }
+
+  const signBody = async (candidate) => {
+    const result = await requestPolicySignature({
+      url: `${config.functionsUrl}/sign-policy`,
+      headers: {
+        apikey: config.anonKey,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      request: {
+        device_id: deviceId,
+        body: candidate,
+        ...(cosignature ? { parent_cosignature: cosignature } : {}),
+      },
+    });
+    if (!result.ok || !result.fields) return { ok: false, reason: result.reason ?? "rejected" };
+    const prepared = await client.rpc("rpc_policy_canonical_v1", { p_device: deviceId, p_body: candidate });
+    const submitted = prepared?.error ? "" : String(prepared?.data?.canonical ?? "");
+    if (!digestMatches(result.fields, submitted)) {
+      return { ok: false, reason: "rejected" };
+    }
+    return result;
+  };
+
+  if (needsCosign && !cosignature) {
+    const canonical = await client.rpc("rpc_policy_canonical_v1", {
+      p_device: deviceId,
+      p_body: body,
+    });
+    if (canonical.error) {
+      return renderError({
+        error: "The server could not prepare that policy for co-signing. Reload the page and try again.",
+        draftBody: body,
+        status: 400,
+      });
+    }
+    const mine = (custody.keys ?? []).filter((key) => key.mine === true && key.status === "active");
+    const policyCanonical = String(canonical.data?.canonical ?? "");
+    return html(
+      c,
+      familyLayout(c, {
+        title: "Co-sign · policy",
+        email: session.email,
+        familyId: family.id,
+        body: coSignPage({
+          family,
+          csrf: ensureCsrf(c),
+          action: "publish_policy",
+          title: "Co-sign this policy",
+          summary: "Publishing it needs the other parent's key as well as yours.",
+          challenge: String(canonical.data?.challenge_b64url ?? ""),
+          sha256: String(canonical.data?.sha256 ?? ""),
+          offline: policyCanonical,
+          keys: mine,
+          returnPath: pagePath,
+          postPath: pagePath,
+          sas: await operationSas("publish_policy", policyCanonical),
+          consequence: cosignConsequence("publish_policy"),
+          intent: {
+            pd_body: JSON.stringify(body),
+            expected_revision: String(expectedRevision ?? ""),
+            section,
+            ...cosignIntent,
+          },
+        }),
+      }),
+    );
+  }
+
+  const signResult = await signBody(body);
+  if (!signResult.ok || !("signed" in signResult) || !signResult.signed) {
+    return renderError({ error: policySignFailureMessage(signResult.reason), draftBody: body, status: 400 });
+  }
+
+  const publishSigned = async ({ targetBody, expected, signed }) => {
+    let request;
+    try {
+      request = publishRequest({ deviceId, expectedRevision: expected, body: targetBody, signed, cosignature });
+    } catch (error) {
+      console.error("portal: publish could not be built:", String(error));
+      return {
+        error: {
+          code: "PT500",
+          message: "The policy could not be signed in a form this portal understands, so nothing was published. The signing service may need updating.",
+        },
+      };
+    }
+    const { data, error } = await client.rpc(request.rpc, request.args);
+    if (!error) {
+      return { ok: true, revision: data?.revision ?? null, sha256: data?.sha256 ?? null };
+    }
+    if (error.code === "PT412") {
+      const named = revisionNumber(error.details);
+      const current = named ?? ((await getPolicy(client, deviceId))?.current_revision ?? expected + 1);
+      return { stale: true, current };
+    }
+    return { error };
+  };
+
+  const policy = await getPolicy(client, deviceId);
+  const current = policy?.current_revision ?? 0;
+  const expected = expectedRevision ?? current;
+
+  let result = await publishSigned({ targetBody: body, expected, signed: signResult.signed });
+  if (result.stale) {
+    const theirsRevision = /** @type {number} */ (result.current);
+    const [device, baseBody, theirBody] = await Promise.all([
+      getDevice(client, deviceId),
+      expected > 0 ? revisionBody(client, deviceId, expected) : Promise.resolve({}),
+      revisionBody(client, deviceId, theirsRevision),
+    ]);
+    const merged = threeWayPolicyMerge(baseBody ?? {}, theirBody ?? {}, body);
+    if (merged.conflicts.length > 0) {
+      return html(
+        c,
+        familyLayout(c, {
+          title: `Merge · ${device?.nickname ?? "policy"}`,
+          email: session.email,
+          familyId: family.id,
+          body: policyMergePage({
+            device,
+            family,
+            csrf: ensureCsrf(c),
+            conflicts: merged.conflicts,
+            baseRevision: expected,
+            theirsRevision,
+            mineJson: JSON.stringify(body),
+            section,
+            action: `/f/${family.id}/devices/${deviceId}/policy`,
+          }),
+        }),
+        409,
+      );
+    }
+    const retrySigned = await signBody(merged.merged);
+    if (!retrySigned.ok || !retrySigned.signed) {
+      return renderError({
+        error: policySignFailureMessage(retrySigned.reason ?? "unavailable"),
+        draftBody: body,
+        status: 400,
+      });
+    }
+    result = await publishSigned({
+      targetBody: merged.merged,
+      expected: theirsRevision,
+      signed: retrySigned.signed,
+    });
+  }
+
+  if (result.error) {
+    const friendly =
+      result.error.code === "PT422"
+        ? `The server rejected this policy: ${result.error.details ?? result.error.message}`
+        : result.error.message;
+    return renderError({ error: friendly, draftBody: body, status: 400 });
+  }
+
+  return c.redirect(successRedirect, 303);
+}
