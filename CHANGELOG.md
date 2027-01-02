@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.87.0] — 2027-01-02
+
 ### Added
 
 - Household invitations now live on the Household page (for owners and parents) with role
@@ -12,6 +14,7 @@
 - The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
 - `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
 
+- Robolectric call-log integration tests cover policy, consent, and `READ_CALL_LOG` gating; crisis-number filtering; composite watermark persistence and idempotence; consent revocation; and emergency-stop rejection against a Room-backed queue.
 ### Fixed
 
 - The self-row link on the Household page (`member.is_self`) now points to `/account`
