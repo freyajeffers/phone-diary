@@ -12,6 +12,9 @@
   dismissible inline card at the top of the scrollable `Home` and `Onboarding` views,
   keeping full SHA-256 and signer verification digests inspectable behind an expandable
   toggle (`Show verification details`).
+### Added
+
+- Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
 
 ## [0.89.0] — 2027-01-02
 
