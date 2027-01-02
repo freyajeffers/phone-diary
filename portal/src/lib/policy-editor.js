@@ -196,29 +196,100 @@ export function managedDevicePolicyDefaults(body = {}) {
       Number.isInteger(update.stale_after_days) && update.stale_after_days >= 1
         ? update.stale_after_days
         : DEFAULT_MANAGED_DEVICE.os_update_stale_days,
-    // Quarantine is on unless the document says otherwise: the block is absent on every
-    // policy written before it existed, and a managed phone should hold new apps then too.
-    quarantine_enabled: quarantine.enabled !== false,
+    // Quarantine is on by default for managed policies unless the document says otherwise:
+    // the block is absent on policies written before it existed, and a managed phone should
+    // hold new apps then too. A phone with no managed-device block shows it unchecked so an
+    // unrelated limit edit does not silently create a device_owner block.
+    quarantine_enabled: owner ? quarantine.enabled !== false : false,
     quarantine_approved: Array.isArray(quarantine.approved) ? [...quarantine.approved] : [],
     ice_contact: typeof owner?.ice_contact === "string" ? owner.ice_contact : "",
   };
 }
 
 /**
- * Convert the managed-device part of the advanced form into the canonical root-level policy
- * block. The hidden marker makes old combined-editor POSTs leave this new block untouched.
+ * Convert the managed-device part of the editor form into the canonical root-level policy
+ * block.
+ *
+ * `section="everyday"` updates only bedtime, bedtime camera, focus schedules, new-app
+ * quarantine, and lock-screen emergency contact without requiring `managed_device_owner`,
+ * carrying forward every untouched engineering/hardening block. `section="advanced"` (and
+ * legacy combined forms) update hardening/network/OS-update fields while carrying forward
+ * any everyday fields the form did not render.
+ *
  * @param {any} body
  * @param {URLSearchParams|FormData} form
+ * @param {{section?: string}} [opts]
  */
-export function managedDevicePolicyFromEditorFields(body = {}, form) {
+export function managedDevicePolicyFromEditorFields(body = {}, form, { section = "" } = {}) {
+  const effectiveSection = String(section || form?.get?.("section") || "").trim();
+  const get = (name) => String(form.get(name) ?? "").trim();
+  const existingOwner =
+    body?.device_owner && typeof body.device_owner === "object" && !Array.isArray(body.device_owner)
+      ? body.device_owner
+      : null;
+
+  if (effectiveSection === "everyday") {
+    const next = { ...body };
+    const managed = existingOwner ? { ...existingOwner } : {};
+
+    const bedtimeStart = get("device_owner_bedtime_start");
+    const bedtimeEnd = get("device_owner_bedtime_end");
+    if (bedtimeStart && bedtimeEnd) {
+      managed.bedtime = { start: bedtimeStart, end: bedtimeEnd };
+    } else {
+      delete managed.bedtime;
+    }
+
+    if (form.has("device_owner_camera_bedtime")) {
+      managed.camera = { disabled_during_bedtime: true };
+    } else {
+      delete managed.camera;
+    }
+
+    const focusEnabled = form.has("device_owner_focus_enabled");
+    const focusPackages = lines(form.get("device_owner_focus_packages"));
+    const focusStart = get("device_owner_focus_start");
+    const focusEnd = get("device_owner_focus_end");
+    if (focusEnabled || focusPackages.length > 0 || (focusStart && focusEnd)) {
+      managed.focus_lock_task = {
+        enabled: focusEnabled,
+        packages: focusPackages,
+        ...(focusStart && focusEnd ? { schedule: { start: focusStart, end: focusEnd } } : {}),
+      };
+    } else if (existingOwner?.focus_lock_task !== undefined) {
+      managed.focus_lock_task = { enabled: false, packages: [] };
+    } else {
+      delete managed.focus_lock_task;
+    }
+
+    const quarantineEnabled = form.has("device_owner_quarantine_enabled");
+    const quarantineApproved = lines(form.get("device_owner_quarantine_approved"));
+    if (quarantineEnabled || quarantineApproved.length > 0 || existingOwner?.quarantine !== undefined) {
+      managed.quarantine = {
+        enabled: quarantineEnabled,
+        approved: quarantineApproved,
+      };
+    }
+
+    const iceContact = get("device_owner_ice_contact").slice(0, 80);
+    if (iceContact) {
+      managed.ice_contact = iceContact;
+    } else {
+      delete managed.ice_contact;
+    }
+
+    if (existingOwner || Object.keys(managed).length > 0) {
+      next.device_owner = managed;
+    }
+    return next;
+  }
+
   if (!form.has("managed_device_owner")) return { ...body };
   const next = { ...body };
   if (!form.get("managed_device_owner")) {
     delete next.device_owner;
     return next;
   }
-  const get = (name) => String(form.get(name) ?? "").trim();
-  const existingOwner = body?.device_owner;
   const hasAutoUpdateEditorFields = [
     "device_owner_auto_update",
     "device_owner_update_repository_url",
@@ -228,6 +299,16 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     "device_owner_restore_system_apps",
     "device_owner_allowed_system_apps",
     "device_owner_hidden_system_apps",
+  ].some((name) => form.has(name));
+  const hasFocusEditorFields = [
+    "device_owner_focus_enabled",
+    "device_owner_focus_packages",
+    "device_owner_focus_start",
+    "device_owner_focus_end",
+  ].some((name) => form.has(name));
+  const hasBedtimeEditorFields = [
+    "device_owner_bedtime_start",
+    "device_owner_bedtime_end",
   ].some((name) => form.has(name));
   const curatedUpdatePackages = lines(form.get("device_owner_curated_update_packages"));
   const updateRepositoryUrl = get("device_owner_update_repository_url");
@@ -263,6 +344,20 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
   const camera = form.has("device_owner_camera_bedtime")
     ? { disabled_during_bedtime: form.has("device_owner_camera_bedtime") }
     : existingOwner?.camera;
+  const focusLockTask = hasFocusEditorFields
+    ? {
+        enabled: form.has("device_owner_focus_enabled"),
+        packages: lines(form.get("device_owner_focus_packages")),
+        ...(get("device_owner_focus_start") && get("device_owner_focus_end")
+          ? { schedule: { start: get("device_owner_focus_start"), end: get("device_owner_focus_end") } }
+          : {}),
+      }
+    : existingOwner?.focus_lock_task;
+  const bedtime = hasBedtimeEditorFields
+    ? get("device_owner_bedtime_start") && get("device_owner_bedtime_end")
+      ? { start: get("device_owner_bedtime_start"), end: get("device_owner_bedtime_end") }
+      : undefined
+    : existingOwner?.bedtime;
   const managed = {
     auto_update: autoUpdate,
     hardening_profile: ["dev", "standard", "strict"].includes(get("device_owner_hardening_profile"))
@@ -275,18 +370,8 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
       ? get("device_owner_enforcement_mode")
       : "overlay",
     system_apps: systemApps,
-    focus_lock_task: {
-      enabled: form.has("device_owner_focus_enabled"),
-      packages: lines(form.get("device_owner_focus_packages")),
-      schedule: {
-        start: get("device_owner_focus_start"),
-        end: get("device_owner_focus_end"),
-      },
-    },
-    bedtime: {
-      start: get("device_owner_bedtime_start"),
-      end: get("device_owner_bedtime_end"),
-    },
+    ...(focusLockTask !== undefined ? { focus_lock_task: focusLockTask } : {}),
+    ...(bedtime !== undefined ? { bedtime } : {}),
     private_dns_host: get("device_owner_private_dns_host") || null,
     always_on_vpn: {
       package: get("device_owner_vpn_package"),
@@ -315,10 +400,6 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     // validator expects.
     if (value !== undefined && value !== null) managed[key] = value;
   }
-  if (!managed.focus_lock_task.schedule.start || !managed.focus_lock_task.schedule.end) {
-    delete managed.focus_lock_task.schedule;
-  }
-  if (!managed.bedtime.start || !managed.bedtime.end) delete managed.bedtime;
   // An absent camera block is "camera stays available", so a cleared switch deletes the key
   // instead of writing a block that claims a control it does not have.
   if (camera?.disabled_during_bedtime === true) {
@@ -442,6 +523,13 @@ export const BEDTIME_WINDOW = Object.freeze({
   startField: "device_owner_bedtime_start",
   endField: "device_owner_bedtime_end",
   label: "Bedtime",
+});
+
+/** The Focus Mode daily window: same shape as bedtime. */
+export const FOCUS_WINDOW = Object.freeze({
+  startField: "device_owner_focus_start",
+  endField: "device_owner_focus_end",
+  label: "Focus time",
 });
 
 /** The overnight Android-update window: the same shape, a different question. */

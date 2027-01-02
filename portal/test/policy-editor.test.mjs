@@ -296,9 +296,19 @@ test("managed-device controls are visible without exposing the JSON field vocabu
   assert.match(html, /Always-on VPN/);
   assert.match(html, /Factory-reset protection/);
   assert.match(html, /name="device_owner_lock_tethering"/);
-  assert.match(html, /name="device_owner_camera_bedtime"/);
   assert.match(html, /name="managed_device_owner"/);
   assert.doesNotMatch(html, /name="device_owner_hardening_profile" value="device_owner/);
+
+  const everydayHtml = policyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision({ device_owner: { hardening_profile: "strict", focus_lock_task: { enabled: true } } }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+  });
+  assert.match(everydayHtml, /name="device_owner_camera_bedtime"/);
+  assert.match(everydayHtml, /name="device_owner_focus_enabled"/);
 });
 
 test("device warnings name screen text and precise location separately", () => {
@@ -488,14 +498,14 @@ test("the limits page counts what is set before it lists it", () => {
     installedApps: [{ package: "com.example.one", label: "One" }, { package: "com.example.two", label: "Two" }],
   });
 
-  assert.match(html, /id="limits-count"[^>]*>2 app limits set: 75 minutes a day in total\./);
+  assert.match(html, /id="limits-count"[^>]*>.*2 app limits \(75m\/day\)/);
   // The count answers "did my limit save?" before the list it counts, not inside it.
   assert.ok(
-    html.indexOf('id="limits-count"') < html.indexOf("<legend>Daily limits</legend>"),
+    html.indexOf('id="limits-count"') < html.indexOf("<legend>App limits</legend>"),
     "the count is buried under the list it counts",
   );
   // The rows are a named group, and they point at the sentence that explains a minute.
-  assert.match(html, /<fieldset class="stack">\s*<legend>Daily limits<\/legend>/);
+  assert.match(html, /<fieldset class="stack policy-section">\s*<legend>App limits<\/legend>/);
   assert.match(html, /id="daily-limits-hint"/);
   assert.match(html, /aria-describedby="daily-limits-hint"/);
 
@@ -508,7 +518,7 @@ test("the limits page counts what is set before it lists it", () => {
     csrf: "csrf",
     installedApps: [{ package: "com.example", label: "Example" }],
   });
-  assert.match(one, />1 app limit set: 45 minutes a day\.</);
+  assert.match(one, /1 app limit \(45m\/day\)/);
 
   // "Nothing set" is already `inForceSentence`'s sentence; a second one would be noise.
   const none = policyPage({
@@ -527,12 +537,20 @@ test("the limits page counts what is set before it lists it", () => {
 /* The advanced page                                                           */
 /* -------------------------------------------------------------------------- */
 
-test("the advanced editor groups the bedtime and explains an overnight window", () => {
-  const html = advanced({
-    rules: { collection: { required: [] } },
-    device_owner: { bedtime: { start: "21:00", end: "07:00" } },
+test("the policy editor groups the bedtime and explains an overnight window", () => {
+  const html = policyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision({
+      rules: { collection: { required: [] } },
+      device_owner: { bedtime: { start: "21:00", end: "07:00" } },
+    }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
   });
-  assert.match(html, /<fieldset class="stack">\s*<legend>Bedtime<\/legend>/);
+  assert.match(html, /<legend>Bedtime &amp; focus schedules<\/legend>/);
+  assert.match(html, /<h2>Bedtime<\/h2>/);
   assert.match(html, /id="bedtime-hint"[^>]*>[^<]*may cross midnight/);
   assert.match(html, /name="device_owner_bedtime_start" type="time" value="21:00"/);
   assert.match(html, /name="device_owner_bedtime_end" type="time" value="07:00"/);
@@ -540,15 +558,29 @@ test("the advanced editor groups the bedtime and explains an overnight window", 
   // The pair that looks backwards is explained rather than left to arithmetic.
   assert.match(html, /Bedtime runs from 21:00 to 07:00, crossing midnight — 10 hours\./);
 
-  const sameDay = advanced({
-    rules: { collection: { required: [] } },
-    device_owner: { bedtime: { start: "13:00", end: "15:00" } },
+  const sameDay = policyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision({
+      rules: { collection: { required: [] } },
+      device_owner: { bedtime: { start: "13:00", end: "15:00" } },
+    }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
   });
   assert.match(sameDay, /Bedtime runs from 13:00 to 15:00 — 2 hours\./);
   assert.doesNotMatch(sameDay, /crossing midnight —/);
 
   // No window, no sentence: there is no length to report.
-  const none = advanced({ rules: { collection: { required: [] } }, device_owner: {} });
+  const none = policyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision({ rules: { collection: { required: [] } }, device_owner: {} }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+  });
   assert.doesNotMatch(none, /id="bedtime-window"/);
 });
 
@@ -556,17 +588,20 @@ test("a refused bedtime keeps the chosen times and the other fields", () => {
   const problems = [
     { field: "device_owner_bedtime_end", message: "Bedtime must end at a different time than it starts" },
   ];
-  const html = advanced(
-    { rules: { collection: { required: [] } }, device_owner: {} },
-    {
-      draft: postedForm({
-        managed_device_owner: "on",
-        device_owner_bedtime_start: "21:00",
-        device_owner_bedtime_end: "21:00",
-      }),
-      problems,
-    },
-  );
+  const html = policyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision({ rules: { collection: { required: [] } }, device_owner: {} }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+    draft: postedForm({
+      section: "everyday",
+      device_owner_bedtime_start: "21:00",
+      device_owner_bedtime_end: "21:00",
+    }),
+    problems,
+  });
   assert.match(html, /name="device_owner_bedtime_end" type="time" value="21:00"/);
   assert.match(html, /id="device_owner_bedtime_end-error">Bedtime must end at a different time than it starts</);
   // The refusal is read first; the hint that explains the field is still there.

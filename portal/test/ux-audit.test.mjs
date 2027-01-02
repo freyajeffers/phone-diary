@@ -54,7 +54,7 @@ test("device pages expose a consistent path to status, limits, collection, diary
     policy: { current_revision: 2 },
     revision: { revision: 2, body: { rules: { apps: [] } } },
   });
-  for (const label of ["Home", "Device status", "Limits", "Advanced collection", "Diary"]) {
+  for (const label of ["Home", "Device status", "Policy", "Advanced collection", "Diary"]) {
     assert.match(html, new RegExp(`>${label}</a>`));
   }
 });
