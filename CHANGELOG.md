@@ -10,6 +10,9 @@
   `family_authorizations` (`POST /account/passkeys/step-up/options`, server-verified
   `POST /account/passkeys/step-up` with fresh WebAuthn `amr` check, and
   `20270101120000_passkey_step_up_recovery.sql`).
+
+## [0.87.0] — 2027-01-02
+
 ### Added
 
 - The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
