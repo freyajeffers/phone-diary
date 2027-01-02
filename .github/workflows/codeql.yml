@@ -203,3 +203,31 @@ jobs:
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"
+
+  codeql-gate:
+    name: CodeQL gate (required)
+    if: ${{ !cancelled() && always() }}
+    needs: [changes, analyze]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Require CodeQL analysis for touched languages
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          ANALYZE_ANY: ${{ needs.changes.outputs.any }}
+          ANALYZE_RESULT: ${{ needs.analyze.result }}
+        run: |
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "::error::CodeQL gate blocked: changes=$CHANGES_RESULT" >&2
+            exit 1
+          fi
+          analyze_ok=false
+          if [[ "$ANALYZE_RESULT" == "success" ]] || [[ "$ANALYZE_RESULT" == "skipped" && "$ANALYZE_ANY" == "false" ]]; then
+            analyze_ok=true
+          fi
+          if [[ "$analyze_ok" != "true" ]]; then
+            echo "::error::CodeQL gate blocked: analyze=$ANALYZE_RESULT (any=$ANALYZE_ANY)" >&2
+            exit 1
+          fi
+          echo "CodeQL gate: analyze=$ANALYZE_RESULT (any=$ANALYZE_ANY)"
