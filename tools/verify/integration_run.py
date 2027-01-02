@@ -68,27 +68,122 @@ import {{ tmpdir }} from "node:os";
 import {{ pathToFileURL }} from "node:url";
 import {{ readFileSync, existsSync }} from "node:fs";
 
-const PROFILE = mkdtempSync(join(tmpdir(), "pd-integration-browser-"));
-const child = spawn({chrome!r}, ["--headless=new", "--no-sandbox", "--disable-gpu",
-  "--remote-debugging-port=0", `--user-data-dir=${{PROFILE}}`, "about:blank"],
-  {{ stdio: ["ignore", "ignore", "pipe"] }});
-const portFile = join(PROFILE, "DevToolsActivePort");
-let port = null;
-for (let attempt = 0; attempt < 100; attempt += 1) {{
-  if (existsSync(portFile)) {{
-    const [value] = readFileSync(portFile, "utf8").split("\\n");
-    if (value) {{ port = Number(value); break; }}
+const MAX_LAUNCH_ATTEMPTS = Math.max(1, Number(process.env.PD_CHROME_LAUNCH_ATTEMPTS || 3));
+const PORT_POLL_ATTEMPTS = Math.max(1, Number(process.env.PD_CHROME_PORT_POLLS || 150));
+const RETRY_BACKOFF_MS = Math.max(0, Number(process.env.PD_CHROME_RETRY_BACKOFF_MS ?? 500));
+
+async function removeProfile(dir) {{
+  // The browser is still flushing its profile when it is signalled; a removal that
+  // throws here would mask the case result printed above.
+  for (let attempt = 0; attempt < 20; attempt += 1) {{
+    try {{
+      rmSync(dir, {{ recursive: true, force: true }});
+      return;
+    }} catch (error) {{
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }}
   }}
-  await new Promise((resolve) => setTimeout(resolve, 100));
 }}
-if (port === null) {{ child.kill(); throw new Error("no DevTools port"); }}
-const targets = await (await fetch(`http://127.0.0.1:${{port}}/json/list`)).json();
-const target = targets.find((info) => info.type === "page");
-const socket = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => {{
-  socket.addEventListener("open", resolve, {{ once: true }});
-  socket.addEventListener("error", reject, {{ once: true }});
-}});
+
+async function launchBrowser() {{
+  let lastError = null;
+  for (let launchAttempt = 1; launchAttempt <= MAX_LAUNCH_ATTEMPTS; launchAttempt += 1) {{
+    const profile = mkdtempSync(join(tmpdir(), "pd-integration-browser-"));
+    const child = spawn(
+      {chrome!r},
+      [
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--remote-debugging-port=0",
+        `--user-data-dir=${{profile}}`,
+        "about:blank",
+      ],
+      {{ stdio: ["ignore", "ignore", "pipe"] }},
+    );
+    let stderrTail = "";
+    child.stderr.on("data", (chunk) => {{
+      stderrTail = (stderrTail + chunk.toString("utf8")).slice(-2048);
+    }});
+    let exitInfo = null;
+    let spawnError = null;
+    child.once("exit", (code, signal) => {{
+      exitInfo = `code=${{code}} signal=${{signal}}`;
+    }});
+    child.once("error", (error) => {{
+      spawnError = error;
+    }});
+    const portFile = join(profile, "DevToolsActivePort");
+    let port = null;
+    let socket = null;
+    try {{
+      for (let poll = 0; poll < PORT_POLL_ATTEMPTS; poll += 1) {{
+        if (existsSync(portFile)) {{
+          const [value] = readFileSync(portFile, "utf8").split("\\n");
+          const parsed = Number(value);
+          if (Number.isInteger(parsed) && parsed > 0) {{
+            port = parsed;
+            break;
+          }}
+        }}
+        if (spawnError !== null || exitInfo !== null) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }}
+      if (spawnError !== null) throw spawnError;
+      if (port === null) {{
+        throw new Error(
+          `no DevTools port (attempt ${{launchAttempt}}/${{MAX_LAUNCH_ATTEMPTS}}` +
+            `${{exitInfo ? `, exited ${{exitInfo}}` : ""}}` +
+            `${{stderrTail.trim() ? `, stderr: ${{stderrTail.trim().slice(-300)}}` : ""}})`,
+        );
+      }}
+      let target = null;
+      let listError = null;
+      for (let poll = 0; poll < 20; poll += 1) {{
+        try {{
+          const response = await fetch(`http://127.0.0.1:${{port}}/json/list`);
+          if (response.ok) {{
+            const targets = await response.json();
+            target = targets.find((info) => info.type === "page") || null;
+            if (target && target.webSocketDebuggerUrl) break;
+          }}
+        }} catch (error) {{
+          listError = error;
+        }}
+        if (exitInfo !== null) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }}
+      if (!target || !target.webSocketDebuggerUrl) {{
+        throw new Error(
+          `no DevTools page target on port ${{port}} (attempt ${{launchAttempt}}/${{MAX_LAUNCH_ATTEMPTS}}` +
+            `${{listError ? `, ${{listError.message}}` : ""}})`,
+        );
+      }}
+      socket = new WebSocket(target.webSocketDebuggerUrl);
+      await new Promise((resolve, reject) => {{
+        socket.addEventListener("open", resolve, {{ once: true }});
+        socket.addEventListener("error", reject, {{ once: true }});
+      }});
+      return {{ profile, child, socket }};
+    }} catch (error) {{
+      lastError = error;
+      if (socket) {{
+        try {{ socket.close(); }} catch {{}}
+      }}
+      try {{ child.kill("SIGKILL"); }} catch {{}}
+      await removeProfile(profile);
+      if (launchAttempt < MAX_LAUNCH_ATTEMPTS && RETRY_BACKOFF_MS > 0) {{
+        await new Promise((resolve) => setTimeout(resolve, RETRY_BACKOFF_MS * launchAttempt));
+      }}
+    }}
+  }}
+  throw lastError || new Error("no DevTools port");
+}}
+
+const {{ profile: PROFILE, child, socket }} = await launchBrowser();
 let next = 1;
 const pending = new Map();
 const requests = [];
@@ -148,16 +243,7 @@ try {{
 }} finally {{
   socket.close();
   child.kill();
-  // The browser is still flushing its profile when it is signalled; a removal that
-  // throws here would mask the case result printed above.
-  for (let attempt = 0; attempt < 20; attempt += 1) {{
-    try {{
-      rmSync(PROFILE, {{ recursive: true, force: true }});
-      break;
-    }} catch (error) {{
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }}
-  }}
+  await removeProfile(PROFILE);
 }}
 """
 
