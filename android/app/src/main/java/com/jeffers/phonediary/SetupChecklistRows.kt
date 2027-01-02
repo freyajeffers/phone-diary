@@ -40,6 +40,7 @@ internal fun SetupChecklistCompletedRow(item: SetupChecklistItem) {
             SetupChecklistItem.USAGE_ACCESS -> R.string.setup_checklist_usage_title
             SetupChecklistItem.NOTIFICATION_LISTENER -> R.string.setup_checklist_notification_listener_title
             SetupChecklistItem.DEVICE_ADMIN -> R.string.user_admin_title
+            SetupChecklistItem.CALL_LOG -> R.string.consent_call_log_label
             SetupChecklistItem.FILE_SYSTEM -> R.string.setup_checklist_file_system_label
             SetupChecklistItem.BATTERY_OPTIMIZATION -> R.string.setup_checklist_battery_label
         }
@@ -50,6 +51,7 @@ internal fun SetupChecklistCompletedRow(item: SetupChecklistItem) {
             SetupChecklistItem.USAGE_ACCESS -> R.string.setup_checklist_usage_sentence
             SetupChecklistItem.NOTIFICATION_LISTENER -> R.string.setup_checklist_notification_listener_sentence
             SetupChecklistItem.DEVICE_ADMIN -> R.string.user_admin_sentence
+            SetupChecklistItem.CALL_LOG -> R.string.guard_call_log_sentence
             SetupChecklistItem.FILE_SYSTEM -> R.string.guard_file_system_sentence
             SetupChecklistItem.BATTERY_OPTIMIZATION -> R.string.battery_guidance_sentence
         }

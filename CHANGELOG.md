@@ -2,7 +2,41 @@
 
 ### Added
 
-- The Android Home tab now displays a unified, auto-hiding Setup Checklist card directly below the top status banner whenever any required permission or battery exemption is missing (Notifications, Accessibility, Usage Access, Notification Listener, Device Admin on non-Device-Owner devices, File System when opted in, and OEM battery optimization). Each row launches the matching Android runtime dialog or Settings screen directly, surfaces the Android 13+ restricted settings guide inline when needed, supports pre-sync opt-in for Usage Access and Notification Listener, refreshes live system state on `ON_RESUME`, and hides automatically once every item is granted.
+- The Android Home tab now displays a unified, auto-hiding Setup Checklist card directly below the top status banner whenever any required permission or battery exemption is missing (Notifications, Accessibility, Usage Access, Notification Listener, Device Admin on non-Device-Owner devices, Call Log and File System when opted in, and OEM battery optimization). Each row launches the matching Android runtime dialog or Settings screen directly, surfaces the Android 13+ restricted settings guide inline when needed, supports pre-sync opt-in for Usage Access and Notification Listener, refreshes live system state on `ON_RESUME`, and hides automatically once every item is granted.
+
+### Changed
+
+- Reordered the Android Settings tab (`PairedSettingsTab`) so `DeviceOwnerStatusScreen`, `UserSpaceAdminSection`, and `ConsentAccessSection` appear above `BackupSection` and `SneakernetSection`.
+
+## [0.87.0] — 2027-01-02
+
+### Added
+
+- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
+- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
+### Fixed
+
+- Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
+### Fixed
+
+- Call-log collection now shows the phone's actual Android access state and keeps the child's
+  collection choice separate from the `READ_CALL_LOG` prompt; retry and unavailable-device
+  paths fail closed without crashing. `PermissionCards` and `ConsentAccessSection` use the
+  established activity-result launchers, with unit/source-contract coverage for consent gating,
+  denial retry and telephony-unavailable devices.
+
+## [0.86.0] — 2027-01-02
+
+## [0.85.0] — 2027-01-02
+
+## [0.84.0] — 2027-01-01
+
+## [0.83.0] — 2027-01-01
+
+## [0.82.0] — 2027-01-01
+
+### Added
+
 - The onboarding accessibility primitives ship previews — the card, the summary and a
   collection row in light, dark and at 200% type — and a summary block can announce
   itself when its sentence changes. The announcement is opt-in, so standing copy is never
@@ -13,10 +47,6 @@
   sentence but loses its range and content description. The tests render
   `PdLimitProgressRow` under Robolectric and also pin `LimitsSection`'s call sites, so a
   switch to remaining-time or a second computed range fails.
-
-### Changed
-
-- Reordered the Android Settings tab (`PairedSettingsTab`) so `DeviceOwnerStatusScreen`, `UserSpaceAdminSection`, and `ConsentAccessSection` appear above `BackupSection` and `SneakernetSection`.
 
 ### Fixed
 
@@ -104,6 +134,9 @@
 ### Added
 
 - Tests for the owner-only local release gate, the confirmation-before-action contract, the "still managed" failure sentences, the F-Droid installer decision, and the update prompt's installer gate.
+### Fixed
+
+- Portal radio preset chips and collection switches now visibly mark disabled native controls while preserving their checked and focus-visible states.
 
 ## [0.78.0] — 2027-01-01
 

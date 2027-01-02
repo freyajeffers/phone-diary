@@ -92,6 +92,41 @@ class PermissionCardsTest {
         )
     }
 
+    @Test
+    fun `call log access is prompted only after call log consent and only while missing`() {
+        val base = HomePermissionState(accessibilityGranted = true, notificationsGranted = true)
+
+        assertEquals(
+            "no call-log consent: Android access is not requested",
+            emptyList<HomePermissionCard>(),
+            visiblePermissionCards(base.copy(callLogGranted = false)),
+        )
+        assertEquals(
+            "call-log consent on and permission missing: show the runtime permission card",
+            listOf(HomePermissionCard.CALL_LOG),
+            visiblePermissionCards(base.copy(callLogConsentOn = true, callLogGranted = false)),
+        )
+        assertEquals(
+            "call-log consent on and permission granted: no card remains",
+            emptyList<HomePermissionCard>(),
+            visiblePermissionCards(base.copy(callLogConsentOn = true, callLogGranted = true)),
+        )
+        assertEquals(
+            "a device without telephony cannot fulfill a runtime permission request",
+            emptyList<HomePermissionCard>(),
+            visiblePermissionCards(
+                base.copy(callLogConsentOn = true, callLogGranted = false, callLogAvailable = false),
+            ),
+        )
+    }
+
+    @Test
+    fun `call log card uses the Android permission constant and an explicit launcher action`() {
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/PermissionCards.kt"))
+        assertTrue(source.contains("Manifest.permission.READ_CALL_LOG"))
+        assertTrue(source.contains("callLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)"))
+    }
+
     // -----------------------------------------------------------------------
     // The two Android 13+ / OEM guidances that used to be a sentence in a README.
     // -----------------------------------------------------------------------
@@ -260,12 +295,20 @@ class PermissionCardsTest {
             ownerState.copy(
                 deviceAdminEligible = true,
                 deviceAdminActive = false,
+                callLogConsentOn = true,
+                callLogGranted = false,
+                callLogAvailable = true,
                 fileSystemConsentOn = true,
                 fileSystemGranted = false,
             )
         val nonOwnerItems = setupChecklistEntries(nonOwnerOptedIn).map { it.item }
         assertTrue(nonOwnerItems.contains(SetupChecklistItem.DEVICE_ADMIN))
+        assertTrue(nonOwnerItems.contains(SetupChecklistItem.CALL_LOG))
         assertTrue(nonOwnerItems.contains(SetupChecklistItem.FILE_SYSTEM))
+
+        val noTelephonyItems =
+            setupChecklistEntries(nonOwnerOptedIn.copy(callLogAvailable = false)).map { it.item }
+        assertFalse(noTelephonyItems.contains(SetupChecklistItem.CALL_LOG))
     }
 
     @Test

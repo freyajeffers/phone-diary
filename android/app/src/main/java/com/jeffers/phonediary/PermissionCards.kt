@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 internal enum class HomePermissionCard {
     ACCESSIBILITY,
     NOTIFICATIONS,
+    CALL_LOG,
     FILE_SYSTEM,
 }
 
@@ -52,6 +53,7 @@ internal enum class SetupChecklistItem {
     USAGE_ACCESS,
     NOTIFICATION_LISTENER,
     DEVICE_ADMIN,
+    CALL_LOG,
     FILE_SYSTEM,
     BATTERY_OPTIMIZATION,
 }
@@ -66,12 +68,21 @@ internal data class SetupChecklistEntry(
  *
  * Defaults on optional or newer fields stay quiet so callers/tests that only set the core
  * accessibility and notification grants do not accidentally raise unrelated prompts.
+ *
+ * [fileSystemConsentOn] and [fileSystemGranted] are the filesystem-metadata pair, and they
+ * are deliberately two facts rather than one: Android's grant without the child's opt-in
+ * records nothing, and the opt-in without the grant can only ask. Call-log access follows
+ * the same separation, with [callLogAvailable] preventing an impossible prompt on a device
+ * without telephony hardware.
  */
 internal data class HomePermissionState(
     val accessibilityGranted: Boolean,
     val notificationsGranted: Boolean,
     val batteryUnrestricted: Boolean = true,
     val restrictedSettingsMayApply: Boolean = false,
+    val callLogConsentOn: Boolean = false,
+    val callLogGranted: Boolean = false,
+    val callLogAvailable: Boolean = true,
     val fileSystemConsentOn: Boolean = false,
     val fileSystemGranted: Boolean = false,
     val usageAccessGranted: Boolean = true,
@@ -84,6 +95,12 @@ internal fun visiblePermissionCards(state: HomePermissionState): List<HomePermis
     buildList {
         if (!state.accessibilityGranted) add(HomePermissionCard.ACCESSIBILITY)
         if (!state.notificationsGranted) add(HomePermissionCard.NOTIFICATIONS)
+        // Only after the child turns the category on: a card asking for call history access
+        // before she has agreed to call-log collection would be a prompt for something the
+        // phone is not collecting. Devices without telephony have no request they can fulfill.
+        if (state.callLogConsentOn && state.callLogAvailable && !state.callLogGranted) {
+            add(HomePermissionCard.CALL_LOG)
+        }
         // Only after the child turns the category on: a card asking for media access
         // before she has agreed to file metadata collection would be a prompt for
         // something the phone is not collecting.
@@ -98,6 +115,9 @@ internal fun setupChecklistEntries(state: HomePermissionState): List<SetupCheckl
         add(SetupChecklistEntry(SetupChecklistItem.NOTIFICATION_LISTENER, state.notificationListenerGranted))
         if (state.deviceAdminEligible) {
             add(SetupChecklistEntry(SetupChecklistItem.DEVICE_ADMIN, state.deviceAdminActive))
+        }
+        if (state.callLogConsentOn && state.callLogAvailable) {
+            add(SetupChecklistEntry(SetupChecklistItem.CALL_LOG, state.callLogGranted))
         }
         if (state.fileSystemConsentOn) {
             add(SetupChecklistEntry(SetupChecklistItem.FILE_SYSTEM, state.fileSystemGranted))
@@ -135,6 +155,7 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var state by remember { mutableStateOf(readHomePermissionState(context)) }
     var settingsNotice by remember { mutableStateOf<String?>(null) }
+    var callLogRequestFailed by remember { mutableStateOf(false) }
 
     val refresh: () -> Unit = {
         state = readHomePermissionState(context)
@@ -142,6 +163,11 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
 
     val notificationPermissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            refresh()
+        }
+    val callLogPermissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            callLogRequestFailed = false
             refresh()
         }
 
@@ -251,6 +277,31 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
                     )
                 entry.item == SetupChecklistItem.DEVICE_ADMIN ->
                     SetupChecklistDeviceAdminRow()
+                entry.item == SetupChecklistItem.CALL_LOG ->
+                    PdStatusBanner(
+                        tone = PdBadgeTone.Warn,
+                        title = stringResource(R.string.guard_call_log_title),
+                        sentence =
+                            stringResource(
+                                if (callLogRequestFailed) {
+                                    R.string.guard_call_log_request_failed
+                                } else {
+                                    R.string.guard_call_log_sentence
+                                },
+                            ),
+                        action = {
+                            PdPrimaryButton(
+                                label = stringResource(R.string.guard_call_log_action),
+                                onClick = {
+                                    runCatching {
+                                        callLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
+                                    }.onFailure {
+                                        callLogRequestFailed = true
+                                    }
+                                },
+                            )
+                        },
+                    )
                 entry.item == SetupChecklistItem.FILE_SYSTEM ->
                     FileSystemPermissionCard(onReturn = refresh)
                 entry.item == SetupChecklistItem.BATTERY_OPTIMIZATION ->
@@ -265,11 +316,25 @@ internal fun readHomePermissionState(context: Context): HomePermissionState {
         runCatching { UserSpaceAdminOffer.read(context) }.getOrElse {
             UserSpaceAdminOffer.Facts(isDeviceOwner = false, adminActive = false, hasPublishedPolicy = false)
         }
+    val callLogAvailable =
+        runCatching {
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        }.getOrDefault(false)
+    val callLogGranted =
+        runCatching {
+            callLogAvailable &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+                PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
     return HomePermissionState(
         accessibilityGranted = readAccessibilityGranted(context),
         notificationsGranted = readNotificationsGranted(context),
         batteryUnrestricted = BatteryOptimization.read(context) == BatteryStanding.UNRESTRICTED,
         restrictedSettingsMayApply = InstallSource.restrictedSettingsMayApplyNow(context),
+        callLogConsentOn =
+            ConsentPreferences(context).categoryOptedIn(ConsentPreferences.CATEGORY_CALL_LOG),
+        callLogGranted = callLogGranted,
+        callLogAvailable = callLogAvailable,
         fileSystemConsentOn =
             ConsentPreferences(context).categoryOptedIn(ConsentPreferences.CATEGORY_FILE_SYSTEM),
         fileSystemGranted = StoragePermissions.isGranted(context),
