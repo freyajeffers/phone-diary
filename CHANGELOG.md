@@ -12,10 +12,55 @@
   local encryption and missing hardware Keystore keys in plain language, and documented all
   enforced Android local defenses and blanket `FLAG_SECURE` in `PRIVACY.md` and
   `docs/SECURITY_MODEL.md`.
+- The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
+- `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
+### Fixed
+
+- Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
+### Fixed
+
+- Call-log collection now shows the phone's actual Android access state and keeps the child's
+  collection choice separate from the `READ_CALL_LOG` prompt; retry and unavailable-device
+  paths fail closed without crashing. `PermissionCards` and `ConsentAccessSection` use the
+  established activity-result launchers, with unit/source-contract coverage for consent gating,
+  denial retry and telephony-unavailable devices.
+
+## [0.86.0] — 2027-01-02
+
+## [0.85.0] — 2027-01-02
+
+## [0.84.0] — 2027-01-01
+
+## [0.83.0] — 2027-01-01
+
+## [0.82.0] — 2027-01-01
+
+### Added
+
 - The onboarding accessibility primitives ship previews — the card, the summary and a
   collection row in light, dark and at 200% type — and a summary block can announce
   itself when its sentence changes. The announcement is opt-in, so standing copy is never
   read aloud again when it is composed.
+- Compose semantics coverage for the limit row's progress contract: zero, one third,
+  spent and over-limit usage all expose the same `0f..1f` range the bar draws, a zero or
+  negative budget is zero progress instead of a crash, and a removed app keeps its
+  sentence but loses its range and content description. The tests render
+  `PdLimitProgressRow` under Robolectric and also pin `LimitsSection`'s call sites, so a
+  switch to remaining-time or a second computed range fails.
+
+### Fixed
+
+- Restoring from a backup now defaults to keeping existing data; a merge preserves
+  preferences and extra files already on the phone rather than overwriting them, and the
+  choice exposes its on/off state to TalkBack. Destructive export and clear actions sit
+  behind an explicit confirmation whose cancel is initially focused.
+- Portal table-to-card transforms keep the semantic header row in the accessibility tree
+  (clipped, not `display: none`), label every mobile cell from its column header, and
+  leave desktop tables unchanged.
+- Verification codes are masked in SMS thread snippets and message views as
+  `[REDACTED_VERIFICATION_CODE]` without changing the raw stored message body; chart and
+  meter accessibility coverage now includes forced-colors, print, empty, single-point,
+  negative and unsafe-label cases.
 
 ## [0.81.0] — 2027-01-01
 
@@ -89,6 +134,9 @@
 ### Added
 
 - Tests for the owner-only local release gate, the confirmation-before-action contract, the "still managed" failure sentences, the F-Droid installer decision, and the update prompt's installer gate.
+### Fixed
+
+- Portal radio preset chips and collection switches now visibly mark disabled native controls while preserving their checked and focus-visible states.
 
 ## [0.78.0] — 2027-01-01
 
