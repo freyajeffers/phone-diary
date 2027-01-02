@@ -163,6 +163,7 @@ jobs:
                           "portal/package.json",
                           "portal/package-lock.json",
                           "CHANGELOG.md",
+                          "compose.a11y.yml",
                           "docs/03-backend-api.md",
                           "portal/src/lib/qr-svg.js",
                           "portal/src/lib/updates.js",

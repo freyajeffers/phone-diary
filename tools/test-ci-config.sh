@@ -822,6 +822,7 @@ for required_path in (
     "portal/package-lock.json",
     "--no-renames",
     "compose/",
+    "compose.a11y.yml",
     "contracts/",
     "supabase/migrations/",
     "docs/03-backend-api.md",
