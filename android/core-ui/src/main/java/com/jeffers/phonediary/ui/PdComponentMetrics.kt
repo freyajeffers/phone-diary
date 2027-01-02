@@ -51,6 +51,12 @@ object PdComponentMetrics {
 
     /** The spinner's stroke: a ring, not a disc, at the size above. */
     val SpinnerStroke: Dp = 2.dp
+
+    /** The outer focus ring stroke drawn around focused interactive controls. */
+    val FocusRingStroke: Dp = 3.dp
+
+    /** The contrasting inner halo stroke that keeps the focus ring visible on filled primary surfaces. */
+    val FocusRingHaloStroke: Dp = 2.dp
 }
 
 /** The share of the check's stroke that the short arm takes. */
