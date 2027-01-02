@@ -309,6 +309,7 @@ class ComposeSemanticsContractTest {
                 "PairedNoticeCards(",
                 // Diary: what has been recorded, and the child's copy of it.
                 "ChildReceipt(",
+                "DiaryHistoryCard(",
                 "DiaryCopyCard(",
                 // Recorded: what the phone can prove about it.
                 "ProofAndPrivacyCard(",
@@ -352,6 +353,7 @@ class ComposeSemanticsContractTest {
         listOf(
             "screens/ChildReceipt.kt" to "fun ChildReceipt(",
             "screens/DeviceNameCard.kt" to "fun DeviceNameCard(",
+            "screens/DiaryHistoryCard.kt" to "fun DiaryHistoryCard(",
             "screens/DiaryCopyCard.kt" to "fun DiaryCopyCard(",
         ).forEach { (file, signature) ->
             val what = signature.removePrefix("fun ").removeSuffix("(")
@@ -428,6 +430,19 @@ class ComposeSemanticsContractTest {
         )
         assertTrue("TalkBack can expand it from the actions menu", receipt.contains("expand {"))
         assertTrue("and collapse it the same way", receipt.contains("collapse {"))
+    }
+
+    @Test
+    fun `the diary history card uses the kit's accessibility primitives`() {
+        val historySource = sourceOf("screens/DiaryHistoryCard.kt")
+        val history = functionBody(historySource, "fun DiaryHistoryCard(")
+        assertTrue("DiaryHistoryCard must wrap actions with PdActionFlow", history.contains("PdActionFlow"))
+        assertFalse("DiaryHistoryCard must not place actions in a fixed Row", history.contains("Row("))
+        assertTrue("DiaryHistoryCard must mark day headers with SectionHeading", history.contains("SectionHeading("))
+        assertTrue("DiaryHistoryCard must announce async states via PdCalloutBox", history.contains("PdCalloutBox("))
+        assertTrue("DiaryHistoryCard must set announce = true on status callouts", history.contains("announce = true"))
+        assertTrue("DiaryHistoryCard must merge each event row with SummaryBlock", history.contains("SummaryBlock("))
+        assertTrue("DiaryHistoryCard must build merged row speech via summarySpeech", historySource.contains("summarySpeech("))
     }
 
     // -----------------------------------------------------------------------

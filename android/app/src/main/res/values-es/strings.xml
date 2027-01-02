@@ -82,4 +82,14 @@
     <string name="consent_permission_unavailable">Este acceso de Android no está disponible en este dispositivo, por lo que no se abrió ninguna solicitud de permiso.</string>
     <string name="consent_call_log_request_failed">Android no pudo abrir la solicitud de permiso del registro de llamadas. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
     <string name="consent_permission_request_failed">Android no pudo abrir la solicitud de permiso. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
+
+    <!-- Tarjeta de historial completo del diario en la pestaña Diario. -->
+    <string name="diary_history_title">Historial completo del diario (por día)</string>
+    <string name="diary_history_subtitle">Explora todo lo sincronizado desde este teléfono —incluidos los días archivados— agrupado día por día.</string>
+    <string name="diary_history_load_action">Cargar historial del diario</string>
+    <string name="diary_history_refresh_action">Actualizar días recientes</string>
+    <string name="diary_history_load_earlier_action">Cargar días anteriores</string>
+    <string name="diary_history_loading">Cargando historial del diario…</string>
+    <string name="diary_history_empty_window">Todavía no hay eventos sincronizados en este periodo. Toca Cargar días anteriores para ver el historial archivado.</string>
+    <string name="diary_history_unknown_date">Fecha desconocida</string>
 </resources>

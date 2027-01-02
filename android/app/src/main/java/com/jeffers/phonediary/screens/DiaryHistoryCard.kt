@@ -3,7 +3,6 @@ package com.jeffers.phonediary.screens
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
@@ -17,9 +16,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.R
+import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.DiaryExport
 import com.jeffers.phonediary.data.Enrollment
@@ -27,9 +29,15 @@ import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.exportDeviceEventsPage
+import com.jeffers.phonediary.ui.PdActionFlow
+import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
+import com.jeffers.phonediary.ui.SectionHeading
+import com.jeffers.phonediary.ui.SummaryBlock
+import com.jeffers.phonediary.ui.summarySpeech
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,6 +63,7 @@ internal data class DiaryDayGroup(
 internal fun groupDiaryHistoryByDay(
     rows: List<ExportRow>,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    unknownDateHeading: String = "Unknown date",
 ): List<DiaryDayGroup> {
     if (rows.isEmpty()) return emptyList()
     val formatter = DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy", Locale.getDefault())
@@ -68,10 +77,48 @@ internal fun groupDiaryHistoryByDay(
     return grouped.entries.map { (date, list) ->
         DiaryDayGroup(
             date = date,
-            heading = date?.format(formatter) ?: "Unknown date",
+            heading = date?.format(formatter) ?: unknownDateHeading,
             rows = list,
         )
     }
+}
+
+internal fun formatDiaryEventType(eventType: String): String {
+    val normalized = eventType.trim()
+    if (normalized.isEmpty()) return ""
+    val verb = CaptureLog.verb(normalized)
+    if (verb.isNotEmpty()) return verb.lowercase(Locale.ROOT)
+    val mappedWord = CaptureLog.word(normalized)
+    if (mappedWord != "other activity") return CaptureLog.phrase(mappedWord, 1)
+    return normalized
+        .replace('_', ' ')
+        .lowercase(Locale.ROOT)
+        .replace(Regex("\\s+"), " ")
+}
+
+private fun diaryHistoryPreview(row: ExportRow): String =
+    row.text
+        ?.trim()
+        .orEmpty()
+        .take(MAX_PREVIEW_TEXT)
+
+internal fun diaryHistoryRowSpeech(
+    row: ExportRow,
+    timeText: String,
+): String {
+    val eventLabel = formatDiaryEventType(row.eventType)
+    val subject =
+        row.label?.takeIf { it.isNotBlank() }
+            ?: row.packageName?.takeIf { it.isNotBlank() }
+            ?: row.title?.takeIf { it.isNotBlank() }
+            ?: eventLabel
+    val preview = diaryHistoryPreview(row)
+    return summarySpeech(
+        timeText,
+        subject,
+        if (subject == eventLabel) "" else eventLabel,
+        preview,
+    )
 }
 
 private fun formatHistoryTime(
@@ -140,14 +187,22 @@ internal fun DiaryHistoryCard(enrollment: Enrollment) {
         }
     }
 
-    PdCard(title = "Full diary history (by day)") {
+    val unknownDateHeading = stringResource(R.string.diary_history_unknown_date)
+    PdCard(title = stringResource(R.string.diary_history_title)) {
         Text(
-            "Browse everything synced from this phone — including archived days — grouped day by day.",
+            stringResource(R.string.diary_history_subtitle),
             style = MaterialTheme.typography.bodySmall,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm)) {
+        PdActionFlow {
             PdSecondaryButton(
-                label = if (loaded) "Refresh recent days" else "Load diary history",
+                label =
+                    stringResource(
+                        if (loaded) {
+                            R.string.diary_history_refresh_action
+                        } else {
+                            R.string.diary_history_load_action
+                        },
+                    ),
                 enabled = !loading,
                 onClick = {
                     val now = Instant.now()
@@ -161,7 +216,7 @@ internal fun DiaryHistoryCard(enrollment: Enrollment) {
             )
             if (loaded && !reachedBeginning) {
                 PdSecondaryButton(
-                    label = "Load earlier days",
+                    label = stringResource(R.string.diary_history_load_earlier_action),
                     enabled = !loading,
                     onClick = {
                         val nextFrom =
@@ -175,46 +230,73 @@ internal fun DiaryHistoryCard(enrollment: Enrollment) {
             }
         }
         if (loading) {
-            Text("Loading diary history…", style = MaterialTheme.typography.bodySmall)
+            PdCalloutBox(
+                sentence = stringResource(R.string.diary_history_loading),
+                tone = PdBadgeTone.Neutral,
+                announce = true,
+            )
         }
         error?.let { msg ->
-            Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            PdCalloutBox(
+                sentence = msg,
+                tone = PdBadgeTone.Bad,
+                announce = true,
+            )
         }
         if (loaded && rows.isEmpty() && !loading) {
-            Text(
-                "No synced events in this window yet. Tap Load earlier days to inspect archived history.",
-                style = MaterialTheme.typography.bodySmall,
+            PdCalloutBox(
+                sentence = stringResource(R.string.diary_history_empty_window),
+                tone = PdBadgeTone.Neutral,
+                announce = true,
             )
         }
         if (rows.isNotEmpty()) {
-            val dayGroups = remember(rows) { groupDiaryHistoryByDay(rows, zoneId) }
+            val dayGroups =
+                remember(rows, unknownDateHeading) {
+                    groupDiaryHistoryByDay(rows, zoneId, unknownDateHeading)
+                }
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm),
             ) {
                 dayGroups.forEach { group ->
-                    Text(
+                    SectionHeading(
                         text = "${group.heading} (${group.rows.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.padding(top = PhoneDiarySpacing.Xs),
                     )
                     HorizontalDivider()
                     group.rows.forEach { row ->
-                        val subject = row.label ?: row.packageName ?: row.title ?: row.eventType
+                        val eventLabel = formatDiaryEventType(row.eventType)
+                        val subject =
+                            row.label?.takeIf { it.isNotBlank() }
+                                ?: row.packageName?.takeIf { it.isNotBlank() }
+                                ?: row.title?.takeIf { it.isNotBlank() }
+                                ?: eventLabel
                         val timeText = formatHistoryTime(row.observedAt, zoneId)
-                        Text(
-                            text = "$timeText · $subject (${row.eventType})",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        val preview = row.text?.trim().orEmpty()
-                        if (preview.isNotEmpty()) {
+                        val preview = diaryHistoryPreview(row)
+                        val headerLine =
+                            if (eventLabel.isNotEmpty() && subject != eventLabel) {
+                                "$timeText · $subject ($eventLabel)"
+                            } else {
+                                "$timeText · $subject"
+                            }
+                        SummaryBlock(
+                            speech = diaryHistoryRowSpeech(row, timeText),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text(
-                                text = preview.take(MAX_PREVIEW_TEXT),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 8.dp),
+                                text = headerLine,
+                                style = MaterialTheme.typography.bodySmall,
                             )
+                            if (preview.isNotEmpty()) {
+                                Text(
+                                    text = preview,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
