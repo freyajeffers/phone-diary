@@ -11,6 +11,7 @@ import com.jeffers.phonediary.screens.ExportClearGate
 import com.jeffers.phonediary.screens.importEnabled
 import com.jeffers.phonediary.screens.importNotice
 import com.jeffers.phonediary.screens.liveRegionFor
+import com.jeffers.phonediary.stringResources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -105,11 +106,20 @@ class TransferBackupFlowTest {
     fun `the restore copy says settings rather than a diary restore`() {
         val flow = flow()
         val onboarding = mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt")
+        val strings = stringResources()
 
         assertFalse("restore must not promise the diary history", flow.contains("Restore a diary"))
         assertFalse("the onboarding entry must not promise a diary restore", onboarding.contains("Restore or export a diary"))
-        assertTrue("the transfer screen names what comes back", flow.contains("Restore this phone's settings"))
-        assertTrue("the paired-phone note says what is moved", flow.contains("To move settings") && flow.contains("onto this phone"))
+        assertTrue(
+            "the transfer screen names what comes back",
+            flow.contains("R.string.transfer_intro") && strings.contains("Restore this phone\\'s settings"),
+        )
+        assertTrue(
+            "the paired-phone note says what is moved",
+            flow.contains("R.string.transfer_already_paired_note") &&
+                strings.contains("To move settings") &&
+                strings.contains("onto this phone"),
+        )
         assertTrue("the onboarding entry says what comes back", onboarding.contains("Restore or export settings"))
     }
 
@@ -163,11 +173,15 @@ class TransferBackupFlowTest {
         val dialog = functionBody(source, "private fun ExportClearDialog(")
         val cancel = dialog.indexOf("TextAction(label = \"Cancel\"")
         val danger = dialog.indexOf("PdDangerButton(label = \"Export and clear\"")
+        val strings = stringResources()
 
-        assertTrue("the dialog names each local data class it deletes", dialog.contains("diary database"))
-        assertTrue(dialog.contains("settings and preferences"))
-        assertTrue(dialog.contains("pairing"))
-        assertTrue(dialog.contains("wrapping key"))
+        assertTrue(
+            "the dialog names each local data class it deletes",
+            dialog.contains("R.string.transfer_export_dialog_body") && strings.contains("diary database"),
+        )
+        assertTrue(strings.contains("settings and preferences"))
+        assertTrue(strings.contains("pairing"))
+        assertTrue(strings.contains("wrapping key"))
         assertTrue("cancel is rendered before the destructive action", cancel >= 0 && cancel < danger)
         assertTrue("cancel receives the initial focus", dialog.contains("cancelFocusRequester.requestFocus()"))
         assertTrue(dialog.contains("focusRequester(cancelFocusRequester)"))

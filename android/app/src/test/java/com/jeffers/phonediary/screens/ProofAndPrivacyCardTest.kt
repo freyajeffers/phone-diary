@@ -26,15 +26,21 @@ class ProofAndPrivacyCardTest {
         val source = codeOnly(mainSource(card))
         assertTrue(source.contains("PdCard(title = \"My proof & privacy\")"))
         val facts = functionBody(source, "private fun ProofFacts(")
+        val strings = stringResources()
         listOf(
             "This app matches the version your family approved.",
             "This app does not match the version your family approved.",
-            "Security chip key:",
-            "Running build:",
-            "Who has opened your records",
-            "scheduled for deletion",
         ).forEach { sentence ->
             assertTrue("the card must show: $sentence", facts.contains(sentence))
+        }
+        mapOf(
+            "R.string.proof_security_chip_key" to "Security chip key:",
+            "R.string.proof_running_build" to "Running build:",
+            "R.string.proof_who_opened_heading" to "Who has opened your records",
+            "R.string.proof_pending_deletion" to "scheduled for deletion",
+        ).forEach { (key, sentence) ->
+            assertTrue("the card must reference $key", facts.contains(key))
+            assertTrue("values/strings.xml must contain: $sentence", strings.contains(sentence))
         }
     }
 
@@ -54,7 +60,10 @@ class ProofAndPrivacyCardTest {
     fun `a rekor entry is a real clickable link only when the server returned an index`() {
         val facts = functionBody(codeOnly(mainSource(card)), "private fun ProofFacts(")
         assertTrue(facts.contains("https://search.sigstore.dev/?logIndex="))
-        assertTrue(facts.contains("No public log entry yet."))
+        assertTrue(
+            facts.contains("R.string.proof_no_public_log") &&
+                stringResources().contains("No public log entry yet."),
+        )
         assertTrue(facts.contains("if (rekorIndex != null)"))
     }
 

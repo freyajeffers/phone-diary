@@ -4,6 +4,7 @@ import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.data.PairingAttempt
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.stringResources
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -62,9 +63,12 @@ class RePairCancelContractTest {
         val body = bodyOf(actions, "internal fun PairingActions(")
 
         assertTrue("a kit control, not a bare Button", body.contains("PdSecondaryButton("))
+        val strings = stringResources()
         assertTrue(
             "a screen reader hears what Cancel does, not just the word",
-            body.contains("contentDescription = \"Cancel this attempt. Nothing on this phone changes.\""),
+            body.contains("R.string.pairing_cancel_description") &&
+                body.contains("contentDescription = cancelDescription") &&
+                strings.contains("Cancel this attempt. Nothing on this phone changes."),
         )
         // The floor is the kit's: PdSecondaryButton applies minimumTouchTarget() itself, and
         // `every component a finger presses carries the floor` in PhoneDiaryComponentsTest
@@ -79,10 +83,12 @@ class RePairCancelContractTest {
     @Test
     fun `the working state announces that it can be cancelled`() {
         val message = bodyOf(screen, "private fun PairStateMessage(")
+        val strings = stringResources()
 
         assertTrue(
             "the busy line must say a cancel is possible",
-            message.contains("Working. This can be cancelled."),
+            message.contains("R.string.onboarding_state_working") &&
+                strings.contains("Working. This can be cancelled."),
         )
         assertTrue(
             "and it must be a live region, or it arrives silently",
@@ -90,7 +96,8 @@ class RePairCancelContractTest {
         )
         assertTrue(
             "a cancelled attempt says nothing changed",
-            message.contains("Cancelled. Nothing on this phone changed"),
+            message.contains("R.string.onboarding_state_cancelled") &&
+                strings.contains("Cancelled. Nothing on this phone changed"),
         )
     }
 

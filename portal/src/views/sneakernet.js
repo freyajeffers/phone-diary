@@ -13,7 +13,7 @@ import { escapeHtml } from "../lib/format.js";
  */
 export function sneakernetSection({ device, family, csrf, readOnly = false, demo = false }) {
   const action = `/f/${family.id}/devices/${device.id}/sneakernet`;
-  const passphraseHelp = "At least 12 characters. Type the same one on the phone.";
+  const passphraseHelp = t("sneakernet.passphraseHelp");
 
   // The demo has no phone and no session behind it: two forms posting to a family that does
   // not exist would be a control that only looks real, which is the one thing the demo page
@@ -22,13 +22,13 @@ export function sneakernetSection({ device, family, csrf, readOnly = false, demo
 
   if (readOnly) {
     return `<section id="offline-bundle" class="card">
-  <h2>Offline bundle</h2>
+  <h2>${t("sneakernet.heading")}</h2>
   <p class="meta">${t("body.w11b.sneakernet.1")}</p>
 </section>`;
   }
 
   return `<section id="offline-bundle" class="card">
-  <h2>Offline bundle</h2>
+  <h2>${t("sneakernet.heading")}</h2>
   <p>${t("body.w11b.sneakernet.2")}</p>
 
   <form class="stack" method="post" action="${action}/policy">

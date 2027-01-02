@@ -22,8 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.backup.exportBackup
 import com.jeffers.phonediary.backup.restoreBackup
 import com.jeffers.phonediary.data.DeviceStore
@@ -78,7 +80,7 @@ fun TransferScreen(onBack: () -> Unit) {
     ) {
         SectionHeading(text = "Moving to a new phone")
         Text(
-            "Restore this phone's settings from another phone, or export this one before you uninstall.",
+            stringResource(R.string.transfer_intro),
             style = MaterialTheme.typography.bodySmall,
         )
         BackupSection()
@@ -160,8 +162,7 @@ internal fun RestoreGateSection(
         )
         TextAction(label = "Scan the code instead", onClick = { scanning = true })
         Text(
-            "Restoring needs a one-time code from the parent portal. It is spent on use, " +
-                "and nothing about it is stored on this phone — there is no PIN to reuse.",
+            stringResource(R.string.transfer_restore_code_note),
             style = MaterialTheme.typography.bodySmall,
         )
         // One control rather than a tick beside a sentence: the sentence is what the
@@ -327,20 +328,13 @@ fun BackupSection() {
     Spacer(Modifier.height(8.dp))
     SectionHeading(text = "Moving to another build")
     Text(
-        "A debug and a release build cannot install over each other, and uninstalling " +
-            "erases everything. Export here first, install the other build, then import " +
-            "with a code a parent issues from the portal. The file is encrypted with a key " +
-            "this family's server holds, and the server refuses any file it did not see " +
-            "this phone write.",
+        stringResource(R.string.transfer_build_note),
         style = MaterialTheme.typography.bodySmall,
     )
 
     if (paired) {
         Text(
-            "This phone is already set up, so restore is not offered here. To move settings " +
-                "onto this phone, uninstall and reinstall it first: restore is an " +
-                "onboarding step, and overwriting a live device is how it ends up half " +
-                "one thing and half another.",
+            stringResource(R.string.transfer_already_paired_note),
             style = MaterialTheme.typography.bodySmall,
         )
     } else {
@@ -354,9 +348,7 @@ fun BackupSection() {
     }
 
     Text(
-        "Exporting clears this phone: the diary is erased and the phone is unpaired as " +
-            "soon as the file is written. That is deliberate — a phone that keeps " +
-            "recording after its diary was copied becomes a second, divergent device.",
+        stringResource(R.string.transfer_export_clears_note),
         style = MaterialTheme.typography.bodySmall,
     )
 
@@ -433,16 +425,12 @@ private fun ExportClearDialog(
     AlertDialog(
         onDismissRequest = onCancel,
         properties = secureDialogProperties(),
-        title = { Text("Export and clear this phone?") },
+        title = { Text(stringResource(R.string.transfer_export_dialog_title)) },
         text = {
             // The list names every local state category [BackupService] clears, so the person
             // can decide with the same information the operation will use.
             SecureDialogWindow()
-            Text(
-                "The backup will be written and registered first. Then this phone will delete " +
-                    "its diary database, settings and preferences, app files and caches, pairing " +
-                    "record, and device wrapping key. If the export fails, nothing is deleted.",
-            )
+            Text(stringResource(R.string.transfer_export_dialog_body))
         },
         confirmButton = dangerButton,
         dismissButton = cancelButton,

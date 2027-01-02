@@ -1,25 +1,16 @@
 // @ts-check
-// How much English is still compiled into the view layer.
+// Zero-budget localization coverage gate for the Parent Portal view and route layers.
 //
-// The i18n module, the catalogs, the negotiation, the CLDR plurals and the right-to-left
-// stylesheet are the machinery; translating a page is the work that uses it. This suite is
-// the measurement of the work that is left, so "the portal is translated" cannot be said
-// about a page that is not.
+// Every user-facing string in `portal/src/views/*.js` and HTML-producing modules in
+// `portal/src/routes/*.js` must come from `t()` / `tp()` in `portal/src/i18n/`.
 //
-// Two rules, both ratchets:
-//
-// 1. A file that has been converted to `t()` renders no prose literal at all (`frame.js`,
-//    `copy.js`, `errors.js`, `badges.js`). A sentence typed back into one of them — the usual
-//    way a translation regresses — fails here, not in a screenshot review nobody reads.
-// 2. Every other file carries a budget equal to its count today, and a count above its budget
-//    fails. The budgets only move down. Converting a page's sentences to `t()` is therefore
-//    the only edit that changes this file.
-//
-// The detector is deliberately conservative: it counts a run of at least four words between
-// `>` and `<` in the file's template literals, outside comments. A sentence assembled from
-// `${...}` pieces, or written into an attribute (`aria-label`, `placeholder`, `title`), is
-// not counted — which makes this a floor on the work, never a claim of completion. The
-// number that matters is the direction it moves.
+// The detector extracts every template literal (and HTML-bearing string literal) outside JS
+// comments, strips non-translatable `<style>`, `<script>`, `<pre>`, and `<code>` blocks, and
+// flags:
+//   1. Any static text node between `>` and `<` containing words (including short labels,
+//      buttons, and interpolated fragments such as `<p>${t("a")} your account.</p>`).
+//   2. Any user-facing HTML attribute (`aria-label`, `placeholder`, `title`, `alt`) containing
+//      static words outside `${...}` interpolations.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -27,139 +18,282 @@ import { join } from "node:path";
 import test from "node:test";
 
 const VIEWS = new URL("../src/views", import.meta.url).pathname;
+const ROUTES = new URL("../src/routes", import.meta.url).pathname;
 
-/** Files where no prose may appear: the shell, the notices and the errors. */
-const CONVERTED = Object.freeze([
-  "badges.js",
-  "breakglass.js",
-  "copy.js",
-  "danger-confirm.js",
-  "demo.js",
-  "session-confirm.js",
-  "device-admin.js",
-  "device-sections.js",
-  "errors.js",
-  "frame.js",
-  "live-refresh.js",
-  "pages-audit.js",
-  "pages-docs.js",
-  "pages-files.js",
-  "pages-merge.js",
-  "pages-owner.js",
-  "policy-fields.js",
-  "policy-lint.js",
-  "primitives.js",
-  "sneakernet.js",
-  "time-requests.js",
+/** Non-translatable brand names and protocol/format acronyms. */
+const NON_TRANSLATABLE_WORDS = new Set([
+  "Phone",
+  "Diary",
+  "GitHub",
+  "QR",
+  "SMS",
+  "JSON",
+  "CSV",
+  "UTC",
+  "DNS",
+  "VPN",
+  "URL",
+  "APK",
+  "HTTPS",
+  "HTTP",
+  "API",
+  "SHA",
+  "WebAuthn",
+  "FIDO2",
+  "Android",
+  "Google",
+  "CSP",
 ]);
 
 /**
- * The prose each unconverted renderer still carries, as counted when this ratchet was set.
- * A number may fall without editing this map; it may not rise.
- * @type {Record<string, number>}
+ * Extract template literals and HTML-bearing string literals from JS source, skipping
+ * `//` and `/* *\/` comments and replacing `${...}` interpolations with a sentinel (`\uE000`).
+ * @param {string} src
+ * @returns {string[]}
  */
-const BUDGETS = Object.freeze({
-  "capabilities.js": 12,
-  "device-danger.js": 1,
-  "device-summary.js": 5,
-  "pages-account.js": 8,
-  "pages-auth.js": 10,
-  "pages-calendar.js": 6,
-  "pages-calls.js": 0,
-  "pages-custody.js": 8,
-  "pages-deletion.js": 2,
-  "pages-device.js": 12,
-  "pages-household.js": 10,
-  "pages-overview.js": 3,
-  "pages-policy.js": 3,
-  "pages-release03.js": 3,
-  "pages-reports.js": 1,
-  "pages-stats.js": 7,
-  "pairing.js": 1,
-  "policy-forms.js": 5,
-  "provisioning.js": 1,
-  "reports-detail.js": 3,
-  "trust-presets.js": 1,
-  "pages-updates.js": 17,
+function extractMarkupLiterals(src) {
+  /** @type {string[]} */
+  const results = [];
+  let i = 0;
+  const n = src.length;
 
-});
+  function skipLineComment() {
+    while (i < n && src[i] !== "\n") i++;
+  }
 
-/**
- * Strip the two comment forms.
- *
- * Without this, an English sentence written in a comment — and this codebase's comments are
- * English prose — would be counted as untranslated UI, and the ratchet would punish exactly
- * the writing it should encourage.
- * @param {string} source
- */
-function withoutComments(source) {
-  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  function skipBlockComment() {
+    i += 2;
+    while (i < n && !(src[i] === "*" && src[i + 1] === "/")) i++;
+    i += 2;
+  }
+
+  /** @param {string} quote */
+  function readQuotedString(quote) {
+    let buf = "";
+    i++;
+    while (i < n) {
+      if (src[i] === "\\") {
+        buf += src.slice(i, i + 2);
+        i += 2;
+      } else if (src[i] === quote) {
+        i++;
+        break;
+      } else {
+        buf += src[i++];
+      }
+    }
+    if (/<[a-zA-Z]/.test(buf)) results.push(buf);
+  }
+
+  function readTemplate() {
+    let buf = "";
+    i++;
+    while (i < n) {
+      if (src[i] === "\\") {
+        buf += src.slice(i, i + 2);
+        i += 2;
+      } else if (src[i] === "`") {
+        i++;
+        break;
+      } else if (src[i] === "$" && src[i + 1] === "{") {
+        buf += "\uE000";
+        i += 2;
+        skipExpr(1);
+      } else {
+        buf += src[i++];
+      }
+    }
+    results.push(buf);
+  }
+
+  /** @param {number} depth */
+  function skipExpr(depth) {
+    while (i < n && depth > 0) {
+      const c = src[i];
+      if (c === "/" && src[i + 1] === "/") skipLineComment();
+      else if (c === "/" && src[i + 1] === "*") skipBlockComment();
+      else if (c === '"' || c === "'") readQuotedString(c);
+      else if (c === "`") readTemplate();
+      else if (c === "{") {
+        depth++;
+        i++;
+      } else if (c === "}") {
+        depth--;
+        i++;
+      } else {
+        i++;
+      }
+    }
+  }
+
+  while (i < n) {
+    const c = src[i];
+    if (c === "/" && src[i + 1] === "/") skipLineComment();
+    else if (c === "/" && src[i + 1] === "*") skipBlockComment();
+    else if (c === '"' || c === "'") readQuotedString(c);
+    else if (c === "`") readTemplate();
+    else i++;
+  }
+
+  return results;
 }
 
 /**
- * Prose runs in the markup a renderer writes.
- *
- * `[^<>{}]` is what keeps this a floor: a run that contains an interpolation is a sentence
- * the renderer is already assembling, and judging it needs a catalog key this detector
- * cannot see. Attribute prose is out of scope for the same reason.
+ * Strip non-translatable HTML blocks (styles, scripts, code/pre technical snippets, comments).
+ * @param {string} html
+ * @returns {string}
+ */
+function stripNonTranslatableHtml(html) {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+    .replace(/<pre\b[\s\S]*?<\/pre>/gi, "")
+    .replace(/<code\b[\s\S]*?<\/code>/gi, "");
+}
+
+/**
+ * Find untranslated UI text nodes and user-facing attributes in a JS module.
  * @param {string} source
  * @returns {string[]}
  */
-function proseRuns(source) {
-  const found = [];
-  for (const match of withoutComments(source).matchAll(/>([^<>{}]{20,}?)</g)) {
-    const text = match[1].trim();
-    const words = text.match(/[A-Za-z]{2,}/g) ?? [];
-    if (words.length >= 4) found.push(text);
+function untranslatedMarkup(source) {
+  /** @type {string[]} */
+  const findings = [];
+  for (const tpl of extractMarkupLiterals(source)) {
+    if (!tpl.includes("<")) continue;
+    const html = stripNonTranslatableHtml(tpl);
+
+    // 1. Static text between `>` and `<` (prose, short labels, buttons, interpolated fragments).
+    for (const m of html.matchAll(/>([^<]+)</g)) {
+      const cleaned = m[1]
+        .replace(/\uE000/g, " ")
+        .replace(/&[a-zA-Z0-9#]+;/g, " ")
+        .trim();
+      const words = (cleaned.match(/[A-Za-z]{2,}/g) ?? []).filter(
+        (w) => !NON_TRANSLATABLE_WORDS.has(w),
+      );
+      if (words.length > 0) {
+        findings.push(`TEXT: ${m[1].replace(/\uE000/g, "${...}").trim().slice(0, 100)}`);
+      }
+    }
+
+    // 2. User-facing HTML attributes outside `${...}`.
+    for (const m of html.matchAll(/\b(aria-label|placeholder|title|alt)="([^"]+)"/g)) {
+      const cleaned = m[2]
+        .replace(/\uE000/g, " ")
+        .replace(/&[a-zA-Z0-9#]+;/g, " ")
+        .trim();
+      const words = (cleaned.match(/[A-Za-z]{2,}/g) ?? []).filter(
+        (w) => !NON_TRANSLATABLE_WORDS.has(w),
+      );
+      if (words.length > 0) {
+        findings.push(`ATTR(${m[1]}): ${m[2].replace(/\uE000/g, "${...}").slice(0, 100)}`);
+      }
+    }
   }
-  return found;
+  return findings;
 }
 
-/** @param {string} name */
-function viewSource(name) {
-  return readFileSync(join(VIEWS, name), "utf8");
-}
-
-test("a converted renderer carries no prose", () => {
+test("no portal view module carries untranslated markup or user-facing attributes (0 budget)", () => {
+  const files = readdirSync(VIEWS)
+    .filter((name) => name.endsWith(".js"))
+    .sort();
+  assert.ok(files.length > 0, "expected portal/src/views/*.js files");
   /** @type {string[]} */
   const offenders = [];
-  for (const name of CONVERTED) {
-    for (const run of proseRuns(viewSource(name))) offenders.push(`${name}: ${run.slice(0, 60)}`);
-  }
-  assert.deepEqual(offenders, [], "a sentence typed back into the frame is a translation regression");
-});
-
-test("no renderer carries more English than it did when the ratchet was set", () => {
-  const files = readdirSync(VIEWS).filter((name) => name.endsWith(".js"));
-  /** @type {string[]} */
-  const over = [];
   for (const name of files) {
-    const count = proseRuns(viewSource(name)).length;
-    const budget = BUDGETS[name] ?? 0;
-    if (count > budget) over.push(`${name}: ${count} untranslated runs, budget ${budget}`);
+    const src = readFileSync(join(VIEWS, name), "utf8");
+    for (const hit of untranslatedMarkup(src)) {
+      offenders.push(`${name}: ${hit}`);
+    }
   }
-  assert.deepEqual(over, [], "translate the sentence, or lower the budget — do not grow it");
+  assert.deepEqual(
+    offenders,
+    [],
+    "Every view string, label, button, fragment, and user-facing attribute must use t() / tp()",
+  );
 });
 
-test("every renderer has a budget, so a new file cannot arrive untranslated and unpinned", () => {
-  const files = readdirSync(VIEWS).filter((name) => name.endsWith(".js")).sort();
-  const pinned = [...CONVERTED, ...Object.keys(BUDGETS)].sort();
-  assert.deepEqual(files, pinned);
+test("no portal route module carries untranslated markup or user-facing attributes (0 budget)", () => {
+  const files = readdirSync(ROUTES)
+    .filter((name) => name.endsWith(".js"))
+    .sort();
+  assert.ok(files.length > 0, "expected portal/src/routes/*.js files");
+  /** @type {string[]} */
+  const offenders = [];
+  for (const name of files) {
+    const src = readFileSync(join(ROUTES, name), "utf8");
+    for (const hit of untranslatedMarkup(src)) {
+      offenders.push(`${name}: ${hit}`);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    "Every route-level HTML string and user-facing attribute must use t() / tp()",
+  );
 });
 
-test("the total only falls", () => {
-  const total = Object.values(BUDGETS).reduce((sum, count) => sum + count, 0);
-  // Set at the point the shell, the notices, the errors and the badges were converted.
-  // Release 0.3's autonomy page predates the i18n ratchet and remains budgeted above.
-  assert.ok(total <= 473, `the untranslated total rose to ${total}`);
-});
-
-test("the detector can fail (negative control)", () => {
-  assert.equal(proseRuns("<p>Time limits are not being enforced on this phone today.</p>").length, 1);
-  assert.equal(proseRuns("<p>${count} phones</p>").length, 0, "an interpolated sentence is out of scope");
-  assert.equal(proseRuns("<span>Saved</span>").length, 0, "one word is a label, not prose");
+test("the detector catches hardcoded prose, buttons, fragments, and attributes (negative control)", () => {
   assert.equal(
-    proseRuns("// This comment is English prose and must not be counted as UI text.").length,
+    untranslatedMarkup("const html = `<p>Time limits are not being enforced on this phone today.</p>`;").length,
+    1,
+    "must catch hardcoded prose",
+  );
+  assert.equal(
+    untranslatedMarkup("const html = `<button>Save</button>`;").length,
+    1,
+    "must catch hardcoded short button labels",
+  );
+  assert.equal(
+    untranslatedMarkup('const html = `<p>${t("a")} your account.</p>`;').length,
+    1,
+    "must catch concatenated sentence fragments around interpolations",
+  );
+  assert.equal(
+    untranslatedMarkup('const html = `<button aria-label="Close">&times;</button>`;').length,
+    1,
+    "must catch hardcoded aria-label attribute",
+  );
+  assert.equal(
+    untranslatedMarkup('const html = `<input placeholder="Search devices">`;').length,
+    1,
+    "must catch hardcoded placeholder attribute",
+  );
+  assert.equal(
+    untranslatedMarkup('const html = `<span title="More info">?</span>`;').length,
+    1,
+    "must catch hardcoded title attribute",
+  );
+  assert.equal(
+    untranslatedMarkup('const html = `<img alt="Device photo" src="/x.png">`;').length,
+    1,
+    "must catch hardcoded alt attribute",
+  );
+  assert.equal(
+    untranslatedMarkup('const html = "<button>Save</button>";').length,
+    1,
+    "must catch HTML inside double-quoted strings",
+  );
+  // Positive controls: properly localized markup, code snippets, and comments must pass.
+  assert.equal(
+    untranslatedMarkup('const html = `<button>${t("common.save")}</button>`;').length,
+    0,
+    "localized button must pass",
+  );
+  assert.equal(
+    untranslatedMarkup('const html = `<button aria-label="${t("common.close")}">&times;</button>`;').length,
+    0,
+    "localized attribute and HTML entity must pass",
+  );
+  assert.equal(
+    untranslatedMarkup("const html = `<pre><code>adb shell dpm set-device-owner</code></pre>`;").length,
+    0,
+    "technical commands in <code>/<pre> must pass",
+  );
+  assert.equal(
+    untranslatedMarkup("// This comment is English prose and must not be counted as UI text.").length,
     0,
     "comments are writing, not interface",
   );

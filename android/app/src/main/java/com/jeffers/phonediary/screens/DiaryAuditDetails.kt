@@ -19,6 +19,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.DiaryAudit
 import com.jeffers.phonediary.db.ChainLink
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
@@ -39,7 +41,11 @@ internal fun AuditDetails(row: DiaryAudit.RowReport) {
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
             row.problems.forEach { problem ->
-                Text("! $problem", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(R.string.audit_problem_line, problem),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
             HashLine("sha256", row.computedHash, row.hashCovers)
             row.storedHash?.let { stored ->
@@ -57,12 +63,12 @@ internal fun AuditDetails(row: DiaryAudit.RowReport) {
                 }
             }
             if (row.keyId.isNotEmpty()) {
-                Text("key: ${row.keyId}", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.audit_key_line, row.keyId), style = MaterialTheme.typography.bodySmall)
             }
-            Text("Every column", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.audit_every_column), style = MaterialTheme.typography.labelMedium)
             row.columns.forEach { (name, value) -> DetailLine(name, value) }
             if (row.payload.isNotEmpty()) {
-                Text("Every payload key", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.audit_every_payload_key), style = MaterialTheme.typography.labelMedium)
                 row.payload.forEach { (name, value) ->
                     DetailLine(name, value, unknown = name in row.unknownKeys)
                 }
@@ -101,6 +107,6 @@ private fun HashLine(
     Column {
         Text(name, style = MaterialTheme.typography.labelSmall)
         Text(value, style = MaterialTheme.typography.bodySmall)
-        Text("covers: $covers", style = MaterialTheme.typography.labelSmall)
+        Text(stringResource(R.string.audit_covers_line, covers), style = MaterialTheme.typography.labelSmall)
     }
 }

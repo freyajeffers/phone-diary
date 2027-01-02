@@ -21,7 +21,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import com.jeffers.phonediary.GuardSection
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.SyncProblem
@@ -108,8 +110,7 @@ internal fun PairedHomeTab(
         // The one sentence the diary page cannot give: this page is where the phone's state
         // is answered, so the pointer to the pages below it lives here.
         Text(
-            "What was recorded is on Diary; what this phone can prove is on Recorded; " +
-                "its name, consent and backup are on Settings.",
+            stringResource(R.string.paired_home_tabs_pointer),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

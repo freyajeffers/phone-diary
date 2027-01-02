@@ -12,6 +12,7 @@
 // archive against the pin, and refuses an expired or unanchored clock — none of that is
 // delegated to the browser.
 
+import { t, tp } from "../i18n/index.js";
 import { escapeHtml, isoDateTime } from "../lib/format.js";
 import {
   PIN_DEFAULT_DAYS,
@@ -34,7 +35,7 @@ function readableBytes(bytes) {
   if (!Number.isFinite(value) || value <= 0) return "";
   if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
   if (value >= 1024) return `${Math.round(value / 1024)} KB`;
-  return `${Math.round(value)} bytes`;
+  return t("updates.bytes", { count: Math.round(value) });
 }
 
 /**
@@ -54,22 +55,22 @@ function releaseEvidenceHref(versionName) {
 function currentPinSection({ gate, candidate }) {
   if (!gate) {
     return `<section class="card" aria-labelledby="updates-pin-heading">
-  <h2 id="updates-pin-heading">What this phone is pinned to</h2>
-  <p class="meta">No release pin is set in this phone's policy.</p>
+  <h2 id="updates-pin-heading">${t("updates.pinHeading")}</h2>
+  <p class="meta">${t("updates.noPin")}</p>
 </section>`;
   }
   const matches = gateMatchesCandidate(gate, candidate);
   const expiresAt = String(gate.expires_at ?? "");
   return `<section class="card" aria-labelledby="updates-pin-heading">
-  <h2 id="updates-pin-heading">What this phone is pinned to</h2>
-  ${matches ? `<p class="meta">This is the build the policy currently pins.</p>` : ""}
+  <h2 id="updates-pin-heading">${t("updates.pinHeading")}</h2>
+  ${matches ? `<p class="meta">${t("updates.pinMatches")}</p>` : ""}
   <dl class="facts">
-    <dt>Version code</dt><dd>${escapeHtml(String(gate.allowed_version_code ?? ""))}</dd>
-    <dt>APK SHA-256</dt><dd><code class="break">${escapeHtml(String(gate.allowed_apk_sha256 ?? ""))}</code></dd>
-    <dt>Signer SHA-256</dt><dd><code class="break">${escapeHtml(String(gate.allowed_signer_sha256 ?? ""))}</code></dd>
-    <dt>Expires</dt><dd><time datetime="${escapeHtml(isoDateTime(expiresAt))}">${escapeHtml(expiresAt || "unknown")}</time></dd>
-    ${gate.git_tag ? `<dt>Git tag</dt><dd>${escapeHtml(String(gate.git_tag))}</dd>` : ""}
-    ${Number.isInteger(gate.rekor_log_index) ? `<dt>Rekor log index</dt><dd>${escapeHtml(String(gate.rekor_log_index))}</dd>` : ""}
+    <dt>${t("updates.labelVersionCode")}</dt><dd>${escapeHtml(String(gate.allowed_version_code ?? ""))}</dd>
+    <dt>${t("updates.labelApkSha")}</dt><dd><code class="break">${escapeHtml(String(gate.allowed_apk_sha256 ?? ""))}</code></dd>
+    <dt>${t("updates.labelSignerSha")}</dt><dd><code class="break">${escapeHtml(String(gate.allowed_signer_sha256 ?? ""))}</code></dd>
+    <dt>${t("updates.labelExpires")}</dt><dd><time datetime="${escapeHtml(isoDateTime(expiresAt))}">${escapeHtml(expiresAt || t("updates.unknown"))}</time></dd>
+    ${gate.git_tag ? `<dt>${t("updates.labelGitTag")}</dt><dd>${escapeHtml(String(gate.git_tag))}</dd>` : ""}
+    ${Number.isInteger(gate.rekor_log_index) ? `<dt>${t("updates.labelRekorIndex")}</dt><dd>${escapeHtml(String(gate.rekor_log_index))}</dd>` : ""}
   </dl>
 </section>`;
 }
@@ -81,29 +82,28 @@ function currentPinSection({ gate, candidate }) {
 function candidateSection({ repository, candidate }) {
   if (!repository?.ok) {
     return `<section class="card" aria-labelledby="updates-candidate-heading">
-  <h2 id="updates-candidate-heading">What the repository advertises</h2>
+  <h2 id="updates-candidate-heading">${t("updates.candidateHeading")}</h2>
   <p class="meta">${escapeHtml(repositoryProblemSentence(repository?.reason ?? ""))}</p>
 </section>`;
   }
   if (!candidate) {
     return `<section class="card" aria-labelledby="updates-candidate-heading">
-  <h2 id="updates-candidate-heading">What the repository advertises</h2>
-  <p class="meta">The repository lists no release for this app right now.</p>
+  <h2 id="updates-candidate-heading">${t("updates.candidateHeading")}</h2>
+  <p class="meta">${t("updates.noCandidate")}</p>
 </section>`;
   }
   const evidenceHref = releaseEvidenceHref(candidate.versionName);
   const size = readableBytes(candidate.size);
   return `<section class="card" aria-labelledby="updates-candidate-heading">
-  <h2 id="updates-candidate-heading">What the repository advertises</h2>
-  <p class="meta">The portal shows what the repository claims. The phone verifies the repository's
-  signed index with its own pinned key before it downloads anything.</p>
+  <h2 id="updates-candidate-heading">${t("updates.candidateHeading")}</h2>
+  <p class="meta">${t("updates.candidateDisclaimer")}</p>
   <dl class="facts">
-    <dt>Version</dt><dd>${escapeHtml(candidate.versionName || "unknown")} (${escapeHtml(String(candidate.versionCode))})</dd>
-    <dt>APK SHA-256</dt><dd><code class="break">${escapeHtml(candidate.sha256)}</code></dd>
-    <dt>Signer SHA-256</dt><dd><code class="break">${escapeHtml(candidate.signerDigests.join(", "))}</code></dd>
-    ${size ? `<dt>Size</dt><dd>${escapeHtml(size)}</dd>` : ""}
-    <dt>File</dt><dd>${escapeHtml(candidate.fileName || "unknown")}</dd>
-    ${evidenceHref ? `<dt>Build evidence</dt><dd><a href="${escapeHtml(evidenceHref)}">Release notes for v${escapeHtml(candidate.versionName)}</a></dd>` : ""}
+    <dt>${t("updates.labelVersion")}</dt><dd>${escapeHtml(candidate.versionName || t("updates.unknown"))} (${escapeHtml(String(candidate.versionCode))})</dd>
+    <dt>${t("updates.labelApkSha")}</dt><dd><code class="break">${escapeHtml(candidate.sha256)}</code></dd>
+    <dt>${t("updates.labelSignerSha")}</dt><dd><code class="break">${escapeHtml(candidate.signerDigests.join(", "))}</code></dd>
+    ${size ? `<dt>${t("updates.labelSize")}</dt><dd>${escapeHtml(size)}</dd>` : ""}
+    <dt>${t("updates.labelFile")}</dt><dd>${escapeHtml(candidate.fileName || t("updates.unknown"))}</dd>
+    ${evidenceHref ? `<dt>${t("updates.labelEvidence")}</dt><dd><a href="${escapeHtml(evidenceHref)}">${t("updates.releaseNotesFor", { version: escapeHtml(candidate.versionName) })}</a></dd>` : ""}
   </dl>
 </section>`;
 }
@@ -114,31 +114,29 @@ function candidateSection({ repository, candidate }) {
  *          policyBody: any, latched: boolean, canApprove: boolean, policyRevision: number}} opts
  */
 function approveSection({ family, device, csrf, candidate, repository, policyBody, latched, canApprove, policyRevision }) {
-  const heading = `<h2 id="updates-approve-heading">Approve this build</h2>`;
+  const heading = `<h2 id="updates-approve-heading">${t("updates.approveHeading")}</h2>`;
   if (!repository?.ok || !candidate) {
     return `<section class="card" aria-labelledby="updates-approve-heading">
   ${heading}
-  <p class="meta">There is no candidate to approve until the repository can be read.</p>
+  <p class="meta">${t("updates.approveNoCandidate")}</p>
 </section>`;
   }
   if (!canApprove) {
     return `<section class="card" aria-labelledby="updates-approve-heading">
   ${heading}
-  <p class="meta">Only an owner or a parent can approve an update for this phone.</p>
+  <p class="meta">${t("updates.approveRoleRequired")}</p>
 </section>`;
   }
   if (!canCarryPin(policyBody)) {
     return `<section class="card" aria-labelledby="updates-approve-heading">
   ${heading}
-  <p class="meta">This phone's policy has no automatic-update object to store a pin in yet.
-  Save the advanced policy page once, then come back to approve this build.</p>
+  <p class="meta">${t("updates.approveNoObject")}</p>
 </section>`;
   }
   if (!updateEnabled(policyBody)) {
     return `<section class="card" aria-labelledby="updates-approve-heading">
   ${heading}
-  <p class="meta">Automatic updates are switched off in this phone's policy, so a pin would not
-  install anything until updates are switched back on.</p>
+  <p class="meta">${t("updates.approveDisabled")}</p>
 </section>`;
   }
   const signerTrusted =
@@ -147,31 +145,27 @@ function approveSection({ family, device, csrf, candidate, repository, policyBod
   if (!signerTrusted) {
     return `<section class="card" aria-labelledby="updates-approve-heading">
   ${heading}
-  <p class="meta">The repository's candidate is not signed by the key this build trusts, so it
-  cannot be pinned. Nothing can be approved here until the repository publishes a build
-  signed by that key.</p>
+  <p class="meta">${t("updates.approveUntrustedSigner")}</p>
 </section>`;
   }
   const custodyNote = latched
-    ? `<p class="meta">This household is in split custody: approving this build also needs the other parent's key.</p>`
+    ? `<p class="meta">${t("updates.approveCustodyNote")}</p>`
     : "";
   const action = `/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}/updates`;
   return `<section class="card" aria-labelledby="updates-approve-heading">
   ${heading}
-  <p class="meta">Approving writes this exact archive, version and signer into the signed policy
-  for ${escapeHtml(SELF_UPDATE_PACKAGE)}. The phone installs this build only while the approval
-  has not expired.</p>
+  <p class="meta">${t("updates.approveExplain", { pkg: escapeHtml(SELF_UPDATE_PACKAGE) })}</p>
   ${custodyNote}
   <form method="post" action="${action}" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="expected_revision" value="${escapeHtml(String(policyRevision))}">
-    <label for="pin-days">How long this approval lasts</label>
+    <label for="pin-days">${t("updates.pinDaysLabel")}</label>
     <select id="pin-days" name="days">
-      <option value="${PIN_DEFAULT_DAYS}" selected>${PIN_DEFAULT_DAYS} days</option>
-      <option value="14">14 days</option>
-      <option value="${PIN_MAX_DAYS}">${PIN_MAX_DAYS} days</option>
+      <option value="${PIN_DEFAULT_DAYS}" selected>${tp("reports.windowDays", PIN_DEFAULT_DAYS)}</option>
+      <option value="14">${tp("reports.windowDays", 14)}</option>
+      <option value="${PIN_MAX_DAYS}">${tp("reports.windowDays", PIN_MAX_DAYS)}</option>
     </select>
-    <button type="submit">Approve &amp; Pin Update</button>
+    <button type="submit">${escapeHtml(t("updates.approveSubmit"))}</button>
   </form>
 </section>`;
 }
@@ -200,9 +194,9 @@ export function updatesPage({
 }) {
   const problemText = problems.length ? pinProblemSentence(problems) : error;
   const back = `/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}`;
-  return `<h1>Update approval</h1>
+  return `<h1>${t("updates.heading")}</h1>
 <p class="lede">${escapeHtml(family.name)} · ${escapeHtml(device.nickname ?? "")}</p>
-<p class="meta"><a href="${back}">Back to the phone</a></p>
+<p class="meta"><a href="${back}">${t("updates.backToPhone")}</a></p>
 ${flash ? `<div class="notice" role="status">${escapeHtml(flash)}</div>` : ""}
 ${problemText ? `<div class="notice bad" role="alert">${escapeHtml(problemText)}</div>` : ""}
 ${currentPinSection({ gate, candidate })}

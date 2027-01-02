@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Block screen copy (feature-guard). Calm, plain language for a child when an app closes. -->
+    <string name="block_close_button">Close</string>
+
+    <!-- Cause badges -->
+    <string name="block_cause_daily_limit">Daily limit</string>
+    <string name="block_cause_bedtime_downtime">Bedtime</string>
+    <string name="block_cause_parent_pause">Paused by parent</string>
+    <string name="block_cause_always_blocked">Not available</string>
+
+    <!-- Cause headlines (%1$s is the app's launcher label) -->
+    <string name="block_headline_daily_limit">Time\'s up for %1$s</string>
+    <string name="block_headline_bedtime_downtime">%1$s is paused for bedtime</string>
+    <string name="block_headline_parent_pause">%1$s is paused for now</string>
+    <string name="block_headline_always_blocked">%1$s isn\'t available</string>
+
+    <!-- Daily limit progress row (%1$s is a formatted minutes span) -->
+    <string name="block_progress_used">Used: %1$s</string>
+    <string name="block_progress_limit">Limit: %1$s</string>
+
+    <!-- Window end pill (%1$s is the formatted end time) -->
+    <string name="block_window_quiet_hours">Quiet hours until %1$s</string>
+    <string name="block_window_paused_until">Paused until %1$s</string>
+
+    <!-- Cause body copy -->
+    <string name="block_body_daily_limit">The limit for today was %1$s, and you have used %2$s.</string>
+    <string name="block_body_daily_limit_with_grant">The limit for today was %1$s, including %2$s a parent added, and you have used %3$s.</string>
+    <string name="block_body_bedtime_until">Quiet hours are active right now, so %1$s will open again at %2$s.</string>
+    <string name="block_body_bedtime_morning">Quiet hours are active right now, so %1$s isn\'t available until morning.</string>
+    <string name="block_body_pause_until">A parent has paused this app until %1$s.</string>
+    <string name="block_body_pause_now">A parent has paused this app for now.</string>
+    <string name="block_body_always_blocked">This app is set to always blocked in your family plan, so it can\'t be opened on this phone.</string>
+
+    <!-- Cause footer copy -->
+    <string name="block_footer_daily_limit">A parent can change this in the family portal. Emergency calls always work.</string>
+    <string name="block_footer_bedtime_downtime">A parent can adjust bedtime in the family portal. Emergency calls always work.</string>
+    <string name="block_footer_parent_pause">It comes back on its own when the pause ends. Emergency calls always work.</string>
+    <string name="block_footer_always_blocked">A parent can change app rules in the family portal. Emergency calls always work.</string>
+
+    <!-- Primary ask button labels -->
+    <string name="block_ask_button_idle">Ask for %1$d more minutes</string>
+    <string name="block_ask_button_sending">Sending…</string>
+    <string name="block_ask_button_sent">Request sent</string>
+    <string name="block_ask_button_approved">Time added</string>
+    <string name="block_ask_button_denied">Request answered</string>
+    <string name="block_ask_button_retry">Try again</string>
+
+    <!-- Ask status prefixes -->
+    <string name="block_status_sending">Sending</string>
+    <string name="block_status_sent">Sent</string>
+    <string name="block_status_approved">Approved</string>
+    <string name="block_status_denied">Not approved</string>
+    <string name="block_status_offline">Offline</string>
+    <string name="block_status_not_sent">Not sent</string>
+
+    <!-- Announcement format (%1$s is prefix, %2$s is message) -->
+    <string name="block_status_announcement">%1$s: %2$s</string>
+
+    <plurals name="block_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+</resources>

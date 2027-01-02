@@ -1,7 +1,7 @@
 // @ts-check
 // The family overview.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 import { timeElement } from "./primitives.js";
 import { namedByPill, pillBadge, policyLabel, statusBadge } from "./badges.js";
@@ -30,13 +30,21 @@ export function overviewPage({
 }) {
   const guardBanner = guardOff.length
     ? `<div class="notice bad" role="alert">
-  <p><strong>${guardOff.length === 1 ? "Time limits are not being enforced" : "Time limits are not being enforced on " + guardOff.length + " phones"}.</strong></p>
+  <p><strong>${tp("overview.guardOffTitle", guardOff.length)}</strong></p>
   <p class="meta">${guardOff
     .map((d) => {
-      const since = guardByDevice[d.id]?.event_type === "GUARD_DISABLED"
-        ? ` It was switched off ${timeElement(guardByDevice[d.id].observed_at)}.`
-        : "";
-      return `${escapeHtml(d.nickname)} — the accessibility service is switched off, so nothing stops a limited app from opening.${since} <a href="/f/${family.id}/devices/${d.id}">Fix on this phone</a>`;
+      const fixLink = `<a href="/f/${family.id}/devices/${d.id}">${t("overview.fixOnPhone")}</a>`;
+      const hasSince = guardByDevice[d.id]?.event_type === "GUARD_DISABLED";
+      return hasSince
+        ? t("overview.guardOffDeviceSince", {
+            nickname: escapeHtml(d.nickname),
+            when: timeElement(guardByDevice[d.id].observed_at),
+            fix: fixLink,
+          })
+        : t("overview.guardOffDevice", {
+            nickname: escapeHtml(d.nickname),
+            fix: fixLink,
+          });
     })
     .join("<br>")}</p>
 </div>`
@@ -44,7 +52,7 @@ export function overviewPage({
 
   const cards = devices
     .map((d) => {
-      const [label, tone] = policyLabel[d.policy_state] ?? ["unknown", ""];
+      const [label, tone] = policyLabel[d.policy_state] ?? [t("overview.policyUnknown"), ""];
       const u = usage[d.id] ?? { seconds: 0, basis: "today" };
       const seconds = Number(u.seconds ?? 0);
 
@@ -62,28 +70,26 @@ export function overviewPage({
       // did (overlapping device counters can sum to more than a day). Printing "1d 0h"
       // for a phone set up 39 minutes ago is a number a parent can disprove with a
       // clock, so the sentence has to carry the cap rather than the arithmetic.
-      const clampedNote = u.clamped
-        ? " — the phone's own counts overlap, so this is the most the period could hold"
-        : "";
+      const clampedNote = u.clamped ? t("overview.clampedNote") : "";
 
       // Minutes, not "an hour ago": relativeTime rounds to the nearest coarse unit, so a
       // phone set up 1h25m ago read "set up an hour ago" beside "1h 21m" of use — true,
       // and arithmetic a parent can disprove by looking at a clock. The age and the usage
       // are compared directly, so they are stated at the same precision.
       const ageWords = ageSeconds !== null && ageSeconds < 172800
-        ? `${duration(ageSeconds)} ago`
+        ? t("overview.durationAgo", { duration: duration(ageSeconds) })
         : relativeTime(u.paired_at);
       const ageText = timeElement(u.paired_at, ageWords);
 
       const usageLine = u.basis === "since_pairing"
         ? (seconds === 0
-            ? `Nothing reported yet — set up ${ageText}`
+            ? t("overview.usageNoneSinceSetup", { age: ageText })
             : includesBeforeSetUp
-              ? `${escapeHtml(duration(seconds))} reported — set up ${ageText}, so some of that is use from before set-up`
-              : `${escapeHtml(duration(seconds))} since set-up (${ageText})`) + clampedNote
+              ? t("overview.usageBeforeSetup", { duration: escapeHtml(duration(seconds)), age: ageText })
+              : t("overview.usageSinceSetup", { duration: escapeHtml(duration(seconds)), age: ageText })) + clampedNote
         : (seconds > 0
-            ? `Today: ${escapeHtml(duration(seconds))}${clampedNote}`
-            : "No usage reported today");
+            ? t("overview.usageToday", { duration: escapeHtml(duration(seconds)) }) + clampedNote
+            : t("overview.usageNoneToday"));
 
       // Never both "never synced" and "checked in 2 minutes ago": one column, one line.
       // The question behind "how long has she been on that TikTok thing", one line up
@@ -93,17 +99,19 @@ export function overviewPage({
       // complaint was that "how long on TikTok" and "make it stop" were two pages apart;
       // the number a parent reacts to is now the control that answers it.
       const topsLine = tops.length
-        ? `<p class="meta">Most used ${u.basis === "since_pairing" ? "since set-up" : "today"}: ${tops
-            .map((t) => {
-              const href = `/f/${escapeHtml(family.id)}/devices/${escapeHtml(d.id)}/policy#app-${escapeHtml(fieldKey(t.package))}`;
-              return `<a href="${href}" title="Set a limit for ${escapeHtml(t.label)}">${escapeHtml(t.label)} ${escapeHtml(duration(t.seconds))}</a>`;
-            })
-            .join(" · ")}</p>`
+        ? `<p class="meta">${t(u.basis === "since_pairing" ? "overview.mostUsedSinceSetup" : "overview.mostUsedToday", {
+            apps: tops
+              .map((app) => {
+                const href = `/f/${escapeHtml(family.id)}/devices/${escapeHtml(d.id)}/policy#app-${escapeHtml(fieldKey(app.package))}`;
+                return `<a href="${href}" title="${escapeHtml(t("overview.setLimitTitle", { app: app.label }))}">${escapeHtml(app.label)} ${escapeHtml(duration(app.seconds))}</a>`;
+              })
+              .join(" · "),
+          })}</p>`
         : "";
 
       const checkIn = d.last_seen_at
-        ? `Last check-in: ${timeElement(d.last_seen_at)}`
-        : "This phone has not checked in yet";
+        ? t("overview.lastCheckIn", { when: timeElement(d.last_seen_at) })
+        : t("overview.neverCheckedIn");
 
       // An app cannot report its own uninstall: the package is being deleted, so nothing in
       // it runs. The honest proxy is silence — a phone that has not spoken in hours is off,
@@ -115,9 +123,9 @@ export function overviewPage({
       // instead of accusing the child of anything.
       const silentSeconds = d.last_seen_at ? (Date.now() - Date.parse(d.last_seen_at)) / 1000 : null;
       const silence = silentSeconds !== null && silentSeconds >= SILENT_AFTER_SECONDS
-        ? `<p class="meta">${statusBadge({ tone: "warn", label: `quiet for ${duration(silentSeconds)}`, icon: "hourglass" })}
-       Nothing has arrived since. The phone may be off, out of signal, or the app may have
-       been removed — the portal cannot tell these apart.</p>`
+        ? `<p class="meta">${t("overview.quietNotice", {
+            badge: statusBadge({ tone: "warn", label: t("overview.quietBadge", { duration: duration(silentSeconds) }), icon: "hourglass" }),
+          })}</p>`
         : "";
 
       // The persona's first question, answered on the card rather than one page down.
@@ -138,7 +146,7 @@ export function overviewPage({
   ${whereLine}
   <p class="meta">${usageLine}</p>
   ${topsLine}
-  ${d.policy_state === "rejected" ? `<p class="meta">${statusBadge({ tone: "bad", label: "limits not in force" })} this phone refused the last policy</p>` : ""}
+  ${d.policy_state === "rejected" ? `<p class="meta">${t("overview.rejectedNotice", { badge: statusBadge({ tone: "bad", label: t("overview.rejectedBadge") }) })}</p>` : ""}
 </article>`;
     })
     .join("");
@@ -163,7 +171,7 @@ ${release
         moreHref: `/f/${family.id}/autonomy`,
       })
     : ""}
-<p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
+<p class="lede">${tp("overview.deviceCountLede", devices.length)}</p>
 ${devices.length === 0
     ? `<section class="panel" id="pairing">
   <h2>${t("body.pages-overview.1")}</h2>
@@ -171,7 +179,7 @@ ${devices.length === 0
 </section>`
     : `<div class="cards dashboard-grid">${cards}</div>
 <details class="panel" id="pairing"${pairingCode || pairingError ? " open" : ""}>
-  <summary>Add another phone</summary>
+  <summary>${t("overview.addAnotherPhone")}</summary>
   ${pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError, firstPhone: false })}
 </details>`}
 ${homePanel({ csrf, familyId: family.id, home, newestFix, notice: homeNotice })}

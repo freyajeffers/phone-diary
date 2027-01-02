@@ -42,7 +42,7 @@ class BlockScreenContractTest {
     fun `a block cause is drawn with a glyph and a word, not a colour`() {
         val badge = functionBody(screenCode, "private fun CauseBadge(")
 
-        assertTrue("the badge names the cause", badge.contains("cause.badgeLabel"))
+        assertTrue("the badge names the cause", badge.contains("cause.badgeLabelRes"))
         assertTrue("the badge draws a glyph", badge.contains("causeIcon(cause)"))
         assertEquals(
             "every cause has its own icon",

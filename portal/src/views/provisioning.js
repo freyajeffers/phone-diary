@@ -57,13 +57,11 @@ export function provisionPage({
     <div class="pair-words">
       <p><strong>${t("body.w11b.provisioning.1")}</strong></p>
       <p class="meta">${t("body.w11b.provisioning.2")}</p>
-      <p class="meta">It works once and expires ${timeElement(expiresAt, timeUntil(expiresAt))}.
-        Anyone who photographs the square can pair one phone into this family, so keep it off
-        screenshots and out of chat.</p>
+      <p class="meta">${t("provisioning.expiresOnce", { time: timeElement(expiresAt, timeUntil(expiresAt)) })}</p>
       <form method="post" action="${base}/revoke">
         ${csrfField}
         <input type="hidden" name="token_id" value="${escapeHtml(tokenId)}">
-        <button type="submit" class="secondary">Withdraw this square</button>
+        <button type="submit" class="secondary">${t("provisioning.withdrawButton")}</button>
       </form>
     </div>
   </div>
@@ -76,8 +74,11 @@ export function provisionPage({
     return `${confirmation}${failure}
 <section class="card" aria-labelledby="provision-heading">
   <h1 id="provision-heading">${t("body.w11b.provisioning.3")}</h1>
-  <p>${t("body.w11b.provisioning.4")}<code>${t("body.w11b.provisioning.5")}</code>
-    prints — set as <code>${t("body.w11b.provisioning.6")}</code> and <code>${t("body.w11b.provisioning.7")}</code>${t("body.w11b.provisioning.8")}</p>
+  <p>${t("provisioning.unconfiguredBody", {
+    script: `<code>${t("body.w11b.provisioning.5")}</code>`,
+    urlVar: `<code>${t("body.w11b.provisioning.6")}</code>`,
+    checksumVar: `<code>${t("body.w11b.provisioning.7")}</code>`,
+  })}</p>
   <p class="meta">${t("body.w11b.provisioning.9")}</p>
 </section>`;
   }
@@ -96,7 +97,7 @@ export function provisionPage({
       <option value="">${t("body.w11b.provisioning.14")}</option>
       ${replacements}
     </select>
-    <button type="submit">${token ? "Show a new square" : "Show the QR code"}</button>
+    <button type="submit">${token ? t("provisioning.newSquareButton") : t("provisioning.showQrButton")}</button>
   </form>
   <p class="meta">${t("body.w11b.provisioning.15")}</p>
 </section>`;

@@ -1,7 +1,7 @@
 // @ts-check
 // Statistics and the diary.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { dailyScreenTimeChart, rhythmChart, topAppsChart } from "../lib/charts.js";
 import { intensityStrip } from "../lib/intensity-strip.js";
 import {
@@ -78,69 +78,76 @@ export function statsPage({ device, stats, family, email, days = 7, demo = false
 
   const lastEvent = health.last_event_at
     ? `${escapeHtml(relativeTime(health.last_event_at))} (${escapeHtml(String(health.last_event_at).slice(0, 16).replace("T", " "))})`
-    : "never";
+    : t("stats.never");
 
   return `
-<h1 id="stats">${escapeHtml(device.nickname)} · last ${days} days</h1>
+<h1 id="stats">${t("stats.heading", { device: escapeHtml(device.nickname), days: String(days) })}</h1>
 ${demo ? demoNavigation() : deviceNavigation(family, device, "stats")}
 <p class="lede">${t("body.w11b.pages-stats.1")}</p>
 
-<h2>Capture health</h2>
+<h2>${t("stats.health.heading")}</h2>
 <table><tbody>
-  <tr><th>Last event</th><td>${lastEvent}</td></tr>
-  <tr><th>Last sync</th><td>${health.last_sync_at ? escapeHtml(relativeTime(health.last_sync_at)) : "never"}</td></tr>
-  <tr><th>Screen text captured</th><td>${escapeHtml(String(health.screen_texts ?? 0))}</td></tr>
+  <tr><th>${t("stats.health.lastEvent")}</th><td>${lastEvent}</td></tr>
+  <tr><th>${t("stats.health.lastSync")}</th><td>${health.last_sync_at ? escapeHtml(relativeTime(health.last_sync_at)) : t("stats.never")}</td></tr>
+  <tr><th>${t("stats.health.screenTextCaptured")}</th><td>${escapeHtml(String(health.screen_texts ?? 0))}</td></tr>
   <tr><th>${t("body.w11b.pages-stats.2")}</th><td>${escapeHtml(String(health.blocked_apps ?? 0))}</td></tr>
   <tr><th>${t("body.w11b.pages-stats.3")}</th><td>${escapeHtml(String(health.unembedded ?? 0))}</td></tr>
 </tbody></table>
-<p class="meta">Time zone: ${escapeHtml(stats?.timezone ?? "unknown")} — days are the child's days.</p>
+<p class="meta">${t("stats.health.timezoneLine", { tz: escapeHtml(stats?.timezone ?? t("stats.unknown")) })}</p>
 
-<h2>Screen time</h2>
+<h2>${t("stats.screenTime.heading")}</h2>
 <p class="lede">${t("body.w11b.pages-stats.4")}</p>
 ${dailyScreenTimeChart({
     id: "screen-time",
     days: screen,
-    caption: `Screen time, last ${days} days`,
+    caption: t("stats.screenTime.caption", { days: String(days) }),
     budgetSeconds: dailyAllowance,
   })}
 
-<h2>By day</h2>
+<h2>${t("stats.byDay.heading")}</h2>
 <p class="lede">${t("body.w11b.pages-stats.5")}</p>
-${rhythmChart({ id: "rhythm", days: rhythm, caption: "App opens and notifications by day" })}
+${rhythmChart({ id: "rhythm", days: rhythm, caption: t("stats.byDay.caption") })}
 
-<h2>What kind</h2>
+<h2>${t("stats.whatKind.heading")}</h2>
 <table><tbody>
-  ${Object.entries({ notifications: "Notifications", app_opens: "App opens", app_changes: "Installs and removals", locations: "Locations", screen_texts: "Screen text", other: "Other" })
+  ${Object.entries({
+    notifications: t("stats.kind.notifications"),
+    app_opens: t("stats.kind.appOpens"),
+    app_changes: t("stats.kind.appChanges"),
+    locations: t("stats.kind.locations"),
+    screen_texts: t("stats.kind.screenTexts"),
+    other: t("stats.kind.other"),
+  })
     .map(([key, label]) => `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(String(mix[key] ?? 0))}</td></tr>`)
     .join("")}
 </tbody></table>
 
-<h2>Most used</h2>
+<h2>${t("stats.mostUsed.heading")}</h2>
 <p class="lede">${t("body.w11b.pages-stats.6")}</p>
 ${topAppsChart({
     id: "top-apps",
     apps: top.map((app) => ({ ...app, budgetSeconds: budgets.get(String(app.package ?? "")) ?? 0 })),
-    caption: "Foreground time by app",
+    caption: t("stats.mostUsed.caption"),
     // A budget is daily and this chart sums the window: multiplying is the difference
     // between "this app broke its limit" and "this app exists for seven days".
     windowDays: days,
   })}
 
-<h2>Take a copy</h2>
+<h2>${t("stats.export.heading")}</h2>
 <p class="meta">${t("body.w11b.pages-stats.7")}</p>
 ${demo
       // A download of invented data would be a file a parent could mistake for a record of
       // a real child, and both links were a redirect to sign-in anyway.
-      ? `<p class="meta">In a real family this is where you would download that copy as JSON or CSV.</p>`
+      ? `<p class="meta">${t("stats.export.demoNote")}</p>`
       : `<div class="take-copy">
   <ul class="export-notes">
-    <li><strong>Unredacted screen text.</strong> Visible fields, including passwords, can appear in this file; handle downloads carefully.</li>
-    <li><strong>A blocked app is missing, not blank.</strong> Events from an app on your block list are never recorded, so they are absent from the file rather than empty rows.</li>
-    <li><strong>Text is stored only with consent.</strong> Notification and screen text appear only with your child's consent; where the text is absent it was withheld, and the manifest reports how many screen captures that affected.</li>
+    <li>${t("stats.export.noteUnredacted", { lead: `<strong>${t("stats.export.noteUnredactedLead")}</strong>` })}</li>
+    <li>${t("stats.export.noteBlocked", { lead: `<strong>${t("stats.export.noteBlockedLead")}</strong>` })}</li>
+    <li>${t("stats.export.noteConsent", { lead: `<strong>${t("stats.export.noteConsentLead")}</strong>` })}</li>
   </ul>
   <p class="row export-actions">
-    <a class="button secondary" href="/f/${family.id}/devices/${device.id}/export?format=json" download>Export JSON</a>
-    <a class="button secondary" href="/f/${family.id}/devices/${device.id}/export?format=csv" download>Export CSV</a>
+    <a class="button secondary" href="/f/${family.id}/devices/${device.id}/export?format=json" download>${t("stats.export.jsonButton")}</a>
+    <a class="button secondary" href="/f/${family.id}/devices/${device.id}/export?format=csv" download>${t("stats.export.csvButton")}</a>
   </p>
 </div>`}`;
 }
@@ -183,7 +190,7 @@ export function diaryPage({
 }) {
   const currentPage = Number.isSafeInteger(Number(page)) && Number(page) >= 1 ? Number(page) : 1;
   const diaryPath = `/f/${family.id}/devices/${device.id}/diary`;
-  const heading = `<h1>Diary · ${escapeHtml(device.nickname)}</h1>
+  const heading = `<h1>${t("diary.heading", { device: escapeHtml(device.nickname) })}</h1>
 ${deviceNavigation(family, device, "diary")}
 ${timeZoneBadge(timeZone)}
 ${dayNavigation({ action: diaryPath, day, type, q: search?.q ?? "", timeZone })}`;
@@ -193,14 +200,14 @@ ${dayNavigation({ action: diaryPath, day, type, q: search?.q ?? "", timeZone })}
   // caller without counts (a test, a fragment) gets the page it always got, rather than an
   // empty frame claiming nothing was recorded.
   const weekStrip = Array.isArray(week) && week.length > 0
-    ? `<h2>This week</h2>${intensityStrip({
+    ? `<h2>${t("diary.thisWeek.heading")}</h2>${intensityStrip({
         id: "diary-week",
         days: week,
-        caption: `How much was recorded, last ${week.length} days`,
+        caption: t("diary.thisWeek.caption", { days: String(week.length) }),
       })}`
     : "";
 
-  const timeline = `<h2>What happened</h2>${activityTimeline(activity, { familyId: family.id, deviceId: device.id, timeZone })}`;
+  const timeline = `<h2>${t("diary.whatHappened.heading")}</h2>${activityTimeline(activity, { familyId: family.id, deviceId: device.id, timeZone })}`;
   const chips = typeChips({ action: diaryPath, q: search?.q ?? "", type, day });
   const searchHtml = searchSection({
     ...(search ?? {}),
@@ -214,14 +221,14 @@ ${dayNavigation({ action: diaryPath, day, type, q: search?.q ?? "", timeZone })}
   const entriesPager = search
     ? ""
     : pager({
-        label: "Diary pages",
+        label: t("diary.pager.label"),
         page: currentPage,
         hasPrev: currentPage > 1,
         hasNext: Boolean(entriesHasNext),
         prevHref: pageHref(diaryPath, { page: currentPage - 1, type, day }),
         nextHref: pageHref(diaryPath, { page: currentPage + 1, type, day }),
-        prevLabel: "Newer entries",
-        nextLabel: "Older entries",
+        prevLabel: t("diary.pager.newer"),
+        nextLabel: t("diary.pager.older"),
       });
 
   if (!entries || entries.length === 0) {
@@ -229,10 +236,16 @@ ${dayNavigation({ action: diaryPath, day, type, q: search?.q ?? "", timeZone })}
     // would tell a parent her child's phone had recorded nothing, which is a
     // different and alarming claim from "this link is out of date".
     const notice = currentPage > 1 && !search
-      ? `<div class="notice" role="status"><strong>${t("body.w11b.pages-stats.8")}</strong> <a href="${escapeHtml(pageHref(diaryPath, { type }))}">${t("body.w11b.pages-stats.9")}</a>.</div>`
+      ? `<div class="notice" role="status">${t("diary.empty.pastEnd", {
+          lead: `<strong>${t("body.w11b.pages-stats.8")}</strong>`,
+          link: `<a href="${escapeHtml(pageHref(diaryPath, { type }))}">${t("body.w11b.pages-stats.9")}</a>`,
+        })}</div>`
       : emptyState({
           illustration: "quiet_day",
-          html: `<div class="notice" role="status"><strong>${t("body.w11b.pages-stats.10")}</strong>${t("body.w11b.pages-stats.11")}<a href="/f/${family.id}/devices/${device.id}/policy/advanced">collection settings</a>${t("body.w11b.pages-stats.12")}</div>`,
+          html: `<div class="notice" role="status">${t("diary.empty.noEntries", {
+            lead: `<strong>${t("body.w11b.pages-stats.10")}</strong>`,
+            link: `<a href="/f/${family.id}/devices/${device.id}/policy/advanced">${t("diary.empty.collectionSettingsLink")}</a>`,
+          })}</div>`,
         });
     return `
 ${heading}
@@ -251,10 +264,10 @@ ${snapshotModal()}`;
     const body = latest.text ?? latest.big_text ?? null;
     const meta = [
       entry.package,
-      entry.group_key ? `group ${entry.group_key}` : null,
+      entry.group_key ? t("diary.entry.group", { key: String(entry.group_key) }) : null,
       entry.category,
       latest.channel_id,
-      entry.updates > 1 ? `${entry.updates} updates` : null,
+      entry.updates > 1 ? tp("diary.entry.updates", entry.updates) : null,
     ]
       .filter(Boolean)
       .map((part) => escapeHtml(String(part)))
@@ -270,11 +283,11 @@ ${snapshotModal()}`;
 
     return `<article class="card">
   <h2>${title}</h2>
-  ${body ? `<p>${escapeHtml(body)}</p>` : `<p class="meta">No text recorded (consent not granted).</p>`}
+  ${body ? `<p>${escapeHtml(body)}</p>` : `<p class="meta">${t("diary.entry.noTextConsent")}</p>`}
   ${latest.big_text && latest.big_text !== latest.text ? `<p class="meta">${escapeHtml(latest.big_text)}</p>` : ""}
   <p class="meta">${meta}</p>
   <p class="meta"><time datetime="${escapeHtml(entry.latest_at ?? "")}">${escapeHtml(relativeTime(entry.latest_at))}</time></p>
-  <details><summary class="meta">All captured fields</summary><table><tbody>${details}</tbody></table></details>
+  <details><summary class="meta">${t("diary.entry.allFields")}</summary><table><tbody>${details}</tbody></table></details>
 </article>`;
   };
 

@@ -179,7 +179,8 @@ class ConsentAccessSectionTest {
         val source = mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt")
         assertTrue(
             "the section title must be a heading",
-            source.contains("SectionHeading(text = \"Collection access\")"),
+            source.contains("SectionHeading(text = stringResource(R.string.consent_access_heading))") &&
+                stringResources().contains("<string name=\"consent_access_heading\">Collection access</string>"),
         )
         assertTrue(
             "a category's name, what it records and where it stands are one sentence",

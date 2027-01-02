@@ -58,7 +58,7 @@ internal fun RestrictedSettingsGuideCard(modifier: Modifier = Modifier) {
         )
         RestrictedSettingsGuide.STEPS.forEachIndexed { index, step ->
             Text(
-                "${index + 1}. $step",
+                stringResource(R.string.restricted_settings_step, index + 1, step),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )

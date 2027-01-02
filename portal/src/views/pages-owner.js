@@ -15,7 +15,7 @@ import { deviceNavigation } from "./frame.js";
  */
 export function deviceOwnerPage({ device, family, email, isOwner }) {
   if (isOwner) {
-    return `<h1>Managed phone · ${escapeHtml(device.nickname)}</h1>
+    return `<h1>${t("owner.managedHeading", { name: escapeHtml(device.nickname) })}</h1>
 ${deviceNavigation(family, device, "status")}
 <div class="notice ok" role="status">
   <p><strong>${t("body.w11b.pages-owner.1")}</strong></p>
@@ -23,38 +23,40 @@ ${deviceNavigation(family, device, "status")}
 </div>
 <p>${t("body.w11b.pages-owner.3")}</p>
 <p><a class="button" href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}#unenroll">${t("body.w11b.pages-owner.4")}</a></p>
-<p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">Back to the phone</a></p>`;
+<p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">${t("owner.backToPhone")}</a></p>`;
   }
 
   const command = "adb shell dpm set-device-owner com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
-  return `<h1>Make limits enforceable · ${escapeHtml(device.nickname)}</h1>
+  return `<h1>${t("owner.makeEnforceableHeading", { name: escapeHtml(device.nickname) })}</h1>
 ${deviceNavigation(family, device, "status")}
 <p class="lede">${t("body.w11b.pages-owner.5")}</p>
 
 <h2>${t("body.w11b.pages-owner.6")}</h2>
 <ul>
-  <li><strong>A factory reset.</strong>${t("body.w11b.pages-owner.7")}</li>
-  <li><strong>${t("body.w11b.pages-owner.8")}</strong>${t("body.w11b.pages-owner.9")}</li>
-  <li><strong>${t("body.w11b.pages-owner.10")}</strong>${t("body.w11b.pages-owner.11")}<code>--remove</code>${t("body.w11b.pages-owner.12")}</li>
+  <li>${t("owner.cost.factoryReset", { lead: `<strong>${t("owner.cost.factoryResetLead")}</strong>` })}</li>
+  <li>${t("owner.cost.managed", { lead: `<strong>${t("body.w11b.pages-owner.8")}</strong>` })}</li>
+  <li>${t("owner.cost.undo", { lead: `<strong>${t("body.w11b.pages-owner.10")}</strong>`, flag: `<code>--remove</code>` })}</li>
 </ul>
 
-<h2>What to do</h2>
+<h2>${t("owner.whatToDoHeading")}</h2>
 <ol>
   <li>${t("body.w11b.pages-owner.13")}</li>
-  <li>${t("body.w11b.pages-owner.14")}<strong>${t("body.w11b.pages-owner.15")}</strong>
-  when it offers.</li>
+  <li>${t("owner.step.skipGoogle", { emphasis: `<strong>${t("body.w11b.pages-owner.15")}</strong>` })}</li>
   <li>${t("body.w11b.pages-owner.16")}</li>
   <li>${t("body.w11b.pages-owner.17")}</li>
 </ol>
 <pre class="command" tabindex="0"><code>${escapeHtml(command)}</code></pre>
-<p class="meta">It should answer <code>${t("body.w11b.pages-owner.18")}</code>${t("body.w11b.pages-owner.19")}</p>
+<p class="meta">${t("owner.expectedAnswer", { answer: `<code>${t("body.w11b.pages-owner.18")}</code>` })}</p>
 <ol start="5">
   <li>${t("body.w11b.pages-owner.20")}</li>
 </ol>
 
 <div class="notice warn">
-  <p><strong>${t("body.w11b.pages-owner.21")}</strong>${t("body.w11b.pages-owner.22")}<em>${t("body.w11b.pages-owner.23")}</em>${t("body.w11b.pages-owner.24")}</p>
+  <p>${t("owner.cannotVerifyNotice", {
+    lead: `<strong>${t("body.w11b.pages-owner.21")}</strong>`,
+    phrase: `<em>${t("body.w11b.pages-owner.23")}</em>`,
+  })}</p>
 </div>
 
-<p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">Back to the phone</a></p>`;
+<p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">${t("owner.backToPhone")}</a></p>`;
 }

@@ -5,6 +5,7 @@
 // refused publish. It is a list, not an alert dialog: a parent reads it, changes a field,
 // and publishes — nothing is hidden behind a second click.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 import { lintSummarySentence } from "../lib/policy-linter.js";
 
@@ -17,15 +18,15 @@ export function policyLintSection(findings = []) {
   const items = findings
     .map((finding) => {
       const label = finding.inForce
-        ? "Already in force"
-        : finding.severity === "block" ? "Cannot publish" : "Worth knowing";
+        ? t("policyLint.alreadyInForce")
+        : finding.severity === "block" ? t("policyLint.cannotPublish") : t("policyLint.worthKnowing");
       const tone = finding.inForce ? "warn" : finding.severity === "block" ? "bad" : "warn";
       return `<li><span class="pill ${tone}">${label}</span> <span>${escapeHtml(finding.sentence)}</span></li>`;
     })
     .join("\n");
 
   return `<section class="card" aria-labelledby="policy-lint-heading">
-  <h2 id="policy-lint-heading">Before you publish</h2>
+  <h2 id="policy-lint-heading">${t("policyLint.heading")}</h2>
   <p class="meta">${escapeHtml(lintSummarySentence(findings))}</p>
   <ul class="list-plain">${items}</ul>
 </section>`;

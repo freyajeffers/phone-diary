@@ -64,7 +64,7 @@ export function childEntitySection({ csrf, familyId, device, familyDevices = [] 
   <form method="post" action="/f/${familyId}/devices/${device.id}/delete-child-entity" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <p class="meta">${t("body.w11b.device-danger.49")}</p>
-    <label for="delete-entity-confirm">Type <strong>${escapeHtml(name)}</strong> to confirm</label>
+    <label for="delete-entity-confirm">${t("deviceDanger.typeToConfirm", { word: `<strong>${escapeHtml(name)}</strong>` })}</label>
     <input id="delete-entity-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
     <button type="submit" class="danger">${t("body.w11b.device-danger.50")}</button>
   </form>
@@ -80,7 +80,7 @@ export function childEntitySection({ csrf, familyId, device, familyDevices = [] 
           `<option value="${escapeHtml(d.id)}">${escapeHtml(d.nickname || t("body.w11b.device-danger.25"))}${d.model ? ` (${escapeHtml(d.model)})` : ""}</option>`,
       )
       .join("")}</select>
-    <label for="merge-entity-confirm">Type <strong>${escapeHtml(name)}</strong> to confirm</label>
+    <label for="merge-entity-confirm">${t("deviceDanger.typeToConfirm", { word: `<strong>${escapeHtml(name)}</strong>` })}</label>
     <input id="merge-entity-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
     <button type="submit" class="danger">${t("body.w11b.device-danger.53")}</button>
   </form>`
@@ -113,7 +113,7 @@ export function resetSection(device, csrf, familyId) {
   <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack" data-danger-confirm-form>
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="reset_device">
-    <label for="reset-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
+    <label for="reset-confirm">${t("deviceDanger.typeToConfirm", { word: `<strong>${escapeHtml(word)}</strong>` })}</label>
     <input id="reset-confirm" name="confirm" data-danger-confirm-input data-confirmation-value="${escapeHtml(word)}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
     <button type="submit" data-danger-confirm-submit disabled>${t("body.w11b.device-danger.3")}</button>
   </form>
@@ -128,7 +128,7 @@ export function unenrollSection({ csrf, familyId, device }) {
   <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="unenroll_device_owner">
-    <label for="unenroll-confirm">Type <strong>${UNENROLL_CONFIRMATION}</strong> to confirm</label>
+    <label for="unenroll-confirm">${t("deviceDanger.typeToConfirm", { word: `<strong>${UNENROLL_CONFIRMATION}</strong>` })}</label>
     <input id="unenroll-confirm" name="confirmation" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
     <button type="submit">${t("body.w11b.device-danger.7")}</button>
   </form>
@@ -153,9 +153,9 @@ export function removeSection({ csrf, familyId, device }) {
   <p class="meta">${t("body.w11b.device-danger.9")}</p>
   <form method="post" action="/f/${familyId}/devices/${device.id}/remove" class="stack" data-danger-confirm-form>
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <label for="remove-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
+    <label for="remove-confirm">${t("deviceDanger.typeToConfirm", { word: `<strong>${escapeHtml(word)}</strong>` })}</label>
     <input id="remove-confirm" name="confirm" data-danger-confirm-input data-confirmation-value="${escapeHtml(word)}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-    <button type="submit" data-danger-confirm-submit disabled>Remove this phone</button>
+    <button type="submit" data-danger-confirm-submit disabled>${t("deviceDanger.removeButton")}</button>
   </form>
 </details>`;
 }
@@ -195,11 +195,10 @@ export function dangerZone({ device, family, csrf, managed = false, readOnly = f
   ].filter(Boolean);
 
   return `<section id="danger-zone" class="panel danger" aria-labelledby="danger-zone-heading">
-  <h2 id="danger-zone-heading">Danger Zone</h2>
+  <h2 id="danger-zone-heading">${t("deviceDanger.heading")}</h2>
   <p class="meta">${t("body.w11b.device-danger.10")}</p>
   ${readOnly
-    ? `<p class="meta">In a real family this is where you would stop managing this phone,
-  remove it from the family, or start over on it.</p>`
+    ? `<p class="meta">${t("deviceDanger.readOnlyNote")}</p>`
     : actions.join("\n")}
 </section>`;
 }
@@ -216,21 +215,21 @@ export function dangerZone({ device, family, csrf, managed = false, readOnly = f
  * @param {string} csrf
  */
 export function restoreSection(device, code, familyId, csrf) {
-  const qr = code ? codeQr(code.code, `Restore code for ${device.nickname}, as a square the Phone Diary app can scan.`) : "";
-  return `<h2>Restoring this phone</h2>
+  const qr = code ? codeQr(code.code, t("deviceDanger.restoreQrLabel", { name: device.nickname })) : "";
+  return `<h2>${t("deviceDanger.restoreHeading")}</h2>
 <p class="meta">${t("body.w11b.device-danger.11")}</p>
 ${code
     ? `<div id="device-restore-code" class="notice ok" role="status"><p><strong>${t("body.w11b.device-danger.21")}</strong></p><div class="pair">
         ${qr}
         <div class="pair-words">
           <p class="restore-code">${escapeHtml(code.code)}</p>
-          <p class="meta">Expires ${escapeHtml(relativeTime(code.expiresAt))}. It works once.</p>
+          <p class="meta">${t("deviceDanger.restoreExpires", { time: escapeHtml(relativeTime(code.expiresAt)) })}</p>
         </div>
       </div></div>`
     : ""}
 ${code ? "" : `<form method="post" action="/f/${familyId}/devices/${device.id}/restore-code">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <button type="submit">Generate a restore code</button>
+  <button type="submit">${t("deviceDanger.generateRestoreButton")}</button>
 </form>`}`;
 }
 
@@ -349,14 +348,14 @@ export function recoverySection(device, code, familyId, csrf, opts = {}) {
   const nickname = code?.nickname || device?.nickname || "";
   const target = model ? `${nickname} (${model})` : nickname;
   const expires = code?.expires_at || code?.expiresAt || "";
-  const qr = code ? codeQr(code.code, `Recovery code for ${target}, as a square the Phone Diary app can scan.`) : "";
+  const qr = code ? codeQr(code.code, t("deviceDanger.recoveryQrLabel", { target })) : "";
   const copy = recoveryStateCopy(code ? { status: code.reused ? "reused" : "minted" } : opts.state ?? {});
   // The parent's path is one device at a time, chosen from a list. On a device page the
   // list is that device alone; the family overview offers every phone.
   const choices = Array.isArray(opts.devices) && opts.devices.length !== 0 ? opts.devices : device ? [device] : [];
   const chooser = recoveryTargetChooser(choices, familyId);
   const countdown = code
-    ? `<p class="meta recovery-countdown" data-expires-at="${escapeHtml(expires)}">${t("body.w11b.device-danger.16")} ${escapeHtml(timeUntil(expires))} (${timeElement(expires, "exact expiry")}).<span data-countdown data-enhance-only hidden></span></p>`
+    ? `<p class="meta recovery-countdown" data-expires-at="${escapeHtml(expires)}">${t("deviceDanger.recoveryExpires", { time: escapeHtml(timeUntil(expires)), exact: timeElement(expires, t("deviceDanger.exactExpiry")) })}<span data-countdown data-enhance-only hidden></span></p>`
     : "";
   // What the code is bound to, so the parent can check it against the phone in her hand
   // before she reads it aloud. Computed last so the block sits beside the return.

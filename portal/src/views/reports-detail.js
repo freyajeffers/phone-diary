@@ -39,11 +39,13 @@ export function completenessWord(word) {
  * @param {string} word @param {boolean} [provisional]
  */
 export function summaryBadge(word, provisional = false) {
-  const spec = completenessWord(word);
+  const key = Object.hasOwn(COMPLETENESS, String(word)) ? String(word) : "degraded";
+  const spec = COMPLETENESS[key];
+  const label = t(`reports.completeness.${key}`);
   const today = provisional
-    ? `<span class="pill">so far today</span><span class="sr-only">${t("body.w11b.reports-detail.1")}</span>`
+    ? `<span class="pill">${t("reports.soFarToday")}</span><span class="sr-only">${t("body.w11b.reports-detail.1")}</span>`
     : "";
-  return `${statusBadge({ tone: spec.tone, label: spec.label })}${today}`;
+  return `${statusBadge({ tone: spec.tone, label })}${today}`;
 }
 
 /**
@@ -102,20 +104,20 @@ export function summariesTable({ family, devices, summaries, dates }) {
         : "";
 
       return `<tr>
-  <td data-label="Device">${escapeHtml(device.nickname)}${drill}</td>${cells}</tr>`;
+  <td data-label="${escapeHtml(t("reports.colDevice"))}">${escapeHtml(device.nickname)}${drill}</td>${cells}</tr>`;
     })
     .join("");
 
   return `<section class="card" aria-labelledby="summaries-heading">
-  <h2 id="summaries-heading">Day by day</h2>
+  <h2 id="summaries-heading">${t("reports.dayByDayHeading")}</h2>
   <p class="lede">${t("body.w11b.reports-detail.3")}</p>
   <table class="table-cards">
-    <thead><tr><th scope="col">Device</th>${dates
+    <thead><tr><th scope="col">${t("reports.colDevice")}</th>${dates
       .map((date) => `<th scope="col">${escapeHtml(date.slice(5))}</th>`)
       .join("")}</tr></thead>
-    <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
+    <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">${t("reports.noDevicesYet")}</td></tr>`}</tbody>
   </table>
-  <p class="meta">${t("body.w11b.reports-detail.4")}<a href="/f/${escapeHtml(family.id)}/reports?days=90">${t("body.w11b.reports-detail.5")}</a>${t("body.w11b.reports-detail.6")}</p>
+  <p class="meta">${t("reports.hourlyNote", { link: `<a href="/f/${escapeHtml(family.id)}/reports?days=90">${t("body.w11b.reports-detail.5")}</a>` })}</p>
 </section>`;
 }
 
@@ -236,14 +238,16 @@ export function evidenceList({ familyId, deviceId, refs }) {
     const href = evidenceHref({ familyId, deviceId, ref });
     const words =
       type === "daily_summary"
-        ? `The summarized day ${escapeHtml(String(ref?.local_date ?? "unknown"))}`
+        ? t("reports.evidence.dailySummary", { date: escapeHtml(String(ref?.local_date ?? t("reports.unknown"))) })
         : type === "device_event"
-          ? `A diary entry${ref?.observed_at ? ` from ${escapeHtml(relativeTime(ref.observed_at))}` : ""}`
-          : `A ${escapeHtml(type || "record")} this page cannot open`;
+          ? ref?.observed_at
+            ? t("reports.evidence.diaryEntryFrom", { when: escapeHtml(relativeTime(ref.observed_at)) })
+            : t("reports.evidence.diaryEntry")
+          : t("reports.evidence.unopenable", { type: escapeHtml(type || t("reports.evidence.recordFallback")) });
     return `<li>${href ? `<a href="${href}">${words}</a>` : `<span class="meta">${words}</span>`}</li>`;
   });
   if (items.length === 0) return "";
-  return `<ul class="evidence" aria-label="What this alert was computed from">${items.join("")}</ul>`;
+  return `<ul class="evidence" aria-label="${escapeHtml(t("reports.evidence.ariaLabel"))}">${items.join("")}</ul>`;
 }
 
 /**
@@ -260,18 +264,27 @@ export function alertsSection({ family, devices, alerts, csrf }) {
   const items = alerts.map((alert) => {
     const tone = SEVERITY_TONE[alert.severity] ?? "neutral";
     const deviceId = String(alert.device_id ?? "");
-    const whose = name.get(deviceId) ?? "A phone that has left the family";
+    const whose = name.get(deviceId) ?? t("reports.alerts.leftFamilyPhone");
     const acknowledged = alert.state === "acknowledged"
-      ? `<p class="meta">${statusBadge({ tone: "neutral", label: "acknowledged" })} You acknowledged this ${alert.acknowledged_at ? escapeHtml(relativeTime(alert.acknowledged_at)) : "already"}.</p>`
+      ? `<p class="meta">${t("reports.alerts.acknowledgedLine", {
+          badge: statusBadge({ tone: "neutral", label: t("reports.alerts.acknowledgedBadge") }),
+          when: alert.acknowledged_at ? escapeHtml(relativeTime(alert.acknowledged_at)) : t("reports.alerts.already"),
+        })}</p>`
       : `<form method="post" action="/f/${escapeHtml(family.id)}/alerts/${escapeHtml(String(alert.id))}/ack">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-      <button type="submit" class="secondary">Acknowledge</button>
+      <button type="submit" class="secondary">${t("reports.alerts.acknowledgeButton")}</button>
       <span class="meta">${t("body.w11b.reports-detail.7")}</span>
     </form>`;
 
+    const alertHeadline = Object.hasOwn(ALERT_SENTENCES, String(alert.kind))
+      ? t(`reports.alert.${String(alert.kind)}`)
+      : t("reports.alerts.unknownKind");
     return `<li class="alert-row">
-  <p class="alert-head">${statusBadge({ tone, label: alert.severity })} <strong>${escapeHtml(ALERT_SENTENCES[alert.kind] ?? "An alert this page does not know yet")}</strong></p>
-  <p class="meta">${escapeHtml(whose)} · raised <time datetime="${escapeHtml(isoDateTime(alert.created_at))}">${escapeHtml(relativeTime(alert.created_at))}</time></p>
+  <p class="alert-head">${statusBadge({ tone, label: alert.severity })} <strong>${escapeHtml(alertHeadline)}</strong></p>
+  <p class="meta">${t("reports.alerts.raisedMeta", {
+    whose: escapeHtml(whose),
+    time: `<time datetime="${escapeHtml(isoDateTime(alert.created_at))}">${escapeHtml(relativeTime(alert.created_at))}</time>`,
+  })}</p>
   <p>${escapeHtml(alertDetail(alert))}</p>
   ${evidenceList({ familyId: family.id, deviceId, refs: alert.evidence_refs })}
   ${acknowledged}
@@ -279,12 +292,12 @@ export function alertsSection({ family, devices, alerts, csrf }) {
   });
 
   return `<section class="card alerts" aria-labelledby="alerts-heading">
-  <h2 id="alerts-heading">Alerts</h2>
+  <h2 id="alerts-heading">${t("reports.alerts.heading")}</h2>
   ${
     items.length
-      ? `<p class="lede">Each alert names the rows it was computed from, so you can check it rather than trust it.</p>
+      ? `<p class="lede">${t("reports.alerts.lede")}</p>
   <ul class="alert-list">${items.join("")}</ul>`
-      : `<p class="lede">Nothing is waiting for an answer.</p>`
+      : `<p class="lede">${t("reports.alerts.empty")}</p>`
   }
 </section>`;
 }
@@ -302,14 +315,25 @@ export function closedAlertsSection({ devices, alerts }) {
   if (!alerts.length) return "";
   const name = new Map(devices.map((d) => [d.id, d.nickname]));
   return `<details class="drill">
-  <summary>Alerts that closed in the last two weeks (${alerts.length})</summary>
+  <summary>${t("reports.closedAlerts.summary", { count: String(alerts.length) })}</summary>
   <ul class="drill-list">${alerts
-    .map(
-      (alert) =>
-        `<li><strong>${escapeHtml(name.get(String(alert.device_id ?? "")) ?? "A phone")}</strong> — ${escapeHtml(
-          ALERT_SENTENCES[alert.kind] ?? "An alert",
-        )}, ${alert.resolved_at ? `closed ${escapeHtml(relativeTime(alert.resolved_at))}` : "closed"}.</li>`,
-    )
+    .map((alert) => {
+      const device = escapeHtml(name.get(String(alert.device_id ?? "")) ?? t("reports.closedAlerts.aPhone"));
+      const kind = escapeHtml(
+        Object.hasOwn(ALERT_SENTENCES, String(alert.kind))
+          ? t(`reports.alert.${String(alert.kind)}`)
+          : t("reports.closedAlerts.anAlert"),
+      );
+      return `<li>${
+        alert.resolved_at
+          ? t("reports.closedAlerts.itemWithTime", {
+              device: `<strong>${device}</strong>`,
+              kind,
+              when: escapeHtml(relativeTime(alert.resolved_at)),
+            })
+          : t("reports.closedAlerts.item", { device: `<strong>${device}</strong>`, kind })
+      }</li>`;
+    })
     .join("")}</ul>
 </details>`;
 }
@@ -387,18 +411,18 @@ export function contextSection({ devices, contexts }) {
   const items = devices.map((device) => {
     const snapshot = contexts.get(device.id);
     if (!snapshot?.available) {
-      return `<li><strong>${escapeHtml(device.nickname)}</strong>${t("body.w11b.reports-detail.8")}</li>`;
+      return `<li>${t("reports.context.noSnapshot", { device: `<strong>${escapeHtml(device.nickname)}</strong>` })}</li>`;
     }
     const sentence = contextSentence(snapshot);
     const when = snapshot.captured_at
       ? `<time datetime="${escapeHtml(isoDateTime(snapshot.captured_at))}">${escapeHtml(relativeTime(snapshot.captured_at))}</time>`
-      : "recently";
-    return `<li><strong>${escapeHtml(device.nickname)}</strong> — ${escapeHtml(sentence || "nothing readable")} <span class="meta">(${when})</span></li>`;
+      : t("reports.context.recently");
+    return `<li><strong>${escapeHtml(device.nickname)}</strong> — ${escapeHtml(sentence || t("reports.context.nothingReadable"))} <span class="meta">(${when})</span></li>`;
   });
 
   return `<section class="card" aria-labelledby="context-heading">
   <h2 id="context-heading">${t("body.w11b.reports-detail.9")}</h2>
   <p class="lede">${t("body.w11b.reports-detail.10")}</p>
-  <ul class="drill-list">${items.join("") || '<li class="meta">No devices yet.</li>'}</ul>
+  <ul class="drill-list">${items.join("") || `<li class="meta">${t("reports.noDevicesYet")}</li>`}</ul>
 </section>`;
 }

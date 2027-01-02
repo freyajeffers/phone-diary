@@ -1,7 +1,7 @@
 // @ts-check
 // Account, passkeys, sessions, and the browser label they print.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { passkeyConfig } from "../auth.js";
 import { absoluteTime, escapeHtml, relativeTime } from "../lib/format.js";
 import { statusBadge } from "./badges.js";
@@ -34,43 +34,43 @@ export function accountPage({
   // "connected" is the wrong word for a way in that works without being set up: a magic
   // link signs in a Google-only account because GoTrue matches the address, so calling it
   // "not connected" beside a paragraph saying it works was the page arguing with itself.
-  const method = (name, state) =>
+  const method = (name, stateKey, ok) =>
     `<li>${escapeHtml(name)} — ${statusBadge({
-      tone: state === "connected" || state === "available" ? "ok" : "warn",
-      label: state,
-      icon: state === "connected" || state === "available" ? "key" : "alert",
+      tone: ok ? "ok" : "warn",
+      label: t(stateKey),
+      icon: ok ? "key" : "alert",
     })}</li>`;
   // browserLabel() answers "Browser not identified" and "Other browser" for agents it
   // does not know; beside a "Current session" badge both would read as a contradiction,
   // so the sentence falls back to the one thing that is certainly true.
   const agent = browserLabel(currentUserAgent);
   const named = agent === "Browser not identified" || agent === "Other browser" ? "" : agent;
-  const currentBrowserLine = named ? `${escapeHtml(named)} — this browser, signed in now` : "This browser, signed in now";
-  return `<h1>Your account</h1>
+  const currentBrowserLine = named
+    ? t("account.currentBrowserNamed", { browser: escapeHtml(named) })
+    : t("account.currentBrowserThis");
+  return `<h1>${t("account.heading")}</h1>
 ${accountSubNav("account")}
 <p class="lede">${escapeHtml(email)}</p>
 ${notice ? `<div class="notice ok" role="status">${escapeHtml(notice)}</div>` : ""}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
 
-<h2>How you sign in</h2>
+<h2>${t("account.howYouSignIn")}</h2>
 <ul>
-  ${method("Google", providers.includes("google") ? "connected" : "not connected")}
-  ${method("Email link", "available")}
-  ${method(`Passkey${passkeys === 1 ? "" : "s"}`, passkeys > 0 ? "connected" : "none yet")}
+  ${method("Google", providers.includes("google") ? "account.state.connected" : "account.state.notConnected", providers.includes("google"))}
+  ${method(t("account.method.emailLink"), "account.state.available", true)}
+  ${method(passkeys === 1 ? t("account.method.passkeySingular") : t("account.method.passkeyPlural"), passkeys > 0 ? "account.state.connected" : "account.state.noneYet", passkeys > 0)}
 </ul>
 
 <p class="meta">${hasEmailIdentity
-    ? `A link sent to ${escapeHtml(email)} signs you in.`
-    : `A link sent to ${escapeHtml(email)} also signs you in, to this same account — GoTrue
-       matches on the address, so there is nothing to set up. It needs the portal's mail
-       service; the sign-in page says whether that is working.`}</p>
+    ? t("account.emailLinkHint", { email: escapeHtml(email) })
+    : t("account.emailLinkAlsoHint", { email: escapeHtml(email) })}</p>
 
-<h2>Passkeys</h2>
-<p><a href="/account/passkeys">Manage passkeys</a></p>
+<h2>${t("account.passkeysHeading")}</h2>
+<p><a href="/account/passkeys">${t("account.managePasskeys")}</a></p>
 
 <h2>${t("body.w11b.pages-account.1")}</h2>
-<p>${statusBadge({ tone: "active", label: "Current session", icon: "key" })} ${currentBrowserLine}.</p>
-<p><a href="/account/sessions">${t("body.w11b.pages-account.2")}</a>${t("body.w11b.pages-account.3")}</p>`;
+<p>${statusBadge({ tone: "active", label: t("account.currentSessionBadge"), icon: "key" })} ${currentBrowserLine}.</p>
+<p>${t("account.sessionsLinkHint", { link: `<a href="/account/sessions">${t("body.w11b.pages-account.2")}</a>` })}</p>`;
 }
 
 /**
@@ -107,16 +107,16 @@ export function passkeysPage({
     .map((k) => {
       // `created_at` arrives in whatever shape the provider prints — a `<time datetime>`
       // needs ISO, and the reader needs words rather than `2026-11-30 10:00:00+00`.
-      const added = k.created_at ? timeElement(k.created_at) : "Not recorded";
-      return `<tr><td>${escapeHtml(k.friendly_name || "Passkey")}</td>
+      const added = k.created_at ? timeElement(k.created_at) : t("account.notRecorded");
+      return `<tr><td>${escapeHtml(k.friendly_name || t("account.method.passkeySingular"))}</td>
       <td class="meta">${added}</td></tr>`;
     })
     .join("");
   const content = unavailable
     ? `<div class="notice bad" role="alert"><p><strong>${t("body.w11b.pages-account.4")}</strong></p><p>${t("body.w11b.pages-account.5")}</p></div>`
     : rows
-      ? `<table><thead><tr><th>Name</th><th>Added</th></tr></thead><tbody>${rows}</tbody></table>`
-      : `<p class="meta">No passkeys yet.</p>`;
+      ? `<table><thead><tr><th>${t("account.colName")}</th><th>${t("account.colAdded")}</th></tr></thead><tbody>${rows}</tbody></table>`
+      : `<p class="meta">${t("account.noPasskeysYet")}</p>`;
 
   // The enrolment control, in whichever of the three states applies. The step-up button is a
   // separate action (`passkey-stepup`) because it is a different ceremony: it asserts an
@@ -124,15 +124,15 @@ export function passkeysPage({
   const enrolment = latched && stepUpSecondsLeft <= 0
     ? `<div id="passkey-panel" aria-busy="false">
   <p class="meta">${t("body.w11b.pages-account.6")}</p>
-  ${custodyChecked ? "" : `<p class="meta">We could not check your household's custody settings just now. Reload this page to try again.</p>`}
+  ${custodyChecked ? "" : `<p class="meta">${t("account.custodyCheckFailed")}</p>`}
   <button type="button" id="passkey-stepup">${t("body.w11b.pages-account.7")}</button>
   <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
   <div class="notice bad" id="passkey-error" data-enhance-only aria-live="polite" hidden></div>
 </div>`
     : `<div id="passkey-panel" aria-busy="false">
   <p class="meta">${t("body.w11b.pages-account.8")}</p>
-  ${stepUpSecondsLeft > 0 ? `<p class="meta">Confirmed with a passkey. You can add one for the next ${Math.max(1, Math.round(stepUpSecondsLeft / 60))} minutes.</p>` : ""}
-  <button type="button" id="passkey-register">Add a passkey</button>
+  ${stepUpSecondsLeft > 0 ? `<p class="meta">${t("account.stepUpConfirmed", { minutes: String(Math.max(1, Math.round(stepUpSecondsLeft / 60))) })}</p>` : ""}
+  <button type="button" id="passkey-register">${t("account.addPasskeyButton")}</button>
   <p class="meta">${t("body.w11b.pages-account.9")}</p>
   <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
   <div class="notice bad" id="passkey-error" data-enhance-only aria-live="polite" hidden></div>
@@ -141,10 +141,10 @@ export function passkeysPage({
   const action = latched && stepUpSecondsLeft <= 0 ? "passkey-stepup" : "passkey-register";
 
   return `
-<h1>Your account</h1>
+<h1>${t("account.heading")}</h1>
 ${accountSubNav("passkeys")}
 <p class="lede">${escapeHtml(email)}</p>
-<h2>Passkeys</h2>
+<h2>${t("account.passkeysHeading")}</h2>
 ${content}
 ${enrolment}
 <noscript>
@@ -205,33 +205,37 @@ export function sessionsPage({
   currentSessionId = "",
   currentUserAgent = "",
 }) {
+  const colBrowser = escapeHtml(t("account.sessions.colBrowser"));
+  const colLastUsed = escapeHtml(t("account.sessions.colLastUsed"));
+  const colEndsIfUnused = escapeHtml(t("account.sessions.colEndsIfUnused"));
+  const colSignOut = escapeHtml(t("account.sessions.colSignOut"));
   const rows = sessions
     .map((s) => {
       const current = s.id === currentSessionId;
       const agent = s.user_agent || (current ? currentUserAgent : "");
       const label = browserLabel(agent);
-      const badge = current ? ` ${statusBadge({ tone: "active", label: "Current session", icon: "key" })}` : "";
+      const badge = current ? ` ${statusBadge({ tone: "active", label: t("account.currentSessionBadge"), icon: "key" })}` : "";
       // The row's own start time, not the browser's: "how long has this been open" and
       // "when was it last used" are different questions, and a session list that answers
       // only the second cannot explain a machine left signed in since Tuesday.
       const signedIn = s.started_at
-        ? `<br><span class="meta">Signed in ${timeElement(s.started_at, sessionTimeWords(s.started_at))}</span>`
+        ? `<br><span class="meta">${t("account.sessions.signedInAt", { time: timeElement(s.started_at, sessionTimeWords(s.started_at)) })}</span>`
         : "";
       const action = current
         ? // This row is the browser making the request, so its sign-out is the portal's own
           // sign-out form — a POST from here would end the row while the cookie stayed, and
           // the next click would meet a session the server has already revoked.
-          `<a href="/sign-out" aria-label="Sign out of Phone Diary in this browser">Sign out</a>`
+          `<a href="/sign-out" aria-label="${escapeHtml(t("account.sessions.signOutCurrentAria"))}">${t("account.sessions.signOut")}</a>`
         : `<form method="post" action="/account/sessions/${escapeHtml(String(s.id))}/end">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <button type="submit" class="secondary"
-            aria-label="Sign out ${escapeHtml(spokenBrowser(label))}, last used ${escapeHtml(relativeTime(s.last_seen_at))}">Sign out</button>
+            aria-label="${escapeHtml(t("account.sessions.signOutOtherAria", { browser: spokenBrowser(label), lastUsed: relativeTime(s.last_seen_at) }))}">${t("account.sessions.signOut")}</button>
   </form>`;
       return `<tr>
-  <td data-label="Browser">${escapeHtml(label)}${badge}${signedIn}</td>
-  <td data-label="Last used">${timeElement(s.last_seen_at, sessionTimeWords(s.last_seen_at))}</td>
-  <td data-label="Ends if unused">${timeElement(s.idle_expires_at, sessionTimeWords(s.idle_expires_at))}</td>
-  <td data-label="Sign out">${action}</td>
+  <td data-label="${colBrowser}">${escapeHtml(label)}${badge}${signedIn}</td>
+  <td data-label="${colLastUsed}">${timeElement(s.last_seen_at, sessionTimeWords(s.last_seen_at))}</td>
+  <td data-label="${colEndsIfUnused}">${timeElement(s.idle_expires_at, sessionTimeWords(s.idle_expires_at))}</td>
+  <td data-label="${colSignOut}">${action}</td>
 </tr>`;
     })
     .join("");
@@ -246,18 +250,18 @@ ${accountSubNav("sessions")}
 ${error ? `<div id="sessions-error" aria-live="assertive" aria-atomic="true">${badNotice(error)}</div>` : ""}
 ${
   unavailable
-    ? `<div class="notice bad" role="alert" aria-live="assertive">Could not load signed-in sessions. Reload this page to try again.</div>`
+    ? `<div class="notice bad" role="alert" aria-live="assertive">${t("account.sessions.unavailable")}</div>`
     : sessions.length
-      ? `<table class="table-cards"><thead><tr><th scope="col">Browser</th><th scope="col">Last used</th><th scope="col">Ends if unused</th><th scope="col">Sign out</th></tr></thead>
+      ? `<table class="table-cards"><thead><tr><th scope="col">${colBrowser}</th><th scope="col">${colLastUsed}</th><th scope="col">${colEndsIfUnused}</th><th scope="col">${colSignOut}</th></tr></thead>
 <tbody>${rows}</tbody></table>`
-      : `<p class="meta">No other browsers are signed in.</p>`
+      : `<p class="meta">${t("account.sessions.noneOther")}</p>`
 }
 ${
   others > 0
     ? `<form id="session-end-others-form" class="stack session-end-others" method="post" action="/account/sessions/end-others" data-session-confirm-form data-session-confirm-dialog-id="session-confirm-dialog">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <button type="submit" data-session-confirm-trigger>Sign out other sessions</button>
-  <p class="meta">Ends ${others === 1 ? "the other browser" : `the other ${others} browsers`} and leaves this one signed in.</p>
+  <button type="submit" data-session-confirm-trigger>${t("account.sessions.signOutOthersButton")}</button>
+  <p class="meta">${tp("account.sessions.endsOthersHint", others)}</p>
 </form>
 <dialog id="session-confirm-dialog" class="session-confirm" role="dialog" aria-modal="true" aria-labelledby="session-confirm-title" aria-describedby="session-confirm-description">
   <div class="session-confirm-panel">
@@ -275,7 +279,7 @@ ${
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <button type="submit" class="secondary">${t("body.w11b.pages-account.15")}</button>
 </form>
-<p class="meta">Signed in as ${escapeHtml(email)}.</p>`;
+<p class="meta">${t("account.sessions.signedInAs", { email: escapeHtml(email) })}</p>`;
 }
 
 /** @param {string} userAgent */

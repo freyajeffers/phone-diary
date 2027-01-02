@@ -1,7 +1,7 @@
 // @ts-check
 // Requests waiting for an answer, and the usage reports.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { emptyState } from "../lib/empty-state.js";
 import { duration, escapeHtml } from "../lib/format.js";
 import { badNotice, noticeSentence } from "./copy.js";
@@ -19,16 +19,16 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
   const name = new Map(devices.map((d) => [d.id, d.nickname]));
   const rows = commands.length
     ? `<table class="table-cards">
-  <thead><tr><th scope="col">Device</th><th scope="col">Command</th><th scope="col">State</th><th scope="col">Issued</th></tr></thead>
+  <thead><tr><th scope="col">${t("reports.colDevice")}</th><th scope="col">${t("reports.colCommand")}</th><th scope="col">${t("reports.colState")}</th><th scope="col">${t("reports.colIssued")}</th></tr></thead>
   <tbody>${commands
     .map(
-      (c) => `<tr><td data-label="Device">${escapeHtml(name.get(c.device_id) ?? c.device_id)}</td><td data-label="Command">${escapeHtml(c.kind)}</td>
-      <td data-label="State"><span class="pill">${escapeHtml(c.state)}</span></td><td data-label="Issued" class="meta">${timeElement(c.issued_at)}</td></tr>`,
+      (c) => `<tr><td data-label="${escapeHtml(t("reports.colDevice"))}">${escapeHtml(name.get(c.device_id) ?? c.device_id)}</td><td data-label="${escapeHtml(t("reports.colCommand"))}">${escapeHtml(c.kind)}</td>
+      <td data-label="${escapeHtml(t("reports.colState"))}"><span class="pill">${escapeHtml(c.state)}</span></td><td data-label="${escapeHtml(t("reports.colIssued"))}" class="meta">${timeElement(c.issued_at)}</td></tr>`,
     )
     .join("")}</tbody></table>`
     : emptyState({
         illustration: "no_requests",
-        html: `<p class="meta">Nothing waiting.</p>`,
+        html: `<p class="meta">${t("reports.nothingWaiting")}</p>`,
       });
 
   // The child's "ask for 15 more minutes" landed under Pause and bonus time on one
@@ -46,11 +46,11 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
   });
 
   return `
-<h1>Requests</h1>
+<h1>${t("reports.requestsHeading")}</h1>
 ${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
 ${askSection}
-<h2>Commands</h2>
+<h2>${t("reports.commandsHeading")}</h2>
 <p class="lede">${t("body.pages-reports.1")}</p>
 ${rows}`;
 }
@@ -73,9 +73,9 @@ export const REPORT_WINDOWS = [7, 14, 30, 90];
 export function windowTabs(familyId, active) {
   const tabs = REPORT_WINDOWS.map((days) => {
     const current = days === active ? ' aria-current="page"' : "";
-    return `<a href="/f/${escapeHtml(familyId)}/reports?days=${days}"${current}>${days} days</a>`;
+    return `<a href="/f/${escapeHtml(familyId)}/reports?days=${days}"${current}>${tp("reports.windowDays", days)}</a>`;
   }).join("");
-  return `<nav class="subnav" aria-label="Reporting window">${tabs}</nav>`;
+  return `<nav class="subnav" aria-label="${escapeHtml(t("reports.windowAria"))}">${tabs}</nav>`;
 }
 
 /**
@@ -123,19 +123,19 @@ export function reportsPage({
       const cells = dates
         .map((date) => `<td data-label="${escapeHtml(date)}">${per[date] ? escapeHtml(duration(per[date])) : "—"}</td>`)
         .join("");
-      return `<tr><td data-label="Device">${escapeHtml(d.nickname)}</td>${cells}</tr>`;
+      return `<tr><td data-label="${escapeHtml(t("reports.colDevice"))}">${escapeHtml(d.nickname)}</td>${cells}</tr>`;
     })
     .join("");
 
   const dayTable = summaries.size
     ? summariesTable({ family, devices, summaries, dates })
     : `<table class="table-cards">
-  <thead><tr><th scope="col">Device</th>${dates.map((d) => `<th scope="col">${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
-  <tbody>${perDateRows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
+  <thead><tr><th scope="col">${t("reports.colDevice")}</th>${dates.map((d) => `<th scope="col">${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
+  <tbody>${perDateRows || `<tr><td colspan="${dates.length + 1}" class="meta">${t("reports.noDevicesYet")}</td></tr>`}</tbody>
 </table>`;
 
   return `
-<h1>Usage reports</h1>
+<h1>${t("reports.heading")}</h1>
 <p class="lede">${t("body.pages-reports.2")}</p>
 ${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
@@ -144,7 +144,10 @@ ${
     devices.length === 0
       ? emptyState({
           illustration: "no_devices",
-          html: `<div class="notice" role="status"><strong>${t("body.pages-reports.3")}</strong> Go to <a href="/f/${family.id}">Home</a> ${t("body.pages-reports.4")}</div>`,
+          html: `<div class="notice" role="status">${t("reports.emptyDevicesNotice", {
+            title: `<strong>${t("reports.emptyDevicesTitle")}</strong>`,
+            homeLink: `<a href="/f/${family.id}">${t("shell.nav.home")}</a>`,
+          })}</div>`,
         })
       : ""
   }

@@ -1,7 +1,7 @@
 // @ts-check
 // A child's ask, and the buttons that answer it.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { accessibleDuration, escapeHtml } from "../lib/format.js";
 import { humanPackage, timeElement } from "./primitives.js";
 
@@ -22,10 +22,11 @@ export const ASK_GRANTS = Object.freeze([15, 30]);
  *
  * @param {{value: string|number, label: string, spoken?: string, app: string, on: string, action?: string}} opts
  */
-export function answerButton({ value, label, spoken = "", app, on, action = "Approve" }) {
+export function answerButton({ value, label, spoken = "", app, on, action = t("timeRequests.approveAction") }) {
   const middle = spoken ? `: ${action} ${spoken}` : "";
-  const accessible = `${label}${middle} for ${app}${on}`;
-  return `<button type="submit" name="grant" value="${escapeHtml(String(value))}" aria-label="${escapeHtml(accessible)}">${escapeHtml(label)}<span class="sr-only">${escapeHtml(middle)} for ${escapeHtml(app)}${escapeHtml(on)}</span></button>`;
+  const suffix = t("timeRequests.buttonForSuffix", { middle, app, on });
+  const accessible = `${label}${suffix}`;
+  return `<button type="submit" name="grant" value="${escapeHtml(String(value))}" aria-label="${escapeHtml(accessible)}">${escapeHtml(label)}<span class="sr-only">${escapeHtml(suffix)}</span></button>`;
 }
 
 /**
@@ -73,7 +74,7 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
       const app = appLabels.get(a.package_name) || humanPackage(a.package_name);
       const phone = names.get(a.device_id) ?? "";
       // Only when the row can name the phone: "on null" is worse than saying less.
-      const on = phone ? ` on ${phone}` : "";
+      const on = phone ? t("timeRequests.onPhone", { phone }) : "";
       // Floored like every other duration here: this number is a promise about a child's
       // time, so it may be understated and never overstated.
       const minutes = Math.max(0, Math.floor(Number(a.minutes_requested) || 0));
@@ -93,39 +94,47 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
         answerButton({
           value: preset,
           label: `+${preset}m`,
-          spoken: `${preset} more minutes`,
+          spoken: t("timeRequests.moreMinutes", { minutes: String(preset) }),
           app,
           on,
         }),
       );
       if (!ASK_GRANTS.includes(minutes) && minutes >= 5 && minutes <= 120) {
-        grants.push(answerButton({ value: "asked", label: `Approve ${spoken}`, app, on }));
+        grants.push(answerButton({ value: "asked", label: t("timeRequests.approveLabel", { spoken }), app, on }));
       }
+      const colPhone = escapeHtml(t("timeRequests.colPhone"));
+      const colApp = escapeHtml(t("timeRequests.colApp"));
+      const colAskedFor = escapeHtml(t("timeRequests.colAskedFor"));
+      const colTheySaid = escapeHtml(t("timeRequests.colTheySaid"));
+      const colWhen = escapeHtml(t("timeRequests.colWhen"));
+      const colAnswer = escapeHtml(t("timeRequests.colAnswer"));
+      const declineSuffix = t("timeRequests.declineSrSuffix", { app, on });
+      const declineLabel = t("timeRequests.declineButton");
       return `<tr>
-    <td data-label="Phone">${escapeHtml(phone || "This phone")}</td>
-    <td data-label="App" title="${escapeHtml(a.package_name)}">${escapeHtml(app)}</td>
-    <td data-label="Asked for">${escapeHtml(spoken)}</td>
-    <td data-label="They said" class="meta">${reason}</td>
-    <td data-label="When" class="meta">${timeElement(a.created_at)}</td>
-    <td data-label="Answer">
+    <td data-label="${colPhone}">${escapeHtml(phone || t("timeRequests.thisPhone"))}</td>
+    <td data-label="${colApp}" title="${escapeHtml(a.package_name)}">${escapeHtml(app)}</td>
+    <td data-label="${colAskedFor}">${escapeHtml(spoken)}</td>
+    <td data-label="${colTheySaid}" class="meta">${reason}</td>
+    <td data-label="${colWhen}" class="meta">${timeElement(a.created_at)}</td>
+    <td data-label="${colAnswer}">
       <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">
         <input type="hidden" name="minutes" value="${escapeHtml(String(minutes))}">
         ${grants.join("\n        ")}
-        <button type="submit" name="decision" value="deny" class="secondary" aria-label="${escapeHtml(`Decline: Deny the request for ${app}${on}`)}">Decline<span class="sr-only">: Deny the request for ${escapeHtml(app)}${escapeHtml(on)}</span></button>
+        <button type="submit" name="decision" value="deny" class="secondary" aria-label="${escapeHtml(`${declineLabel}${declineSuffix}`)}">${escapeHtml(declineLabel)}<span class="sr-only">${escapeHtml(declineSuffix)}</span></button>
       </form>
     </td>
   </tr>`;
     })
     .join("");
 
-  const heading = asks.length === 1 ? "1 ask waiting for an answer" : `${asks.length} asks waiting for an answer`;
+  const heading = tp("timeRequests.waitingHeading", asks.length);
   return `<section class="card asks" aria-labelledby="asks-waiting">
 <h2 id="asks-waiting">${escapeHtml(heading)}</h2>
 <p class="meta">${t("body.time-requests.1")}</p>
 <table class="table-cards">
-  <thead><tr><th scope="col">Phone</th><th scope="col">App</th><th scope="col">Asked for</th><th scope="col">They said</th><th scope="col">When</th><th scope="col">Answer</th></tr></thead>
+  <thead><tr><th scope="col">${t("timeRequests.colPhone")}</th><th scope="col">${t("timeRequests.colApp")}</th><th scope="col">${t("timeRequests.colAskedFor")}</th><th scope="col">${t("timeRequests.colTheySaid")}</th><th scope="col">${t("timeRequests.colWhen")}</th><th scope="col">${t("timeRequests.colAnswer")}</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>
 </section>`;
@@ -140,6 +149,10 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
  */
 export function timeRequestSection(requests, device, family, csrf, readOnly = false) {
   if (!requests || requests.length === 0) return "";
+  const colApp = escapeHtml(t("timeRequests.colApp"));
+  const colAskedFor = escapeHtml(t("timeRequests.colAskedFor"));
+  const colTheySaid = escapeHtml(t("timeRequests.colTheySaid"));
+  const colAnswer = escapeHtml(t("timeRequests.colAnswer"));
   const rows = requests
     .map((r) => {
       const answer = readOnly
@@ -148,15 +161,15 @@ export function timeRequestSection(requests, device, family, csrf, readOnly = fa
           <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
           <input type="hidden" name="return_to" value="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">
           <input name="minutes" type="number" inputmode="numeric" min="5" max="120" step="5"
-                 value="${escapeHtml(String(r.minutes_requested))}" aria-label="Minutes to grant">
-          <button type="submit" name="decision" value="approve">Give time</button>
-          <button type="submit" name="decision" value="deny" class="secondary">No</button>
+                 value="${escapeHtml(String(r.minutes_requested))}" aria-label="${escapeHtml(t("timeRequests.minutesToGrantAria"))}">
+          <button type="submit" name="decision" value="approve">${t("timeRequests.giveTimeButton")}</button>
+          <button type="submit" name="decision" value="deny" class="secondary">${t("timeRequests.noButton")}</button>
         </form>`;
       return `<tr>
-      <td data-label="App">${escapeHtml(r.package_name)}</td>
-      <td data-label="Asked for">${escapeHtml(String(r.minutes_requested))} min</td>
-      <td data-label="They said" class="meta">${escapeHtml(r.note ?? "")}</td>
-      <td data-label="Answer">${answer}</td>
+      <td data-label="${colApp}">${escapeHtml(r.package_name)}</td>
+      <td data-label="${colAskedFor}">${escapeHtml(t("timeRequests.minutesShort", { minutes: String(r.minutes_requested) }))}</td>
+      <td data-label="${colTheySaid}" class="meta">${escapeHtml(r.note ?? "")}</td>
+      <td data-label="${colAnswer}">${answer}</td>
     </tr>`;
     })
     .join("");
@@ -165,7 +178,7 @@ export function timeRequestSection(requests, device, family, csrf, readOnly = fa
 <h2>${t("body.time-requests.3")}</h2>
 <p class="meta">${t("body.time-requests.4")}</p>
 <table class="table-cards">
-  <thead><tr><th scope="col">App</th><th scope="col">Asked for</th><th scope="col">They said</th><th scope="col">Answer</th></tr></thead>
+  <thead><tr><th scope="col">${colApp}</th><th scope="col">${colAskedFor}</th><th scope="col">${colTheySaid}</th><th scope="col">${colAnswer}</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>`;
 }

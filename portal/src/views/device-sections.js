@@ -1,61 +1,63 @@
 // @ts-check
 // Identity, capture and location: the sections a phone page reads.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 
-export const deviceInfoLabels = [
-  ["manufacturer", "Manufacturer"],
-  ["model", "Model"],
-  ["brand", "Brand"],
-  ["hardware", "Hardware"],
-  ["release", "Android"],
-  ["sdk_int", "SDK"],
-  ["security_patch", "Security patch"],
-  ["locale", "Locale"],
-  ["timezone", "Time zone"],
-  ["screen_width_px", "Screen width"],
-  ["screen_height_px", "Screen height"],
-  ["density_dpi", "Density"],
-  ["abi", "ABI"],
-  ["app_version", "App version"],
-  ["device_owner_hardening_profile", "Device Owner hardening"],
-  ["device_owner_affiliation_ids", "Device Owner affiliation IDs"],
-  ["device_owner_expected_affiliation_id", "Expected affiliation ID"],
-  ["device_owner_affiliation_verified", "Device Owner affiliation"],
-  ["device_owner_restrictions", "Device Owner restrictions"],
-  ["device_owner_update_outcome", "Device Owner update"],
-  ["device_owner_update_checked_at", "Device Owner update checked"],
-  ["device_owner_update_candidate_version", "Device Owner candidate version"],
+const DEVICE_INFO_LABEL_KEYS = [
+  ["manufacturer", "deviceSections.info.manufacturer"],
+  ["model", "deviceSections.info.model"],
+  ["brand", "deviceSections.info.brand"],
+  ["hardware", "deviceSections.info.hardware"],
+  ["release", "deviceSections.info.release"],
+  ["sdk_int", "deviceSections.info.sdkInt"],
+  ["security_patch", "deviceSections.info.securityPatch"],
+  ["locale", "deviceSections.info.locale"],
+  ["timezone", "deviceSections.info.timezone"],
+  ["screen_width_px", "deviceSections.info.screenWidth"],
+  ["screen_height_px", "deviceSections.info.screenHeight"],
+  ["density_dpi", "deviceSections.info.density"],
+  ["abi", "deviceSections.info.abi"],
+  ["app_version", "deviceSections.info.appVersion"],
+  ["device_owner_hardening_profile", "deviceSections.info.doHardening"],
+  ["device_owner_affiliation_ids", "deviceSections.info.doAffiliationIds"],
+  ["device_owner_expected_affiliation_id", "deviceSections.info.doExpectedAffiliationId"],
+  ["device_owner_affiliation_verified", "deviceSections.info.doAffiliation"],
+  ["device_owner_restrictions", "deviceSections.info.doRestrictions"],
+  ["device_owner_update_outcome", "deviceSections.info.doUpdate"],
+  ["device_owner_update_checked_at", "deviceSections.info.doUpdateChecked"],
+  ["device_owner_update_candidate_version", "deviceSections.info.doCandidateVersion"],
 ];
 
 /** What the phone says it is — enough to confirm it is the right phone. */
 export function deviceIdentitySection(device) {
   const info = device.info ?? {};
-  const labelledRows = deviceInfoLabels
+  const labelledRows = DEVICE_INFO_LABEL_KEYS
     .filter(([key]) => info[key] !== undefined && info[key] !== "")
     .map(
-      ([key, label]) =>
-        `<tr><th scope="row">${escapeHtml(label)}</th><td data-label="${escapeHtml(label)}">${escapeHtml(String(info[key]))}</td></tr>`,
+      ([key, labelKey]) => {
+        const label = t(labelKey);
+        return `<tr><th scope="row">${escapeHtml(label)}</th><td data-label="${escapeHtml(label)}">${escapeHtml(String(info[key]))}</td></tr>`;
+      },
     )
     .join("");
 
   if (!labelledRows) {
-    return `<h2>This phone</h2><p class="meta">${t("body.device-sections.1")}</p>`;
+    return `<h2>${t("deviceSections.thisPhone")}</h2><p class="meta">${t("body.device-sections.1")}</p>`;
   }
-  return `<h2>This phone</h2><table class="table-cards"><tbody>${labelledRows}</tbody></table>`;
+  return `<h2>${t("deviceSections.thisPhone")}</h2><table class="table-cards"><tbody>${labelledRows}</tbody></table>`;
 }
 
 /** Where one blocked row came from, so a parent can tell a policy from a click. */
 function captureSourceLabel(capture) {
   const policyRevision = capture?.policy_revision;
   if (capture?.policy_source !== "signed policy" || policyRevision === null || policyRevision === undefined) {
-    return "direct write (not from policy)";
+    return t("deviceSections.captureSource.direct");
   }
   const sha = typeof capture?.policy_sha256 === "string" && capture.policy_sha256
     ? ` · ${capture.policy_sha256.slice(0, 12)}`
     : "";
-  return `from policy rev ${policyRevision}${sha}`;
+  return t("deviceSections.captureSource.policy", { revision: String(policyRevision), sha });
 }
 
 /**
@@ -86,39 +88,41 @@ export function captureSection(device, family, csrf, capture, installedApps, rea
   const choices = [1, 7, 14, 30, 90]
     .map(
       (d) =>
-        `<option value="${d}" ${Number(days) === d ? "selected" : ""}>${d} day${d === 1 ? "" : "s"}</option>`,
+        `<option value="${d}" ${Number(days) === d ? "selected" : ""}>${escapeHtml(tp("deviceSections.days", d))}</option>`,
     )
     .join("");
-  const formatHours = (h) => (h >= 24 && h % 24 === 0 ? `${h / 24} day${h === 24 ? "" : "s"}` : `${h} hour${h === 1 ? "" : "s"}`);
+  const formatHours = (h) => (h >= 24 && h % 24 === 0 ? tp("deviceSections.days", h / 24) : tp("deviceSections.hours", h));
   const snapshotTtlChoices = [12, 24, 48, 72, 168, 336, 720]
     .map(
       (h) =>
-        `<option value="${h}" ${Number(snapshotTtlHours) === h ? "selected" : ""}>${formatHours(h)}</option>`,
+        `<option value="${h}" ${Number(snapshotTtlHours) === h ? "selected" : ""}>${escapeHtml(formatHours(h))}</option>`,
     )
     .join("");
   const screenshotTtlChoices = [1, 6, 12, 24, 48, 72]
     .map(
       (h) =>
-        `<option value="${h}" ${Number(screenshotTtlHours) === h ? "selected" : ""}>${formatHours(h)}</option>`,
+        `<option value="${h}" ${Number(screenshotTtlHours) === h ? "selected" : ""}>${escapeHtml(formatHours(h))}</option>`,
     )
     .join("");
 
+  const colApp = escapeHtml(t("deviceSections.colApp"));
+  const colAction = escapeHtml(t("deviceSections.colAction"));
   const blockedRows = blocked.length
     ? blocked
         .map(
-          (/** @type {string} */ pkg) => `<tr><td data-label="App">${escapeHtml(pkg)}<div class="meta">${escapeHtml(sourceLabel)}</div></td>
-      <td data-label="Action">${readOnly
-        ? `<span class="meta">blocked</span>`
+          (/** @type {string} */ pkg) => `<tr><td data-label="${colApp}">${escapeHtml(pkg)}<div class="meta">${escapeHtml(sourceLabel)}</div></td>
+      <td data-label="${colAction}">${readOnly
+        ? `<span class="meta">${t("deviceSections.blocked")}</span>`
         : `<form method="post" action="/f/${family.id}/devices/${device.id}/capture">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         <input type="hidden" name="action" value="unblock">
         ${policyRevision ? `<input type="hidden" name="expected_revision" value="${escapeHtml(String(policyRevision))}">` : ""}
         <input type="hidden" name="package" value="${escapeHtml(pkg)}">
-        <button type="submit" class="plain">Stop blocking</button>
+        <button type="submit" class="plain">${t("deviceSections.stopBlocking")}</button>
       </form>`}</td></tr>`,
         )
         .join("")
-    : `<tr><td class="meta" colspan="2">Nothing is blocked.</td></tr>`;
+    : `<tr><td class="meta" colspan="2">${t("deviceSections.nothingBlocked")}</td></tr>`;
 
   const options = (installedApps ?? [])
     .filter((a) => !a.removed && !blocked.includes(a.package))
@@ -132,20 +136,20 @@ export function captureSection(device, family, csrf, capture, installedApps, rea
 ${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="retention">
-  <label>Keep
+  <label>${t("deviceSections.keep")}
     <select name="days">${choices}</select>
   </label>
-  <label>Snapshot TTL
+  <label>${t("deviceSections.snapshotTtl")}
     <select name="snapshot_ttl_hours">${snapshotTtlChoices}</select>
   </label>
-  <label>Screenshot TTL (max 72h)
+  <label>${t("deviceSections.screenshotTtl")}
     <select name="screenshot_ttl_hours">${screenshotTtlChoices}</select>
   </label>
-  <button type="submit">Save</button>
+  <button type="submit">${t("deviceSections.save")}</button>
 </form>`}
 <p class="meta">${t("body.device-sections.3")}</p>
 
-<h2>Not recorded</h2>
+<h2>${t("deviceSections.notRecorded")}</h2>
 <p class="meta">${t("body.device-sections.4")}</p>
 ${reconcile?.failed ? reconcileRetryForm(device, family, csrf) : ""}
 ${reconcile?.ok
@@ -160,15 +164,15 @@ ${reconcile?.ok
   ? t("body.device-sections.policy-blocks", { revision: String(policyRevision) })
   : t("body.device-sections.projection-blocks")}</p>
 <table class="table-cards">
-  <thead><tr><th scope="col">App</th><th scope="col">Action</th></tr></thead>
+  <thead><tr><th scope="col">${colApp}</th><th scope="col">${colAction}</th></tr></thead>
   <tbody>${blockedRows}</tbody>
 </table>
 ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="block">
   ${policyRevision ? `<input type="hidden" name="expected_revision" value="${escapeHtml(String(policyRevision))}">` : ""}
-  <label>Block <select name="package">${options}</select></label>
-  <button type="submit">Block this app</button>
+  <label>${t("deviceSections.blockLabel")} <select name="package">${options}</select></label>
+  <button type="submit">${t("deviceSections.blockButton")}</button>
 </form>` : ""}`;
 }
 
@@ -178,16 +182,16 @@ export function locationSection(location, { locationRequired = false } = {}) {
     // Two different silences, and the parent cannot tell them apart from one sentence.
     // "Off" is a decision they can change; "on, waiting for a fix" is weather.
     return locationRequired
-      ? `<h2>Last location</h2><p class="meta">${t("body.device-sections.5")}</p>`
-      : `<h2>Last location</h2><p class="meta">${t("body.device-sections.6")}</p>`;
+      ? `<h2>${t("deviceSections.lastLocation")}</h2><p class="meta">${t("body.device-sections.5")}</p>`
+      : `<h2>${t("deviceSections.lastLocation")}</h2><p class="meta">${t("body.device-sections.6")}</p>`;
   }
 
   const coords = `${location.latitude}, ${location.longitude}`;
   const parts = [
-    location.precision === "exact" ? "exact" : "approximate (~1 km)",
+    location.precision === "exact" ? t("deviceSections.precision.exact") : t("deviceSections.precision.approximate"),
     location.accuracy_m ? `±${location.accuracy_m} m` : null,
     location.provider,
-    location.altitude_m ? `${location.altitude_m} m altitude` : null,
+    location.altitude_m ? t("deviceSections.altitude", { meters: String(location.altitude_m) }) : null,
     location.speed_mps ? `${location.speed_mps} m/s` : null,
   ].filter(Boolean);
 
@@ -196,10 +200,10 @@ export function locationSection(location, { locationRequired = false } = {}) {
   // there now.
   const ageSeconds = Number(location.fix_age_seconds ?? 0);
   const ageNote = ageSeconds > 90
-    ? `<p class="meta">Measured ${escapeHtml(duration(ageSeconds))} before it was read — this is where the phone last got a fix, not necessarily where it is now.</p>`
+    ? `<p class="meta">${t("deviceSections.locationAge", { duration: escapeHtml(duration(ageSeconds)) })}</p>`
     : "";
 
-  return `<h2>Last location</h2>
+  return `<h2>${t("deviceSections.lastLocation")}</h2>
 ${location.is_mocked ? `<div class="notice warn">${t("body.device-sections.7")}</div>` : ""}
 <p><strong>${escapeHtml(coords)}</strong></p>
 <p class="meta">${parts.map((p) => escapeHtml(String(p))).join(" · ")}</p>

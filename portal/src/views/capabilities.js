@@ -5,20 +5,21 @@ import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 
 /** @type {Readonly<Record<string, string>>} */
-export const collectionLabels = Object.freeze({
-  usage: "App usage",
-  screen: "Screen on and off",
-  notifications: "Notification activity",
-  notification_text: "Notification text/content",
-  location: "Approximate location",
-  screen_text: "Text visible on the screen",
-  location_precise: "Precise location (GPS-level detail)",
-  file_system: "File names and storage details",
+const COLLECTION_LABEL_KEYS = Object.freeze({
+  usage: "capabilities.collection.usage",
+  screen: "capabilities.collection.screen",
+  notifications: "capabilities.collection.notifications",
+  notification_text: "capabilities.collection.notificationText",
+  location: "capabilities.collection.location",
+  screen_text: "capabilities.collection.screenText",
+  location_precise: "capabilities.collection.locationPrecise",
+  file_system: "capabilities.collection.fileSystem",
 });
 
 /** @param {string} category */
 export function collectionLabel(category) {
-  return collectionLabels[category] ?? "Other requested collection";
+  const key = COLLECTION_LABEL_KEYS[category];
+  return key ? t(key) : t("capabilities.collection.other");
 }
 
 /** @param {string[]} categories */
@@ -27,15 +28,15 @@ export function collectionLabelList(categories) {
 }
 
 /** @type {Readonly<Record<string, string>>} */
-export const permissionGapExplanations = Object.freeze({
-  usage: "the Usage access setting is switched off in Android settings",
-  screen: "the accessibility service is switched off",
-  screen_text: "the accessibility service is switched off",
-  notifications: "Android notification access is not enabled for this app",
-  notification_text: "Android notification access is not enabled for this app",
-  location: "the location permission is switched off for this app",
-  location_precise: "the location permission is switched off for this app",
-  file_system: "the all-files access setting is switched off for this app",
+const PERMISSION_GAP_KEYS = Object.freeze({
+  usage: "capabilities.gap.usage",
+  screen: "capabilities.gap.accessibility",
+  screen_text: "capabilities.gap.accessibility",
+  notifications: "capabilities.gap.notifications",
+  notification_text: "capabilities.gap.notifications",
+  location: "capabilities.gap.location",
+  location_precise: "capabilities.gap.location",
+  file_system: "capabilities.gap.fileSystem",
 });
 
 /** @param {string[]} categories @param {any[]} capabilities */
@@ -69,9 +70,10 @@ export function permissionGapExplanation(category, states) {
     (capability === "location" || capability === "location_precise") &&
     states.get(capability) === "unavailable";
   if (switchOff) {
-    return "Android's location switch is turned off for the whole phone, so the app cannot read a position even though it has permission";
+    return t("capabilities.gap.locationSwitchOff");
   }
-  return permissionGapExplanations[category] ?? "the required Android permission is not enabled";
+  const key = PERMISSION_GAP_KEYS[category];
+  return key ? t(key) : t("capabilities.gap.default");
 }
 
 /**
@@ -94,15 +96,15 @@ export function collectionPermissionRemedy(categories, capabilities) {
     );
   });
   if (switchOff) {
-    return "Turn Location on for the phone itself, then reload here after the phone's next check-in. The app already holds the permission; the phone's Location switch is what is off.";
+    return t("capabilities.remedy.locationSwitchOff");
   }
   // All-files access is special access, not a permission dialog: Android offers it only
   // as a switch on the app's own Settings page, so "allow in Android" would open a prompt
   // that does not exist for it.
   if (categories.includes("file_system") && states.get("file_system") !== "granted") {
-    return "Ask the child to open Phone Diary → Collection access → Allow all files access, turn on “All files access” for Phone Diary in Android Settings, and come back to the app. Nothing is read until it is on; reload here after the phone's next check-in.";
+    return t("capabilities.remedy.fileSystem");
   }
-  return "Ask the child to open Phone Diary → Collection access, choose Allow in Android, complete the Android Settings screen, and return to the app. Nothing is recorded until the permission is on; reload here after the phone's next check-in.";
+  return t("capabilities.remedy.default");
 }
 
 /** @param {any} gaps @param {boolean} unavailable @param {any[]} capabilities */
@@ -144,27 +146,27 @@ export function collectionSection(gaps, unavailable = false, capabilities = []) 
 <h2>${t("body.w11b.capabilities.3")}</h2>
 <p class="meta">${collectionLabelList(required)}</p>
 ${consentGaps.length > 0
-    ? `<div class="notice warn">Not yet available because this phone has not agreed to it in these areas:
-       <strong>${collectionLabelList(consentGaps)}</strong>. The phone must show and accept a consent
-       prompt before it records this. Ask the child to open <strong>Phone Diary → Collection access</strong>,
-       choose <strong>Enable collection</strong>, and accept the prompt. Then return here and reload
-       after the phone's next check-in.</div>`
+    ? `<div class="notice warn">${t("capabilities.consentGaps", {
+        areas: `<strong>${collectionLabelList(consentGaps)}</strong>`,
+        path: `<strong>${t("capabilities.consentGaps.path")}</strong>`,
+        action: `<strong>${t("capabilities.consentGaps.action")}</strong>`,
+      })}</div>`
     : ""}
 ${permissionGaps.length > 0
-    ? `<div class="notice warn"><p><strong>This phone cannot collect everything your policy asks for.</strong></p>
-       <p>An Android permission is not ready for:
-       <strong>${collectionLabelList(permissionGaps)}</strong>. ${escapeHtml(collectionPermissionExplanation(permissionGaps, capabilities))}.</p>
+    ? `<div class="notice warn"><p><strong>${t("capabilities.permissionGaps.heading")}</strong></p>
+       <p>${t("capabilities.permissionGaps.detail", {
+         areas: `<strong>${collectionLabelList(permissionGaps)}</strong>`,
+         explanation: escapeHtml(collectionPermissionExplanation(permissionGaps, capabilities)),
+       })}</p>
        <p>${escapeHtml(collectionPermissionRemedy(permissionGaps, capabilities))}</p></div>`
     : ""}
 ${waiting.length > 0
-    ? `<div class="notice warn">The phone agreed to <strong>${collectionLabelList(waiting)}</strong>,
-       but nothing arrived in the last day. That is usually a permission or battery setting,
-       not a quiet day — the diary below stays empty until the phone reports.</div>`
+    ? `<div class="notice warn">${t("capabilities.waiting", { areas: `<strong>${collectionLabelList(waiting)}</strong>` })}</div>`
     : ""}
 ${missing.length === 0 && waiting.length === 0
     ? (backgroundLimited
-      ? `<p class="meta">Everything the policy requires is being collected while the app is open.</p>`
-      : `<p class="meta">Everything required is being collected.</p>`)
+      ? `<p class="meta">${t("capabilities.allCollectedWhileOpen")}</p>`
+      : `<p class="meta">${t("capabilities.allCollected")}</p>`)
     : ""}`;
 }
 
@@ -178,15 +180,15 @@ ${missing.length === 0 && waiting.length === 0
  * sentence anywhere to explain it.
  */
 /** @type {Record<string, string>} */
-export const capabilitySentence = {
-  location: "location — the location permission is switched off for this app",
-  location_precise: "precise location — the location permission is switched off for this app",
-  usage_access: "app use — “Usage access” is switched off in Android settings",
-  notification_access: "notifications — notification access is switched off",
-  notification_text: "notification text — notification access is switched off",
-  accessibility: "which apps are open, and any blocking — the accessibility service is switched off",
-  screen_text: "screen text — the accessibility service is switched off",
-  file_system: "file details — “All files access” is switched off for this app in Android settings",
+const CAPABILITY_SENTENCE_KEYS = {
+  location: "capabilities.missing.location",
+  location_precise: "capabilities.missing.locationPrecise",
+  usage_access: "capabilities.missing.usageAccess",
+  notification_access: "capabilities.missing.notificationAccess",
+  notification_text: "capabilities.missing.notificationText",
+  accessibility: "capabilities.missing.accessibility",
+  screen_text: "capabilities.missing.screenText",
+  file_system: "capabilities.missing.fileSystem",
 };
 
 /** @type {Record<string, string>} */
@@ -202,18 +204,6 @@ export const requiredCapability = {
 };
 
 /**
- * The one location limitation that is not a missing permission and has no policy category
- * of its own: the grant covers "while using the app" only, so every sync that runs with
- * the app closed records nothing. The phone reports it as `location_background`, which
- * exists so this can be said without marking a working permission as not granted — that
- * would have stopped the family enabling location collection at all.
- */
-export const LOCATION_BACKGROUND_SENTENCE =
-  "location while the app is closed — Android only lets this app use location while it is open. " +
-  "To collect while the phone is closed, allow “All the time” in Settings → Apps → Phone Diary → " +
-  "Permissions → Location";
-
-/**
  * Why one policy category cannot be collected, in the parent's terms.
  *
  * The state decides the sentence, not only the capability: `unavailable` is the phone's own
@@ -227,10 +217,11 @@ export function capabilityMissingSentence(category, denied) {
   const capability = requiredCapability[category] ?? category;
   if (denied.get(capability) === "unavailable") {
     return capability === "location_precise"
-      ? "precise location — Android's location switch is turned off for the whole phone"
-      : "location — Android's location switch is turned off for the whole phone";
+      ? t("capabilities.missing.locationPreciseUnavailable")
+      : t("capabilities.missing.locationUnavailable");
   }
-  return capabilitySentence[category] ?? capabilitySentence[capability];
+  const key = CAPABILITY_SENTENCE_KEYS[category] ?? CAPABILITY_SENTENCE_KEYS[capability];
+  return key ? t(key) : "";
 }
 
 /**
@@ -261,7 +252,7 @@ export function capabilityWarnings(required = [], capabilities = [], collectionG
   const locationAsked = required.includes("location") || required.includes("location_precise");
   const lines =
     locationAsked && denied.has("location_background") && !denied.has("location")
-      ? [...missing, LOCATION_BACKGROUND_SENTENCE]
+      ? [...missing, t("capabilities.missing.locationBackground")]
       : missing;
 
   if (lines.length === 0) return "";

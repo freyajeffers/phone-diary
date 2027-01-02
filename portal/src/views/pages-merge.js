@@ -7,7 +7,7 @@
 // merged, so the page only asks about the fields where "keep mine" and "take theirs" are
 // genuinely different futures.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { duration, escapeHtml } from "../lib/format.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { badNotice } from "./copy.js";
@@ -17,15 +17,15 @@ import { badNotice } from "./copy.js";
  * back to the path itself, so a policy field added later is still mergeable — it just
  * reads like its JSON key instead of a sentence nobody wrote for it.
  */
-const FIELD_LABELS = Object.freeze({
-  "rules.capture.screen_text_seconds": "Screen text interval",
-  "rules.capture.app_open_seconds": "App open interval",
-  "rules.capture.usage_reseed_seconds": "Usage re-read interval",
-  "rules.capture.sync_minutes": "Check-in interval",
-  "rules.capture.location_seconds": "Location interval",
-  "rules.capture.location_providers": "Location sources",
-  "rules.collection.required": "What the policy requires collected",
-  "rules.exceptions": "Exceptions",
+const FIELD_LABEL_KEYS = Object.freeze({
+  "rules.capture.screen_text_seconds": "merge.field.screenText",
+  "rules.capture.app_open_seconds": "merge.field.appOpen",
+  "rules.capture.usage_reseed_seconds": "merge.field.usageReseed",
+  "rules.capture.sync_minutes": "merge.field.syncMinutes",
+  "rules.capture.location_seconds": "merge.field.locationSeconds",
+  "rules.capture.location_providers": "merge.field.locationProviders",
+  "rules.collection.required": "merge.field.collectionRequired",
+  "rules.exceptions": "merge.field.exceptions",
 });
 
 /**
@@ -44,18 +44,22 @@ export function policyMergePage({
   action,
   hidden = {},
 }) {
+  const colField = escapeHtml(t("merge.colField"));
+  const colCoParent = escapeHtml(t("merge.colCoParent"));
+  const colYou = escapeHtml(t("merge.colYou"));
+  const colKeep = escapeHtml(t("merge.colKeep"));
   const rows = conflicts
     .map((conflict, index) => {
       const field = describeField(conflict.path);
       return `<tr>
-      <td data-label="Field"><strong>${escapeHtml(field.label)}</strong>
+      <td data-label="${colField}"><strong>${escapeHtml(field.label)}</strong>
         <br><span class="meta">${escapeHtml(field.hint)}</span></td>
-      <td data-label="Co-parent">${escapeHtml(formatValue(conflict.path, conflict.theirs))}</td>
-      <td data-label="You">${escapeHtml(formatValue(conflict.path, conflict.mine))}</td>
-      <td data-label="Keep"><fieldset class="chips" aria-label="Keep which value for ${escapeHtml(field.label)}">
+      <td data-label="${colCoParent}">${escapeHtml(formatValue(conflict.path, conflict.theirs))}</td>
+      <td data-label="${colYou}">${escapeHtml(formatValue(conflict.path, conflict.mine))}</td>
+      <td data-label="${colKeep}"><fieldset class="chips" aria-label="${escapeHtml(t("merge.keepAria", { field: field.label }))}">
         <div class="chips-row">
-          <label class="chip"><input type="radio" name="merge_${index}" value="mine" checked><span>Yours</span></label>
-          <label class="chip"><input type="radio" name="merge_${index}" value="theirs"><span>Theirs</span></label>
+          <label class="chip"><input type="radio" name="merge_${index}" value="mine" checked><span>${t("merge.yours")}</span></label>
+          <label class="chip"><input type="radio" name="merge_${index}" value="theirs"><span>${t("merge.theirs")}</span></label>
         </div>
       </fieldset></td>
     </tr>`;
@@ -66,13 +70,12 @@ export function policyMergePage({
   return `
 <h1>${t("body.pages-merge.1")}</h1>
 ${error ? badNotice(error) : ""}
-<p class="lede">Somebody else published these limits while you were editing
-${escapeHtml(device.nickname)}. Nothing has been lost: the changes you made to fields they
-did not touch are already combined with theirs, and both of your values are below for the
-${count === 1 ? "one field" : `${count} fields`} you both changed.</p>
-<p class="meta">You started from revision ${escapeHtml(String(baseRevision))}; they published
-revision ${escapeHtml(String(theirsRevision))}. Publishing here makes revision
-${escapeHtml(String(Number(theirsRevision) + 1))}.</p>
+<p class="lede">${tp("merge.lede", count, { device: escapeHtml(device.nickname) })}</p>
+<p class="meta">${t("merge.revisionsMeta", {
+    base: escapeHtml(String(baseRevision)),
+    theirs: escapeHtml(String(theirsRevision)),
+    next: escapeHtml(String(Number(theirsRevision) + 1)),
+  })}</p>
 
 <form method="post" action="${escapeHtml(action ?? `/f/${family.id}/devices/${device.id}/policy`)}" class="stack">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
@@ -84,7 +87,7 @@ ${escapeHtml(String(Number(theirsRevision) + 1))}.</p>
   <input type="hidden" name="merge_mine" value="${escapeHtml(mineJson)}">
 
   <table class="table-cards">
-    <thead><tr><th scope="col">Field</th><th scope="col">Co-parent</th><th scope="col">You</th><th scope="col">Keep</th></tr></thead>
+    <thead><tr><th scope="col">${colField}</th><th scope="col">${colCoParent}</th><th scope="col">${colYou}</th><th scope="col">${colKeep}</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>
 
@@ -104,16 +107,16 @@ ${escapeHtml(String(Number(theirsRevision) + 1))}.</p>
 function describeField(path) {
   const key = path.join(".");
   /** @type {Record<string, string>} */
-  const labels = FIELD_LABELS;
-  const known = labels[key];
-  if (known) return { label: known, hint: key };
+  const labelKeys = FIELD_LABEL_KEYS;
+  const known = labelKeys[key];
+  if (known) return { label: t(known), hint: key };
 
   if (path[0] === "rules" && path[1] === "apps" && typeof path[2] === "string") {
     const app = prettifyPackage(path[2]);
-    if (path.length === 3) return { label: `${app} · the whole rule`, hint: path[2] };
+    if (path.length === 3) return { label: t("merge.field.wholeRule", { app }), hint: path[2] };
     const tail = path.slice(3).join(".");
     return {
-      label: `${app} · ${tail === "daily_budget_seconds" ? "daily limit" : tail}`,
+      label: `${app} · ${tail === "daily_budget_seconds" ? t("merge.field.dailyLimit") : tail}`,
       hint: path[2],
     };
   }
@@ -133,11 +136,11 @@ function describeField(path) {
  * @returns {string}
  */
 function formatValue(path, value) {
-  if (value === undefined) return "Not set";
+  if (value === undefined) return t("merge.value.notSet");
   const tail = path[path.length - 1];
   if (tail === "daily_budget_seconds" && Number.isFinite(Number(value))) {
     const minutes = Math.round(Number(value) / 60);
-    return minutes === 1 ? "1 minute a day" : `${minutes} minutes a day`;
+    return tp("merge.value.minutesPerDay", minutes);
   }
   if (tail.endsWith("_seconds") && Number.isFinite(Number(value))) {
     return duration(Number(value));
@@ -146,17 +149,17 @@ function formatValue(path, value) {
   // in it, not the JSON that carries it.
   if (value && typeof value === "object" && !Array.isArray(value) && Number.isFinite(Number(value.daily_budget_seconds))) {
     const minutes = Math.round(Number(value.daily_budget_seconds) / 60);
-    return minutes === 1 ? "1 minute a day" : `${minutes} minutes a day`;
+    return tp("merge.value.minutesPerDay", minutes);
   }
   if (Array.isArray(value)) {
-    if (value.length === 0) return "None";
+    if (value.length === 0) return t("merge.value.none");
     return value
       .map((entry) => (entry && typeof entry === "object" ? entry.kind ?? entry.package ?? JSON.stringify(entry) : String(entry)))
       .join(", ");
   }
   if (value && typeof value === "object") return JSON.stringify(value);
-  if (value === true) return "On";
-  if (value === false) return "Off";
-  if (value === null) return "Not set";
+  if (value === true) return t("merge.value.on");
+  if (value === false) return t("merge.value.off");
+  if (value === null) return t("merge.value.notSet");
   return String(value);
 }

@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceStore
@@ -295,11 +297,12 @@ fun OnboardingScreen(
             "Phone Diary",
             style = MaterialTheme.typography.headlineSmall,
         )
+        val subtitle = stringResource(R.string.onboarding_subtitle)
         Text(
-            "This phone keeps a diary of what happens on it, and shares it with a parent.",
+            subtitle,
             modifier =
                 Modifier.clearAndSetSemantics {
-                    contentDescription = "This phone keeps a diary of what happens on it, and shares it with a parent."
+                    contentDescription = subtitle
                 },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -330,7 +333,7 @@ fun OnboardingScreen(
 
         PdCard(title = "What is kept") {
             Text(
-                "The diary keeps $retention days of activity.",
+                stringResource(R.string.onboarding_retention_days, retention),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -374,13 +377,12 @@ fun OnboardingScreen(
             // happens, and nothing says why. The consent tick is the usual reason, so the
             // sentence sits under the tick rather than under the button it disables.
             if (!consented) {
+                val consentRequired = stringResource(R.string.onboarding_consent_required)
                 Text(
-                    "Tick the box above first. Pairing starts the diary, and nothing is " +
-                        "recorded until you agree to what it records.",
+                    consentRequired,
                     modifier =
                         Modifier.clearAndSetSemantics {
-                            contentDescription =
-                                "Tick the box above first. Pairing starts the diary, and nothing is recorded until you agree to what it records."
+                            contentDescription = consentRequired
                         },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -495,7 +497,7 @@ fun OnboardingScreen(
 
             if (!configured) {
                 Text(
-                    "This build has no backend configured, so pairing is disabled.",
+                    stringResource(R.string.onboarding_no_backend),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -503,7 +505,7 @@ fun OnboardingScreen(
         }
 
         Text(
-            "Nothing is uploaded until you pair, and nothing is recorded before you agree.",
+            stringResource(R.string.onboarding_nothing_uploaded_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -530,31 +532,31 @@ private fun PairStateMessage(state: PairState) {
     when (state) {
         is PairState.Done ->
             Text(
-                "Paired. This phone is part of the family now, and the parent can see what it records. " +
-                    "Recording starts on the next sync.",
+                stringResource(R.string.onboarding_state_paired),
                 style = MaterialTheme.typography.bodyMedium,
             )
         is PairState.Cancelled ->
             Text(
-                "Cancelled. Nothing on this phone changed, and the code was not used up unless " +
-                    "this phone had already reached the server.",
+                stringResource(R.string.onboarding_state_cancelled),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        is PairState.Working ->
+        is PairState.Working -> {
             // The busy state is a live region so a screen reader hears both that something
             // is happening and that there is a way out of it -- the Cancel button beside
             // this line is the control, not the announcement.
+            val workingText = stringResource(R.string.onboarding_state_working)
             Text(
-                "Working. This can be cancelled.",
+                workingText,
                 modifier =
                     Modifier.semantics(mergeDescendants = true) {
                         liveRegion = LiveRegionMode.Polite
-                        contentDescription = "Working. This can be cancelled."
+                        contentDescription = workingText
                     },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
         else -> Unit
     }
 }

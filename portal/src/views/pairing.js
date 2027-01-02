@@ -46,15 +46,15 @@ export function pairingPanel({
   // The other way to set up a phone: a Device Owner phone is provisioned from a factory
   // reset, where a typed code is the hardest thing to do, so the link is offered before
   // the code rather than buried on a settings page.
-  const zeroTouch = `<p class="meta">${t("body.w11b.pairing.1")}<a href="/f/${escapeHtml(familyId)}/devices/provision-qr">${t("body.w11b.pairing.2")}</a> instead of typing.</p>`;
+  const zeroTouch = `<p class="meta">${t("pairing.zeroTouchLine", {
+    link: `<a href="/f/${escapeHtml(familyId)}/devices/provision-qr">${t("pairing.zeroTouchLink")}</a>`,
+  })}</p>`;
 
   if (!code) {
-    return `${failure}<p>${firstPhone
-      ? "No phone is reporting to this family yet. Get a code, then type it into the app on your child's phone."
-      : "Get a code, then type it into the app on your child's phone. Each phone needs its own."}</p>
+    return `${failure}<p>${firstPhone ? t("pairing.noPhoneFirst") : t("pairing.noPhoneAnother")}</p>
 <form method="post" action="${action}">
   ${csrfField}
-  <button type="submit">Get a pairing code</button>
+  <button type="submit">${t("pairing.getCodeButton")}</button>
 </form>
 ${zeroTouch}`;
   }
@@ -68,20 +68,17 @@ ${zeroTouch}`;
   // say the same thing; the letters stay, because a phone with a cracked lens or a
   // parent on the other end of a phone call cannot use a photograph.
   const qr = pairingQrSvg(code);
-  const how = qr
-    ? `Point your child's phone camera at the square, or type it into the Phone Diary app,
-      where it says "Pairing code from the parent".`
-    : `Type it into the Phone Diary app, where it says "Pairing code from the parent".`;
+  const how = qr ? t("pairing.howWithQr") : t("pairing.howWithoutQr");
   return `${failure}<div class="notice ok" role="status">
   <div class="pair">
     ${qr ? `<div class="pair-qr">${qr}</div>` : ""}
     <div class="pair-words">
-      <p><strong aria-hidden="true">Pairing code: <span class="code">${escapeHtml(shown)}</span></strong><span class="sr-only">Pairing code: ${escapeHtml(spokenCode(code))}.</span></p>
+      <p><strong aria-hidden="true">${t("pairing.codeLabel", { code: `<span class="code">${escapeHtml(shown)}</span>` })}</strong><span class="sr-only">${t("pairing.codeSpoken", { code: escapeHtml(spokenCode(code)) })}</span></p>
       <p class="meta">${how}</p>
-      <p class="meta">It works once and expires ${timeElement(expiresAt, timeUntil(expiresAt))}.</p>
+      <p class="meta">${t("pairing.worksOnceExpires", { expires: timeElement(expiresAt, timeUntil(expiresAt)) })}</p>
       <form method="post" action="${action}" class="inline">
         ${csrfField}
-        <button type="submit" class="secondary">Get a new code</button>
+        <button type="submit" class="secondary">${t("pairing.getNewCodeButton")}</button>
       </form>
       <p class="meta">${t("body.w11b.pairing.3")}</p>
       ${zeroTouch}
@@ -111,7 +108,7 @@ export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error =
   ${failure}
   <p>${t("body.w11b.pairing.5")}</p>
   <p><code class="invite">${escapeHtml(link)}</code></p>
-  <p class="meta">It works once and expires ${expires}.</p>
+  <p class="meta">${t("pairing.worksOnceExpires", { expires })}</p>
 </section>`;
   }
   return `<details class="panel" id="invite">
@@ -141,9 +138,8 @@ export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error =
 export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
   if (home) {
     return `<section class="panel" id="home">
-  <h2>Home</h2>
-  <p class="lede">A phone counts as home when it is within ${escapeHtml(String(home.radius_m))} m
-  of the place you set, ${timeElement(home.set_at)}.</p>
+  <h2>${t("pairing.homeHeading")}</h2>
+  <p class="lede">${t("pairing.homeRadiusLede", { radius: escapeHtml(String(home.radius_m)), setAt: timeElement(home.set_at) })}</p>
   <details class="confirm">
   <summary>${t("body.w11b.pairing.9")}</summary>
   <p class="meta">${t("body.w11b.pairing.10")}</p>
@@ -156,26 +152,29 @@ export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
   }
   if (!newestFix) {
     return `<section class="panel" id="home">
-  <h2>Home</h2>
-  <p>To answer "is your child home", the portal needs two things: a place you call home, and
-  a location from the phone. Neither is here yet${notice ? ` — ${escapeHtml(notice)}` : ""}.</p>
+  <h2>${t("pairing.homeHeading")}</h2>
+  <p>${notice
+    ? t("pairing.homeNeedsBothWithNotice", { notice: escapeHtml(notice) })
+    : t("pairing.homeNeedsBoth")}</p>
   <p class="meta">${t("body.w11b.pairing.12")}</p>
 </section>`;
   }
   return `<section class="panel" id="home">
-  <h2>Home</h2>
-  <p>Set home and this page will tell you whether the phone is there. This uses the last
-  place the phone was seen — ${timeElement(newestFix.observed_at)}${
-    newestFix.accuracy_m ? `, accurate to about ${escapeHtml(distanceWords(newestFix.accuracy_m))}` : ""
-  }. If your child is not home right now, set this another time, from home.</p>
+  <h2>${t("pairing.homeHeading")}</h2>
+  <p>${newestFix.accuracy_m
+    ? t("pairing.homeSetIntroWithAccuracy", {
+        when: timeElement(newestFix.observed_at),
+        accuracy: escapeHtml(distanceWords(newestFix.accuracy_m)),
+      })
+    : t("pairing.homeSetIntro", { when: timeElement(newestFix.observed_at) })}</p>
   <form method="post" action="/f/${escapeHtml(familyId)}/home">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="source" value="last_seen">
     <label for="home-radius">${t("body.w11b.pairing.13")}</label>
     <select id="home-radius" name="radius_m">
-      <option value="100">Within 100 m — a house</option>
+      <option value="100">${t("pairing.radius100")}</option>
       <option value="150" selected>${t("body.w11b.pairing.14")}</option>
-      <option value="300">Within 300 m — a small block</option>
+      <option value="300">${t("pairing.radius300")}</option>
       <option value="1000">${t("body.w11b.pairing.15")}</option>
     </select>
     <button type="submit">${t("body.w11b.pairing.16")}</button>
@@ -229,7 +228,10 @@ export function homeLine(status, home) {
   // about where the child is — the one question this product exists to answer — and the
   // control that fixes it sat unmentioned at the bottom of the same page.
   if (!home) {
-    return `<p class="meta"><strong>No home set.</strong> <a href="#home">${t("body.w11b.pairing.17")}</a>${t("body.w11b.pairing.18")}</p>`;
+    return `<p class="meta">${t("pairing.noHomeSet", {
+      title: `<strong>${t("pairing.noHomeSetTitle")}</strong>`,
+      link: `<a href="#home">${t("pairing.chooseHomeLink")}</a>`,
+    })}</p>`;
   }
   if (!status) return `<p class="meta">${t("body.w11b.pairing.19")}</p>`;
   if (status.observed_at === null || status.observed_at === undefined) {
@@ -247,14 +249,21 @@ export function homeLine(status, home) {
     ? `<p class="meta">${t("body.w11b.pairing.21")}</p>`
     : "";
 
-  if (answer.kind === "unknown") return `<p class="meta">Last seen ${seen}.</p>`;
+  if (answer.kind === "unknown") return `<p class="meta">${t("pairing.lastSeen", { seen })}</p>`;
   if (answer.kind === "cannot-tell") {
     const why = answer.reason === "coarse"
-      ? "location is only approximate — to about a kilometre"
-      : `the phone is accurate to about ${escapeHtml(distanceWords(answer.accuracy_m))} and the circle is ${escapeHtml(String(home.radius_m))} m`;
-    return `<p class="meta"><strong>Can't tell</strong> whether your child is home: ${escapeHtml(why)}. Last seen ${seen}.</p>${stale}`;
+      ? t("pairing.cannotTellCoarse")
+      : t("pairing.cannotTellImprecise", {
+          accuracy: escapeHtml(distanceWords(answer.accuracy_m)),
+          radius: escapeHtml(String(home.radius_m)),
+        });
+    return `<p class="meta">${t("pairing.cannotTellLine", {
+      lead: `<strong>${t("pairing.cannotTellLead")}</strong>`,
+      why,
+      seen,
+    })}</p>${stale}`;
   }
   return answer.kind === "home"
-    ? `<p class="meta"><strong>At home</strong> · last seen ${seen}</p>${stale}`
-    : `<p class="meta"><strong>${escapeHtml(distanceWords(answer.distance_m))} from home</strong> · last seen ${seen}</p>${stale}`;
+    ? `<p class="meta">${t("pairing.atHomeLine", { lead: `<strong>${t("pairing.atHomeLead")}</strong>`, seen })}</p>${stale}`
+    : `<p class="meta">${t("pairing.awayLine", { lead: `<strong>${t("pairing.awayLead", { distance: escapeHtml(distanceWords(answer.distance_m)) })}</strong>`, seen })}</p>${stale}`;
 }

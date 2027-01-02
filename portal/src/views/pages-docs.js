@@ -416,7 +416,7 @@ ${docsSubNav("privacy")}
 </div>
 
 <p class="row docs-actions">
-  <a class="button secondary" href="/verify.html">${escapeHtml(t("docs.openGuide"))} (verify.html)</a>
+  <a class="button secondary" href="/verify.html">${escapeHtml(t("docs.privVerifyButton"))}</a>
   ${signedIn ? "" : `<a class="button secondary" href="${GITHUB_REPO_URL}" rel="noopener noreferrer">${escapeHtml(t("signIn.githubCta"))}</a>`}
 </p>`;
 }

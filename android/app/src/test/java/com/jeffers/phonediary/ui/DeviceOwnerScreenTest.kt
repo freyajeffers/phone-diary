@@ -12,6 +12,7 @@ import com.jeffers.phonediary.screens.canReleaseLocally
 import com.jeffers.phonediary.screens.graduationReportSentence
 import com.jeffers.phonediary.screens.managementBadge
 import com.jeffers.phonediary.screens.managementText
+import com.jeffers.phonediary.stringResources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -190,9 +191,12 @@ class DeviceOwnerScreenTest {
         )
         assertTrue("the question is a dialog", card.contains("UnenrollConfirmationDialog("))
         val dialog = codeOnly(mainSource("java/com/jeffers/phonediary/screens/UnenrollConfirmation.kt"))
+        val strings = stringResources()
         assertTrue(
             "the dialog says what cannot be undone",
-            dialog.contains("cannot be undone from") && dialog.contains("this phone"),
+            dialog.contains("R.string.unenroll_dialog_body") &&
+                strings.contains("cannot be undone from") &&
+                strings.contains("this phone"),
         )
         assertTrue(
             "and it names the action",
@@ -222,7 +226,8 @@ class DeviceOwnerScreenTest {
         val card = functionBody(screen(), "private fun GuardedUnenrollCard(")
         assertTrue(
             "a partial owner read says the phone is still managed",
-            card.contains("could not be read completely"),
+            card.contains("R.string.owner_partial_management_note") &&
+                stringResources().contains("could not be read completely"),
         )
         assertTrue(
             "and the local action is not offered as available",

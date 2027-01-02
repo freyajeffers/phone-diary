@@ -22,12 +22,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.DiaryAudit
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdStatusBadge
@@ -49,9 +51,7 @@ internal fun AuditIntro(
     onVerify: () -> Unit,
 ) {
     Text(
-        "Every row this phone keeps -- the events waiting to be sent, the ones set aside, " +
-            "your receipt, the policy and the notes -- is read here and checked against " +
-            "itself. Nothing is compared against a server and nothing leaves the phone.",
+        stringResource(R.string.audit_intro),
         style = MaterialTheme.typography.bodySmall,
     )
     OutlinedButton(
@@ -99,8 +99,7 @@ internal fun AuditSummary(report: DiaryAudit.Report) {
             }
             PdStatusBadge(label = "${report.signed} signatures verified", tone = PdBadgeTone.Active)
             Text(
-                "Every hash on this page is shown in full under its row, and the export keeps " +
-                    "them in full: a shortened hash cannot be checked by anyone.",
+                stringResource(R.string.audit_full_hashes_note),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -168,7 +167,7 @@ internal fun AuditRows(
     onToggle: (String) -> Unit,
 ) {
     if (rows.isEmpty()) {
-        Text("No rows match this view.", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.audit_no_rows_match), style = MaterialTheme.typography.bodySmall)
         return
     }
     Column(
@@ -219,7 +218,10 @@ internal fun AuditRow(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm)) {
             PdStatusBadge(label = row.integrity.word, tone = row.integrity.tone())
             PdStatusBadge(label = "signature ${row.signature.word}", tone = row.signature.tone())
-            Text("${row.table} ${row.rowId}", style = MaterialTheme.typography.labelMedium)
+            Text(
+                stringResource(R.string.audit_row_id_line, row.table, row.rowId.toString()),
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
         androidx.compose.material3.TextButton(
             onClick = onToggle,
