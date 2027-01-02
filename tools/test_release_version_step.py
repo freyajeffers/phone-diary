@@ -15,9 +15,7 @@ and in CI alike: bash, the reader module, and the workflow file.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
-import sys
 import tempfile
 import textwrap
 import unittest
