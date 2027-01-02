@@ -16,12 +16,179 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  portal:
-    name: Portal and database
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-24.04
+    outputs:
+      portal: ${{ steps.filter.outputs.portal }}
+      android: ${{ steps.filter.outputs.android }}
+      reproducible: ${{ steps.filter.outputs.reproducible }}
+      deploy: ${{ steps.filter.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          ZERO_SHA = "0" * 40
+          event = os.environ.get("EVENT_NAME", "")
+          base_sha = os.environ.get("PR_BASE_SHA", "") if event == "pull_request" else os.environ.get("PUSH_BEFORE_SHA", "")
+
+          run_all = event == "workflow_dispatch" or not base_sha or base_sha == ZERO_SHA
+          changed_files: list[str] = []
+
+          if not run_all:
+              probe = subprocess.run(
+                  ["git", "cat-file", "-e", f"{base_sha}^{{commit}}"],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
+              if probe.returncode != 0:
+                  run_all = True
+              else:
+                  diff = subprocess.run(
+                      ["git", "-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", base_sha, "HEAD"],
+                      check=True,
+                      capture_output=True,
+                      text=True,
+                  )
+                  changed_files = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
+                  if ".github/workflows/ci.yml" in changed_files:
+                      run_all = True
+
+          def any_match(pred) -> bool:
+              return run_all or any(pred(p) for p in changed_files)
+
+          outputs = {
+              "portal": any_match(
+                  lambda p: (
+                      p.startswith((
+                          "portal/",
+                          "supabase/",
+                          "compose/",
+                          "contracts/",
+                          "android/app/src/test/resources/",
+                          "android/core-ui/src/main/res/drawable/",
+                          "tools/licensing/",
+                          "tools/redteam/",
+                          "tools/eval/",
+                          "tools/migrate/",
+                          "tools/verify-standalone/",
+                          "tools/ops/",
+                          "tools/attest/",
+                          "tools/signing/",
+                      ))
+                      or bool(re.fullmatch(r"compose[^/]*\.yml", p))
+                      or bool(re.fullmatch(r"package[^/]*\.json", p))
+                      or (p.startswith("android/") and p.endswith("/strings.xml"))
+                      or p in {
+                          "tools/check-ux.sh",
+                          "tools/test_redteam.py",
+                          "tools/test-functions.sh",
+                          "tools/verify-edge-function-routes.mjs",
+                          "tools/verify-family-chain.mjs",
+                          "tools/verify-family-chain.test.mjs",
+                          "tools/verify-chain-fixtures.mjs",
+                          "tools/gen-icon-assets.mjs",
+                          "tools/check-migration-versions.sh",
+                          "tools/check-portal-deps.py",
+                          "tools/test_check_portal_deps.py",
+                          "docs/ops/postgres-portability-runbook.md",
+                          "android/core-security/src/main/java/com/jeffers/phonediary/security/BreakGlass.kt",
+                          "android/app/src/main/java/com/jeffers/phonediary/update/SigningAllowlist.kt",
+                          "android/app/src/main/java/com/jeffers/phonediary/update/FdroidIndexVerifier.kt",
+                      }
+                  )
+              ),
+              "android": any_match(
+                  lambda p: (
+                      p.startswith(("android/", "contracts/", "supabase/migrations/", "tools/fleet/"))
+                      or p in {
+                          "tools/check-gradle-pins.py",
+                          "tools/test_check_gradle_pins.py",
+                          "tools/release-guard.sh",
+                          "tools/verify-dpc-manifest.sh",
+                          "tools/test-verify-dpc-manifest.sh",
+                          "tools/allocate-release-code.sh",
+                          "tools/build-release.sh",
+                          "tools/check-version-order.sh",
+                          "tools/fdroid_next_version_code.py",
+                          "tools/test-version-order.sh",
+                          "tools/test-version-code.sh",
+                          "tools/test-release-code-allocation.sh",
+                          "tools/test_release_version_step.py",
+                      }
+                  )
+              ),
+              "reproducible": any_match(
+                  lambda p: (
+                      p.startswith("android/")
+                      or p in {
+                          "tools/reproducible_build.py",
+                          "tools/install_diffoscope.py",
+                          "tools/release-guard.sh",
+                      }
+                  )
+              ),
+              "deploy": any_match(
+                  lambda p: (
+                      p.startswith((
+                          "deploy/",
+                          "tools/",
+                          "portal/test/a11y/",
+                          "supabase/functions/",
+                          "supabase/migrations/",
+                          ".github/workflows/",
+                          "docs/release/",
+                          "docs/specs/",
+                      ))
+                      or p in {
+                          "android/app/build.gradle.kts",
+                          "portal/package.json",
+                          "portal/package-lock.json",
+                          "CHANGELOG.md",
+                          "compose.a11y.yml",
+                          "docs/03-backend-api.md",
+                          "portal/src/lib/qr-svg.js",
+                          "portal/src/lib/updates.js",
+                          "android/app/src/main/assets/oem-quirks.json",
+                          "android/app/src/main/java/com/jeffers/phonediary/update/SigningAllowlist.kt",
+                          "android/app/src/main/java/com/jeffers/phonediary/update/SilentUpdaterWorker.kt",
+                      }
+                  )
+              ),
+          }
+
+          gh_output = Path(os.environ["GITHUB_OUTPUT"])
+          with gh_output.open("a", encoding="utf-8") as fh:
+              for key, val in outputs.items():
+                  val_str = "true" if val else "false"
+                  fh.write(f"{key}={val_str}\n")
+                  print(f"{key}={val_str}")
+          PY
+
+  # Repository-wide static checks (licence audit across Android/Portal lockfiles,
+  # REUSE SPDX metadata across all tracked files, and governance docs including
+  # PRIVACY.md vs AndroidManifest.xml). Always runs unconditionally so Android-only
+  # or doc-only changes cannot bypass these gates when the Portal job is skipped.
+  repo-checks:
+    name: Repository checks
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,16 +196,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            portal/package-lock.json
 
       # The licence promise, checked before anything expensive: GPL-3.0 applies to the
       # whole distributed artifact, so one unclassified dependency or one proprietary
-      # transitive artifact breaks it while every other gate stays green. Runs here (and
-      # not in the Android job) because it reads the build files, the verification metadata
-      # and the lockfile as text — no SDK, no stack, a few seconds.
+      # transitive artifact breaks it while every other gate stays green. Reads the
+      # build files, verification metadata and lockfiles as text — no SDK, no stack.
       - name: Licence audit (GPL-3.0, attribution, no proprietary SDKs)
         run: |
           node tools/licensing/test_license_audit.mjs
@@ -61,59 +223,24 @@ jobs:
           node tools/governance/check-docs.mjs --self-test
           node tools/governance/check-docs.mjs
 
-      # Install from the repository lockfile so CI exercises the same CLI as local gates.
-      - name: Install the locked Supabase CLI
-        run: |
-          npm ci --ignore-scripts
-          npm audit --audit-level=high
+  portal:
+    name: Portal
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The real config.toml is local (gitignored); the tracked template holds the
-      # stack this project expects, so CI materializes it before hashing or starting.
-      - name: Materialize the local Supabase config
-        run: cp supabase/config.toml.example supabase/config.toml
-
-      # Supabase pulls a large, stable set of public-registry images. Cache the image
-      # archives between runners and load them before startup; this avoids re-hitting the
-      # registry on every CI run while keeping the cache scoped to the locked stack.
-      - name: Cache Supabase container images
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          path: ${{ runner.temp }}/supabase-image-cache
-          key: supabase-images-${{ runner.os }}-${{ hashFiles('supabase/config.toml.example', 'package-lock.json') }}
-
-      - name: Load cached Supabase container images
-        shell: bash
-        run: |
-          shopt -s nullglob
-          for archive in "$RUNNER_TEMP"/supabase-image-cache/*.tar; do
-            docker load --input "$archive"
-          done
-
-      - name: Start the local stack
-        run: npx supabase start
-
-      - name: Save Supabase container images
-        if: always()
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/supabase-image-cache"
-          while IFS= read -r image; do
-            [ -n "$image" ] || continue
-            archive_name=$(printf '%s' "$image" | tr '/:' '__')
-            docker save "$image" --output "$RUNNER_TEMP/supabase-image-cache/$archive_name.tar"
-          done < <(
-            docker image ls --format '{{.Repository}}:{{.Tag}}' |
-              grep -E '(^|/)supabase/|^public\.ecr\.aws/supabase/' |
-              sort -u
-          )
-
-      # The data guarantees behind every sentence the portal shows: consent enforcement,
-      # RLS, the usage basis, revocation, the pairing rules.
-      - name: pgTAP
-        run: npx supabase test db
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            portal/package-lock.json
 
       # The offline verifier a parent or a child runs on an exported bundle (W12-02F).
-      # Node-only and zero-dependency, so it runs before the red team that executes it.
+      # Node-only and zero-dependency.
       - name: Offline chain verification (family chain, six links)
         run: node --test tools/verify-family-chain.test.mjs
 
@@ -123,27 +250,6 @@ jobs:
         run: |
           node tools/verify-standalone/seal.mjs --check
           node --test tools/verify-standalone/verify-standalone.test.mjs
-
-      # The threat model as a gate: thirteen attacks, each run against this checkout and
-      # each proved able to fail by the suite's own tests. Exit 3 — an attack that could
-      # not be executed — fails the job, because "we did not look" is not a pass.
-      - name: Red team (thirteen attacks, every one able to fail)
-        run: |
-          python3 tools/test_redteam.py
-          python3 tools/redteam/redteam.py --markdown redteam.md
-
-      # A finding is worth reading even when the run failed, so the report is kept.
-      - name: Red-team report
-        if: always()
-        run: cat redteam.md 2>/dev/null || true
-
-      # Retrieval quality and the search envelope, against the stack pgTAP just used. The
-      # vectors are recorded in the fixture from the pinned local model, so this needs no
-      # Ollama and gives the same answer twice; `--scale` seeds 2,000 filler events so the
-      # HNSW index is what the latency is measured against. Everything it writes is inside
-      # one transaction that rolls back.
-      - name: Diary search benchmark
-        run: node tools/eval/search-bench.mjs --scale 2000
 
       # The migration chain is a contract with phones that have not updated yet, and
       # with the day this deployment leaves the platform. These are static checks: they
@@ -186,9 +292,23 @@ jobs:
       # `--no-install` runs the binary `npm ci` put in portal/node_modules instead of
       # letting npx fetch a package if that tree is wrong. Install the full browser pair
       # because the default headless launcher uses the matching headless shell.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('portal/package-lock.json') }}
+
       - name: Install the pinned browser
         working-directory: portal
-        run: npx --no-install playwright install --with-deps chromium
+        env:
+          PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+        run: |
+          if [ "$PLAYWRIGHT_CACHE_HIT" = "true" ]; then
+            npx --no-install playwright install-deps chromium
+          else
+            npx --no-install playwright install --with-deps chromium
+          fi
 
       # The pin the browser step above believes in, held to the lockfile: an exact
       # @playwright/test in package.json, every Playwright package in the lockfile at that
@@ -290,6 +410,14 @@ jobs:
         working-directory: portal
         run: node --test test/a11y/snapshot-modal.test.mjs
 
+      - name: Snapshot modal without JS (progressive enhancement link navigation)
+        working-directory: portal
+        run: node --test test/a11y/snapshot-modal-nojs.test.mjs
+
+      - name: Responsive layout and tap targets (320px/360px)
+        working-directory: portal
+        run: node --test test/a11y/responsive.test.mjs
+
       - name: Pa11y (layer 3, config-driven WCAG2AA)
         working-directory: portal
         run: npm run a11y:pa11y
@@ -324,6 +452,104 @@ jobs:
           node --test test/i18n.test.mjs test/i18n-coverage.test.mjs
           test/i18n/browser.test.mjs
 
+  database:
+    name: Database
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            portal/package-lock.json
+
+      # Install from the repository lockfile so CI exercises the same CLI as local gates.
+      - name: Install the locked Supabase CLI
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+
+      # The real config.toml is local (gitignored); the tracked template holds the
+      # stack this project expects, so CI materializes it before hashing or starting.
+      - name: Materialize the local Supabase config
+        run: cp supabase/config.toml.example supabase/config.toml
+
+      # Supabase pulls a large, stable set of public-registry images. Cache the image
+      # archives between runners and load them before startup; this avoids re-hitting the
+      # registry on every CI run while keeping the cache scoped to the locked stack.
+      - name: Cache Supabase container images
+        id: supabase-image-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/supabase-image-cache
+          key: supabase-images-${{ runner.os }}-${{ hashFiles('supabase/config.toml.example', 'package-lock.json') }}
+
+      - name: Load cached Supabase container images
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for archive in "$RUNNER_TEMP"/supabase-image-cache/*.tar; do
+            docker load --input "$archive"
+          done
+
+      - name: Start the local stack
+        run: npx supabase start
+
+      - name: Save Supabase container images
+        if: steps.supabase-image-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/supabase-image-cache"
+          while IFS= read -r image; do
+            [ -n "$image" ] || continue
+            archive_name=$(printf '%s' "$image" | tr '/:' '__')
+            docker save "$image" --output "$RUNNER_TEMP/supabase-image-cache/$archive_name.tar"
+          done < <(
+            docker image ls --format '{{.Repository}}:{{.Tag}}' |
+              grep -E '(^|/)supabase/|^public\.ecr\.aws/supabase/' |
+              sort -u
+          )
+
+      # The data guarantees behind every sentence the portal shows: consent enforcement,
+      # RLS, the usage basis, revocation, the pairing rules.
+      - name: pgTAP
+        run: npx supabase test db
+
+      # The threat model as a gate: thirteen attacks, each run against this checkout and
+      # each proved able to fail by the suite's own tests. Exit 3 — an attack that could
+      # not be executed — fails the job, because "we did not look" is not a pass.
+      - name: Red team (thirteen attacks, every one able to fail)
+        run: |
+          python3 tools/test_redteam.py
+          python3 tools/redteam/redteam.py --markdown redteam.md
+
+      # A finding is worth reading even when the run failed, so the report is kept.
+      - name: Red-team report
+        if: always()
+        run: cat redteam.md 2>/dev/null || true
+
+      # Retrieval quality and the search envelope, against the stack pgTAP just used. The
+      # vectors are recorded in the fixture from the pinned local model, so this needs no
+      # Ollama and gives the same answer twice; `--scale` seeds 2,000 filler events so the
+      # HNSW index is what the latency is measured against. Everything it writes is inside
+      # one transaction that rolls back.
+      - name: Diary search benchmark
+        run: node tools/eval/search-bench.mjs --scale 2000
+
+      # Install portal packages without running lifecycle scripts or downloading browsers
+      # so `portal/run.sh` can start the portal for `First run` against the local stack.
+      - name: Portal dependencies
+        working-directory: portal
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "1"
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci --ignore-scripts
+
       # The path a parent who has never used the product walks: sign in, choose, create
       # or join, get a pairing code. Needs no signing key.
       - name: First run
@@ -341,6 +567,8 @@ jobs:
 
   portal-a11y-compose:
     name: Portal accessibility Compose profile
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -367,6 +595,11 @@ jobs:
 
   android:
     name: Android
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    concurrency:
+      group: ci-android-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -557,24 +790,76 @@ jobs:
 
   # Configure branch protection to require this exact check name. The job is deliberately
   # separate from the broad Portal and Android jobs so one stable required check represents
-  # both visual surfaces; `always()` makes a skipped dependency fail closed rather than
-  # letting a cancelled or missing matrix look green.
-  visual-regression-gate:
-    name: Visual regression gate (required)
-    if: always()
-    needs: [portal, android]
+  # both visual surfaces; `!cancelled() && always()` prevents a cancelled workflow run from
+  # turning red while still failing closed on failed or unexpectedly skipped dependencies.
+  portal-and-database:
+    name: Portal and database
+    if: ${{ !cancelled() && always() }}
+    needs: [changes, portal, database]
     runs-on: ubuntu-24.04
     steps:
-      - name: Require Portal and Android visual jobs
+      - name: Require Portal and Database jobs
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          PORTAL_CHANGED: ${{ needs.changes.outputs.portal }}
           PORTAL_RESULT: ${{ needs.portal.result }}
-          ANDROID_RESULT: ${{ needs.android.result }}
+          DATABASE_RESULT: ${{ needs.database.result }}
         run: |
-          if [[ "$PORTAL_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
-            echo "::error::Visual regression gate blocked: portal=$PORTAL_RESULT android=$ANDROID_RESULT" >&2
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "::error::Portal and database gate blocked: changes=$CHANGES_RESULT" >&2
             exit 1
           fi
-          echo "Visual regression gate: Portal and Android jobs passed"
+          portal_ok=false
+          if [[ "$PORTAL_RESULT" == "success" ]] || [[ "$PORTAL_RESULT" == "skipped" && "$PORTAL_CHANGED" != "true" ]]; then
+            portal_ok=true
+          fi
+          database_ok=false
+          if [[ "$DATABASE_RESULT" == "success" ]] || [[ "$DATABASE_RESULT" == "skipped" && "$PORTAL_CHANGED" != "true" ]]; then
+            database_ok=true
+          fi
+          if [[ "$portal_ok" != "true" || "$database_ok" != "true" ]]; then
+            echo "::error::Portal and database gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT (changed=$PORTAL_CHANGED)" >&2
+            exit 1
+          fi
+          echo "Portal and database gate: portal=$PORTAL_RESULT database=$DATABASE_RESULT (changed=$PORTAL_CHANGED)"
+
+  visual-regression-gate:
+    name: Visual regression gate (required)
+    if: ${{ !cancelled() && always() }}
+    needs: [changes, repo-checks, portal, database, android]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require Repository checks, Portal, Database, and Android jobs
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          REPO_CHECKS_RESULT: ${{ needs.repo-checks.result }}
+          PORTAL_CHANGED: ${{ needs.changes.outputs.portal }}
+          ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
+          PORTAL_RESULT: ${{ needs.portal.result }}
+          DATABASE_RESULT: ${{ needs.database.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+        run: |
+          if [[ "$CHANGES_RESULT" != "success" || "$REPO_CHECKS_RESULT" != "success" ]]; then
+            echo "::error::Visual regression gate blocked: changes=$CHANGES_RESULT repo-checks=$REPO_CHECKS_RESULT" >&2
+            exit 1
+          fi
+          portal_ok=false
+          if [[ "$PORTAL_RESULT" == "success" ]] || [[ "$PORTAL_RESULT" == "skipped" && "$PORTAL_CHANGED" != "true" ]]; then
+            portal_ok=true
+          fi
+          database_ok=false
+          if [[ "$DATABASE_RESULT" == "success" ]] || [[ "$DATABASE_RESULT" == "skipped" && "$PORTAL_CHANGED" != "true" ]]; then
+            database_ok=true
+          fi
+          android_ok=false
+          if [[ "$ANDROID_RESULT" == "success" ]] || [[ "$ANDROID_RESULT" == "skipped" && "$ANDROID_CHANGED" != "true" ]]; then
+            android_ok=true
+          fi
+          if [[ "$portal_ok" != "true" || "$database_ok" != "true" || "$android_ok" != "true" ]]; then
+            echo "::error::Visual regression gate blocked: portal=$PORTAL_RESULT database=$DATABASE_RESULT (changed=$PORTAL_CHANGED) android=$ANDROID_RESULT (changed=$ANDROID_CHANGED)" >&2
+            exit 1
+          fi
+          echo "Visual regression gate: portal=$PORTAL_RESULT database=$DATABASE_RESULT (changed=$PORTAL_CHANGED) android=$ANDROID_RESULT (changed=$ANDROID_CHANGED)"
 
   # The claim "you can rebuild the APK we published" is only worth what a gate
   # proves, so the release build runs twice from two clean copies of the tracked tree
@@ -589,6 +874,11 @@ jobs:
   # reason for it to hold up the quality gates, which finish much sooner.
   reproducible:
     name: Reproducible release build
+    needs: changes
+    if: needs.changes.outputs.reproducible == 'true'
+    concurrency:
+      group: ci-reproducible-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -654,6 +944,8 @@ jobs:
   # a check that stops rejecting is caught here rather than during a release.
   deploy:
     name: Release plumbing
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -678,6 +970,11 @@ jobs:
       # the file is read back as text and each assertion has a reason (R12-SC-01..03).
       - name: CI configuration
         run: bash tools/test-ci-config.sh
+
+      # Fast offline checks under tools/ shared with tools/check-ci.sh so CI and local
+      # verification run the same list from one source of truth.
+      - name: Offline tool checks (shared runner)
+        run: bash tools/check-offline-tools.sh
 
       # The v1.0.0 launch gate's own definition and negative controls: the checklist must
       # cover every plan bullet, the evidence ledger must parse, and every verdict rule
