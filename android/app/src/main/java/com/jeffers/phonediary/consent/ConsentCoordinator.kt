@@ -49,6 +49,12 @@ class ConsentPreferences(
             ConsentDefaults.CATEGORY_OPTED_IN_BY_DEFAULT,
         )
 
+    /** SMS envelope/thread metadata is a separate, default-off local consent decision. */
+    fun smsMetadataOptedIn(): Boolean = categoryOptedIn(CATEGORY_SMS_METADATA)
+
+    /** SMS message-body content is a separate, default-off local consent decision. */
+    fun smsTextOptedIn(): Boolean = categoryOptedIn(CATEGORY_SMS_TEXT)
+
     fun setCategoryOptedIn(
         category: String,
         optedIn: Boolean = true,
@@ -64,6 +70,22 @@ class ConsentPreferences(
                     putInt(disclosureVersionKey(category), disclosureVersion)
                 }
             }.apply()
+    }
+
+    fun setSmsMetadataOptedIn(
+        optedIn: Boolean = true,
+        source: String = "settings",
+        disclosureVersion: Int = ConsentCoordinator.DISCLOSURE_VERSION,
+    ) {
+        setCategoryOptedIn(CATEGORY_SMS_METADATA, optedIn, source, disclosureVersion)
+    }
+
+    fun setSmsTextOptedIn(
+        optedIn: Boolean = true,
+        source: String = "settings",
+        disclosureVersion: Int = ConsentCoordinator.DISCLOSURE_VERSION,
+    ) {
+        setCategoryOptedIn(CATEGORY_SMS_TEXT, optedIn, source, disclosureVersion)
     }
 
     fun categoryDisclosureVersion(category: String): Int =
@@ -129,6 +151,8 @@ class ConsentPreferences(
         const val KEY_GLOBAL = "global_consent_accepted"
         const val KEY_GLOBAL_VERSION = "global_consent_version"
         const val CATEGORY_CALL_LOG = "call_log"
+        const val CATEGORY_SMS_METADATA = "sms_metadata"
+        const val CATEGORY_SMS_TEXT = "sms_text"
 
         /**
          * The filesystem-metadata category.
