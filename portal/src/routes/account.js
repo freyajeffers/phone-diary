@@ -23,6 +23,7 @@ import {
 } from "../session.js";
 import { publicBaseUrl } from "../auth.js";
 import { passkeyRelyingParty } from "../lib/passkey-ceremony.js";
+import { tracedSupabaseFetch } from "../lib/tracing.js";
 import {
   accountPage,
   formErrorSentence,
@@ -408,7 +409,7 @@ export async function postSignOut(c) {
   // revocation is reported as degraded rather than presented as global success.
   if (session?.access_token) {
     try {
-      const response = await fetch(`${config.supabaseUrl}/auth/v1/logout?scope=global`, {
+      const response = await tracedSupabaseFetch(`${config.supabaseUrl}/auth/v1/logout?scope=global`, {
         method: "POST",
         headers: { apikey: config.anonKey, Authorization: `Bearer ${session.access_token}` },
         signal: AbortSignal.timeout(5000),

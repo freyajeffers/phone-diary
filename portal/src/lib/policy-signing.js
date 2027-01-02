@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { POLICY_SIGN_TIMEOUT_MS } from "./policy-errors.js";
 import { safeInternalFetch } from "./safe-internal-fetch.js";
+import { tracedSupabaseFetch } from "./tracing.js";
 
 /**
  * Call sign-policy without exposing transport or provider details to a parent.
@@ -26,7 +27,7 @@ export async function requestPolicySignature({
   url,
   request,
   headers = {},
-  fetchImpl = fetch,
+  fetchImpl = tracedSupabaseFetch,
   timeoutMs = POLICY_SIGN_TIMEOUT_MS,
 }) {
   const bound = Number.isFinite(timeoutMs) && timeoutMs > 0 ? Math.round(timeoutMs) : POLICY_SIGN_TIMEOUT_MS;

@@ -27,6 +27,7 @@ import {
   readCosignature,
 } from "../lib/custody.js";
 import { queueDigest, unenrollAuthorization } from "../lib/policy-envelope.js";
+import { tracedSupabaseFetch } from "../lib/tracing.js";
 import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../lib/ux-helpers.js";
 import { coSignPage, errorPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
@@ -93,7 +94,7 @@ export async function signUnenrollment(
   parentCosignature = null,
   expiresAt = null,
 ) {
-  const response = await fetch(`${config.functionsUrl}/sign-policy`, {
+  const response = await tracedSupabaseFetch(`${config.functionsUrl}/sign-policy`, {
     method: "POST",
     headers: {
       apikey: config.anonKey,

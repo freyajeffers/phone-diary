@@ -14,6 +14,7 @@ import { metrics, routeClassForRequest } from "../lib/metrics.js";
 import { familyRole, getFamily, pendingAsksCount } from "../lib/queries.js";
 import { clientKey, createRateLimiter } from "../lib/rate-limit.js";
 import { runWithRequestId } from "../lib/request-context.js";
+import { SPAN_KIND, SPAN_STATUS, routeTemplateForRequest, tracer } from "../lib/tracing.js";
 import { clientFor } from "../session.js";
 import { familyUnavailablePage, layout } from "../views.js";
 import { THEMES, html } from "./page-frame.js";
@@ -35,53 +36,107 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 // A failed request is logged and re-thrown, not swallowed: Hono's error handler still
 // produces the response the caller sees.
 /**
+ * Builds the request logging and OTLP route-tracing middleware for a given tracer.
+ * Exported so tests can verify OTLP spans with an isolated tracer instance.
+ *
+ * @param {typeof tracer} [activeTracer]
+ */
+export function createRequestLogging(activeTracer = tracer) {
+  /**
+   * @param {import("hono").Context} c
+   * @param {() => Promise<void>} next
+   */
+  return async function requestLoggingMiddleware(c, next) {
+    const requestId = uuidv7();
+    const started = process.hrtime.bigint();
+    const elapsedMs = () => Number((process.hrtime.bigint() - started) / 1_000_000n);
+    c.set("requestId", requestId);
+    c.header("X-Request-Id", requestId);
+
+    const method = c.req.method;
+    await activeTracer.withSpan(
+      {
+        name: method,
+        kind: SPAN_KIND.SERVER,
+        attributes: {
+          "http.request.method": method,
+        },
+      },
+      async (span) => {
+        try {
+          await runWithRequestId(requestId, next);
+        } catch (error) {
+          const route = routeClassForRequest(c.req.routePath, c.req.path);
+          const routeTemplate = routeTemplateForRequest(c.req.routePath, c.req.path);
+          const errorClass = error instanceof Error ? error.name : "Error";
+          span.setName(`${method} ${routeTemplate}`);
+          span.setAttributes({
+            "http.route": routeTemplate,
+            "portal.route_class": route,
+            "http.response.status_code": 500,
+            "http.response.status_class": "5xx",
+            "error.type": errorClass,
+          });
+          span.setStatus(SPAN_STATUS.ERROR);
+
+          metrics.recordRequest({ route, status: 500, durationMs: elapsedMs() });
+          logger.log({
+            event: "request_error",
+            request_id: requestId,
+            method,
+            route,
+            // The message can hold a value a caller supplied; only the class is logged.
+            error_class: errorClass,
+            duration_ms: elapsedMs(),
+          });
+          throw error;
+        }
+
+        const durationMs = elapsedMs();
+        const route = routeClassForRequest(c.req.routePath, c.req.path);
+        const routeTemplate = routeTemplateForRequest(c.req.routePath, c.req.path);
+        const status = c.res.status;
+        const statusCls = statusClass(status);
+        metrics.recordRequest({ route, status, durationMs });
+        // `session` means the request carried a session — a resolved one on a family route, or
+        // the cookie everywhere else. It is deliberately not a claim that the request was
+        // authorized: that is the route's decision, and a log line that called a revoked cookie
+        // "authenticated" would be wrong in the one case an operator is reading it for.
+        const hasSession = Boolean(c.get("session") || getCookie(c, config.cookieName));
+        const principal = hasSession ? "session" : "anonymous";
+
+        span.setName(`${method} ${routeTemplate}`);
+        span.setAttributes({
+          "http.route": routeTemplate,
+          "portal.route_class": route,
+          "http.response.status_code": status,
+          "http.response.status_class": statusCls,
+          "portal.principal": principal,
+        });
+        if (status >= 500) {
+          span.setStatus(SPAN_STATUS.ERROR);
+        }
+
+        logger.log({
+          event: "request",
+          request_id: requestId,
+          method,
+          route,
+          status,
+          status_class: statusCls,
+          duration_ms: durationMs,
+          principal,
+        });
+      },
+    );
+  };
+}
+
+/**
  * @param {import("hono").Context} c
  * @param {() => Promise<void>} next
  */
-export async function requestLogging(c, next) {
-  const requestId = uuidv7();
-  const started = process.hrtime.bigint();
-  const elapsedMs = () => Number((process.hrtime.bigint() - started) / 1_000_000n);
-  c.set("requestId", requestId);
-  c.header("X-Request-Id", requestId);
-
-  try {
-    await runWithRequestId(requestId, next);
-  } catch (error) {
-    const route = routeClassForRequest(c.req.routePath, c.req.path);
-    metrics.recordRequest({ route, status: 500, durationMs: elapsedMs() });
-    logger.log({
-      event: "request_error",
-      request_id: requestId,
-      method: c.req.method,
-      route,
-      // The message can hold a value a caller supplied; only the class is logged.
-      error_class: error instanceof Error ? error.name : "Error",
-      duration_ms: elapsedMs(),
-    });
-    throw error;
-  }
-
-  const durationMs = elapsedMs();
-  const route = routeClassForRequest(c.req.routePath, c.req.path);
-  metrics.recordRequest({ route, status: c.res.status, durationMs });
-  // `session` means the request carried a session — a resolved one on a family route, or
-  // the cookie everywhere else. It is deliberately not a claim that the request was
-  // authorized: that is the route's decision, and a log line that called a revoked cookie
-  // "authenticated" would be wrong in the one case an operator is reading it for.
-  const hasSession = Boolean(c.get("session") || getCookie(c, config.cookieName));
-  const principal = hasSession ? "session" : "anonymous";
-  logger.log({
-    event: "request",
-    request_id: requestId,
-    method: c.req.method,
-    route,
-    status: c.res.status,
-    status_class: statusClass(c.res.status),
-    duration_ms: durationMs,
-    principal,
-  });
-}
+export const requestLogging = createRequestLogging(tracer);
 
 // ---------------------------------------------------------------------------
 // Security headers (§13.10): no third-party scripts, no framing, no caching of

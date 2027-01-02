@@ -590,6 +590,12 @@ Notes worth keeping:
   `https://portal.freyajeffers.rocks/auth/callback` for magic links to return.
 - `PORTAL_DEV_PASSWORD_LOGIN=1` mounts a password form for local testing. Without it
   the `POST /sign-in` route does not exist (404), which is what production gets.
+- Optional direct OTLP/HTTP JSON trace export is configured via standard OpenTelemetry
+  environment variables (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`) in
+  `~/.config/phone-diary/hosted.env` (0600). There is no default endpoint: when unset,
+  trace export is completely disabled with zero network calls. Spans carry only
+  low-cardinality route templates and Supabase operation names (zero PII).
 
 ## Google sign-in (§12.7)
 

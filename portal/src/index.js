@@ -8,6 +8,8 @@
 // handlers live in ./routes/ by domain; the renderers in ./views/.
 
 import { assertConfigured, config } from "./env.js";
+import { logger } from "./lib/logging.js";
+import { tracer } from "./lib/tracing.js";
 import {
   getAccount,
   getAccountPasskeys,
@@ -390,8 +392,24 @@ app.notFound(notFoundHandler);
 app.onError(errorHandler);
 
 const portalHostname = process.env.PORTAL_HOSTNAME ?? "127.0.0.1";
-serve({ fetch: app.fetch, port: config.port, hostname: portalHostname }, (info) => {
+const server = serve({ fetch: app.fetch, port: config.port, hostname: portalHostname }, (info) => {
   console.log(`phone-diary portal listening on http://${portalHostname}:${info.port}`);
   console.log(`  supabase:  ${config.supabaseUrl}`);
   console.log(`  functions: ${config.functionsUrl}`);
+});
+
+let shuttingDown = false;
+async function gracefulShutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.log({ event: "shutdown" });
+  server.close();
+  await tracer.shutdown();
+  process.exit(0);
+}
+process.on("SIGTERM", () => {
+  void gracefulShutdown();
+});
+process.on("SIGINT", () => {
+  void gracefulShutdown();
 });
