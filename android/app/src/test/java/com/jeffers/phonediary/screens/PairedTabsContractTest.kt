@@ -34,7 +34,7 @@ class PairedTabsContractTest {
             tabs,
         )
         assertTrue("the diary tab is mandatory", tabs.contains(PairedTab.Diary))
-        assertEquals("every tab has its own word", tabs.size, tabs.map { it.label }.toSet().size)
+        assertEquals("every tab has its own localized label", tabs.size, tabs.map { it.labelRes }.toSet().size)
     }
 
     @Test
@@ -70,7 +70,10 @@ class PairedTabsContractTest {
             assertTrue("$tab has no page drawn", host.contains("PairedTab.${tab.name} ->"))
         }
         assertTrue("the page is a choice, not a fixed screen", host.contains("var selected by rememberSaveable"))
-        assertTrue("the strip is drawn above the page", host.contains("PairedTabStrip("))
+        assertTrue(
+            "the strip is drawn below the page",
+            host.indexOf("PairedTabStrip(") > host.indexOf("when (selected)"),
+        )
         // The request is applied once per serial, or a rotation would drag the reader back to
         // the diary after they had moved on.
         assertTrue(host.contains("if (request.serial > handledRequest)"))

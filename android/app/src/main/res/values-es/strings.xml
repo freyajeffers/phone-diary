@@ -82,4 +82,11 @@
     <string name="consent_permission_unavailable">Este acceso de Android no está disponible en este dispositivo, por lo que no se abrió ninguna solicitud de permiso.</string>
     <string name="consent_call_log_request_failed">Android no pudo abrir la solicitud de permiso del registro de llamadas. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
     <string name="consent_permission_request_failed">Android no pudo abrir la solicitud de permiso. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
+
+    <!-- Etiquetas de las pestañas de navegación inferior de la pantalla principal vinculada. -->
+    <string name="paired_tab_home">Inicio</string>
+    <string name="paired_tab_diary">Diario</string>
+    <string name="paired_tab_recorded">Registrado</string>
+    <string name="paired_tab_settings">Ajustes</string>
+    <string name="paired_tab_about">Acerca de</string>
 </resources>

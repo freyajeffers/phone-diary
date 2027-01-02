@@ -108,4 +108,11 @@
     <string name="consent_permission_unavailable">This Android access is unavailable on this device, so no permission request was opened.</string>
     <string name="consent_call_log_request_failed">Android could not open the call log permission prompt. Try again from this screen or open the app\'s settings.</string>
     <string name="consent_permission_request_failed">Android could not open the permission prompt. Try again from this screen or open the app\'s settings.</string>
+
+    <!-- Bottom navigation tab labels for the paired phone home screen. -->
+    <string name="paired_tab_home">Home</string>
+    <string name="paired_tab_diary">Diary</string>
+    <string name="paired_tab_recorded">Recorded</string>
+    <string name="paired_tab_settings">Settings</string>
+    <string name="paired_tab_about">About</string>
 </resources>

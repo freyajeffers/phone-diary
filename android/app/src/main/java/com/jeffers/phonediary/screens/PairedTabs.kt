@@ -4,12 +4,13 @@ package com.jeffers.phonediary.screens
 // request that can choose one for the reader.
 
 import android.content.Intent
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,8 +35,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
@@ -44,14 +50,14 @@ import com.jeffers.phonediary.ui.minimumTouchTarget
  * One page of the paired home.
  */
 enum class PairedTab(
-    val label: String,
+    @StringRes val labelRes: Int,
     val icon: ImageVector,
 ) {
-    Home("Home", PairedTabIcons.Home),
-    Diary("Diary", PairedTabIcons.Diary),
-    Recorded("Recorded", PairedTabIcons.Recorded),
-    Settings("Settings", PairedTabIcons.Settings),
-    About("About", PairedTabIcons.About),
+    Home(R.string.paired_tab_home, PairedTabIcons.Home),
+    Diary(R.string.paired_tab_diary, PairedTabIcons.Diary),
+    Recorded(R.string.paired_tab_recorded, PairedTabIcons.Recorded),
+    Settings(R.string.paired_tab_settings, PairedTabIcons.Settings),
+    About(R.string.paired_tab_about, PairedTabIcons.About),
 }
 
 private const val ICON_VIEWPORT = 24f
@@ -185,8 +191,9 @@ data class PairedTabRequest(
 }
 
 /**
- * Bottom icon navigation bar: one selectable icon tab per page, keeping the 48dp touch floor,
- * Role.Tab semantics, and TalkBack contentDescription for every destination.
+ * Bottom navigation bar: one selectable icon-and-label tab per page in a wrapping [FlowRow],
+ * keeping the 48dp touch floor, Role.Tab semantics, high-contrast selection border, and
+ * non-color typography cues (semi-bold weight and underline) for every destination.
  */
 @Composable
 fun PairedTabStrip(
@@ -194,6 +201,7 @@ fun PairedTabStrip(
     onSelect: (PairedTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tabShape = RoundedCornerShape(16.dp)
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -201,14 +209,14 @@ fun PairedTabStrip(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
+            FlowRow(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .selectableGroup()
                         .padding(horizontal = PhoneDiarySpacing.Sm, vertical = PhoneDiarySpacing.Xs),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
             ) {
                 PairedTab.entries.forEach { tab ->
                     val isSelected = tab == selected
@@ -218,26 +226,45 @@ fun PairedTabStrip(
                         } else {
                             MaterialTheme.colorScheme.surfaceContainer
                         }
-                    val iconTint =
+                    val contentColor =
                         if (isSelected) {
                             MaterialTheme.colorScheme.onSecondaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }
-                    Box(
+                    val borderModifier =
+                        if (isSelected) {
+                            Modifier.border(
+                                width = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = tabShape,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    Column(
                         modifier =
                             Modifier
                                 .minimumTouchTarget()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(tabShape)
                                 .background(indicatorColor)
+                                .then(borderModifier)
                                 .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(tab) })
-                                .padding(horizontal = PhoneDiarySpacing.Md, vertical = PhoneDiarySpacing.Sm),
-                        contentAlignment = Alignment.Center,
+                                .padding(horizontal = PhoneDiarySpacing.Sm, vertical = PhoneDiarySpacing.Sm),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
                     ) {
                         Icon(
                             imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = iconTint,
+                            contentDescription = null,
+                            tint = contentColor,
+                        )
+                        Text(
+                            text = stringResource(tab.labelRes),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            textDecoration = if (isSelected) TextDecoration.Underline else null,
+                            color = contentColor,
                         )
                     }
                 }
