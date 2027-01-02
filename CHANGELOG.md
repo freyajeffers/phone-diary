@@ -10,6 +10,8 @@
   `text` or `contentDescription`, `ScreenSnapshot.sanitizeText` returns `null` for
   password nodes while preserving structural `FLAGS.PW` bounds, and
   `portal/src/lib/screen-preview-svg.js` draws redacted bands for password-flagged nodes.
+## [0.89.0] — 2027-01-02
+
 ## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
