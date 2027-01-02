@@ -35,9 +35,4 @@ jobs:
           python-version: "3.12"
 
       - name: Witness integration (monitor -> bundle -> both verifiers)
-        run: |
-          if node tools/verify/browser_check.mjs --probe-only >/dev/null 2>&1; then
-            python3 tools/verify/integration_run.py
-          else
-            echo "SKIPPED: no Chromium on this runner; the page half cannot run"
-          fi
+        run: python3 tools/verify/integration_run.py
