@@ -165,6 +165,10 @@ jobs:
                           "CHANGELOG.md",
                           "docs/03-backend-api.md",
                           "portal/src/lib/qr-svg.js",
+                          "portal/src/lib/updates.js",
+                          "android/app/src/main/assets/oem-quirks.json",
+                          "android/app/src/main/java/com/jeffers/phonediary/update/SigningAllowlist.kt",
+                          "android/app/src/main/java/com/jeffers/phonediary/update/SilentUpdaterWorker.kt",
                       }
                   )
               ),
