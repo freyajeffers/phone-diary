@@ -182,7 +182,7 @@ export function timeRequestSection(requests, device, family, csrf, readOnly = fa
 <h2>${t("body.time-requests.3")}</h2>
 <p class="meta">${t("body.time-requests.4")}</p>
 <table class="table-cards">
-  <thead><tr><th>App</th><th>Asked for</th><th>They said</th><th>Answer</th></tr></thead>
+  <thead><tr><th scope="col">App</th><th scope="col">Asked for</th><th scope="col">They said</th><th scope="col">Answer</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>`;
 }
