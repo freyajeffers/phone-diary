@@ -384,7 +384,8 @@ app.post("/f/:familyId/alerts/:alertId/ack", postAlertAck);
 // The two handlers that decide what an unmatched URL and an uncaught throw look
 // like. Registered last: Hono looks them up per request, after routing has failed
 // or a handler has thrown, so their position here is about reading order, not
-// precedence. Both return generic JSON and never expose framework or route details.
+// precedence. Both negotiate localized HTML recovery pages for browser requests
+// and generic JSON for API callers without exposing framework or route details.
 // ---------------------------------------------------------------------------
 app.notFound(notFoundHandler);
 app.onError(errorHandler);

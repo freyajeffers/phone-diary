@@ -220,6 +220,11 @@ export default {
   "pageError.serverMessageRef": "El portal tuvo un error inesperado. Referencia {requestId}.",
   "pageError.reload": "Recargar esta página",
   "pageError.signInAgain": "Iniciar sesión de nuevo",
+  "pageError.tooLargeHeading": "Solicitud demasiado grande",
+  "pageError.tooLargeMessageRef": "Esa solicitud era demasiado grande para enviarla. Referencia {requestId}.",
+  "pageError.invalidBundleHeading": "No se pudo abrir el paquete",
+  "pageError.invalidBundleMessageRef":
+    "Ese archivo no pudo abrirse como un paquete de Phone Diary. Revisa el archivo y la contraseña. Referencia {requestId}.",
 
   "ack.accepted": "Este teléfono aceptó la revisión {revision} {when}.",
   "ack.refusedHeading": "Este teléfono rechazó la revisión {revision}",

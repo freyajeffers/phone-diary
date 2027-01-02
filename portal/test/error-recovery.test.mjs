@@ -70,19 +70,24 @@ test("no recovery row is rendered when there is nothing extra to offer", () => {
 const notFoundRoute = functionSource("notFoundHandler");
 const onErrorRoute = functionSource("errorHandler");
 
-test("the not-found handler returns generic JSON and stays off the database", () => {
+test("the not-found handler negotiates HTML and JSON and stays off the database", () => {
   assert.ok(notFoundRoute.length > 0, "notFound handler should remain identifiable");
+  assert.match(notFoundRoute, /wantsHtml\(c\)/);
   assert.match(notFoundRoute, /c\.json\(\{ error: "not_found", message: "resource not found" \}, 404\)/);
+  assert.match(notFoundRoute, /notFoundPage\(/);
   assert.doesNotMatch(notFoundRoute, /readSessionCookie|loadSession\(/);
   assert.doesNotMatch(notFoundRoute, /stack|pathname|url/i);
 });
 
-test("the error handler returns generic JSON with a request id and logs detail server-side", () => {
+test("the error handler negotiates HTML and JSON with a request id and logs detail server-side", () => {
   assert.ok(onErrorRoute.length > 0, "onError handler should remain identifiable");
   assert.match(onErrorRoute, /randomUUID\(\)/);
   assert.match(onErrorRoute, /X-Request-Id/);
   assert.match(onErrorRoute, /console\.error/);
+  assert.match(onErrorRoute, /wantsHtml\(c\)/);
   assert.match(onErrorRoute, /internal server error/);
   assert.match(onErrorRoute, /500/);
-  assert.doesNotMatch(onErrorRoute, /serverErrorPage|notice=session-elsewhere/);
+  assert.match(onErrorRoute, /serverErrorPage\(/);
+  assert.match(onErrorRoute, /errorPage\(/);
+  assert.doesNotMatch(onErrorRoute, /readSessionCookie|loadSession\(|notice=session-elsewhere/);
 });
