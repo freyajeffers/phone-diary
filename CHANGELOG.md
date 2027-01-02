@@ -126,6 +126,7 @@
 
 ### Added
 
+- Added the `device_events_device_received_chain_idx` covering composite index on `public.device_events (device_id, received_at DESC, event_id DESC) INCLUDE (entry_hash)` so per-row hash-chain lookups in `chain_device_events()` and 1-hour budget counts in `ingest_events_for_device()` use index-only scans instead of scanning all retained rows per device during sync.
 - `tools/allocate-release-code.sh` (single allocation, published-order check, explicit-code
   mode) and `tools/test-release-code-allocation.sh`, which runs the real allocator twice from
   the same counter in environments with divergent `XDG_STATE_HOME` and asserts identical
