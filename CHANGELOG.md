@@ -13,6 +13,7 @@
   link, `managedDevicePolicyFromEditorFields` merges scoped `section` submissions without
   clobbering other tabs, and `/policy/advanced` plus legacy combined POSTs remain
   supported.
+## [0.89.0] — 2027-01-02
 
 ## [0.88.0] — 2027-01-02
 
