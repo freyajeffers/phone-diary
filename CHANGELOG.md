@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
+
 ## [0.86.0] — 2027-01-02
 
 ## [0.85.0] — 2027-01-02

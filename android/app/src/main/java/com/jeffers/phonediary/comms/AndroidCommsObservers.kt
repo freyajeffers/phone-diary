@@ -1,6 +1,11 @@
 package com.jeffers.phonediary.comms
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.HandlerThread
+import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.guard.CommsObserverHost
 
 /**
@@ -22,32 +27,51 @@ class AndroidCommsObservers : CommsObserverHost {
         val appContext = context.applicationContext
         if (sms == null) sms = SmsLogCollector.registerObserver(appContext)
         if (mms == null) mms = MmsLogCollector.registerObserver(appContext)
-        if (calls == null) calls = CallLogCollector.registerObserver(appContext)
+        reconcileCallLogObserver(appContext)
     }
 
     @Synchronized
     override fun stop(context: Context) {
         val appContext = context.applicationContext
         sms?.let { handle ->
-            runCatching {
-                appContext.contentResolver.unregisterContentObserver(handle.observer)
-                handle.thread.quitSafely()
-            }
+            releaseObserver(appContext, handle.observer, handle.thread)
         }
         mms?.let { handle ->
-            runCatching {
-                appContext.contentResolver.unregisterContentObserver(handle.observer)
-                handle.thread.quitSafely()
-            }
+            releaseObserver(appContext, handle.observer, handle.thread)
         }
         calls?.let { handle ->
-            runCatching {
-                appContext.contentResolver.unregisterContentObserver(handle.observer)
-                handle.thread.quitSafely()
-            }
+            releaseObserver(appContext, handle.observer, handle.thread)
         }
         sms = null
         mms = null
         calls = null
+    }
+
+    /**
+     * Reconciles the call observer on every guard lifecycle tick so a permission grant is picked
+     * up without restarting the service, while a later revocation tears down the old observer.
+     */
+    private fun reconcileCallLogObserver(context: Context) {
+        val hasPermission =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+                PackageManager.PERMISSION_GRANTED
+        if (!hasPermission) {
+            calls?.let { handle ->
+                releaseObserver(context, handle.observer, handle.thread)
+            }
+            calls = null
+            return
+        }
+        if (calls == null) calls = CallLogCollector.registerObserver(context)
+    }
+
+    /** Always stops the worker even if the resolver has already forgotten the observer. */
+    private fun releaseObserver(
+        context: Context,
+        observer: ContentObserver,
+        thread: HandlerThread,
+    ) {
+        runCatching { context.contentResolver.unregisterContentObserver(observer) }
+        runCatching { thread.quitSafely() }
     }
 }
