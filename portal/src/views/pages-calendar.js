@@ -118,15 +118,18 @@ ${table}
 </form>
 
 ${calendar
-  ? `<form method="post" action="${base}/calendar" class="stack">
-  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <input type="hidden" name="action" value="clear">
-  <div class="row">
-    <button type="submit">Remove the imported calendar</button>
-  </div>
+  ? `<details class="confirm">
+  <summary>Remove the imported calendar</summary>
   <p class="meta">The phone keeps the dates it already holds until it picks up the next
   revision; removing the calendar publishes one.</p>
-</form>`
+  <form method="post" action="${base}/calendar" class="stack">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <input type="hidden" name="action" value="clear">
+    <div class="row">
+      <button type="submit" class="secondary">${t("body.w11b.pages-calendar.7")}</button>
+    </div>
+  </form>
+</details>`
   : ""}
 
 ${managementReady

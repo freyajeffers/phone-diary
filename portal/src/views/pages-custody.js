@@ -50,8 +50,36 @@ export function custodyPage({
 }) {
   const keys = Array.isArray(listing?.keys) ? listing.keys : [];
 
+  const baseNames = keys.map((/** @type {any} */ key) => keyDescription(key));
+  /** @type {Map<string, number>} */
+  const baseCounts = new Map();
+  for (const name of baseNames) {
+    baseCounts.set(name, (baseCounts.get(name) ?? 0) + 1);
+  }
+  const datedNames = keys.map((/** @type {any} */ key, index) => {
+    const baseName = baseNames[index];
+    if ((baseCounts.get(baseName) ?? 0) <= 1) return baseName;
+    const shortDate = typeof key.created_at === "string" && key.created_at.length >= 10
+      ? key.created_at.slice(0, 10)
+      : "";
+    return shortDate ? `${baseName} (${shortDate})` : baseName;
+  });
+  /** @type {Map<string, number>} */
+  const datedCounts = new Map();
+  for (const name of datedNames) {
+    datedCounts.set(name, (datedCounts.get(name) ?? 0) + 1);
+  }
+
   const rows = keys
-    .map((/** @type {any} */ key) => {
+    .map((/** @type {any} */ key, index) => {
+      const keyName = baseNames[index];
+      let retireLabel = datedNames[index];
+      if ((datedCounts.get(retireLabel) ?? 0) > 1) {
+        const shortId = typeof key.parent_key_id === "string" && key.parent_key_id.length > 0
+          ? key.parent_key_id.slice(0, 8)
+          : `#${index + 1}`;
+        retireLabel = `${retireLabel} · ${shortId}`;
+      }
       const active = key.status === "active";
       const canRetire = canManage && active && (key.mine === true || listing?.isOwner === true);
       const added = key.created_at ? timeElement(key.created_at) : "Not recorded";
@@ -59,15 +87,19 @@ export function custodyPage({
         ? `<span class="pill">Active</span>`
         : `<span class="pill">${escapeHtml(key.status === "revoked" ? "Revoked" : "Retired")}</span>`;
       return `<tr>
-  <td>${escapeHtml(keyDescription(key))}${key.mine ? " <span class=\"pill\">Yours</span>" : ""}</td>
+  <td>${escapeHtml(keyName)}${key.mine ? " <span class=\"pill\">Yours</span>" : ""}</td>
   <td>${status}</td>
   <td class="meta">${added}</td>
   <td>${
     canRetire
-      ? `<form method="post" action="/f/${family.id}/custody/keys/${encodeURIComponent(key.parent_key_id)}/retire" class="inline">
-    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <button type="submit" class="link">Retire this key</button>
-  </form>`
+      ? `<details class="confirm">
+    <summary aria-label="Retire this key: ${escapeHtml(retireLabel)}">Retire this key</summary>
+    <p class="meta">${t("body.w11b.pages-custody.21")}</p>
+    <form method="post" action="/f/${family.id}/custody/keys/${encodeURIComponent(key.parent_key_id)}/retire" class="inline">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <button type="submit" class="secondary" aria-label="Confirm retiring key: ${escapeHtml(retireLabel)}">Confirm retiring key</button>
+    </form>
+  </details>`
       : ""
   }</td>
 </tr>`;
