@@ -1062,6 +1062,49 @@ export const RENDERS = [
   },
   { source: "notFoundPage", name: "not-found", html: frame(views.notFoundPage({ signedIn: true })) },
   {
+    source: "badRequestPage",
+    name: "bad-request",
+    html: frame(
+      views.badRequestPage({
+        reason: "invalid_bundle",
+        requestId: "req-400",
+        signedIn: true,
+        familyHref: `/f/${family.id}`,
+        deviceHref: `/f/${family.id}/devices/${device.id}`,
+      }),
+    ),
+  },
+  {
+    source: "payloadTooLargePage",
+    name: "payload-too-large",
+    html: frame(
+      views.payloadTooLargePage({
+        limitBytes: 5 * 1024 * 1024,
+        requestId: "req-413",
+        signedIn: true,
+        familyHref: `/f/${family.id}`,
+        deviceHref: `/f/${family.id}/devices/${device.id}`,
+      }),
+    ),
+  },
+  {
+    source: "forbiddenPage",
+    name: "forbidden-csrf",
+    html: frame(
+      views.forbiddenPage({
+        reason: "origin",
+        requestId: "req-403",
+        signedIn: true,
+        familyHref: `/f/${family.id}`,
+      }),
+    ),
+  },
+  {
+    source: "rateLimitedPage",
+    name: "rate-limited",
+    html: frame(views.rateLimitedPage({ retryAfterSeconds: 120, requestId: "req-429" })),
+  },
+  {
     source: "serverErrorPage",
     name: "server-error",
     html: frame(views.serverErrorPage({ requestId: "req-1", retryHref: `/f/${family.id}`, signedIn: true })),

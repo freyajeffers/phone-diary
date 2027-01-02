@@ -237,6 +237,37 @@ export default {
   "pageError.serverMessageRef": "The portal hit an unexpected error. Reference {requestId}.",
   "pageError.reload": "Reload this page",
   "pageError.signInAgain": "Sign in again",
+  "pageError.status400": "Error 400 · Invalid request",
+  "pageError.status403": "Error 403 · Request refused",
+  "pageError.status404": "Error 404 · Page not found",
+  "pageError.status413": "Error 413 · Request too large",
+  "pageError.status429": "Error 429 · Too many attempts",
+  "pageError.status500": "Error 500 · Server error",
+  "pageError.requestReference": "Request reference: {requestId}",
+  "pageError.nextSteps": "What you can do next",
+  "pageError.badRequestTitle": "This request could not be read",
+  "pageError.badRequestMessage":
+    "The portal could not read that request. Check the file or form values and try again.",
+  "pageError.invalidBundleMessage":
+    "That file could not be opened as a Phone Diary offline bundle. Check that you selected the right bundle file and entered the matching passphrase, then try again.",
+  "pageError.tooLargeTitle": "This file is too large to upload",
+  "pageError.tooLargeMessage":
+    "That request was larger than the portal accepts. Check what you selected and try again.",
+  "pageError.tooLargeMessageLimit":
+    "The portal accepts uploads up to {limit}. Check that you selected a Phone Diary offline bundle or smaller form submission and try again.",
+  "pageError.forbiddenTitle": "Request refused",
+  "pageError.csrfOriginMessage":
+    "That form was sent from another site, so nothing was changed.",
+  "pageError.csrfTokenMessage":
+    "That form could not be checked, so nothing was changed. Open the page again and resubmit.",
+  "pageError.rateLimitedTitle": "Please wait a moment",
+  "pageError.rateLimitedMessage": {
+    one: "Too many attempts in a short time. Try again in {count} minute.",
+    other: "Too many attempts in a short time. Try again in {count} minutes.",
+  },
+  "pageError.backToSignIn": "Back to sign in",
+  "pageError.goToFamily": "Go to family overview",
+  "pageError.backToPhone": "Back to this phone",
 
   // ---------------------------------------------------------------------------
   // Phone acknowledgements and family state
