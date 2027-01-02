@@ -206,22 +206,6 @@ export async function exchangePkceCode(code, verifier) {
 }
 
 /**
- * Exchanges an authorization code for a session using the SDK's stored verifier.
- *
- * No longer used by the portal: `exchangePkceCode` above keeps the verifier in a sealed
- * cookie instead of the browser's storage, which is the whole point of `R9-PT-02`. Kept
- * exported for the CLI tooling that signs in non-interactively with a `flowType: 'pkce'`
- * client of its own.
- */
-/** @param {string} code */
-export async function exchangeCode(code) {
-  const client = authClient();
-  const { data, error } = await client.auth.exchangeCodeForSession(code);
-  if (error) return { error: error.message, session: null };
-  return { error: null, session: data?.session ?? null };
-}
-
-/**
  * Magic links arrive as a token hash rather than a code, because the email is
  * opened in a different browser from the one that requested it.
  */
@@ -234,20 +218,6 @@ export async function verifyTokenHash(tokenHash, type) {
   });
   if (error) return { error: error.message, session: null };
   return { error: null, session: data?.session ?? null };
-}
-
-/**
- * Passkey sign-in happens in the browser, because WebAuthn is a browser API. The
- * page posts the resulting tokens here, and this verifies them before trusting
- * anything in them: an endpoint that accepted tokens verbatim would let any script
- * set a session cookie.
- */
-/** @param {string} accessToken */
-export async function userFromAccessToken(accessToken) {
-  const client = authClient();
-  const { data, error } = await client.auth.getUser(accessToken);
-  if (error || !data?.user) return { error: error?.message ?? "invalid token", user: null };
-  return { error: null, user: data.user };
 }
 
 /** What the page needs to run WebAuthn itself. These are public values. */

@@ -40,16 +40,6 @@ const PRINCIPALS = new Set(["session", "anonymous"]);
 const SEVERITIES = new Set(["warning", "critical"]);
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
-/** Every event this process is allowed to emit. */
-export const EVENTS = Object.freeze([
-  "request",
-  "request_error",
-  "startup",
-  "shutdown",
-  "slo_alert",
-  "slo_resolved",
-]);
-
 /**
  * Route classes come from the metrics module so a log line and a metric series agree
  * on what a route is called, and so neither can be labelled with a raw path that

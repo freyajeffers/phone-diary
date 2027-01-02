@@ -14,7 +14,7 @@
 
 import { t } from "../i18n/index.js";
 import { escapeHtml, isoDateTime, timeUntil } from "../lib/format.js";
-import { MEDIA_KINDS, PAUSE_CHOICES, canControlRelease, mediaStateLabel, missingSignoffs } from "../lib/release03.js";
+import { MEDIA_KINDS, PAUSE_CHOICES, canControlRelease, missingSignoffs } from "../lib/release03.js";
 import { TRUST_LEVELS, trustLevel } from "../lib/trust-presets.js";
 
 /**

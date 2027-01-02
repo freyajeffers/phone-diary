@@ -22,7 +22,7 @@ import { cookieKey, authCookieName } from "../env.js";
 import { publicBaseUrl } from "../auth.js";
 import { accountCustody, parentKeys } from "../lib/queries.js";
 import { openPayload, sealPayload } from "../lib/session-seal.js";
-import { coSignRequired, custodyStanding, canManageKeys, keyProblemSentence, readCosignature, cosignReturnPath, operationSas, cosignConfirmPhrase, cosignConsequence } from "../lib/custody.js";
+import { custodyStanding, canManageKeys, keyProblemSentence, readCosignature, cosignReturnPath, operationSas, cosignConfirmPhrase, cosignConsequence } from "../lib/custody.js";
 import { typedConfirmationMatches } from "../lib/portal-controls.js";
 import { readBodyLimited, MAX_JSON_BYTES } from "../lib/body.js";
 import { readWebauthnRegistration } from "../lib/webauthn-key.js";

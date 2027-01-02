@@ -36,7 +36,7 @@ import {
   usageTotalsByDate,
 } from "../lib/queries.js";
 import { describeQuery, parseQuery, resolveEventType, zeroResultRecovery } from "../lib/search.js";
-import { denialJson, denialKind, denialPage, isForbidden, isNotFound, restoreErrorCode } from "../lib/access.js";
+import { denialJson, denialPage, isForbidden, isNotFound, restoreErrorCode } from "../lib/access.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import {
   applyCaptureBlocks,

@@ -184,11 +184,6 @@ export async function embedTexts(texts) {
   return embeddings;
 }
 
-/** @param {string} text @returns {Promise<number[]|null>} */
-export async function embedOne(text) {
-  return embed(text);
-}
-
 /**
  * Whether semantic search can be offered right now. Cached so a diary page does
  * not probe Ollama on every render, and re-probed after a minute.

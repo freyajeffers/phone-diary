@@ -3,7 +3,7 @@
 
 import { escapeHtml } from "../lib/format.js";
 import { USER_LOCALES } from "../i18n/locale.js";
-import { currentDirection, currentLocale, t, tp } from "../i18n/index.js";
+import { currentDirection, currentLocale, t } from "../i18n/index.js";
 import { requestsBadge } from "./badges.js";
 
 /**

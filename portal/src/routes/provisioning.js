@@ -4,7 +4,6 @@
 
 import { config } from "../env.js";
 import { validatePublicUrl } from "../lib/public-url.js";
-import { formErrorPath } from "../lib/portal-controls.js";
 import { listDevices } from "../lib/queries.js";
 import {
   PROVISION_TTL_SECONDS,

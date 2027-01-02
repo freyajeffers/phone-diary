@@ -26,7 +26,6 @@ import { applyTrustPreset } from "../lib/trust-presets.js";
 import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
 import { digestMatches, requestPolicySignature } from "../lib/policy-signing.js";
 import { coSignRequired, cosignConsequence, operationSas, readCarriedBody, readCosignature } from "../lib/custody.js";
-import { formErrorPath } from "../lib/portal-controls.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import {
   applyCaptureBlocks,

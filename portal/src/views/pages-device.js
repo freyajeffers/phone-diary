@@ -9,7 +9,7 @@ import { namedByPill, pillBadge } from "./badges.js";
 import { capabilityWarnings, collectionSection } from "./capabilities.js";
 import { ackNotice, noticeSentence } from "./copy.js";
 import { breakGlassSection } from "./breakglass.js";
-import { childEntitySection, dangerZone, recoverySection, restoreSection } from "./device-danger.js";
+import { dangerZone, recoverySection, restoreSection } from "./device-danger.js";
 import { sneakernetSection } from "./sneakernet.js";
 import { captureSection, deviceIdentitySection, locationSection } from "./device-sections.js";
 import { deviceSummarySection, unenrollCommandStatus } from "./device-summary.js";
