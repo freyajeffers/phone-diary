@@ -11,6 +11,9 @@
   dismiss button "Close", `OnboardingScreen` preserves toggle state across rotation via
   `rememberSaveable`, and `BreakGlassFooter` can be collapsed with Cancel inside a
   keyboard-aware scrollable `BlockActivity`.
+
+## [0.87.0] — 2027-01-02
+
 ### Added
 
 - The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
