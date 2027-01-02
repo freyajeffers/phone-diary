@@ -1,5 +1,6 @@
 package com.jeffers.phonediary
 
+import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +44,7 @@ import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +55,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /** The one capability state that means Android reports the access as granted. */
 private const val CAPABILITY_GRANTED = "granted"
+private const val CAPABILITY_UNAVAILABLE = "unavailable"
 
 private data class ConsentRow(
     val category: String,
@@ -77,9 +80,6 @@ private sealed interface ConsentRowsState {
     data class Error(
         val message: String,
     ) : ConsentRowsState
-
-    fun isCapabilityGranted(category: String): Boolean =
-        (this as? Loaded)?.rows?.firstOrNull { it.category == category }?.capabilityState == CAPABILITY_GRANTED
 }
 
 /**
@@ -267,42 +267,21 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         }
 
     fun enable(category: String) {
-        val plan = runCatching { ConsentPermissionPlan.forCategory(category) }.getOrNull() ?: return
-        actionNotice = null
-        val preferences = ConsentPreferences(context)
-        preferences.setCategoryOptedIn(category, source = "settings")
-        ConsentGrantController.grantRuntimePermissionsIfOwner(context, setOf(category))
-        val missing =
-            plan.requiredRuntimePermissions.filter { permission ->
-                ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
-            }
-        if (missing.isNotEmpty()) {
-            pendingPermissionCategory = category
-            permissionLauncher.launch(missing.toTypedArray())
-            return
-        }
-        if (plan.settingsAction != null && !state.isCapabilityGranted(category)) {
-            val opened = ConsentSettingsLauncher.open(context, category, plan.settingsAction)
-            pendingPermissionCategory = category.takeIf { opened }
-            actionNotice = ConsentNotice.failed(ConsentSettingsLauncher.failureMessage(opened))
-            return
-        }
-        busyCategory = category
-        scope.launch {
-            val result =
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        val api = authenticatedApi(context, enrollment)
-                        ConsentCoordinator.syncRequiredCategories(context, api, PolicyStore(context))
-                    }
-                }
-            actionNotice = ConsentNotice.failed(consentSyncFeedback(category, result))
-            if (result.isFailure) {
-                android.util.Log.e("PD_CONSENT", "enable sync failed for $category", result.exceptionOrNull())
-            }
-            busyCategory = null
-            refresh()
-        }
+        enableConsentCategory(
+            context = context,
+            enrollment = enrollment,
+            category = category,
+            rows = (state as? ConsentRowsState.Loaded)?.rows.orEmpty(),
+            scope = scope,
+            launchPermission = { missing ->
+                pendingPermissionCategory = category
+                permissionLauncher.launch(missing)
+            },
+            setPendingPermissionCategory = { pendingPermissionCategory = it },
+            setActionNotice = { actionNotice = it },
+            setBusyCategory = { busyCategory = it },
+            refresh = { refresh() },
+        )
     }
 
     /**
@@ -393,6 +372,97 @@ fun ConsentAccessSection(enrollment: Enrollment) {
     }
 }
 
+private fun enableConsentCategory(
+    context: Context,
+    enrollment: Enrollment,
+    category: String,
+    rows: List<ConsentRow>,
+    scope: CoroutineScope,
+    launchPermission: (Array<String>) -> Unit,
+    setPendingPermissionCategory: (String?) -> Unit,
+    setActionNotice: (ConsentNotice?) -> Unit,
+    setBusyCategory: (String?) -> Unit,
+    refresh: () -> Unit,
+) {
+    val plan = runCatching { ConsentPermissionPlan.forCategory(category) }.getOrNull() ?: return
+    setActionNotice(null)
+    val preferences = ConsentPreferences(context)
+    val alreadyOptedIn = preferences.categoryOptedIn(category)
+
+    // Device-owner grants are only allowed for a category that this phone already opted into.
+    // A click on "Allow in Android" must never turn into consent as a side effect.
+    if (alreadyOptedIn) {
+        runCatching {
+            ConsentGrantController.grantRuntimePermissionsIfOwner(context, setOf(category))
+        }
+    }
+    val missing =
+        plan.requiredRuntimePermissions.filter { permission ->
+            ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
+        }
+    if (missing.isNotEmpty()) {
+        val capabilityState = rows.firstOrNull { it.category == category }?.capabilityState
+        if (capabilityState == CAPABILITY_UNAVAILABLE) {
+            setActionNotice(
+                ConsentNotice.failed(
+                    if (category == ConsentPreferences.CATEGORY_CALL_LOG) {
+                        context.getString(R.string.consent_call_log_unavailable)
+                    } else {
+                        context.getString(R.string.consent_permission_unavailable)
+                    },
+                ),
+            )
+            return
+        }
+        val request = runCatching { launchPermission(missing.toTypedArray()) }
+        if (request.isFailure) {
+            setPendingPermissionCategory(null)
+            setActionNotice(
+                ConsentNotice.failed(
+                    if (category == ConsentPreferences.CATEGORY_CALL_LOG) {
+                        context.getString(R.string.consent_call_log_request_failed)
+                    } else {
+                        context.getString(R.string.consent_permission_request_failed)
+                    },
+                ),
+            )
+        }
+        // Runtime permission is an independent decision. Consent is persisted only in the
+        // no-missing-permissions branch below, after this request has completed successfully
+        // or was not needed.
+        return
+    }
+
+    if (!alreadyOptedIn) {
+        preferences.setCategoryOptedIn(category, source = "settings")
+    }
+    if (
+        plan.settingsAction != null &&
+        rows.firstOrNull { it.category == category }?.capabilityState != CAPABILITY_GRANTED
+    ) {
+        val opened = ConsentSettingsLauncher.open(context, category, plan.settingsAction)
+        setPendingPermissionCategory(category.takeIf { opened })
+        setActionNotice(ConsentNotice.failed(ConsentSettingsLauncher.failureMessage(opened)))
+        return
+    }
+    setBusyCategory(category)
+    scope.launch {
+        val result =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val api = authenticatedApi(context, enrollment)
+                    ConsentCoordinator.syncRequiredCategories(context, api, PolicyStore(context))
+                }
+            }
+        setActionNotice(ConsentNotice.failed(consentSyncFeedback(category, result)))
+        if (result.isFailure) {
+            android.util.Log.e("PD_CONSENT", "enable sync failed for $category", result.exceptionOrNull())
+        }
+        setBusyCategory(null)
+        refresh()
+    }
+}
+
 /**
  * One category, and the two decisions that are deliberately not the same decision.
  *
@@ -414,10 +484,10 @@ private fun ConsentCategoryRow(
             title = row.label,
             body = row.description,
             status = statusText(row),
-            // "Enabled" is the whole sentence's meaning: the server recorded it *and* Android
-            // reports the access, which is what statusText() already says in words. The tick is
-            // the same fact, drawn.
-            checked = row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED,
+            // "Enabled" is the whole sentence's meaning: this phone opted in, the server
+            // recorded it and Android reports the access. The tick is the same fact, drawn.
+            checked =
+                row.optedIn && row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED,
             actionLabel =
                 consentActionLabels(
                     serverEnabled = row.serverEnabled,
@@ -466,13 +536,17 @@ private fun GlobalConsentCard(
 
 private fun statusText(row: ConsentRow): String =
     when {
-        row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED ->
+        row.optedIn && row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED ->
             "Enabled on this phone and recorded by the server."
         // The phone's own switch, not the app's permission: "waiting for Android access"
         // sent a child back to the permission prompt that already said allowed.
-        row.capabilityState == "unavailable" ->
-            "Android's ${capabilitySettingName(row)} switch is off for the whole phone. " +
-                "Turn it on in Settings, then come back to this screen."
+        row.capabilityState == CAPABILITY_UNAVAILABLE ->
+            if (row.category == ConsentPreferences.CATEGORY_CALL_LOG) {
+                "Call log access is unavailable on this device. Android cannot request it here."
+            } else {
+                "Android's ${capabilitySettingName(row)} switch is off for the whole phone. " +
+                    "Turn it on in Settings, then come back to this screen."
+            }
         row.optedIn && row.capabilityState != CAPABILITY_GRANTED ->
             "Waiting for Android ${capabilitySettingName(row)} access."
         row.capabilityState == CAPABILITY_GRANTED ->
@@ -513,6 +587,18 @@ private fun loadConsentRows(
         val api = authenticatedApi(context, enrollment)
         val capabilities = CapabilityReporter.snapshot(context)
         val states = capabilityStates(capabilities)
+        val callLogState =
+            runCatching {
+                val available = context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+                val granted =
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+                        PackageManager.PERMISSION_GRANTED
+                when {
+                    !available -> CAPABILITY_UNAVAILABLE
+                    granted -> CAPABILITY_GRANTED
+                    else -> "denied"
+                }
+            }.getOrDefault("denied")
         val current = api.currentConsents()
         val preferences = ConsentPreferences(context)
         val rows =
@@ -522,7 +608,7 @@ private fun loadConsentRows(
                         .getOrNull()
                         ?: return@mapNotNull null
                 val copy =
-                    if (category == "call_log") {
+                    if (category == ConsentPreferences.CATEGORY_CALL_LOG) {
                         context.getString(R.string.consent_call_log_label) to
                             context.getString(R.string.consent_call_log_description)
                     } else {
@@ -533,7 +619,12 @@ private fun loadConsentRows(
                     label = copy.first,
                     description = copy.second,
                     capability = plan.capability,
-                    capabilityState = states[plan.capability] ?: "denied",
+                    capabilityState =
+                        if (category == ConsentPreferences.CATEGORY_CALL_LOG) {
+                            callLogState
+                        } else {
+                            states[plan.capability] ?: "denied"
+                        },
                     optedIn = preferences.categoryOptedIn(category),
                     serverEnabled = current[category] == true,
                     settingsAction = plan.settingsAction,
