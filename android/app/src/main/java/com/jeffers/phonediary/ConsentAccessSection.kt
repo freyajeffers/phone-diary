@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -31,15 +32,20 @@ import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.consent.ConsentSyncResult
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.data.ErrorTextUserErrorMapper
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.device.CapabilityReporter
+import com.jeffers.phonediary.ui.AsyncStateContainer
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdConsentCard
+import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
+import com.jeffers.phonediary.ui.UiAsyncState
+import com.jeffers.phonediary.ui.UserErrorMapper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -53,6 +59,10 @@ import kotlinx.serialization.json.jsonPrimitive
 private const val CAPABILITY_GRANTED = "granted"
 private const val CAPABILITY_UNAVAILABLE = "unavailable"
 
+private const val CONSENT_LOAD_FAILURE =
+    "Collection access is temporarily unavailable. The phone will not treat a failed check as consent; " +
+        "try again in a moment."
+
 private data class ConsentRow(
     val category: String,
     val label: String,
@@ -62,11 +72,6 @@ private data class ConsentRow(
     val optedIn: Boolean,
     val serverEnabled: Boolean,
     val settingsAction: String?,
-)
-
-private data class ConsentRowsState(
-    val rows: List<ConsentRow>,
-    val error: String? = null,
 )
 
 /**
@@ -172,11 +177,14 @@ private val CONSENT_LABELS =
  * the UI never treats an intent result or a local checkbox as proof of a grant.
  */
 @Composable
-fun ConsentAccessSection(enrollment: Enrollment) {
+fun ConsentAccessSection(
+    enrollment: Enrollment,
+    errorMapper: UserErrorMapper = ErrorTextUserErrorMapper,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var state by remember { mutableStateOf(ConsentRowsState(emptyList())) }
+    var state by remember { mutableStateOf<UiAsyncState<List<ConsentRow>>>(UiAsyncState.Loading) }
     var globalConsentAccepted by
         remember { mutableStateOf(ConsentPreferences(context).hasCurrentGlobalDisclosure()) }
     var disclosureBusy by remember { mutableStateOf(false) }
@@ -185,10 +193,11 @@ fun ConsentAccessSection(enrollment: Enrollment) {
     var pendingPermissionCategory by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
+        state = UiAsyncState.Loading
         scope.launch {
             val refreshed =
                 withContext(Dispatchers.IO) {
-                    loadConsentRows(context, enrollment)
+                    loadConsentRows(context, enrollment, errorMapper)
                 }
             state = refreshed
         }
@@ -256,7 +265,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
             context = context,
             enrollment = enrollment,
             category = category,
-            rows = state.rows,
+            rows = state.dataOrNull().orEmpty(),
             scope = scope,
             launchPermission = { missing ->
                 pendingPermissionCategory = category
@@ -334,33 +343,46 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                 onAccept = ::acceptGlobalConsent,
             )
         }
-        // A failed read is not "no categories": the section says so in the failure tone,
-        // rather than rendering an empty list that a child would read as permission.
-        state.error?.let { message ->
-            PdCalloutBox(sentence = message, tone = PdBadgeTone.Bad, announce = true)
-        }
         actionNotice?.let { notice ->
             // The answer to an enable, in the tone the answer carries, and announced: it
             // appears while the eye is still on the button that produced it, so a sentence
             // that merely appears is never heard.
             PdCalloutBox(sentence = notice.sentence, tone = notice.tone, announce = true)
         }
-        if (state.rows.isEmpty() && state.error == null) {
-            Text(
-                "The parent has not asked this phone to collect an optional category yet.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        state.rows.forEach { row ->
-            ConsentCategoryRow(
-                row = row,
-                busy = busyCategory == row.category,
-                // One sync at a time: while a category is being enabled the other rows wait
-                // rather than racing a second grant into the same RPC.
-                enabled = busyCategory == null,
-                onEnable = { enable(row.category) },
-                onStop = { stopLocally(row.category) },
-            )
+        // Loading shows CalmSkeleton, a failed read shows a callout with Retry, and the
+        // empty message appears only after a successful empty load.
+        AsyncStateContainer(
+            state = state,
+            loadingLabel = "Checking collection access",
+            onRetry = ::refresh,
+            errorContent = { error ->
+                val message = error.message
+                Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm)) {
+                    PdCalloutBox(sentence = message, tone = error.tone, announce = true)
+                    PdSecondaryButton(
+                        label = stringResource(com.jeffers.phonediary.ui.R.string.async_action_retry),
+                        onClick = ::refresh,
+                    )
+                }
+            },
+            emptyContent = {
+                Text(
+                    "The parent has not asked this phone to collect an optional category yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+        ) { rows ->
+            rows.forEach { row ->
+                ConsentCategoryRow(
+                    row = row,
+                    busy = busyCategory == row.category,
+                    // One sync at a time: while a category is being enabled the other rows wait
+                    // rather than racing a second grant into the same RPC.
+                    enabled = busyCategory == null,
+                    onEnable = { enable(row.category) },
+                    onStop = { stopLocally(row.category) },
+                )
+            }
         }
     }
 }
@@ -573,10 +595,11 @@ private fun authenticatedApi(
 private fun loadConsentRows(
     context: Context,
     enrollment: Enrollment,
-): ConsentRowsState =
+    errorMapper: UserErrorMapper,
+): UiAsyncState<List<ConsentRow>> =
     runCatching {
         val required = PolicyStore(context).requiredCategories().toList().sorted()
-        if (required.isEmpty()) return ConsentRowsState(emptyList())
+        if (required.isEmpty()) return UiAsyncState.Empty
         val api = authenticatedApi(context, enrollment)
         val capabilities = CapabilityReporter.snapshot(context)
         val states = capabilityStates(capabilities)
@@ -594,7 +617,7 @@ private fun loadConsentRows(
             }.getOrDefault("denied")
         val current = api.currentConsents()
         val preferences = ConsentPreferences(context)
-        ConsentRowsState(
+        val rows =
             required.mapNotNull { category ->
                 val plan =
                     runCatching { ConsentPermissionPlan.forCategory(category) }
@@ -622,13 +645,12 @@ private fun loadConsentRows(
                     serverEnabled = current[category] == true,
                     settingsAction = plan.settingsAction,
                 )
-            },
-        )
-    }.getOrElse {
-        ConsentRowsState(
-            emptyList(),
-            "Collection access is temporarily unavailable. The phone will not treat a failed check as consent; " +
-                "try again after the next sync.",
+            }
+        if (rows.isEmpty()) UiAsyncState.Empty else UiAsyncState.Content(rows)
+    }.getOrElse { error ->
+        UiAsyncState.Error(
+            message = errorMapper.message(error, CONSENT_LOAD_FAILURE),
+            tone = PdBadgeTone.Bad,
         )
     }
 

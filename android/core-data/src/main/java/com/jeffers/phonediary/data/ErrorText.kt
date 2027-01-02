@@ -145,7 +145,7 @@ object ErrorText {
             ApiError.FORBIDDEN, ApiError.AUTH_REFRESH_FAILED, ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED ->
                 "This phone's setup has expired, so the diary cannot be read. Pair this phone " +
                     "again, then save your copy."
-            null -> "Could not save the file: ${error?.message ?: "unknown error"}"
+            null -> "Could not save the file. Check available storage and try again."
             else -> "Could not read the diary just now. Try again in a minute."
         }
 
@@ -345,4 +345,50 @@ object ErrorText {
                 "Something went wrong sending the request. " +
                     "Your limit still applies — ask a parent directly."
         }
+
+    /**
+     * Plain-language text for general async card/action failures.
+     *
+     * Classifies [ApiException] and common network [IOException] causes into safe sentences and
+     * falls back to [fallback] without ever interpolating raw [Throwable.message] or server codes.
+     */
+    fun forUi(
+        error: Throwable?,
+        fallback: String = "Something went wrong. Please try again.",
+    ): String {
+        val safeFallback = fallback.ifBlank { "Something went wrong. Please try again." }
+        return when (error) {
+            is ApiException ->
+                when (error.error) {
+                    ApiError.FORBIDDEN,
+                    ApiError.AUTH_REFRESH_FAILED,
+                    ApiError.AUTH_SESSION_INVALID,
+                    ApiError.AUTH_SESSION_UNUSABLE,
+                    ApiError.UNAUTHENTICATED,
+                    -> "This phone's setup has expired. Pair this phone again, then try again."
+                    ApiError.RATE_LIMITED -> "Too many attempts just now. Wait a minute, then try again."
+                    ApiError.NOT_FOUND -> "This phone is no longer in the family. Ask a parent to check the portal."
+                    else -> safeFallback
+                }
+            is UnknownHostException ->
+                "This phone can't reach the internet right now. Check the connection and try again."
+            is SocketTimeoutException ->
+                "That took too long to answer. Check the connection and try again."
+            is ConnectException, is IOException ->
+                "This phone lost its connection. Check the connection and try again."
+            else -> safeFallback
+        }
+    }
+
+    /**
+     * Maps a raw diagnostic detail or internal error token into a safe plain sentence.
+     *
+     * Raw tokens (such as exception names, HTTP statuses, or snake_case error keys) are never
+     * echoed to the screen.
+     */
+    @Suppress("UnusedParameter")
+    fun forDetail(
+        detail: String?,
+        fallback: String = "Something went wrong. Please try again.",
+    ): String = fallback.ifBlank { "Something went wrong. Please try again." }
 }

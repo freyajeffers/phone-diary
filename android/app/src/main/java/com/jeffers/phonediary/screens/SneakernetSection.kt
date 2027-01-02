@@ -20,10 +20,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.jeffers.phonediary.sneakernet.SneakernetCopy
 import com.jeffers.phonediary.sneakernet.SneakernetFormat
 import com.jeffers.phonediary.sneakernet.SneakernetTransfer
+import com.jeffers.phonediary.ui.AsyncActionButton
+import com.jeffers.phonediary.ui.AsyncActionStyle
 import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdCard
-import com.jeffers.phonediary.ui.PrimaryAction
-import com.jeffers.phonediary.ui.TextAction
 import kotlinx.coroutines.launch
 
 /**
@@ -52,14 +52,19 @@ fun SneakernetSection() {
     val passphraseState = rememberTextFieldState()
     val passphrase = passphraseState.text.toString()
     var notice by remember { mutableStateOf<BackupNotice?>(null) }
-    val busy = notice?.tone == BackupNotice.Tone.Working
+    var busyAction by remember { mutableStateOf<SneakernetAction?>(null) }
+    val busy = busyAction != null || notice?.tone == BackupNotice.Tone.Working
     val ready = passphrase.length >= SneakernetFormat.MIN_PASSPHRASE_LENGTH && !busy
 
     val createDocument =
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/octet-stream"),
         ) { uri ->
-            if (uri == null) return@rememberLauncherForActivityResult
+            if (uri == null) {
+                busyAction = null
+                return@rememberLauncherForActivityResult
+            }
+            busyAction = SneakernetAction.Export
             notice = BackupNotice.working("Writing the bundle…")
             scope.launch {
                 val outcome =
@@ -76,12 +81,17 @@ fun SneakernetSection() {
                         },
                         onFailure = { failure -> BackupNotice.failed(SneakernetCopy.sentenceFor(failure)) },
                     )
+                busyAction = null
             }
         }
 
     val openDocument =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri == null) return@rememberLauncherForActivityResult
+            if (uri == null) {
+                busyAction = null
+                return@rememberLauncherForActivityResult
+            }
+            busyAction = SneakernetAction.Import
             notice = BackupNotice.working("Reading the bundle…")
             scope.launch {
                 val outcome =
@@ -95,6 +105,7 @@ fun SneakernetSection() {
                         },
                         onFailure = { failure -> BackupNotice.failed(SneakernetCopy.sentenceFor(failure)) },
                     )
+                busyAction = null
             }
         }
 
@@ -117,25 +128,46 @@ fun SneakernetSection() {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
         PdActionFlow {
-            PrimaryAction(
+            AsyncActionButton(
                 label = "Save unsent diary as a file",
+                busy = busyAction == SneakernetAction.Export,
+                busyLabel = "Writing the bundle…",
                 enabled = ready,
+                style = AsyncActionStyle.Primary,
                 onClick = {
+                    busyAction = SneakernetAction.Export
                     runCatching { createDocument.launch(EXPORT_FILE_NAME) }
-                        .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
+                        .onFailure {
+                            busyAction = null
+                            notice = BackupNotice.failed("No file picker is available on this phone.")
+                        }
                 },
             )
         }
         PdActionFlow {
-            TextAction(label = "Load a policy from a file") {
-                if (ready) {
+            AsyncActionButton(
+                label = "Load a policy from a file",
+                busy = busyAction == SneakernetAction.Import,
+                busyLabel = "Reading the bundle…",
+                enabled = ready,
+                style = AsyncActionStyle.Text,
+                onClick = {
+                    busyAction = SneakernetAction.Import
                     runCatching { openDocument.launch(arrayOf("*/*")) }
-                        .onFailure { notice = BackupNotice.failed("No file picker is available on this phone.") }
-                }
-            }
+                        .onFailure {
+                            busyAction = null
+                            notice = BackupNotice.failed("No file picker is available on this phone.")
+                        }
+                },
+            )
         }
         notice?.let { current -> BackupNoticeLine(current) }
     }
+}
+
+private enum class SneakernetAction {
+    Export,
+    Import,
 }
 
 private fun plural(count: Int): String = if (count == 1) "entry" else "entries"

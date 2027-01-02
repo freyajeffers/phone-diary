@@ -21,15 +21,24 @@ import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.data.ErrorTextUserErrorMapper
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.ProofSummary
+import com.jeffers.phonediary.ui.AsyncActionButton
+import com.jeffers.phonediary.ui.AsyncActionStyle
+import com.jeffers.phonediary.ui.AsyncStateContainer
+import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCard
-import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.TextAction
+import com.jeffers.phonediary.ui.UiAsyncState
+import com.jeffers.phonediary.ui.UserErrorMapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+
+private const val PROOF_LOAD_FAILURE = "Could not read this phone's proof just now. Try again in a moment."
+private const val PROOF_WRITE_FAILURE = "Could not write the file. Check available storage and try again."
 
 /**
  * "My proof & privacy" — the child's own view of what this phone can prove (W12-02G).
@@ -44,24 +53,38 @@ import java.time.Instant
  * `rpc_device_proof_summary_v1`, derived from rows the child can also export.
  */
 @Composable
-fun ProofAndPrivacyCard(enrollment: Enrollment) {
+fun ProofAndPrivacyCard(
+    enrollment: Enrollment,
+    errorMapper: UserErrorMapper = ErrorTextUserErrorMapper,
+) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    var summary by remember { mutableStateOf<ProofSummary?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var failure by remember { mutableStateOf("") }
+    var state by remember { mutableStateOf<UiAsyncState<ProofSummary>>(UiAsyncState.Loading) }
+    var exportBusy by remember { mutableStateOf(false) }
     var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
     var pendingExport by remember { mutableStateOf<ProofSummary?>(null) }
 
-    LaunchedEffect(enrollment.deviceId) {
-        loading = true
-        val outcome = withContext(Dispatchers.IO) { runCatching { fetchProofSummary(context, enrollment) } }
-        val loaded = outcome.getOrNull()
-        summary = loaded
-        failure = if (loaded == null) "Could not read this phone's proof just now. It will try again next time." else ""
-        loading = false
+    fun refresh() {
+        state = UiAsyncState.Loading
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) { runCatching { fetchProofSummary(context, enrollment) } }
+            state =
+                outcome.fold(
+                    onSuccess = { loaded ->
+                        if (loaded == null) UiAsyncState.Empty else UiAsyncState.Content(loaded)
+                    },
+                    onFailure = { error ->
+                        UiAsyncState.Error(
+                            message = errorMapper.message(error, PROOF_LOAD_FAILURE),
+                            tone = PdBadgeTone.Bad,
+                        )
+                    },
+                )
+        }
     }
+
+    LaunchedEffect(enrollment.deviceId) { refresh() }
 
     val saveProof =
         rememberLauncherForActivityResult(
@@ -69,7 +92,10 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
         ) { uri ->
             val proof = pendingExport
             pendingExport = null
-            if (uri == null || proof == null) return@rememberLauncherForActivityResult
+            if (uri == null || proof == null) {
+                exportBusy = false
+                return@rememberLauncherForActivityResult
+            }
             exportNotice = BackupNotice.working("Saving this phone's proof…")
             scope.launch {
                 exportNotice =
@@ -80,10 +106,11 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
                                 out.write(text.toByteArray(Charsets.UTF_8))
                             } ?: error("that file could not be opened")
                             BackupNotice.calm("Saved this phone's proof to the file you chose.")
-                        }.getOrElse {
-                            BackupNotice.failed("Could not write the file: ${it.message ?: "unknown error"}")
+                        }.getOrElse { error ->
+                            BackupNotice.failed(errorMapper.message(error, PROOF_WRITE_FAILURE))
                         }
                     }
+                exportBusy = false
             }
         }
 
@@ -94,32 +121,40 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
                     "screen's word for it.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            val proof = summary
-            when {
-                loading -> Text("Checking this phone's proof…", style = MaterialTheme.typography.bodyMedium)
-                proof == null ->
-                    Text(
-                        failure.ifBlank { "This phone has no proof to show yet." },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                else -> ProofFacts(proof, uriHandler)
+            AsyncStateContainer(
+                state = state,
+                loadingLabel = "Checking this phone's proof",
+                onRetry = ::refresh,
+                emptyContent = {
+                    Text("This phone has no proof to show yet.", style = MaterialTheme.typography.bodyMedium)
+                },
+            ) { proof ->
+                ProofFacts(proof, uriHandler)
             }
-            if (proof != null) {
-                PrimaryAction(
-                    label = "Save my proof",
-                    onClick = {
-                        exportNotice = BackupNotice.working("Reading this phone's proof…")
-                        scope.launch {
-                            val outcome =
-                                withContext(Dispatchers.IO) {
-                                    runCatching { fetchProofSummary(context, enrollment) }
+        }
+        if (state is UiAsyncState.Content) {
+            AsyncActionButton(
+                label = "Save my proof",
+                busyLabel = "Saving this phone's proof…",
+                style = AsyncActionStyle.Primary,
+                busy = exportBusy,
+                onClick = {
+                    if (exportBusy) return@AsyncActionButton
+                    exportBusy = true
+                    exportNotice = BackupNotice.working("Reading this phone's proof…")
+                    scope.launch {
+                        val outcome =
+                            withContext(Dispatchers.IO) {
+                                runCatching { fetchProofSummary(context, enrollment) }
+                            }
+                        outcome.fold(
+                            onSuccess = { latest ->
+                                if (latest == null) {
+                                    exportBusy = false
+                                    exportNotice = BackupNotice.failed(PROOF_LOAD_FAILURE)
+                                    return@fold
                                 }
-                            val latest = outcome.getOrNull()
-                            if (latest == null) {
-                                exportNotice =
-                                    BackupNotice.failed("Could not read this phone's proof just now.")
-                            } else {
-                                summary = latest
+                                state = UiAsyncState.Content(latest)
                                 pendingExport = latest
                                 exportNotice = null
                                 runCatching {
@@ -128,21 +163,27 @@ fun ProofAndPrivacyCard(enrollment: Enrollment) {
                                     )
                                 }.onFailure {
                                     pendingExport = null
-                                    exportNotice = BackupNotice.failed("No file picker is available on this phone.")
+                                    exportBusy = false
+                                    exportNotice =
+                                        BackupNotice.failed("No file picker is available on this phone.")
                                 }
-                            }
-                        }
-                    },
-                )
-                Text(
-                    "The file holds these same facts — your phone's key, the app build, who has " +
-                        "opened your records and any scheduled deletion — so you can keep it or " +
-                        "show it to someone outside this family.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            BackupNoticeLine(notice = exportNotice)
+                            },
+                            onFailure = { error ->
+                                exportBusy = false
+                                exportNotice = BackupNotice.failed(errorMapper.message(error, PROOF_LOAD_FAILURE))
+                            },
+                        )
+                    }
+                },
+            )
+            Text(
+                "The file holds these same facts — your phone's key, the app build, who has " +
+                    "opened your records and any scheduled deletion — so you can keep it or " +
+                    "show it to someone outside this family.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
+        BackupNoticeLine(notice = exportNotice)
     }
 }
 
