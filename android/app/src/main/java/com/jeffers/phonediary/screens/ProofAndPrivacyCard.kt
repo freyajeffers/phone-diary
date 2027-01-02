@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -163,23 +164,6 @@ private fun ProofFacts(
             null -> "No approved app version is pinned yet, so there is nothing to compare."
         }
     Text(paritySentence, style = MaterialTheme.typography.bodyMedium)
-    Text("Security chip key: ${proof.keyFingerprint}", style = MaterialTheme.typography.bodySmall)
-    Text("Hardware: ${attestationWords(proof.attestationLevel)}", style = MaterialTheme.typography.bodySmall)
-    if (proof.apkSha256.isNotBlank()) {
-        Text("Running build: ${proof.apkSha256.take(16)}…", style = MaterialTheme.typography.bodySmall)
-    }
-    val rekorIndex = proof.rekorLogIndex
-    if (rekorIndex != null) {
-        TextAction(label = "Open the public log entry") {
-            runCatching { uriHandler.openUri("https://search.sigstore.dev/?logIndex=$rekorIndex") }
-        }
-        Text(
-            "Public log entry: search.sigstore.dev/?logIndex=$rekorIndex",
-            style = MaterialTheme.typography.bodySmall,
-        )
-    } else {
-        Text("No public log entry yet.", style = MaterialTheme.typography.bodySmall)
-    }
     Text("Who has opened your records", style = MaterialTheme.typography.titleSmall)
     if (proof.reads.isEmpty()) {
         Text(
@@ -188,23 +172,58 @@ private fun ProofFacts(
         )
     } else {
         proof.reads.forEach { read ->
+            val countWord = if (read.rows == 1L) "entry" else "entries"
             Text(
-                "${read.category} · ${read.rows} rows · ${read.createdAt}",
+                "${formatProofCategory(read.category)} · ${read.rows} $countWord · " +
+                    formatIsoTimestamp(read.createdAt),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
     }
     proof.pending?.let { waiting ->
         Text(
-            "Your family is waiting on a second signature for ${waiting.action}.",
+            "Your family is waiting on a second signature for ${formatPendingCosignAction(waiting.action)}.",
             style = MaterialTheme.typography.bodyMedium,
         )
     }
     if (proof.deletionState == "pending_deletion") {
         Text(
-            "Your family is scheduled for deletion. Records are erased at ${proof.deletionExecuteAfter}.",
+            "Your family is scheduled for deletion. Records are erased after " +
+                "${formatIsoTimestamp(proof.deletionExecuteAfter)}.",
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+    var showTechnicalDetails by remember { mutableStateOf(false) }
+    TextAction(
+        label = if (showTechnicalDetails) "Hide technical details" else "Show technical details",
+        onClick = { showTechnicalDetails = !showTechnicalDetails },
+    )
+    if (showTechnicalDetails) {
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Technical details", style = MaterialTheme.typography.titleSmall)
+                Text("Security chip key: ${proof.keyFingerprint}", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Hardware: ${attestationWords(proof.attestationLevel)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (proof.apkSha256.isNotBlank()) {
+                    Text("Running build: ${proof.apkSha256}", style = MaterialTheme.typography.bodySmall)
+                }
+                val rekorIndex = proof.rekorLogIndex
+                if (rekorIndex != null) {
+                    TextAction(label = "Open the public log entry") {
+                        runCatching { uriHandler.openUri("https://search.sigstore.dev/?logIndex=$rekorIndex") }
+                    }
+                    Text(
+                        "Public log entry: search.sigstore.dev/?logIndex=$rekorIndex",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Text("No public log entry yet.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 

@@ -325,13 +325,12 @@ fun BackupSection() {
     }
 
     Spacer(Modifier.height(8.dp))
-    SectionHeading(text = "Moving to another build")
+    SectionHeading(text = "Moving to another app version")
     Text(
-        "A debug and a release build cannot install over each other, and uninstalling " +
-            "erases everything. Export here first, install the other build, then import " +
-            "with a code a parent issues from the portal. The file is encrypted with a key " +
-            "this family's server holds, and the server refuses any file it did not see " +
-            "this phone write.",
+        "If you need to reinstall or switch to a different version of Phone Diary, uninstalling " +
+            "erases what is on this phone. Export a backup here first, install the new version, " +
+            "then import it with a one-time code from the parent portal. The backup file is " +
+            "encrypted and verified so only a backup exported from this phone can be restored.",
         style = MaterialTheme.typography.bodySmall,
     )
 
@@ -355,8 +354,8 @@ fun BackupSection() {
 
     Text(
         "Exporting clears this phone: the diary is erased and the phone is unpaired as " +
-            "soon as the file is written. That is deliberate — a phone that keeps " +
-            "recording after its diary was copied becomes a second, divergent device.",
+            "soon as the file is written. That is deliberate — it prevents two copies of the " +
+            "same phone from recording separately.",
         style = MaterialTheme.typography.bodySmall,
     )
 

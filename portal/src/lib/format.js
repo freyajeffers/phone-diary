@@ -476,3 +476,39 @@ export function parsePageParam(raw) {
   const page = Number(text);
   return Number.isSafeInteger(page) && page >= 1 ? page : 1;
 }
+
+/**
+ * Plain-language labels for device command kinds shown in the parent portal.
+ *
+ * Unknown snake_case tokens are humanized rather than printed raw so a newly added
+ * backend command never leaks internal identifiers into the parent's command table.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+const COMMAND_KIND_LABELS = Object.freeze({
+  pause: "Pause the phone",
+  resume: "Resume now",
+  lost_mode: "Lost mode",
+  bonus_time: "Grant bonus time",
+  override_allow: "Allow app temporarily",
+  check_update: "Check for app update",
+  unenroll_device_owner: "Stop managing this phone",
+  sync_now: "Request sync",
+  break_glass: "Emergency pause",
+});
+
+/**
+ * Human-readable label for a command kind token.
+ *
+ * @param {unknown} kind
+ * @returns {string}
+ */
+export function commandKindLabel(kind) {
+  const normalized = String(kind ?? "").trim().toLowerCase();
+  if (!normalized) return "Unknown command";
+  if (Object.prototype.hasOwnProperty.call(COMMAND_KIND_LABELS, normalized)) {
+    return COMMAND_KIND_LABELS[normalized];
+  }
+  const words = normalized.replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Unknown command";
+}

@@ -26,8 +26,9 @@
 <div id="pd-links"></div>
 <div id="pd-facts"></div>
 
-<h2 id="sas-heading">Operation SAS</h2>
-<p class="meta">A co-sign pair compares these six words on two screens before signing: they come from the canonical bytes with PBKDF2-HMAC-SHA256 (200,000 iterations) over the domain-separated challenge <code>PD_COSIGN_V1|operation|sha256(canonical)</code>. Each signed policy below shows its own words, or paste a canonical here to check what your offline card printed.</p>
+<h2 id="sas-heading">Six verification words</h2>
+<p class="meta">When two parents approve an action together, both screens show the same six words so you can confirm you are approving the exact same change. Each signed policy below lists its six words, or check a printed card below.</p>
+<details><summary>Technical details</summary><p class="meta">Operation SAS: derived from canonical bytes with PBKDF2-HMAC-SHA256 (200,000 iterations) over the domain-separated challenge <code>PD_COSIGN_V1|operation|sha256(canonical)</code>.</p></details>
 <details class="manual">
   <summary>Check a canonical's six words</summary>
   <form id="pd-sas-form">
@@ -40,7 +41,6 @@
   <ol class="sas-words" id="pd-sas-words"></ol>
   <p class="meta" id="pd-sas-note" role="status"></p>
 </details>
-
 <details>
   <summary>What this verification proves</summary>
   <ul>

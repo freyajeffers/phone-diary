@@ -340,7 +340,9 @@ test("the page shows the candidate and the approval form, or explains why there 
     policyRevision: 5,
   });
   assert.match(pinned, /This is the build the policy currently pins/);
-  assert.match(pinned, /2026-12-21T16:00:00Z/);
+  assert.match(pinned, /Dec 21, 2026, 4:00 PM UTC/);
+  assert.match(pinned, /<time datetime="2026-12-21T16:00:00\.000Z"/);
+  assert.match(pinned, /<details>[\s\S]*?<summary>Technical details<\/summary>[\s\S]*?APK SHA-256[\s\S]*?Signer SHA-256[\s\S]*?<\/details>/);
 
   const off = updatesPage({
     family: { id: FAMILY, name: "Winslow household" },

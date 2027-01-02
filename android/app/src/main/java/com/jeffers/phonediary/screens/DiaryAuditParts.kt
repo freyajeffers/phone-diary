@@ -219,7 +219,6 @@ internal fun AuditRow(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm)) {
             PdStatusBadge(label = row.integrity.word, tone = row.integrity.tone())
             PdStatusBadge(label = "signature ${row.signature.word}", tone = row.signature.tone())
-            Text("${row.table} ${row.rowId}", style = MaterialTheme.typography.labelMedium)
         }
         androidx.compose.material3.TextButton(
             onClick = onToggle,

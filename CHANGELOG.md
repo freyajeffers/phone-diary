@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+### Changed
+
+- Primary screens across the Parent Portal, standalone verification tool, and Android app
+  now use plain family language and human-readable dates, yes/no values, app names, and
+  command labels while moving cryptographic hashes, signing keys, CLI commands, and
+  database record details into collapsed "Technical details" disclosures. All verification
+  hashes, public keys, and audit fields remain intact and selectable when expanded
+  (`portal/src/views/pages-{auth,updates,custody,device}.js`, `portal/src/lib/format.js`,
+  `tools/verify-standalone/verify.html`, `android/.../PlainLanguageFormatters.kt`,
+  `DeviceOwnerStatusScreen.kt`, `ProofAndPrivacyCard.kt`, `TransferBackupFlow.kt`, and
+  `DiaryAudit{Parts,Details}.kt`).
 ### Added
 
 - Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
