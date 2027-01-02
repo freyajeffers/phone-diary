@@ -5,6 +5,7 @@
 - Shared async UI state (`UiAsyncState<T>`, `AsyncStateContainer`), guarded action button
   (`AsyncActionButton`), and safe error mapping (`UserErrorMapper`) primitives in
   `:core-ui`, backed by `ErrorText` in `:core-data` via `ErrorTextUserErrorMapper`.
+- Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
 
 ### Fixed
 

@@ -143,16 +143,19 @@ private val CONSENT_LABELS =
                     "A short unredacted text excerpt (including visible password fields) and a " +
                     "low-resolution still WebP screenshot, never continuous video."
             ),
-        "sms_metadata" to
+        ConsentPreferences.CATEGORY_SMS_METADATA to
             (
-                "Text message activity" to
-                    "When text messages are sent or received, without their words. Crisis numbers are never collected."
+                "Text message envelope and thread metadata" to
+                    "Sender and recipient, timestamps, a normalized address, and thread ID " +
+                    "for texts you send or receive. Message body content is not included; " +
+                    "crisis numbers are never collected."
             ),
-        "sms_text" to
+        ConsentPreferences.CATEGORY_SMS_TEXT to
             (
-                "Text message content" to
-                    "Text message words, only with this separate opt-in. " +
-                    "Crisis numbers and one-time codes are excluded."
+                "Text message body content" to
+                    "The words in your messages, including message body content. This is more sensitive than " +
+                    "envelope and thread metadata and is off until you explicitly enable it. Crisis numbers and " +
+                    "one-time codes are excluded."
             ),
         // The metadata boundary is the sentence, not a footnote: this category reads the
         // shape of a file (its name and where it lives) and never opens it past a short
@@ -327,9 +330,10 @@ fun ConsentAccessSection(
         SectionHeading(text = "Collection access")
         Text(
             "A family policy can ask for a category, but this phone records it only after " +
-                "the child opts in and Android reports the matching access as granted. " +
-                "Notification text and precise location are off by default, and opting in can " +
-                "be taken back on this phone at any time.",
+                "the child opts in and Android reports the matching access as granted. SMS " +
+                "envelope metadata and message body content are separate decisions; the body " +
+                "is the more sensitive choice. Notification text and precise location are off " +
+                "by default, and opting in can be taken back on this phone at any time.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
