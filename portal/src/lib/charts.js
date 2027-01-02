@@ -28,6 +28,16 @@
 // Screen time, `rhythmChart` is By day, and `topAppsChart` is Most used. The diary's compact
 // seven-day strip is page-specific and lives in `intensity-strip.js`, not in this module.
 
+import {
+  WEEKDAYS,
+  count,
+  dataTable,
+  dateParts,
+  dayCell,
+  dayText,
+  emptyState,
+  weekdayIndex,
+} from "./chart-helpers.js";
 import { accessibleDuration, duration, escapeHtml } from "./format.js";
 
 /**
@@ -54,9 +64,6 @@ const BASELINE = PLOT_TOP + PLOT_HEIGHT;
 const MIN_WIDTH = 320;
 const SLOT = 26;
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 // Axis tops from a ladder of readable durations, in minutes. A chart whose top is
 // "1h 37m" tells a reader nothing the shape did not; one whose top is "2h" is a ruler.
 const MINUTE_CEILINGS = [
@@ -82,50 +89,6 @@ function slug(value) {
 }
 
 /**
- * The calendar parts of a `YYYY-MM-DD` value.
- *
- * Parsed by hand rather than through `new Date("2026-11-16")`, which is UTC midnight and
- * then printed in the server's zone — a date west of UTC would come back as the day before
- * and label Tuesday's bar "Mon".
- *
- * @param {unknown} iso
- * @returns {{year: number, month: number, day: number}|null}
- */
-function dateParts(iso) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ""));
-  if (!match) return null;
-  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
-}
-
-/** @param {{year: number, month: number, day: number}} parts */
-function weekdayIndex(parts) {
-  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
-}
-
-/**
- * "Mon 16 Nov" — one spelling for the chart label, the table cell and the spoken
- * description, so the three cannot name different days.
- *
- * @param {unknown} iso
- */
-function dayText(iso) {
-  const parts = dateParts(iso);
-  if (!parts) return String(iso ?? "");
-  return `${WEEKDAYS[weekdayIndex(parts)]} ${parts.day} ${MONTHS[parts.month - 1]}`;
-}
-
-/**
- * The table's day cell: a `<time datetime>` when the value is a date, the words alone
- * otherwise.
- *
- * @param {unknown} iso
- */
-function dayCell(iso) {
-  const text = escapeHtml(dayText(iso));
-  return dateParts(iso) ? `<time datetime="${escapeHtml(String(iso))}">${text}</time>` : text;
-}
-
-/**
  * A duration as the figure a parent scans, with its spoken twin beside it — the same pair
  * the diary's timeline uses, so "1h 5m" is never read aloud as "one h five m".
  *
@@ -135,12 +98,6 @@ function durationPair(seconds) {
   const shown = accessibleDuration(seconds);
   return `<span aria-hidden="true">${escapeHtml(shown.text)}</span>` +
     `<span class="sr-only">${escapeHtml(shown.label)}</span>`;
-}
-
-/** @param {unknown} value */
-function count(value) {
-  const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? Math.round(number) : 0;
 }
 
 /** @param {unknown} value */
@@ -270,55 +227,6 @@ function hatchDefs(id) {
       <line class="chart-hatch-line" x1="0" y1="0" x2="0" y2="6"/>
     </pattern>
   </defs>`;
-}
-
-/**
- * A semantic table: a caption that says what it is, column headers with scope, a row
- * header per day or app, and values that are already escaped HTML.
- *
- * The table is a disclosure, `open` by default, because it is the chart's accessible
- * twin rather than an appendix: a reader who cannot use the drawing needs it, and a
- * reader who can may still want the numbers without a scroll. It is open in the markup
- * instead of being opened by script for the same reason everything else here is
- * server-rendered — `default-src 'self'` allows no script — and a closed `<details>`
- * is removed from the accessibility tree in every browser, which would leave the
- * drawing as the only copy of a number. `@media print` forces it open and hides the
- * summary, so a printed page carries the figures whether or not someone had collapsed
- * them.
- *
- * @param {{caption: string, columns: string[], rows: Array<{label: string, cells: string[]}>}} opts
- */
-function dataTable({ caption, columns, rows }) {
-  const head = columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join("");
-  // `data-label` is what the narrow-screen rule prints beside each cell when the table
-  // becomes a list of cards: a four-column chart table at 360px is otherwise a sideways
-  // drag that loses three cells while the reader looks at one. The label is the column
-  // header, so the two cannot disagree — and the row header is column one, which is why
-  // the cells start at the second name.
-  const cellLabels = columns.slice(1);
-  const body = rows
-    .map(
-      (row) =>
-        `<tr><th scope="row">${row.label}</th>${row.cells
-          .map((cell, index) => `<td data-label="${escapeHtml(cellLabels[index] ?? "")}">${cell}</td>`)
-          .join("")}</tr>`,
-    )
-    .join("\n    ");
-  return `<details class="chart-table" open>
-  <summary>The numbers behind this chart</summary>
-  <table class="chart-data table-cards">
-  <caption>${escapeHtml(caption)}</caption>
-  <thead><tr>${head}</tr></thead>
-  <tbody>
-    ${body}
-  </tbody>
-</table>
-</details>`;
-}
-
-/** @param {string} sentence */
-function emptyState(sentence) {
-  return `<p class="meta">${escapeHtml(sentence)}</p>`;
 }
 
 /**

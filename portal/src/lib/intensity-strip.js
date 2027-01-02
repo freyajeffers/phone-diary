@@ -5,75 +5,17 @@
 // chart renderers: daily screen time, by-day rhythm, and top apps. The diary's compact strip
 // is a different page-specific summary and keeping it here makes that public contract clear.
 
+import {
+  WEEKDAYS,
+  count,
+  dataTable,
+  dateParts,
+  dayCell,
+  dayText,
+  emptyState,
+  weekdayIndex,
+} from "./chart-helpers.js";
 import { escapeHtml } from "./format.js";
-
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** @param {unknown} value */
-function count(value) {
-  const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? Math.round(number) : 0;
-}
-
-/** @param {unknown} iso */
-function dateParts(iso) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ""));
-  if (!match) return null;
-  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
-}
-
-/** @param {{year: number, month: number, day: number}} parts */
-function weekdayIndex(parts) {
-  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
-}
-
-/** @param {unknown} iso */
-function dayText(iso) {
-  const parts = dateParts(iso);
-  if (!parts) return String(iso ?? "");
-  return `${WEEKDAYS[weekdayIndex(parts)]} ${parts.day} ${MONTHS[parts.month - 1]}`;
-}
-
-/** @param {unknown} iso */
-function dayCell(iso) {
-  const text = escapeHtml(dayText(iso));
-  return dateParts(iso) ? `<time datetime="${escapeHtml(String(iso))}">${text}</time>` : text;
-}
-
-/** @param {string} sentence */
-function emptyState(sentence) {
-  return `<p class="meta">${escapeHtml(sentence)}</p>`;
-}
-
-/**
- * A semantic table paired with the strip. Labels are escaped here; row labels and cell
- * values are produced by this module and are already safe HTML fragments.
- *
- * @param {{caption: string, columns: string[], rows: Array<{label: string, cells: string[]}>}} opts
- */
-function dataTable({ caption, columns, rows }) {
-  const head = columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join("");
-  const cellLabels = columns.slice(1);
-  const body = rows
-    .map(
-      (row) =>
-        `<tr><th scope="row">${row.label}</th>${row.cells
-          .map((cell, index) => `<td data-label="${escapeHtml(cellLabels[index] ?? "")}">${cell}</td>`)
-          .join("")}</tr>`,
-    )
-    .join("\n    ");
-  return `<details class="chart-table" open>
-  <summary>The numbers behind this chart</summary>
-  <table class="chart-data table-cards">
-  <caption>${escapeHtml(caption)}</caption>
-  <thead><tr>${head}</tr></thead>
-  <tbody>
-    ${body}
-  </tbody>
-</table>
-</details>`;
-}
 
 /** How many days the strip draws. A week is what a diary page is read against. */
 export const INTENSITY_DAYS = 7;
