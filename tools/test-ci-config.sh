@@ -821,6 +821,10 @@ for required_path in (
     "supabase/migrations/",
     "docs/03-backend-api.md",
     "docs/ops/postgres-portability-runbook.md",
+    "android/app/src/test/resources/",
+    "android/core-security/src/main/java/com/jeffers/phonediary/security/BreakGlass.kt",
+    "android/app/src/main/java/com/jeffers/phonediary/update/SigningAllowlist.kt",
+    "android/app/src/main/java/com/jeffers/phonediary/update/FdroidIndexVerifier.kt",
     "CHANGELOG.md",
 ):
     if required_path not in changes_job:
