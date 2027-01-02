@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Security
+
+- Password fields are excluded from Android screen text and `pd.screen_snapshot.v1`
+  captures, rendered as redacted `PASSWORD` bands in the Parent Portal screen preview,
+  and disclosed consistently across Android onboarding/consent/accessibility strings and
+  Parent Portal collection and export notices. `AppGuardService.gatherText` skips any
+  `AccessibilityNodeInfo` with `isPassword` or a password `inputType` before reading
+  `text` or `contentDescription`, `ScreenSnapshot.sanitizeText` returns `null` for
+  password nodes while preserving structural `FLAGS.PW` bounds, and
+  `portal/src/lib/screen-preview-svg.js` draws redacted bands for password-flagged nodes.
 ### Added
 
 - Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.

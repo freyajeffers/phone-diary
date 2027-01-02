@@ -59,6 +59,7 @@ export function collectionBoxesHtml(body) {
   const required = new Set(Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : []);
   /** @type {Record<string, [string, string]>} */
   const i18nCategoryKeys = {
+    screen_text: ["body.w11b.policy-forms.screen-text-label", "body.w11b.policy-forms.screen-text-mirror"],
     call_log: ["body.w11b.policy-forms.call-log-label", "body.w11b.policy-forms.call-log-mirror"],
     file_system: ["body.w11b.policy-forms.file-system-label", "body.w11b.policy-forms.file-system-mirror"],
     sms_metadata: ["body.w11b.policy-forms.sms-metadata-label", "body.w11b.policy-forms.sms-metadata-mirror"],

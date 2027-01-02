@@ -145,7 +145,20 @@ function decodeXml(value) {
     .replace(/&amp;/g, "&");
 }
 
+function isPasswordNode(node) {
+  if (!node || typeof node !== "object") return false;
+  const a = attrsOf(node.attrs ?? node);
+  const k = kind(node);
+  return (
+    k.includes("password") ||
+    String(attr(a, "inputType", "type")).toLowerCase() === "password" ||
+    (number(attr(a, "f", "flags")) & 0x80) !== 0 ||
+    String(attr(a, "pw", "password", "isPassword")).toLowerCase() === "true"
+  );
+}
+
 function textOf(node) {
+  if (isPasswordNode(node)) return "";
   const a = attrsOf(node.attrs ?? node);
   // t/d are the compact wire aliases (v1 uses d for the description and desc/err in JSON);
   // hint is the JSON name for the same field the Android side calls hint.
@@ -373,6 +386,7 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
     }
     const web = isWeb(node);
     const inWeb = isInsideWeb(node);
+    const password = isPasswordNode(node);
     const label = textOf(node);
     if (inWeb && !web) {
       // Web content is clipped to its ancestor WebView: draw subtle card containers for
@@ -387,6 +401,18 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
         }
       }
       const clipExtra = ancestorClip ? ` clip-path="url(#${safe(ancestorClip)})"` : "";
+      if (password) {
+        const pwLabel = labels.password ?? "PASSWORD";
+        body.push(`<rect class="screen-preview-band screen-preview-band-password" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" role="img" aria-label="${safe(pwLabel)}"${clipExtra}/>`);
+        if (g.h >= 12) {
+          const { size: fs, attr: fsAttr } = scaledFontAttrs(viewScale, g.h, 9);
+          const baseY = viewScale > 1
+            ? round2(g.y + Math.min(g.h - 2 * viewScale, Math.max(fs, Math.round(fs * 1.15))))
+            : round2(g.y + Math.min(g.h - 3, 13));
+          webTextNodes.push(svgText(pwLabel, round2(g.x + 6 * viewScale), baseY, "screen-preview-band-label", `${clipExtra}${fsAttr}`));
+        }
+        continue;
+      }
       const hasKids = Array.isArray(node.children) && node.children.length > 0;
       const isWebCard =
         hasKids &&
@@ -409,6 +435,18 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
       continue;
     }
     flushWebText();
+    if (password) {
+      const pwLabel = labels.password ?? "PASSWORD";
+      body.push(`<rect class="screen-preview-band screen-preview-band-password" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" role="img" aria-label="${safe(pwLabel)}"/>`);
+      if (g.h >= 12) {
+        const { size: fs, attr: fsAttr } = scaledFontAttrs(viewScale, g.h, 9);
+        const baseY = viewScale > 1
+          ? round2(g.y + Math.min(g.h - 2 * viewScale, Math.max(fs, Math.round(fs * 1.15))))
+          : round2(g.y + Math.min(g.h - 3, 13));
+        body.push(svgText(pwLabel, round2(g.x + 6 * viewScale), baseY, "screen-preview-band-label", fsAttr));
+      }
+      continue;
+    }
     const clipped = /(^|[ ,])(?:scr|list)(?:$|[ ,])/.test(`${attr(a, "cl", "container", "scrollClass")} ${k}`) || attr(a, "subClip", "clip") === "true";
     const clipId = `sp-clip-${clipNo++}`;
     const clickablePaint = /btn|fab|click/.test(k) || attr(a, "isClk", "clickable") === "true";

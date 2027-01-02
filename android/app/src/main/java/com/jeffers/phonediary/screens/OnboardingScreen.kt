@@ -121,8 +121,8 @@ private val DISCLOSURE =
         "Which apps are installed, opened, added, and removed.",
         "Notification text, and approximate location — only when the parent's policy asks for it.",
         "Screen text and snapshots: the words visible on screen and low-resolution still " +
-            "screenshots when the policy asks for it — recorded unredacted, including visible " +
-            "password fields, never from an app your family has blocked, and never video.",
+            "screenshots when the policy asks for it — password fields are skipped, never " +
+            "from an app your family has blocked, and never video.",
     )
 
 /**
@@ -134,9 +134,9 @@ private val DISCLOSURE =
  * test that requires it cannot drift apart.
  */
 private const val PRIVACY_GUARANTEE =
-    "You can see everything that is recorded. The app cannot record audio or video, and " +
-        "takes low-resolution still screenshots only when screen text is enabled by policy " +
-        "and your consent."
+    "You can see everything that is recorded. The app cannot record audio or video, cannot " +
+        "read password fields, and takes low-resolution still screenshots only when screen " +
+        "text is enabled by policy and your consent."
 
 internal sealed interface PairState {
     data object Idle : PairState

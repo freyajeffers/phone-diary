@@ -35,6 +35,7 @@ import pd.screen_snapshot.v1.CaptureEnv
 import pd.screen_snapshot.v1.MAX_SNAPSHOT_BYTES
 import pd.screen_snapshot.v1.capture
 import pd.screen_snapshot.v1.fromAccessibility
+import pd.screen_snapshot.v1.isPasswordInputType
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -586,7 +587,9 @@ class AppGuardService : AccessibilityService() {
     }
 
     /**
-     * Walks the visible tree and gathers unredacted text from visible nodes.
+     * Walks the visible tree. Returning early on a password node is the important
+     * line: a password field's text is never copied into the buffer at all, so it
+     * cannot be sent even if everything downstream fails.
      *
      * The buffer drops a value it has just taken, which is how a button that spells its
      * label in both `text` and `contentDescription`, and a row whose container repeats
@@ -596,16 +599,7 @@ class AppGuardService : AccessibilityService() {
         node: android.view.accessibility.AccessibilityNodeInfo?,
         depth: Int,
         out: ScreenText.Gatherer,
-    ) {
-        if (node == null || depth > 25 || out.isFull) return
-
-        out.append(node.text)
-        out.append(node.contentDescription)
-
-        for (index in 0 until node.childCount) {
-            gatherText(node.getChild(index), depth + 1, out)
-        }
-    }
+    ) = Companion.gatherText(node, depth, out)
 
     /** The family's block list, as last synced from the server. */
     private fun captureBlocks(): Set<String> =
@@ -1084,7 +1078,26 @@ class AppGuardService : AccessibilityService() {
         /** How often a content change may make the panes re-read the window list. */
         private const val PANE_SWEEP_INTERVAL_MILLIS = 500L
 
-        /** One screen capture per package per twenty seconds. */
+        /**
+         * Walks [node] and gathers visible text while skipping any password node
+         * (`node.isPassword` or `isPasswordInputType(node.inputType)`) before reading
+         * `text` or `contentDescription`.
+         */
+        fun gatherText(
+            node: android.view.accessibility.AccessibilityNodeInfo?,
+            depth: Int,
+            out: ScreenText.Gatherer,
+        ) {
+            if (node == null || depth > 25 || out.isFull) return
+            if (node.isPassword || isPasswordInputType(node.inputType)) return
+
+            out.append(node.text)
+            out.append(node.contentDescription)
+
+            for (index in 0 until node.childCount) {
+                gatherText(node.getChild(index), depth + 1, out)
+            }
+        }
     }
 }
 
