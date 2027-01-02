@@ -815,6 +815,9 @@ for required_path in (
     "android/app/build.gradle.kts",
     "portal/package.json",
     "portal/package-lock.json",
+    "compose/",
+    "supabase/migrations/",
+    "docs/03-backend-api.md",
     "CHANGELOG.md",
 ):
     if required_path not in changes_job:
