@@ -235,6 +235,7 @@ const SIMPLE_TARGETS = [
   [/^\/sign-out$/, () => "/sign-out"],
   [/^\/start\/(?:family|join)$/, () => "/start"],
   [/^\/account\/sessions(?:\/|$)/, () => "/account/sessions"],
+  [/^\/docs\/provisioning$/, () => "/docs/provisioning"],
 ];
 
 /**

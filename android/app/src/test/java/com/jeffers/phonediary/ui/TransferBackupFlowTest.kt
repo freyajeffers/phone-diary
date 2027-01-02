@@ -6,6 +6,8 @@ import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.pairedHomeSource
 import com.jeffers.phonediary.screens.BackupNotice
+import com.jeffers.phonediary.screens.DEFAULT_KEEP_EXISTING
+import com.jeffers.phonediary.screens.ExportClearGate
 import com.jeffers.phonediary.screens.importEnabled
 import com.jeffers.phonediary.screens.importNotice
 import com.jeffers.phonediary.screens.liveRegionFor
@@ -64,6 +66,14 @@ class TransferBackupFlowTest {
     }
 
     @Test
+    fun `keep existing is the safe default and reaches the restore apply path`() {
+        assertTrue("the restore UI must default to preserving local data", DEFAULT_KEEP_EXISTING)
+        val section = functionBody(flow(), "fun BackupSection(")
+        assertTrue(section.contains("mutableStateOf(DEFAULT_KEEP_EXISTING)"))
+        assertTrue(section.contains("clearExisting = !keepExisting"))
+    }
+
+    @Test
     fun `the restore gate is the code and the merge choice on the floor`() {
         val gate = functionBody(flow(), "fun RestoreGateSection(")
 
@@ -81,6 +91,7 @@ class TransferBackupFlowTest {
         assertTrue("exporting erases the diary, so it asks first", section.contains("ExportClearDialog("))
         assertTrue("the export/import pair wraps rather than clips", section.contains("PdActionFlow {"))
         assertTrue(section.contains("Export backup"))
+        assertTrue("a completed export cannot be started again", section.contains("!exportGate.isStarted"))
         assertTrue("the import action's enablement is one decision", section.contains("importEnabled("))
 
         val dialog = functionBody(flow(), "private fun ExportClearDialog(")
@@ -125,5 +136,44 @@ class TransferBackupFlowTest {
                 .count()
         assertTrue("the transfer flow declares $flowFunctions functions; detekt's file cap is 11", flowFunctions <= 11)
         assertTrue("the transfer flow is the file the activity calls", codeOnly(flow()).contains("fun BackupSection("))
+    }
+
+    @Test
+    fun `cancel leaves the phone untouched and confirmation can start only one clear`() {
+        val gate = ExportClearGate()
+
+        assertTrue("the export action opens a confirmation question", gate.open())
+        assertTrue(gate.isDialogOpen)
+        assertTrue("cancel closes only the question", gate.cancel())
+        assertFalse(gate.isDialogOpen)
+        assertFalse("cancel never starts a destructive operation", gate.isStarted)
+        assertFalse("there is no confirmation after cancel", gate.confirm())
+
+        assertTrue(gate.open())
+        assertTrue("the first explicit confirmation starts the clear", gate.confirm())
+        assertFalse(gate.isDialogOpen)
+        assertTrue(gate.isStarted)
+        assertFalse("a second confirmation cannot start a second clear", gate.confirm())
+        assertFalse("an in-flight clear cannot open another confirmation", gate.open())
+    }
+
+    @Test
+    fun `the confirmation names the deletion and keeps cancel first and focused`() {
+        val source = flow()
+        val dialog = functionBody(source, "private fun ExportClearDialog(")
+        val cancel = dialog.indexOf("TextAction(label = \"Cancel\"")
+        val danger = dialog.indexOf("PdDangerButton(label = \"Export and clear\"")
+
+        assertTrue("the dialog names each local data class it deletes", dialog.contains("diary database"))
+        assertTrue(dialog.contains("settings and preferences"))
+        assertTrue(dialog.contains("pairing"))
+        assertTrue(dialog.contains("wrapping key"))
+        assertTrue("cancel is rendered before the destructive action", cancel >= 0 && cancel < danger)
+        assertTrue("cancel receives the initial focus", dialog.contains("cancelFocusRequester.requestFocus()"))
+        assertTrue(dialog.contains("focusRequester(cancelFocusRequester)"))
+        assertTrue(
+            "the clear button is guarded against repeat taps",
+            functionBody(source, "fun BackupSection(").contains("exportGate.confirm()"),
+        )
     }
 }
