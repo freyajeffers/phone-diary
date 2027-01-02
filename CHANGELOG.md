@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+### Security
+
+- Confirming a passkey step-up in the parent portal now requires a fresh hardware passkey
+  assertion rather than accepting any session refresh token, closing an email-only bypass
+  under split custody. Accounts latched with zero passkeys show recovery guidance instead
+  of a dead step-up button, custody setup warns parents to enrol a passkey before latching,
+  and both parents can co-sign a single-use `enrol_passkey` recovery authorization via
+  `family_authorizations` (`POST /account/passkeys/step-up/options`, server-verified
+  `POST /account/passkeys/step-up` with fresh WebAuthn `amr` check, and
+  `20270101120000_passkey_step_up_recovery.sql`).
+
 ### Added
 
 - Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.

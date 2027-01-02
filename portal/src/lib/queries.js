@@ -704,15 +704,59 @@ export async function smsMessages(client, deviceId, peer, limit = 50, offset = 0
  * failed rather than pretending the household is open.
  *
  * @param {any} client
- * @returns {Promise<{latched: boolean, checked: boolean}>}
+ * @returns {Promise<{latched: boolean, checked: boolean, passkeyRecoveryAuthorized: boolean}>}
  */
 export async function accountCustody(client) {
   try {
     const { data, error } = await client.rpc("rpc_account_custody_v1");
-    if (error) return { latched: true, checked: false };
-    return { latched: data?.latched === true, checked: true };
+    if (error) return { latched: true, checked: false, passkeyRecoveryAuthorized: false };
+    return {
+      latched: data?.latched === true,
+      checked: true,
+      passkeyRecoveryAuthorized: data?.passkey_recovery_authorized === true,
+    };
   } catch {
-    return { latched: true, checked: false };
+    return { latched: true, checked: false, passkeyRecoveryAuthorized: false };
+  }
+}
+
+/**
+ * Read-only check for an approved, unexpired co-signed `enrol_passkey` authorization
+ * scoped to the signed-in user. Fails closed on error.
+ *
+ * @param {any} client
+ * @returns {Promise<{authorized: boolean, expiresAt: string | null}>}
+ */
+export async function hasPasskeyRecovery(client) {
+  try {
+    const { data, error } = await client.rpc("rpc_has_passkey_recovery_v1");
+    if (error) return { authorized: false, expiresAt: null };
+    return {
+      authorized: data?.authorized === true,
+      expiresAt: typeof data?.expires_at === "string" ? data.expires_at : null,
+    };
+  } catch {
+    return { authorized: false, expiresAt: null };
+  }
+}
+
+/**
+ * Atomically consumes one approved, unexpired co-signed `enrol_passkey` authorization
+ * scoped to the signed-in user. Called only after WebAuthn registration succeeds.
+ *
+ * @param {any} client
+ * @returns {Promise<{consumed: boolean, authorizationId: string | null}>}
+ */
+export async function consumePasskeyRecovery(client) {
+  try {
+    const { data, error } = await client.rpc("rpc_consume_passkey_recovery_v1");
+    if (error) return { consumed: false, authorizationId: null };
+    return {
+      consumed: data?.consumed === true,
+      authorizationId: typeof data?.authorization_id === "string" ? data.authorization_id : null,
+    };
+  } catch {
+    return { consumed: false, authorizationId: null };
   }
 }
 

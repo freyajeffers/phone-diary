@@ -134,6 +134,29 @@ export function sessionExpired(session) {
 }
 
 /**
+ * Decodes the payload segment of a JWT without verifying its signature.
+ *
+ * Only used on tokens just received directly over HTTPS from GoTrue's own endpoints
+ * (`/auth/v1/token` or `/auth/v1/passkeys/authentication/verify`) so callers can inspect
+ * `amr` and `aal` claims; never used to trust an unauthenticated client-supplied token.
+ *
+ * @param {unknown} token
+ * @returns {Record<string, any> | null}
+ */
+export function decodeJwtPayload(token) {
+  if (typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const json = Buffer.from(parts[1], "base64url").toString("utf8");
+    const parsed = JSON.parse(json);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Exchanges a refresh token for a new session.
  *
  * Three outcomes, because two of them must not be confused. `refreshed` replaces the
@@ -167,6 +190,7 @@ export async function refreshSession(refreshToken) {
   const json = await res.json().catch(() => null);
   // A 200 without a token is a broken server, not a verdict on the session.
   if (!json?.access_token) return { status: "unreachable" };
+  const claims = decodeJwtPayload(json.access_token);
   return {
     status: "refreshed",
     session: {
@@ -175,6 +199,8 @@ export async function refreshSession(refreshToken) {
       expires_at: json.expires_at ?? Math.floor(Date.now() / 1000) + 3600,
       email: json.user?.email ?? "",
       user_id: json.user?.id ?? "",
+      ...(Array.isArray(claims?.amr) ? { amr: claims.amr } : {}),
+      ...(typeof claims?.aal === "string" ? { aal: claims.aal } : {}),
     },
   };
 }

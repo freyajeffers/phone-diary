@@ -92,7 +92,8 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
  *   - latched, ticket still valid: the register button plus how long the confirmation holds.
  *
  * @param {{csrf: string, email: string, passkeys?: any[], unavailable?: boolean,
- *          latched?: boolean, custodyChecked?: boolean, stepUpSecondsLeft?: number}} opts
+ *          latched?: boolean, custodyChecked?: boolean, stepUpSecondsLeft?: number,
+ *          recoveryAuthorized?: boolean}} opts
  */
 export function passkeysPage({
   csrf,
@@ -102,6 +103,7 @@ export function passkeysPage({
   latched = false,
   custodyChecked = true,
   stepUpSecondsLeft = 0,
+  recoveryAuthorized = false,
 }) {
   const rows = passkeys
     .map((k) => {
@@ -118,27 +120,48 @@ export function passkeysPage({
       ? `<table><thead><tr><th>Name</th><th>Added</th></tr></thead><tbody>${rows}</tbody></table>`
       : `<p class="meta">No passkeys yet.</p>`;
 
-  // The enrolment control, in whichever of the three states applies. The step-up button is a
-  // separate action (`passkey-stepup`) because it is a different ceremony: it asserts an
-  // existing credential rather than creating one.
-  const enrolment = latched && stepUpSecondsLeft <= 0
+  const needsStepUp = latched && stepUpSecondsLeft <= 0 && !recoveryAuthorized;
+  const lockedWithoutPasskeys = needsStepUp && !unavailable && passkeys.length === 0;
+
+  // Four states:
+  //   1. Latched, no step-up, no recovery approval, and 0 enrolled passkeys -> explain why
+  //      enrolment is locked and point to co-signed recovery instead of a dead step-up button.
+  //   2. Latched, no step-up, no recovery approval, and >= 1 passkey -> offer `#passkey-stepup`.
+  //   3. Latched with an approved co-signed `enrol_passkey` authorization -> offer `#passkey-register`.
+  //   4. Open (unlatched) or valid step-up ticket -> offer `#passkey-register`.
+  const custodyCheckWarning = custodyChecked
+    ? ""
+    : `<p class="meta">We could not check your household's custody settings just now. Reload this page to try again.</p>`;
+
+  const enrolment = lockedWithoutPasskeys
     ? `<div id="passkey-panel" aria-busy="false">
+  <div class="notice warn" role="status">
+    <p><strong>${t("body.w11b.pages-account.20")}</strong></p>
+    <p>${t("body.w11b.pages-account.21")}</p>
+    <p class="meta">${t("body.w11b.pages-account.22")}</p>
+  </div>
+  ${custodyCheckWarning}
+</div>`
+    : needsStepUp
+      ? `<div id="passkey-panel" aria-busy="false">
   <p class="meta">${t("body.w11b.pages-account.6")}</p>
-  ${custodyChecked ? "" : `<p class="meta">We could not check your household's custody settings just now. Reload this page to try again.</p>`}
+  ${custodyCheckWarning}
   <button type="button" id="passkey-stepup">${t("body.w11b.pages-account.7")}</button>
+  <p class="meta">${t("body.w11b.pages-account.24")}</p>
   <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
   <div class="notice bad" id="passkey-error" data-enhance-only aria-live="polite" hidden></div>
 </div>`
-    : `<div id="passkey-panel" aria-busy="false">
+      : `<div id="passkey-panel" aria-busy="false">
   <p class="meta">${t("body.w11b.pages-account.8")}</p>
   ${stepUpSecondsLeft > 0 ? `<p class="meta">Confirmed with a passkey. You can add one for the next ${Math.max(1, Math.round(stepUpSecondsLeft / 60))} minutes.</p>` : ""}
+  ${recoveryAuthorized && stepUpSecondsLeft <= 0 && latched ? `<div class="notice ok" role="status"><p>${t("body.w11b.pages-account.23")}</p></div>` : ""}
   <button type="button" id="passkey-register">Add a passkey</button>
   <p class="meta">${t("body.w11b.pages-account.9")}</p>
   <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
   <div class="notice bad" id="passkey-error" data-enhance-only aria-live="polite" hidden></div>
 </div>`;
 
-  const action = latched && stepUpSecondsLeft <= 0 ? "passkey-stepup" : "passkey-register";
+  const action = lockedWithoutPasskeys ? "" : needsStepUp ? "passkey-stepup" : "passkey-register";
 
   return `
 <h1>Your account</h1>

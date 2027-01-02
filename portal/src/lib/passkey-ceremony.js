@@ -40,7 +40,7 @@ async function gotruePasskey(path, accessToken, body) {
       method: body === undefined ? "GET" : "POST",
       headers: {
         apikey: config.anonKey,
-        Authorization: `Bearer ${accessToken}`,
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -108,6 +108,60 @@ export async function verifyPasskeyRegistration(accessToken, { challengeId, cred
     };
   }
   return { passkey: result.data ?? null, error: "" };
+}
+
+/**
+ * Starts a WebAuthn authentication ceremony for passkey step-up.
+ *
+ * @returns {Promise<{challengeId: string, options: any, error: string}>} `error` is "" on success
+ */
+export async function startPasskeyAuthentication() {
+  const result = await gotruePasskey("/passkeys/authentication/options", "", {});
+  if (!result.ok) {
+    return {
+      challengeId: "",
+      options: null,
+      error: result.status === 0 ? "passkey_provider_unreachable" : "passkey_options_failed",
+    };
+  }
+  const challengeId = String(result.data?.challenge_id ?? "");
+  const options = result.data?.options;
+  if (!challengeId || !options || typeof options !== "object") {
+    return { challengeId: "", options: null, error: "passkey_options_failed" };
+  }
+  return { challengeId, options, error: "" };
+}
+
+/**
+ * Verifies a browser WebAuthn assertion directly with GoTrue.
+ *
+ * Returns the verified user ID and access token (for `amr` freshness inspection) without
+ * handing any bearer token to the browser.
+ *
+ * @param {{challengeId: unknown, credential: unknown}} input
+ * @returns {Promise<{userId: string, accessToken: string, error: string}>} `error` is "" on success
+ */
+export async function verifyPasskeyAuthentication({ challengeId, credential }) {
+  const id = String(challengeId ?? "");
+  if (!id || id.length > 200) return { userId: "", accessToken: "", error: "passkey_response_invalid" };
+  if (!credential || typeof credential !== "object") {
+    return { userId: "", accessToken: "", error: "passkey_response_invalid" };
+  }
+
+  const result = await gotruePasskey("/passkeys/authentication/verify", "", {
+    challenge_id: id,
+    credential,
+  });
+  if (!result.ok) {
+    return {
+      userId: "",
+      accessToken: "",
+      error: result.status === 0 ? "passkey_provider_unreachable" : "passkey_verify_failed",
+    };
+  }
+  const userId = String(result.data?.user?.id ?? result.data?.session?.user?.id ?? "");
+  const accessToken = String(result.data?.access_token ?? result.data?.session?.access_token ?? "");
+  return { userId, accessToken, error: "" };
 }
 
 /**

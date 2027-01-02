@@ -31,6 +31,7 @@ import { qrSvg } from "../lib/qr-svg.js";
  *   standing: {active: number, holders: number, latched: boolean, ready: boolean,
  *              missingKeys: number, missingHolders: number, myKeys: any[]},
  *   rpId: string,
+ *   passkeyCount?: number | null,
  *   stepUpSecondsLeft?: number,
  *   canManage?: boolean,
  *   error?: string,
@@ -43,6 +44,7 @@ export function custodyPage({
   listing,
   standing,
   rpId,
+  passkeyCount = null,
   stepUpSecondsLeft = 0,
   canManage = true,
   error = "",
@@ -89,6 +91,16 @@ export function custodyPage({
   </div>`
     : `<p class="meta">${t("body.w11b.pages-custody.3")}</p>`;
 
+  let preLatchPasskeyWarning = "";
+  if (!standing.latched && canManage && (standing.holders === 1 || passkeyCount === 0)) {
+    preLatchPasskeyWarning = `<div class="notice warn" role="status">
+    <p><strong>${t("body.w11b.pages-custody.21")}</strong></p>
+    ${standing.holders === 1 ? `<p>${t("body.w11b.pages-custody.22")}</p>` : ""}
+    ${passkeyCount === 0 ? `<p>${t("body.w11b.pages-custody.23")}</p>` : ""}
+    <p><a href="/account/passkeys">${t("body.w11b.pages-custody.24")}</a></p>
+  </div>`;
+  }
+
   const stepUp = stepUpSecondsLeft > 0
     ? `<p class="meta">Confirmed with a passkey. You can add or retire a key for the next
        ${Math.max(1, Math.round(stepUpSecondsLeft / 60))} minutes.</p>`
@@ -109,6 +121,7 @@ ${
   <p><strong>${standing.holders} of 2 parents hold a key.</strong> ${standingSentence}</p>
 </div>
 ${latchNote}
+${preLatchPasskeyWarning}
 <h2>Keys</h2>
 ${
     rows
