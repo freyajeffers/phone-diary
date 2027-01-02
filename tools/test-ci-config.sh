@@ -632,7 +632,7 @@ for line in signing_job:
             job_env_lines.append(line.strip())
         elif line.strip():
             inside_env = False
-for forbidden in ("PD_RELEASE_KEYSTORE_PASSWORD", "PD_RELEASE_KEYSTORE:", "PD_RELEASE_KEY_ALIAS"):
+for forbidden in ("PD_RELEASE_KEYSTORE_PASSWORD", "PD_RELEASE_KEYSTORE:", "PD_RELEASE_KEY_ALIAS", "GITHUB_TOKEN:", "GH_TOKEN:"):
     if any(entry.startswith(forbidden) for entry in job_env_lines):
         raise SystemExit(f"the release job must not put {forbidden.rstrip(':')} in its job-level env")
 if "secrets.PD_RELEASE_KEYSTORE_PASSWORD" not in signing_text:
@@ -646,6 +646,120 @@ if "tools/check-signing-allowlist.py" not in signing_text:
 if signing_text.find("./tools/build-release.sh") > signing_text.find("tools/check-signing-allowlist.py"):
     raise SystemExit("the allowlist check must run after the build that stages the APK")
 
+# --- workflow permissions, token scoping, and checkout credentials ---------------------
+#
+# Every workflow defaults to read-only contents at the top level so newly added jobs
+# cannot accidentally inherit write permissions. In signed-release.yml, contents: write
+# is scoped to the release job, and GITHUB_TOKEN / GH_TOKEN are passed only to the two
+# steps that call the GitHub API. Every actions/checkout step disables persisted Git
+# credentials so later steps cannot reuse a token left in .git/config.
+def top_level_permissions(lines: list[str]) -> list[str]:
+    try:
+        start = next(i for i, line in enumerate(lines) if line == "permissions:")
+    except StopIteration:
+        return []
+    entries: list[str] = []
+    for line in lines[start + 1 :]:
+        if not line.strip():
+            continue
+        if line.startswith("  "):
+            stripped = line.strip()
+            if not stripped.startswith("#"):
+                entries.append(stripped)
+        else:
+            break
+    return entries
+
+
+def job_permissions(job_lines: list[str]) -> list[str]:
+    entries: list[str] = []
+    inside = False
+    for line in job_lines:
+        if line == "    permissions:":
+            inside = True
+            continue
+        if inside:
+            if line.startswith("      "):
+                stripped = line.strip()
+                if stripped and not stripped.startswith("#"):
+                    entries.append(stripped)
+            elif line.strip():
+                break
+    return entries
+
+
+def step_block_entries(step_lines: list[str], key: str) -> dict[str, str]:
+    entries: dict[str, str] = {}
+    inside = False
+    marker = f"        {key}:"
+    for line in step_lines:
+        if line == marker:
+            inside = True
+            continue
+        if inside:
+            if line.startswith("          "):
+                stripped = line.strip()
+                if stripped and not stripped.startswith("#") and ":" in stripped:
+                    k, v = stripped.split(":", 1)
+                    entries[k.strip()] = v.strip()
+            elif line.strip():
+                break
+    return entries
+
+
+def jobs_in_workflow(lines: list[str]) -> list[str]:
+    try:
+        start = next(i for i, line in enumerate(lines) if line == "jobs:")
+    except StopIteration:
+        return []
+    jobs: list[str] = []
+    for line in lines[start + 1 :]:
+        if line and not line[0].isspace() and not line.startswith("#"):
+            break
+        if line.startswith("  ") and not line.startswith("   "):
+            stripped = line.strip()
+            if stripped.endswith(":") and not stripped.startswith("#"):
+                jobs.append(stripped[:-1])
+    return jobs
+
+
+all_workflows = (
+    ("ci.yml", workflow),
+    ("codeql.yml", codeql),
+    ("signed-release.yml", signed),
+    ("witness-integration.yml", witness_text.splitlines()),
+)
+
+for wf_name, wf_lines in all_workflows:
+    perms = top_level_permissions(wf_lines)
+    if perms != ["contents: read"]:
+        raise SystemExit(
+            f"{wf_name} must declare top-level `permissions: contents: read` only, got: {perms!r}"
+        )
+
+if job_permissions(signing_job) != ["contents: write"]:
+    raise SystemExit(
+        f"signed-release.yml:release must declare job-level `permissions: contents: write`, "
+        f"got: {job_permissions(signing_job)!r}"
+    )
+
+total_checkouts = 0
+for wf_name, wf_lines in all_workflows:
+    wf_checkouts = 0
+    for job_name in jobs_in_workflow(wf_lines):
+        for step in steps_for_job(block_for_job(job_name, wf_lines)):
+            if not any("uses: actions/checkout@" in line for line in step):
+                continue
+            wf_checkouts += 1
+            total_checkouts += 1
+            with_entries = step_block_entries(step, "with")
+            if with_entries.get("persist-credentials") != "false":
+                raise SystemExit(
+                    f"{wf_name}:{job_name} actions/checkout step must set `persist-credentials: false`"
+                )
+    if wf_checkouts == 0:
+        raise SystemExit(f"{wf_name} had no actions/checkout steps to verify")
+
 # The versionCode allocator must skip codes that are already taken. The published
 # F-Droid index lags a GitHub release (the watcher polls), so the reader can hand out
 # a code whose APK already exists: v0.36.0 shipped 2026122201, the same code as
@@ -653,13 +767,31 @@ if signing_text.find("./tools/build-release.sh") > signing_text.find("tools/chec
 # source that is never behind, and it is parsed with a regex that matches the names
 # the workflow actually uploads (a doubly escaped regex matches nothing and the guard
 # silently degrades to the index alone).
+signing_steps = steps_for_job(signing_job)
 allocator_step = next(
-    (step for step in steps_for_job(signing_job)
+    (step for step in signing_steps
      if any("Next versionCode from the published F-Droid index" in line for line in step)),
     None,
 )
 if allocator_step is None:
     raise SystemExit("signed-release.yml must have the next-versionCode step")
+publish_step = next(
+    (step for step in signing_steps
+     if any("Publish the verified APK to a GitHub release" in line for line in step)),
+    None,
+)
+if publish_step is None:
+    raise SystemExit("signed-release.yml must have the publish step")
+if step_block_entries(allocator_step, "env").get("GITHUB_TOKEN") != "${{ github.token }}":
+    raise SystemExit("the next-versionCode step must receive GITHUB_TOKEN in its step env")
+if step_block_entries(publish_step, "env").get("GH_TOKEN") != "${{ github.token }}":
+    raise SystemExit("the publish step must receive GH_TOKEN in its step env")
+for step in signing_steps:
+    step_env = step_block_entries(step, "env")
+    if "GITHUB_TOKEN" in step_env and step is not allocator_step:
+        raise SystemExit(f"unexpected GITHUB_TOKEN in release step: {step[0].strip()}")
+    if "GH_TOKEN" in step_env and step is not publish_step:
+        raise SystemExit(f"unexpected GH_TOKEN in release step: {step[0].strip()}")
 allocator_text = "\n".join(allocator_step)
 if "github-releases.json" not in allocator_text:
     raise SystemExit("the versionCode allocator must read the GitHub release assets as a monotonic source")
