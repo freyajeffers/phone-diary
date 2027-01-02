@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Changed
+
+- The Android security status and proof screens are now localized in English and Spanish
+  using plain-language labels, locale-formatted dates and times, and human-readable
+  category and action labels. Exact technical identifiers (policy slugs, package lists,
+  key fingerprint, SHA-256 build digest, and Sigstore URL) are tucked into collapsible
+  "Technical details" sections so families can read the main screen without decoding raw
+  booleans, ISO timestamps, or cryptographic digests (`DeviceOwnerStatusScreen`,
+  `ManagementStatus`, `UnenrollConfirmation`, `ProofAndPrivacyCard`, and `LocaleTime`).
+
 ## [0.89.0] — 2027-01-02
 
 ## [0.88.0] — 2027-01-02

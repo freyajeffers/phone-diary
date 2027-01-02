@@ -24,17 +24,33 @@ class ProofAndPrivacyCardTest {
     @Test
     fun `the card is drawn with the kit and shows the proof facts`() {
         val source = codeOnly(mainSource(card))
-        assertTrue(source.contains("PdCard(title = \"My proof & privacy\")"))
+        val strings = stringResources()
+        assertTrue(source.contains("PdCard(title = stringResource(R.string.proof_card_title))"))
+        assertTrue(strings.contains("name=\"proof_card_title\">My proof &amp; privacy<"))
         val facts = functionBody(source, "private fun ProofFacts(")
+        listOf(
+            "R.string.proof_parity_match",
+            "R.string.proof_parity_mismatch",
+            "R.string.proof_hardware_key_explanation",
+            "R.string.proof_sigstore_explanation",
+            "R.string.proof_reads_heading",
+            "R.string.proof_deletion_scheduled",
+            "R.string.proof_technical_show",
+        ).forEach { resource ->
+            assertTrue("the card must reference: $resource", facts.contains(resource))
+        }
+        val technical = functionBody(source, "private fun ProofTechnicalDetails(")
+        assertTrue(technical.contains("R.string.proof_technical_key_fingerprint"))
+        assertTrue(technical.contains("R.string.proof_technical_running_build"))
         listOf(
             "This app matches the version your family approved.",
             "This app does not match the version your family approved.",
             "Security chip key:",
-            "Running build:",
+            "Running build (SHA-256):",
             "Who has opened your records",
             "scheduled for deletion",
         ).forEach { sentence ->
-            assertTrue("the card must show: $sentence", facts.contains(sentence))
+            assertTrue("strings.xml must contain: $sentence", strings.contains(sentence))
         }
     }
 
@@ -53,8 +69,10 @@ class ProofAndPrivacyCardTest {
     @Test
     fun `a rekor entry is a real clickable link only when the server returned an index`() {
         val facts = functionBody(codeOnly(mainSource(card)), "private fun ProofFacts(")
+        val strings = stringResources()
         assertTrue(facts.contains("https://search.sigstore.dev/?logIndex="))
-        assertTrue(facts.contains("No public log entry yet."))
+        assertTrue(facts.contains("R.string.proof_no_public_log"))
+        assertTrue(strings.contains("No public log entry yet."))
         assertTrue(facts.contains("if (rekorIndex != null)"))
     }
 

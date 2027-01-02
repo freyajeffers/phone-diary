@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.screens
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRowScope
@@ -16,10 +17,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerStatus
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReadState
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReader
@@ -31,6 +35,7 @@ import com.jeffers.phonediary.data.UpdateStatusOutcome
 import com.jeffers.phonediary.data.UpdateStatusState
 import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.ui.CalmSkeleton
+import com.jeffers.phonediary.ui.LocaleTime
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
@@ -39,76 +44,71 @@ import com.jeffers.phonediary.ui.PdDangerButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
+import com.jeffers.phonediary.ui.TextAction
 import com.jeffers.phonediary.ui.unavailableChecksLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.util.Locale
 
+internal fun updateOutcomeText(status: UpdateStatusState): LocalizedText =
+    when (status.outcome) {
+        UpdateStatusOutcome.NEVER_CHECKED -> LocalizedText(R.string.device_owner_update_never_checked)
+        UpdateStatusOutcome.NO_UPDATE -> LocalizedText(R.string.device_owner_update_no_update)
+        UpdateStatusOutcome.AVAILABLE -> LocalizedText(R.string.device_owner_update_available)
+        UpdateStatusOutcome.AWAITING_PARENT -> LocalizedText(R.string.device_owner_update_awaiting_parent)
+        UpdateStatusOutcome.AWAITING_PARENT_PIN -> LocalizedText(R.string.device_owner_update_awaiting_parent_pin)
+        UpdateStatusOutcome.SUBMITTED -> LocalizedText(R.string.device_owner_update_submitted)
+        UpdateStatusOutcome.USER_ACTION_REQUIRED -> LocalizedText(R.string.device_owner_update_user_action_required)
+        UpdateStatusOutcome.INSTALLED -> LocalizedText(R.string.device_owner_update_installed)
+        UpdateStatusOutcome.FAILED ->
+            if (status.detail.isNotBlank()) {
+                LocalizedText(R.string.device_owner_update_failed_with_detail, listOf(status.detail))
+            } else {
+                LocalizedText(R.string.device_owner_update_failed)
+            }
+        UpdateStatusOutcome.HALTED -> LocalizedText(R.string.device_owner_update_halted)
+    }
+
+@Composable
 private fun formatUpdateStatus(status: UpdateStatusState): String {
-    val outcome =
-        when (status.outcome) {
-            UpdateStatusOutcome.NEVER_CHECKED -> "never checked"
-            UpdateStatusOutcome.NO_UPDATE -> "no update available"
-            UpdateStatusOutcome.AVAILABLE -> "update available"
-            UpdateStatusOutcome.AWAITING_PARENT -> "waiting for a parent to approve the update"
-            UpdateStatusOutcome.AWAITING_PARENT_PIN -> "waiting for a parent to pin the next update"
-            UpdateStatusOutcome.SUBMITTED -> "submitted to Android"
-            UpdateStatusOutcome.USER_ACTION_REQUIRED -> "waiting for user confirmation"
-            UpdateStatusOutcome.INSTALLED -> "installed"
-            UpdateStatusOutcome.FAILED ->
-                "failed${
-                    status.detail.takeIf(String::isNotBlank)?.let { " ($it)" }.orEmpty()
-                }"
-            UpdateStatusOutcome.HALTED -> "halted after repeated failures"
-        }
+    val outcome = updateOutcomeText(status).resolve()
     if (status.checkedAtEpochMillis <= 0L) return outcome
-    val at =
-        Instant
-            .ofEpochMilli(status.checkedAtEpochMillis)
-            .atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
-    val version =
-        status.versionCode
-            .takeIf { it > 0 }
-            ?.let { "; version $it" }
-            .orEmpty()
-    return "$outcome at $at$version"
+    val at = LocaleTime.shortDateTime(status.checkedAtEpochMillis)
+    return if (status.versionCode > 0) {
+        stringResource(R.string.device_owner_update_with_time_and_version, outcome, at, status.versionCode)
+    } else {
+        stringResource(R.string.device_owner_update_with_time, outcome, at)
+    }
 }
 
-private fun fieldUnavailable(
-    status: DeviceOwnerStatus,
-    keys: Set<String>,
-): Boolean =
-    status.readState == DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE ||
-        status.readErrors.any { error -> keys.any { key -> error == key || error.startsWith("$key:") } }
-
+@Composable
 private fun verifiedText(
     status: DeviceOwnerStatus,
     keys: Set<String>,
     value: String,
-    emptyValue: String,
-): String = if (fieldUnavailable(status, keys)) "could not verify" else value.ifBlank { emptyValue }
+    @StringRes emptyValueRes: Int,
+): String =
+    when {
+        fieldUnavailable(status, keys) -> stringResource(R.string.device_owner_could_not_verify)
+        value.isBlank() -> stringResource(emptyValueRes)
+        else -> value
+    }
 
-private fun verifiedBoolean(
-    status: DeviceOwnerStatus,
-    keys: Set<String>,
-    value: Boolean,
-): String = if (fieldUnavailable(status, keys)) "could not verify" else value.toString()
-
+@Composable
 private fun verifiedList(
     status: DeviceOwnerStatus,
     keys: Set<String>,
     value: List<String>,
-    emptyValue: String,
-): String = verifiedText(status, keys, value.joinToString(), emptyValue)
+    @StringRes emptyValueRes: Int,
+): String = verifiedText(status, keys, value.joinToString(), emptyValueRes)
 
 @Composable
 internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
+    var showTechnical by remember { mutableStateOf(false) }
+
     // A wide window holds two of these to a row: they are one-line facts (a restriction
     // list, a boolean, a profile name) and twelve of them in a single 720dp column is a
     // column of white space to the right of each sentence. The flow keeps the declaration
@@ -116,86 +116,134 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
     // row is left half-width rather than stretched.
     PdCardColumns {
         StatusLine(
-            "Active restrictions: ${
-                verifiedList(status, setOf("restrictions"), status.restrictions, "none")
-            }",
+            stringResource(
+                R.string.device_owner_line_restrictions,
+                verifiedList(status, setOf("restrictions"), status.restrictions, R.string.device_owner_value_none),
+            ),
         )
         StatusLine(
-            "Phone Diary uninstall blocked: ${
-                verifiedBoolean(status, setOf("uninstall_block"), status.uninstallBlocked)
-            }",
+            stringResource(
+                R.string.device_owner_line_uninstall_blocked,
+                stringResource(verifiedBlockedStateRes(status, setOf("uninstall_block"), status.uninstallBlocked)),
+            ),
         )
         StatusLine(
-            "Phone Diary force-stop/data controls blocked: ${
-                verifiedBoolean(status, setOf("user_control"), status.userControlDisabled)
-            }",
+            stringResource(
+                R.string.device_owner_line_force_stop_blocked,
+                stringResource(verifiedBlockedStateRes(status, setOf("user_control"), status.userControlDisabled)),
+            ),
         )
         StatusLine(
-            "Suspended apps: ${
+            stringResource(
+                R.string.device_owner_line_suspended_apps,
                 verifiedList(
                     status,
                     setOf("package_inventory", "suspended"),
                     status.suspendedPackages,
-                    "none",
-                )
-            }",
+                    R.string.device_owner_value_none,
+                ),
+            ),
         )
         StatusLine(
-            "Hidden apps: ${
-                verifiedList(status, setOf("package_inventory", "hidden"), status.hiddenPackages, "none")
-            }",
+            stringResource(
+                R.string.device_owner_line_hidden_apps,
+                verifiedList(
+                    status,
+                    setOf("package_inventory", "hidden"),
+                    status.hiddenPackages,
+                    R.string.device_owner_value_none,
+                ),
+            ),
         )
         StatusLine(
-            "Focus allowlist: ${
-                verifiedList(status, setOf("lock_task"), status.lockTaskPackages, "not active")
-            }",
+            stringResource(
+                R.string.device_owner_line_focus_allowlist,
+                verifiedList(
+                    status,
+                    setOf("lock_task"),
+                    status.lockTaskPackages,
+                    R.string.device_owner_value_not_active,
+                ),
+            ),
         )
         StatusLine(
-            "Private DNS: ${
-                verifiedText(status, setOf("private_dns"), status.privateDns, "automatic")
-            }",
+            stringResource(
+                R.string.device_owner_line_private_dns,
+                verifiedText(status, setOf("private_dns"), status.privateDns, R.string.device_owner_value_automatic),
+            ),
         )
         StatusLine(
-            "Always-on VPN: ${
-                verifiedText(status, setOf("vpn"), status.vpn, "off")
-            }",
+            stringResource(
+                R.string.device_owner_line_vpn,
+                verifiedText(status, setOf("vpn"), status.vpn, R.string.device_owner_value_off),
+            ),
         )
+        val frpSummary =
+            when {
+                fieldUnavailable(status, setOf("frp")) -> stringResource(R.string.device_owner_could_not_verify)
+                status.frpAccounts <= 0 -> stringResource(R.string.device_owner_frp_none)
+                else ->
+                    pluralStringResource(
+                        R.plurals.device_owner_frp_accounts,
+                        status.frpAccounts,
+                        status.frpAccounts,
+                    )
+            }
+        StatusLineWithNote(
+            text = stringResource(R.string.device_owner_line_frp, frpSummary),
+            note = stringResource(R.string.device_owner_frp_explanation),
+        )
+        val hardeningSummary =
+            if (fieldUnavailable(status, setOf("policy"))) {
+                stringResource(R.string.device_owner_could_not_verify)
+            } else {
+                stringResource(hardeningProfileLabelRes(status.hardeningProfile))
+            }
+        StatusLine(stringResource(R.string.device_owner_line_hardening, hardeningSummary))
+        val affiliationSummary =
+            when {
+                fieldUnavailable(status, setOf("affiliation")) -> stringResource(R.string.device_owner_could_not_verify)
+                status.affiliationVerified -> stringResource(R.string.device_owner_value_verified)
+                else -> stringResource(R.string.device_owner_value_not_verified)
+            }
+        StatusLineWithNote(
+            text = stringResource(R.string.device_owner_line_affiliation, affiliationSummary),
+            note = stringResource(R.string.device_owner_affiliation_explanation),
+        )
+        val browserSummary =
+            when {
+                fieldUnavailable(status, setOf("policy")) -> stringResource(R.string.device_owner_could_not_verify)
+                status.browserBundle.isBlank() -> stringResource(R.string.device_owner_value_none)
+                else -> stringResource(R.string.device_owner_browser_bundle_active, status.browserBundle)
+            }
+        StatusLineWithNote(
+            text = stringResource(R.string.device_owner_line_browser_bundle, browserSummary),
+            note = stringResource(R.string.device_owner_browser_bundle_explanation),
+        )
+        val updatePolicySummary =
+            if (fieldUnavailable(status, setOf("policy"))) {
+                stringResource(R.string.device_owner_could_not_verify)
+            } else {
+                updatePolicyText(status.updatePolicy)?.resolve() ?: status.updatePolicy
+            }
+        StatusLine(stringResource(R.string.device_owner_line_update_policy, updatePolicySummary))
         StatusLine(
-            "Factory reset protection accounts: ${
-                if (fieldUnavailable(status, setOf("frp"))) "could not verify" else status.frpAccounts
-            } configured",
+            stringResource(
+                R.string.device_owner_line_last_update_check,
+                formatUpdateStatus(status.updateStatus),
+            ),
         )
-        StatusLine(
-            "Hardening profile: ${
-                if (fieldUnavailable(status, setOf("policy"))) {
-                    "could not verify"
-                } else {
-                    status.hardeningProfile?.name?.lowercase() ?: "unknown"
-                }
-            }",
-        )
-        StatusLine(
-            "Affiliation: ${
-                if (fieldUnavailable(status, setOf("affiliation"))) {
-                    "could not verify"
-                } else if (status.affiliationVerified) {
-                    "verified"
-                } else {
-                    "not verified"
-                }
-            }",
-        )
-        StatusLine(
-            "Browser managed bundle: ${
-                verifiedText(status, setOf("policy"), status.browserBundle, "none")
-            }",
-        )
-        StatusLine(
-            "Android update policy: ${
-                verifiedText(status, setOf("policy"), status.updatePolicy, "automatic")
-            }",
-        )
-        StatusLine("Last update check: ${formatUpdateStatus(status.updateStatus)}")
+    }
+    TextAction(
+        label =
+            stringResource(
+                if (showTechnical) R.string.device_owner_technical_hide else R.string.device_owner_technical_show,
+            ),
+    ) {
+        showTechnical = !showTechnical
+    }
+    if (showTechnical) {
+        OwnerTechnicalDetails(status)
     }
 }
 
@@ -203,6 +251,21 @@ internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
 @Composable
 private fun FlowRowScope.StatusLine(text: String) {
     Text(text = text, modifier = Modifier.weight(1f))
+}
+
+/** A fact paired with a brief plain-language note explaining what the control means. */
+@Composable
+private fun FlowRowScope.StatusLineWithNote(
+    text: String,
+    note: String,
+) {
+    Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
+    ) {
+        Text(text = text)
+        Text(text = note, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 /**
@@ -222,31 +285,29 @@ internal object UnenrollGuard {
     /** True on every day before the promised one: there is no local path to unenrolment. */
     const val AVAILABLE_BEFORE_GRADUATION: Boolean = false
 
-    /** Who can do it, in the words the screen uses, when the date has not arrived. */
-    const val EXPLANATION =
-        "Only the parent portal can stop managing this phone before the day it was promised. " +
-            "It sends a signed, device-bound command; there is no local removal PIN."
-
-    /** The action a young adult presses on the day itself. */
-    const val GRADUATION_ACTION = "Finish managing this phone"
-
     /** Whether this phone may release itself, now. */
     fun availableLocally(decision: GraduationGate.Decision): Boolean = decision is GraduationGate.Decision.MayGraduate
 
     /** What the card says, given where the calendar stands. */
-    fun explanation(decision: GraduationGate.Decision): String =
+    fun explanation(
+        decision: GraduationGate.Decision,
+        locale: Locale = Locale.getDefault(),
+    ): LocalizedText =
         when (decision) {
-            GraduationGate.Decision.NotSet -> EXPLANATION
+            GraduationGate.Decision.NotSet -> LocalizedText(R.string.unenroll_explanation_default)
             is GraduationGate.Decision.NotYet ->
-                "$EXPLANATION This phone stops being managed on ${decision.graduationAt}."
+                LocalizedText(
+                    R.string.unenroll_explanation_not_yet,
+                    listOf(LocaleTime.formatIsoTimestamp(decision.graduationAt, locale = locale)),
+                )
             is GraduationGate.Decision.MayGraduate ->
-                "The day this phone was promised has arrived (${decision.graduationAt}). It can " +
-                    "stop being managed from here, without asking anyone."
+                LocalizedText(
+                    R.string.unenroll_explanation_may_graduate,
+                    listOf(LocaleTime.formatIsoTimestamp(decision.graduationAt, locale = locale)),
+                )
             // Not a "not yet": this phone cannot tell what day it is, and saying "not yet"
             // would be a claim about the calendar it cannot support.
-            GraduationGate.Decision.ClockUntrusted ->
-                "This phone's clock is not trusted, so the day it was promised cannot be checked. " +
-                    "It syncs with the parent portal to learn the real time; until then, nothing here changes."
+            GraduationGate.Decision.ClockUntrusted -> LocalizedText(R.string.unenroll_explanation_clock_untrusted)
         }
 }
 
@@ -276,19 +337,22 @@ private fun GuardedUnenrollCard(
     status: DeviceOwnerStatus,
     portalReady: Boolean,
     busy: Boolean,
-    notice: String?,
+    notice: LocalizedText?,
     noticeIsError: Boolean,
     onGraduate: () -> Unit,
     onSyncNow: () -> Unit,
 ) {
     val available = canReleaseLocally(status, decision, busy)
     var confirming by remember { mutableStateOf(false) }
-    PdCard(title = "Stopping management") {
-        Text(UnenrollGuard.explanation(decision), style = MaterialTheme.typography.bodySmall)
+    PdCard(title = stringResource(R.string.unenroll_card_title)) {
+        Text(UnenrollGuard.explanation(decision).resolve(), style = MaterialTheme.typography.bodySmall)
         when {
             status.isConfirmedOwner ->
                 PdDangerButton(
-                    label = if (available) UnenrollGuard.GRADUATION_ACTION else "Stop managing this phone",
+                    label =
+                        stringResource(
+                            if (available) R.string.unenroll_action_finish else R.string.unenroll_action_stop,
+                        ),
                     enabled = available && !busy,
                     // The question is asked here, not by the card's caller: the control is a
                     // single tap, and what it ends cannot be undone from this phone.
@@ -299,39 +363,34 @@ private fun GuardedUnenrollCard(
                 // so the card must not call it a non-owner, and the action must not claim
                 // to work while the state it depends on is still unknown.
                 Text(
-                    "Management is present, but it could not be read completely, so this " +
-                        "phone cannot release itself yet. Check again shortly.",
+                    stringResource(R.string.unenroll_partial_owner_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
             else ->
                 Text(
-                    "This phone is managed as a device administrator, not as Device Owner. " +
-                        "This phone cannot release it from here; only the person or portal that " +
-                        "manages it can remove that role.",
+                    stringResource(R.string.unenroll_device_admin_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
         }
         Text(
-            when {
-                status.isConfirmedOwner && available ->
-                    "The rules, the app blocks and the hidden apps come off in the same order a " +
-                        "parent's signed offboarding uses, and this phone records that it happened."
-                status.isOwner ->
-                    "Management is present but not fully verified; the local release is " +
-                        "unavailable until the read completes."
-                else ->
-                    "Ask your parent to remove this phone from the family in the portal. The " +
-                        "command is checked against this phone's own key, and this phone reports " +
-                        "the result."
-            },
+            stringResource(
+                when {
+                    status.isConfirmedOwner && available -> R.string.unenroll_footer_available
+                    status.isOwner -> R.string.unenroll_footer_partial
+                    else -> R.string.unenroll_footer_portal
+                },
+            ),
             style = MaterialTheme.typography.bodySmall,
         )
         if (!available && status.isOwner && portalReady && !busy) {
-            PdSecondaryButton(label = "Check for the portal's removal now", onClick = onSyncNow)
+            PdSecondaryButton(
+                label = stringResource(R.string.unenroll_check_portal_action),
+                onClick = onSyncNow,
+            )
         }
         if (notice != null) {
             PdCalloutBox(
-                sentence = notice,
+                sentence = notice.resolve(),
                 tone = if (noticeIsError) PdBadgeTone.Warn else PdBadgeTone.Ok,
                 announce = true,
             )
@@ -359,33 +418,24 @@ private fun GuardedUnenrollCard(
  * release would tell a family their phone was unenrolled while the system still owns it, which
  * is worse than no answer at all.
  */
-internal fun graduationReportSentence(report: UnenrollReport): String =
+internal fun graduationReportSentence(report: UnenrollReport): LocalizedText =
     when {
         report.ownerCleared ->
             if (report.authorized) {
-                "This phone is no longer managed. Its rules, its app blocks and its hidden apps " +
-                    "were released, and the phone recorded that it happened."
+                LocalizedText(R.string.unenroll_report_released)
             } else {
-                "Management was released, but the phone could not erase its own enrollment: " +
-                    report.errors.joinToString(", ") + "."
+                LocalizedText(R.string.unenroll_report_released_with_errors, listOf(report.errors.joinToString(", ")))
             }
         report.errors.any { it.startsWith("graduation_date_not_reached") } ->
-            "The day this phone was promised has not arrived yet. Nothing changed."
+            LocalizedText(R.string.unenroll_report_date_not_reached)
         report.errors.contains("graduation_date_not_set") ->
-            "No graduation date was written when this phone was paired, so only a parent can " +
-                "stop managing it."
+            LocalizedText(R.string.unenroll_report_date_not_set)
         report.errors.contains("clear_device_owner_rejected") ->
-            "Android refused the final removal, so this phone is still managed. It was not " +
-                "released and keeps its rules and blocks. Try again, or ask your parent to " +
-                "remove this phone from the family in the portal."
+            LocalizedText(R.string.unenroll_report_android_refused)
         report.authorized ->
-            "This phone is still managed. " +
-                report.errors.joinToString(", ") +
-                " could not be completed, so the phone was not released. " +
-                "Try again, or ask your parent to remove this phone from the family in the portal."
+            LocalizedText(R.string.unenroll_report_still_managed, listOf(report.errors.joinToString(", ")))
         else ->
-            "This phone could not finish managing itself just now: " +
-                report.errors.joinToString(", ") + "."
+            LocalizedText(R.string.unenroll_report_failed, listOf(report.errors.joinToString(", ")))
     }
 
 /**
@@ -412,7 +462,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf(DeviceOwnerStatus.loading()) }
     var graduation by remember { mutableStateOf<GraduationGate.Decision>(GraduationGate.Decision.NotSet) }
     var graduateBusy by remember { mutableStateOf(false) }
-    var graduateNotice by remember { mutableStateOf<String?>(null) }
+    var graduateNotice by remember { mutableStateOf<LocalizedText?>(null) }
     var graduateNoticeError by remember { mutableStateOf(false) }
     // Whether the portal can issue a signed offboarding command for this phone at all. Read
     // once per refresh: it depends on the enrollment and the pinned policy key, not on a clock.
@@ -445,7 +495,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         scope.launch {
             withContext(Dispatchers.IO) { SyncWorker.runNow(context) }
             graduateBusy = false
-            graduateNotice = "Checked with the portal. If the removal was approved, this phone has already applied it."
+            graduateNotice = LocalizedText(R.string.unenroll_check_portal_done)
             refreshStatus()
         }
     }
@@ -498,9 +548,9 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
     ) {
-        PdCard(title = "Device management") {
+        PdCard(title = stringResource(R.string.device_owner_card_title)) {
             val loading = status.readErrors.contains("status_loading")
-            val (managementLabel, managementTone) = managementBadge(status)
+            val (managementLabelRes, managementTone) = managementBadge(status)
             // A read that is still running is not a failure to verify. The card used to wear
             // a warning badge and say "could not verify" from the first frame, which told a
             // parent something was wrong before anything had been looked at; the placeholder
@@ -510,17 +560,20 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                 CalmSkeleton(
                     modifier = Modifier.fillMaxWidth(),
                     lines = 3,
-                    label = "Reading the phone's management state",
+                    label = stringResource(R.string.device_owner_loading_label),
                 )
             } else {
-                PdStatusBadge(label = managementLabel, tone = managementTone)
-                Text(managementText(status), style = MaterialTheme.typography.bodySmall)
+                PdStatusBadge(label = stringResource(managementLabelRes), tone = managementTone)
+                Text(stringResource(managementTextRes(status)), style = MaterialTheme.typography.bodySmall)
             }
             if (status.isConfirmedOwner) {
                 OwnerStatusDetails(status)
             } else if (status.readState == DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL) {
                 Text(
-                    "Unavailable checks: ${unavailableChecksLabel(status.readErrors)}",
+                    stringResource(
+                        R.string.device_owner_unavailable_checks,
+                        unavailableChecksLabel(status.readErrors),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
