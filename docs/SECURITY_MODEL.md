@@ -35,6 +35,44 @@ family's own copies of the record disappear.
   holds only `age1…`; `tools/backup/run-backup.sh` refuses to run if `AGE-SECRET-KEY-…`
   appears in its config or environment. The matching identity lives offline, with the parent.
 
+## Android on-device protections
+
+Beyond server-side custody and device signing, the Android app enforces local storage,
+Keystore, backup, transport, and window hardening on the handset:
+
+- **SQLCipher local store (`DiaryDatabase`)**: `diary.db` is encrypted at rest with SQLCipher
+  under a 32-byte key wrapped by `DeviceKeyVault`. On open, `postKey` enforces
+  `PRAGMA cipher_memory_security = ON`, `PRAGMA secure_delete = ON`, and
+  `PRAGMA temp_store = MEMORY`, and zeroes the raw database key in heap memory. If the
+  wrapped key cannot be unwrapped or the database cannot be opened, startup fails closed with
+  `StorageUnavailableException` (`StorageState.CORRUPTED_OR_WIPED`) rather than silently
+  initializing a new empty database over ciphertext.
+- **StrongBox wrapping and `VaultDomains` AEAD separation (`DeviceKeyVault`, `VaultDomains`)**:
+  Release builds set `DeviceKeyVault.allowNonStrongBoxFallback = false` and refuse any wrapping
+  key not backed by StrongBox (`InsecureKeyStore`); debug builds allow TEE fallback for
+  emulators while rejecting software keys in every build type. Local secrets across every
+  `VaultDomains` slot (`DEVICE_PRIVATE_KEY`, `ACCESS_TOKEN`, `REFRESH_TOKEN`, `DATABASE_KEY`,
+  `BREAKGLASS_SEED`, `ZEROTOUCH_TOKEN`, `BOOT_IDENTITY`, `CLOCK_ANCHOR`, `PUSH_ENDPOINT`,
+  `PUSH_CLEANUP`, `SCREEN_SCREENSHOT`) are sealed with AES-256-GCM using a `pdkv1:<domain>:`
+  prefix and domain-specific AEAD associated data to block cross-slot ciphertext transplants.
+- **Disabled Android backups and cable transfers (`data_extraction_rules.xml`)**:
+  `AndroidManifest.xml` sets `allowBackup="false"` and `fullBackupContent="false"`, and
+  `data_extraction_rules.xml` excludes `root`, `sharedpref`, `database`, `file`, and `external`
+  from both `<cloud-backup>` and `<device-transfer>`. Moving a device across builds or phones
+  requires the explicit encrypted `.pdb` export/restore flow.
+- **System-CA HTTPS transport (`network_security_config.xml`)**: Release builds enforce
+  `cleartextTrafficPermitted="false"` and trust only `<certificates src="system" />`, rejecting
+  plaintext HTTP and user-installed CA certificates.
+- **Scoped window and screenshot protection (`SecureWindow`)**: Every activity and Compose
+  dialog window enforces `setHideOverlayWindows(true)` and `filterTouchesWhenObscured = true`.
+  `FLAG_SECURE` and `setRecentsScreenshotEnabled(false)` are scoped to sensitive routes and
+  activities (`OnboardingScreen` for pairing/recovery, `TransferScreen`, `AlertDialog` windows
+  via `secureDialogProperties()` and `SecureDialogWindow()`, `BlockActivity`,
+  `WipeCancelActivity`, `PolicyComplianceActivity`, `GetProvisioningModeActivity`, and
+  `GraduationExportActivity`), while clearing on standard paired tabs (`Home`, `Diary`,
+  `Recorded`, `Settings`, `About`) so support screenshots work without weakening tapjacking or
+  overlay defenses.
+
 ## Two-key actions (2-of-2)
 
 When a household is **in split custody** — two parents hold active custody keys — the

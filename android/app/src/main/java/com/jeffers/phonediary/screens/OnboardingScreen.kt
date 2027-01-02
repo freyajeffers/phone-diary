@@ -73,6 +73,7 @@ import com.jeffers.phonediary.data.RecoveryCode
 import com.jeffers.phonediary.defaultDeviceName
 import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.pairing.EnrollmentService
+import com.jeffers.phonediary.security.LocalSecurityStatus
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.BulletLine
 import com.jeffers.phonediary.ui.PdBadgeTone
@@ -344,6 +345,12 @@ fun OnboardingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        LocalProtectionCard(mode = LocalSecurityStatus.DisplayMode.Onboarding)
+
+        ScreenshotProtectionNotice(
+            "Screenshots are blocked on setup and recovery screens to protect pairing codes.",
+        )
 
         PdCard(title = "Your agreement") {
             // The label is a sibling Text, so an unmerged row is announced as an unnamed

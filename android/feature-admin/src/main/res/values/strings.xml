@@ -26,6 +26,7 @@
     <string name="policy_compliance_pairing_now">Your phone is being paired now. It can take a minute.</string>
     <string name="policy_compliance_already_paired">This phone is already paired with your family.</string>
     <string name="policy_compliance_pairing_failed">The pairing square could not be used. You can still pair from the app with a code from your family.</string>
+    <string name="policy_compliance_screenshot_notice">Screenshots are blocked on this screen to protect setup and provisioning details.</string>
 
     <string name="policy_compliance_continue">Continue</string>
 </resources>

@@ -141,6 +141,21 @@ object DeviceKeyVault {
         }.getOrDefault(false)
 
     /**
+     * The hardware backing of the existing wrapping key, or null when the Keystore is
+     * unavailable, holds no key yet, or holds a key not permitted by this build.
+     *
+     * Reads the live Keystore entry without generating a new key, so callers can report
+     * actual runtime hardware backing instead of assuming StrongBox on debug builds.
+     */
+    fun activeSecurityLevel(): SecurityLevel? =
+        runCatching {
+            val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+            val entry = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry ?: return@runCatching null
+            val level = securityLevel(entry)
+            level.takeIf { permitted(it, allowNonStrongBoxFallback) }
+        }.getOrNull()
+
+    /**
      * The same wrap with a domain label bound into the authenticated data.
      *
      * A wrapping key shared by several files also shares its ciphertext between them: without a

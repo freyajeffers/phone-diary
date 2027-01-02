@@ -134,13 +134,29 @@ class ManifestAndTransportTest {
 
     @Test
     fun `live activities opt out of screenshots and obscured touches`() {
-        val main = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
-        val block = mainSource("java/com/jeffers/phonediary/guard/BlockActivity.kt")
+        val main = codeOnly(mainSource("java/com/jeffers/phonediary/MainActivity.kt"))
+        val mainScreen = codeOnly(mainSource("java/com/jeffers/phonediary/screens/MainScreen.kt"))
+        val secureWindow = codeOnly(mainSource("java/com/jeffers/phonediary/security/SecureWindow.kt"))
+        val block = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockActivity.kt"))
+        val wipeCancel = codeOnly(mainSource("java/com/jeffers/phonediary/admin/WipeCancelActivity.kt"))
+        val policyCompliance = codeOnly(mainSource("java/com/jeffers/phonediary/admin/PolicyComplianceActivity.kt"))
+        val provisioningMode = codeOnly(mainSource("java/com/jeffers/phonediary/admin/GetProvisioningModeActivity.kt"))
+        val graduationExport = codeOnly(mainSource("java/com/jeffers/phonediary/admin/GraduationExportActivity.kt"))
+
         assertTrue(manifest().contains("android.permission.HIDE_OVERLAY_WINDOWS"))
-        assertTrue(main.contains("SecureWindow.apply(this, secure = true)"))
+        assertTrue(main.contains("SecureWindow.apply(this, secure = false)"))
+        assertTrue(main.contains("SecureWindow.setScreenshotProtection("))
+        assertTrue(mainScreen.contains("requiresScreenshotProtection("))
+        assertTrue(mainScreen.contains("onScreenshotProtectionChange("))
         assertTrue(block.contains("SecureWindow.apply(this, secure = true)"))
+        assertTrue(wipeCancel.contains("SecureWindow.apply(this, secure = true)"))
+        assertTrue(policyCompliance.contains("SecureWindow.apply(this, secure = true)"))
+        assertTrue(provisioningMode.contains("SecureWindow.apply(this, secure = true)"))
+        assertTrue(graduationExport.contains("SecureWindow.apply(this, secure = true)"))
         assertTrue(mainSource("java/com/jeffers/phonediary/screens/TransferBackupFlow.kt").contains("SecureDialogWindow()"))
-        assertTrue(mainSource("java/com/jeffers/phonediary/security/SecureWindow.kt").contains("filterTouchesWhenObscured = true"))
+        assertTrue(secureWindow.contains("filterTouchesWhenObscured = true"))
+        assertTrue(secureWindow.contains("setHideOverlayWindows(true)"))
+        assertTrue(secureWindow.contains("clearFlags(WindowManager.LayoutParams.FLAG_SECURE)"))
     }
 
     @Test

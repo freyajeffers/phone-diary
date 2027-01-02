@@ -128,10 +128,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        // This activity hosts pairing, consent and transfer controls. Keep its full window out
-        // of screenshots and recents as well as refusing overlays/tapjacking; the dialog
-        // helper repeats the same defenses on each separate Compose dialog window.
-        SecureWindow.apply(this, secure = true)
+        // Always hide non-system overlays and drop obscured touches on the host window.
+        // Screenshot and recents blocking is scoped per route in MainScreen so onboarding,
+        // recovery, transfer, and secure dialogs stay protected while standard paired tabs
+        // can be screenshotted for support.
+        SecureWindow.apply(this, secure = false)
 
         // Folds are a gesture, not an event: the window adapter reports every angle on the
         // way open, so the reporter settles for half a second and keeps the last posture.
@@ -179,6 +180,9 @@ class MainActivity : ComponentActivity() {
                     MainScreen(
                         pairLink = pairLink.request,
                         tabRequest = incomingTab,
+                        onScreenshotProtectionChange = { blocked ->
+                            SecureWindow.setScreenshotProtection(this@MainActivity, blocked = blocked)
+                        },
                     )
                 }
             }

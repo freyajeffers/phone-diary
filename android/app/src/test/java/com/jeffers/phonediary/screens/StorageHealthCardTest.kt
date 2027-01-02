@@ -27,9 +27,15 @@ class StorageHealthCardTest {
     fun `only the corrupted state has child-facing recovery copy`() {
         val copy = StorageHealthCopy.forState(StorageState.CORRUPTED_OR_WIPED)
         assertEquals("Your diary needs attention", copy?.title)
-        assertEquals("This phone can no longer read what it recorded.", copy?.sentence)
         assertEquals(
-            "Sync still works, and your family can still see the copy already on the server.",
+            "This phone locked its encrypted local diary because the hardware key " +
+                "that unlocks it is missing or was reset.",
+            copy?.sentence,
+        )
+        assertEquals(
+            "Phone Diary fails closed instead of starting an empty diary over " +
+                "encrypted records. Synced records already on your family's server " +
+                "remain safe. Pair this phone again to resume.",
             copy?.detail,
         )
         assertEquals("Pair this phone again", copy?.actionLabel)
