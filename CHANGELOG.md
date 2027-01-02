@@ -3,6 +3,20 @@
 ### Added
 
 - Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
+- Starter policy templates (Guided, Balanced, and Autonomous) now appear on the Limits page
+  for newly paired phones — expanded when no app limits exist and collapsed into a
+  disclosure when limits are already set. Selecting a template previews suggested daily
+  limits for detected non-system apps, an optional managed bedtime window, and the matching
+  trust level without publishing until the parent submits the Limits form, while preserving
+  exceptions, collection settings, and carried Device Owner blocks (`portal/src/lib/trust-presets.js`,
+  `portal/src/views/trust-presets.js`, `portal/src/views/pages-policy.js`, `portal/src/routes/policy.js`).
+
+### Fixed
+
+- Trust presets now differentiate `balanced` and `autonomous` by relaxing new-app quarantine
+  (`device_owner.quarantine.enabled`) to `false` on `autonomous` while keeping it `true` on
+  `balanced` and `guided`, with plain-text change descriptions and preserved `quarantine.approved`
+  entries (`portal/src/lib/trust-presets.js`).
 
 ## [0.89.0] — 2027-01-02
 

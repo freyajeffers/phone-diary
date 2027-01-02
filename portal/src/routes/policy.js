@@ -22,7 +22,14 @@ import {
 } from "../lib/policy-errors.js";
 import { resolvePolicyMerge, threeWayPolicyMerge } from "../lib/policy-merge.js";
 import { blockingFindings, lintPolicyChange } from "../lib/policy-linter.js";
-import { applyTrustPreset } from "../lib/trust-presets.js";
+import {
+  applyStarterTemplate,
+  applyTrustOwnerChanges,
+  applyTrustPreset,
+  starterTemplate,
+  trustLevel,
+  trustLevelChanges,
+} from "../lib/trust-presets.js";
 import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
 import { digestMatches, requestPolicySignature } from "../lib/policy-signing.js";
 import { coSignRequired, cosignConsequence, operationSas, readCarriedBody, readCosignature } from "../lib/custody.js";
@@ -112,7 +119,12 @@ export async function postPolicyPreset(c) {
   const session = c.get("session");
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
-  const back = `/f/${family.id}/devices/${deviceId}/policy/advanced`;
+  const section = String(formValue(c, "section") ?? "").trim();
+  const templateParam = String(formValue(c, "template") ?? "").trim();
+  const isLimitsStarter = section === "limits" || templateParam !== "";
+  const back = isLimitsStarter
+    ? `/f/${family.id}/devices/${deviceId}/policy`
+    : `/f/${family.id}/devices/${deviceId}/policy/advanced`;
 
   const device = await getDevice(client, deviceId);
   if (!device || device.family_id !== family.id) {
@@ -120,6 +132,50 @@ export async function postPolicyPreset(c) {
   }
   // The token is checked once, by the global csrfGuard in routes/middleware.js; a second
   // comparison here is the copy that drifts from it.
+
+  if (isLimitsStarter) {
+    const [policy, revision, installedApps, ack, usedPackages] = await Promise.all([
+      getPolicy(client, deviceId),
+      latestRevision(client, deviceId),
+      deviceApps(client, deviceId),
+      latestAcknowledgement(client, deviceId),
+      usagePackages(client, deviceId),
+    ]);
+    const managed =
+      String(device?.info?.device_owner ?? "") === "true" ||
+      Boolean(revision?.body?.device_owner && typeof revision.body.device_owner === "object");
+    const preview = applyStarterTemplate(revision?.body ?? {}, templateParam || String(formValue(c, "level") ?? ""), {
+      installedApps,
+      usageOnlyApps: usedPackages,
+      managed,
+    });
+    if (!preview) {
+      return c.redirect(`${back}?error=${encodeURIComponent("That is not a starter template this portal knows.")}`, 303);
+    }
+
+    return html(
+      c,
+      familyLayout(c, {
+        title: `Policy · ${device.nickname}`,
+        email: session.email,
+        familyId: family.id,
+        body: policyPage({
+          device,
+          policy,
+          revision,
+          family,
+          email: session.email,
+          csrf: ensureCsrf(c),
+          installedApps,
+          usageOnlyApps: usedPackages,
+          ack,
+          draftBody: preview.body,
+          starterPreview: preview,
+        }),
+      }),
+      200,
+    );
+  }
 
   const [policy, revision, ack] = await Promise.all([
     getPolicy(client, deviceId),
@@ -661,10 +717,12 @@ export async function postPolicy(c) {
     // still wins — nothing is signed or published while one is outstanding — but the
     // draft is what the page renders, and a refused interval is not in it, which is why
     // the input itself reads from the posted body.
+    const requestedLevel = trustLevel(String(formValue(c, "trust_level") ?? "").trim());
     parsed = {
       ...current,
       rules: {
         ...(current?.rules ?? {}),
+        ...(requestedLevel ? { trust_level: requestedLevel.id } : {}),
         capture,
         apps,
         exceptions,
@@ -674,6 +732,35 @@ export async function postPolicy(c) {
       },
     };
     parsed = managedDevicePolicyFromEditorFields(parsed, form);
+
+    // When publishing a previewed starter template from the Limits page, apply its
+    // managed-device trust defaults and optional bedtime window without dropping any
+    // existing device_owner fields or CARRIED_OWNER_BLOCKS.
+    const chosenStarter = section === "limits"
+      ? starterTemplate(String(formValue(c, "starter_template") ?? "").trim())
+      : null;
+    if (chosenStarter) {
+      const existingOwner =
+        parsed.device_owner && typeof parsed.device_owner === "object" && !Array.isArray(parsed.device_owner)
+          ? parsed.device_owner
+          : null;
+      const managedDevice = existingOwner
+        ? true
+        : String((await getDevice(client, deviceId))?.info?.device_owner ?? "") === "true";
+      if (managedDevice) {
+        const ownerChanges = trustLevelChanges(chosenStarter.id) ?? {};
+        const applied = applyTrustOwnerChanges(existingOwner ?? {}, ownerChanges);
+        const nextOwner = applied.owner;
+        if (form?.has("starter_bedtime_enabled")) {
+          const bedtime = readDailyWindow(/** @type {any} */ (form), BEDTIME_WINDOW);
+          problems.push(...bedtime.problems);
+          if (bedtime.window) {
+            nextOwner.bedtime = bedtime.window;
+          }
+        }
+        parsed = { ...parsed, device_owner: nextOwner };
+      }
+    }
 
     // A bedtime is two clock times the phone compares against its own clock, and the one
     // pair that cannot mean anything is both the same: zero minutes, or a whole day, and

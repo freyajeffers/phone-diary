@@ -46,7 +46,7 @@ export { policyMergePage } from "./views/pages-merge.js";
 export { advancedPolicyPage, policyPage } from "./views/pages-policy.js";
 export { updatesPage } from "./views/pages-updates.js";
 export { policyLintSection } from "./views/policy-lint.js";
-export { trustLevelSection } from "./views/trust-presets.js";
+export { starterTemplatesSection, trustLevelSection } from "./views/trust-presets.js";
 export { reportsPage, requestsPage } from "./views/pages-reports.js";
 export { diaryPage, statsPage } from "./views/pages-stats.js";
 export { homeAnswer, homePanel, invitePanel, pairingPanel } from "./views/pairing.js";

@@ -71,11 +71,27 @@ export function trustLevel(id) {
 export function trustLevelChanges(id) {
   switch (id) {
     case "guided":
-      return { lock_debugging: true, enforcement_mode: "overlay", hardening_profile: "standard", auto_update: true };
+      return {
+        lock_debugging: true,
+        enforcement_mode: "overlay",
+        hardening_profile: "standard",
+        auto_update: true,
+        quarantine_enabled: true,
+      };
     case "balanced":
-      return { lock_debugging: false, enforcement_mode: "overlay", auto_update: true };
+      return {
+        lock_debugging: false,
+        enforcement_mode: "overlay",
+        auto_update: true,
+        quarantine_enabled: true,
+      };
     case "autonomous":
-      return { lock_debugging: false, enforcement_mode: "overlay", auto_update: true };
+      return {
+        lock_debugging: false,
+        enforcement_mode: "overlay",
+        auto_update: true,
+        quarantine_enabled: false,
+      };
     case "graduated":
       // The rung records itself; the archive and the hand-back are explicit actions on the
       // page, not something a preset does to a signed document.
@@ -85,11 +101,98 @@ export function trustLevelChanges(id) {
   }
 }
 
+/**
+ * Age-tiered starter policy templates for the Limits page.
+ *
+ * Unlike the trust-level presets on `/policy/advanced` (which leave app budgets and
+ * bedtime untouched), starter templates give a parent a ready-made draft for a newly
+ * paired phone: daily budgets for detected non-system apps, an optional managed bedtime
+ * window, and the matching trust level. They still only build a draft preview — nothing
+ * is published until the parent reviews and submits the Limits form.
+ */
+export const STARTER_TEMPLATES = Object.freeze([
+  {
+    id: "guided",
+    name: "Guided",
+    audience: "Younger child",
+    dailyBudgetMinutes: 30,
+    bedtime: Object.freeze({ start: "20:00", end: "07:00" }),
+    summary: "30m/day per app, 20:00–07:00 bedtime on managed phones, and locked debugging.",
+  },
+  {
+    id: "balanced",
+    name: "Balanced",
+    audience: "Pre-teen",
+    dailyBudgetMinutes: 60,
+    bedtime: Object.freeze({ start: "21:30", end: "07:00" }),
+    summary: "1h/day per app, 21:30–07:00 bedtime on managed phones, and new-app approval on.",
+  },
+  {
+    id: "autonomous",
+    name: "Autonomous",
+    audience: "Teen",
+    dailyBudgetMinutes: 120,
+    bedtime: Object.freeze({ start: "22:30", end: "07:00" }),
+    summary: "2h/day per app, 22:30–07:00 bedtime on managed phones, and new-app quarantine off.",
+  },
+]);
+
+/** @param {string} id */
+export function starterTemplate(id) {
+  return STARTER_TEMPLATES.find((template) => template.id === String(id ?? "")) ?? null;
+}
+
 /** @param {any} body */
 function rulesOf(body) {
   return body && typeof body === "object" && !Array.isArray(body) && body.rules && typeof body.rules === "object"
     ? body.rules
     : {};
+}
+
+/**
+ * Apply trust-level device_owner changes to a shallow copy of `owner`, preserving
+ * nested structures like `auto_update.repo_url` and `quarantine.approved`.
+ *
+ * @param {Record<string, any>} owner
+ * @param {Record<string, any>} changes
+ * @returns {{owner: Record<string, any>, changes: Array<{path: string, before: any, after: any, sentence: string}>}}
+ */
+export function applyTrustOwnerChanges(owner, changes) {
+  const nextOwner = { ...owner };
+  /** @type {Array<{path: string, before: any, after: any, sentence: string}>} */
+  const list = [];
+  for (const [key, value] of Object.entries(changes)) {
+    if (key === "quarantine_enabled") {
+      const existingQuarantine =
+        nextOwner.quarantine && typeof nextOwner.quarantine === "object" && !Array.isArray(nextOwner.quarantine)
+          ? nextOwner.quarantine
+          : null;
+      // Absent quarantine means enabled by default (matches managedDevicePolicyDefaults).
+      const current = existingQuarantine ? existingQuarantine.enabled !== false : true;
+      if (current === value) continue;
+      nextOwner.quarantine = { ...(existingQuarantine ?? {}), enabled: value };
+      list.push({
+        path: "device_owner.quarantine.enabled",
+        before: current,
+        after: value,
+        sentence: describeOwnerChange(key, value),
+      });
+      continue;
+    }
+    const existing = nextOwner[key];
+    // `auto_update` is a boolean or an object in the document; both mean the same switch
+    // here, and rewriting an object to a bare boolean would drop a repository URL.
+    const current = key === "auto_update" && existing && typeof existing === "object" ? existing.enabled !== false : existing;
+    if (current === value) continue;
+    nextOwner[key] = key === "auto_update" && existing && typeof existing === "object" ? { ...existing, enabled: value } : value;
+    list.push({
+      path: `device_owner.${key}`,
+      before: current,
+      after: value,
+      sentence: describeOwnerChange(key, value),
+    });
+  }
+  return { owner: nextOwner, changes: list };
 }
 
 /**
@@ -127,24 +230,120 @@ export function applyTrustPreset(body, id) {
     ? { ...next.device_owner }
     : null;
   if (owner) {
-    for (const [key, value] of Object.entries(changes)) {
-      const existing = owner[key];
-      // `auto_update` is a boolean or an object in the document; both mean the same switch
-      // here, and rewriting an object to a bare boolean would drop a repository URL.
-      const current = key === "auto_update" && existing && typeof existing === "object" ? existing.enabled !== false : existing;
-      if (current === value) continue;
-      owner[key] = key === "auto_update" && existing && typeof existing === "object" ? { ...existing, enabled: value } : value;
-      list.push({
-        path: `device_owner.${key}`,
-        before: current,
-        after: value,
-        sentence: describeOwnerChange(key, value),
-      });
-    }
-    next.device_owner = owner;
+    const applied = applyTrustOwnerChanges(owner, changes);
+    next.device_owner = applied.owner;
+    list.push(...applied.changes);
   }
 
   return { body: next, level, changes: list };
+}
+
+/**
+ * Build a draft starter policy for the Limits page.
+ *
+ * Preserves `rules.exceptions` (including `emergency_calling`), `rules.collection`,
+ * `rules.capture`, off-phone app limits, and all existing `device_owner` blocks
+ * (including `CARRIED_OWNER_BLOCKS` like `calendar`, `location_profiles`, `study_presets`).
+ *
+ * @param {any} body
+ * @param {string} id
+ * @param {{installedApps?: any[], usageOnlyApps?: string[], managed?: boolean}} [opts]
+ * @returns {{body: any, template: any, level: any, changes: Array<{path: string, before: any, after: any, sentence: string}>, bedtime: {start: string, end: string} | null, noAppsYet: boolean} | null}
+ */
+export function applyStarterTemplate(body, id, { installedApps = [], usageOnlyApps = [], managed = false } = {}) {
+  const template = starterTemplate(id);
+  const level = trustLevel(id);
+  const ownerChanges = trustLevelChanges(id);
+  if (!template || !level || ownerChanges === null) return null;
+
+  const source = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  const priorRules = rulesOf(source);
+  const exceptions = Array.isArray(priorRules.exceptions) ? [...priorRules.exceptions] : [];
+  if (!exceptions.some((entry) => entry && entry.kind === "emergency_calling")) {
+    exceptions.push({ kind: "emergency_calling" });
+  }
+
+  const next = {
+    ...source,
+    rules: {
+      ...priorRules,
+      exceptions,
+    },
+  };
+
+  /** @type {Array<{path: string, before: any, after: any, sentence: string}>} */
+  const list = [];
+
+  const beforeLevel = next.rules.trust_level ?? "";
+  next.rules.trust_level = level.id;
+  if (beforeLevel !== level.id) {
+    list.push({
+      path: "rules.trust_level",
+      before: beforeLevel,
+      after: level.id,
+      sentence: `Trust level ${beforeLevel ? `moves from “${beforeLevel}”` : "is set"} to “${level.id}”.`,
+    });
+  }
+
+  const listed = new Set(installedApps.map((app) => app?.package).filter(Boolean));
+  const targetPackages = [
+    ...installedApps
+      .filter((app) => app && app.package && !app.removed && !app.is_system)
+      .map((app) => String(app.package)),
+    ...usageOnlyApps.filter((pkg) => pkg && !listed.has(pkg)).map((pkg) => String(pkg)),
+  ].filter((pkg, index, all) => all.indexOf(pkg) === index);
+
+  const existingApps = Array.isArray(priorRules.apps) ? priorRules.apps : [];
+  const noAppsYet = targetPackages.length === 0;
+  if (!noAppsYet) {
+    const budgetSeconds = template.dailyBudgetMinutes * 60;
+    const priorByPkg = new Map(existingApps.map((entry) => [entry?.package, Number(entry?.daily_budget_seconds)]));
+    const targetSet = new Set(targetPackages);
+    const preservedApps = existingApps.filter((entry) => entry?.package && !targetSet.has(entry.package));
+    const starterApps = targetPackages.map((pkg) => ({
+      package: pkg,
+      daily_budget_seconds: budgetSeconds,
+    }));
+    next.rules.apps = [...starterApps, ...preservedApps];
+
+    const changedCount = targetPackages.filter((pkg) => priorByPkg.get(pkg) !== budgetSeconds).length;
+    if (changedCount > 0) {
+      list.push({
+        path: "rules.apps",
+        before: existingApps.length,
+        after: next.rules.apps.length,
+        sentence: `Daily limit set to ${template.dailyBudgetMinutes} minutes for ${changedCount === 1 ? "1 app" : `${changedCount} apps`}.`,
+      });
+    }
+  } else {
+    next.rules.apps = [...existingApps];
+  }
+
+  const existingOwner =
+    next.device_owner && typeof next.device_owner === "object" && !Array.isArray(next.device_owner)
+      ? { ...next.device_owner }
+      : null;
+  let bedtime = null;
+  if (existingOwner || managed) {
+    const applied = applyTrustOwnerChanges(existingOwner ?? {}, ownerChanges);
+    const nextOwner = applied.owner;
+    list.push(...applied.changes);
+
+    const priorBedtime = nextOwner.bedtime && typeof nextOwner.bedtime === "object" ? nextOwner.bedtime : null;
+    bedtime = { start: template.bedtime.start, end: template.bedtime.end };
+    if (priorBedtime?.start !== bedtime.start || priorBedtime?.end !== bedtime.end) {
+      nextOwner.bedtime = bedtime;
+      list.push({
+        path: "device_owner.bedtime",
+        before: priorBedtime ? `${priorBedtime.start}–${priorBedtime.end}` : "",
+        after: `${bedtime.start}–${bedtime.end}`,
+        sentence: `Bedtime is set to ${bedtime.start}–${bedtime.end}.`,
+      });
+    }
+    next.device_owner = nextOwner;
+  }
+
+  return { body: next, template, level, changes: list, bedtime, noAppsYet };
 }
 
 /** @param {string} key @param {any} value */
@@ -158,6 +357,10 @@ function describeOwnerChange(key, value) {
       return "Hardening returns to the standard profile.";
     case "auto_update":
       return value ? "Phone Diary keeps itself up to date." : "Phone Diary no longer updates itself.";
+    case "quarantine_enabled":
+      return value
+        ? "New apps are held for parent approval before they can open."
+        : "New apps are no longer held for approval before they can open.";
     default:
       return `${key} is set to ${String(value)}.`;
   }

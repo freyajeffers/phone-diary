@@ -10,7 +10,7 @@ import { noticeSentence } from "./copy.js";
 import { fieldKey } from "./device-summary.js";
 import { deviceNavigation } from "./frame.js";
 import { policyLintSection } from "./policy-lint.js";
-import { trustLevelSection } from "./trust-presets.js";
+import { starterTemplatesSection, trustLevelSection } from "./trust-presets.js";
 import {
   draftValue,
   fieldAria,
@@ -34,7 +34,7 @@ import {
  * without them a refused app limit re-renders as the *old* limit, with a sentence about
  * the new one somewhere above it.
  *
- * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, installedApps?: any[], usageOnlyApps?: any[], ack?: any, error?: string, retryHref?: string, flash?: string, notice?: string, q?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>}} opts
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, installedApps?: any[], usageOnlyApps?: any[], ack?: any, error?: string, retryHref?: string, flash?: string, notice?: string, q?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>, starterPreview?: any}} opts
  */
 export function policyPage({
   device,
@@ -54,8 +54,11 @@ export function policyPage({
   draftBody = null,
   draft = null,
   problems = [],
+  starterPreview = null,
 }) {
-  const body = draftBody ?? policyBody(revision);
+  const activeBody = policyBody(revision);
+  const activeApps = Array.isArray(activeBody?.rules?.apps) ? activeBody.rules.apps : [];
+  const body = draftBody ?? activeBody;
   const apps = Array.isArray(body?.rules?.apps) ? body.rules.apps : [];
   const exceptions = Array.isArray(body?.rules?.exceptions) && body.rules.exceptions.length
     ? body.rules.exceptions
@@ -174,6 +177,62 @@ ${offPhone.length ? `<div class="notice warn">Already limited, but this phone ha
 ${system.length ? `<details><summary class="meta">System apps (${system.length})</summary>${table(system.map(row).join(""))}</details>` : ""}`
     : "";
 
+  const hasExistingLimits = starterPreview ? activeApps.length > 0 : apps.length > 0;
+  const starterPanel = starterTemplatesSection({
+    familyId: family.id,
+    deviceId: device.id,
+    csrf,
+    currentLevel: String(activeBody?.rules?.trust_level ?? ""),
+    collapsed: hasExistingLimits,
+    preview: starterPreview,
+  });
+
+  const draftTrustLevel = String(
+    draftValue(draft, "trust_level") ?? starterPreview?.level?.id ?? body?.rules?.trust_level ?? "",
+  ).trim();
+  const activeStarterId = String(
+    draftValue(draft, "starter_template") ?? starterPreview?.template?.id ?? "",
+  ).trim();
+  const isManagedPhone =
+    String(device?.info?.device_owner ?? "") === "true" ||
+    Boolean(body?.device_owner && typeof body.device_owner === "object");
+  const starterBedtimeStart =
+    draftValue(draft, "device_owner_bedtime_start") ??
+    starterPreview?.bedtime?.start ??
+    body?.device_owner?.bedtime?.start ??
+    "";
+  const starterBedtimeEnd =
+    draftValue(draft, "device_owner_bedtime_end") ??
+    starterPreview?.bedtime?.end ??
+    body?.device_owner?.bedtime?.end ??
+    "";
+  const starterBedtimeChecked = draft
+    ? Boolean(draft.get("starter_bedtime_enabled"))
+    : Boolean(starterBedtimeStart && starterBedtimeEnd);
+  const bedtimeStartProblem = fieldProblem(problems, "device_owner_bedtime_start");
+  const bedtimeEndProblem = fieldProblem(problems, "device_owner_bedtime_end");
+  const starterBedtimeFields =
+    activeStarterId && isManagedPhone
+      ? `<fieldset class="stack">
+    <legend>Starter bedtime</legend>
+    <p class="meta field-hint" id="starter-bedtime-hint">${t("body.trust-presets.starter.bedtimeHint")}</p>
+    <label class="check">
+      <input type="checkbox" name="starter_bedtime_enabled" value="on"${starterBedtimeChecked ? " checked" : ""}>
+      <span>${t("body.trust-presets.starter.bedtimeCheck")}</span>
+    </label>
+    <div class="row">
+      <label class="block" for="device_owner_bedtime_start"><span class="meta">${t("body.w11b.policy-forms.29")}</span>
+        <input id="device_owner_bedtime_start" name="device_owner_bedtime_start" type="time" value="${escapeHtml(starterBedtimeStart)}"${fieldAria(bedtimeStartProblem, "device_owner_bedtime_start", ["starter-bedtime-hint"])}>
+        ${fieldErrorHtml(bedtimeStartProblem, "device_owner_bedtime_start")}
+      </label>
+      <label class="block" for="device_owner_bedtime_end"><span class="meta">${t("body.w11b.policy-forms.30")}</span>
+        <input id="device_owner_bedtime_end" name="device_owner_bedtime_end" type="time" value="${escapeHtml(starterBedtimeEnd)}"${fieldAria(bedtimeEndProblem, "device_owner_bedtime_end", ["starter-bedtime-hint"])}>
+        ${fieldErrorHtml(bedtimeEndProblem, "device_owner_bedtime_end")}
+      </label>
+    </div>
+  </fieldset>`
+      : "";
+
   return `
 <h1>Limits · ${escapeHtml(device.nickname)}</h1>
 ${deviceNavigation(family, device, "limits")}
@@ -183,6 +242,8 @@ ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""
 ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">${t("body.w11b.pages-policy.2")}</a>` : ""}</div>` : ""}
 <p class="lede">${t("body.w11b.pages-policy.3")}</p>
+
+${starterPanel}
 
 ${appSearch}
 
@@ -194,11 +255,14 @@ ${appSearch}
        the RPC's optimistic lock could never fire, so a co-parent's edit was overwritten. -->
   <input type="hidden" name="expected_revision" value="${escapeHtml(String(revision?.revision ?? policy?.current_revision ?? 0))}">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
+  ${draftTrustLevel ? `<input type="hidden" name="trust_level" value="${escapeHtml(draftTrustLevel)}">` : ""}
+  ${activeStarterId ? `<input type="hidden" name="starter_template" value="${escapeHtml(activeStarterId)}">` : ""}
   <fieldset class="stack">
     <legend>Daily limits</legend>
     <p class="meta field-hint" id="daily-limits-hint">${t("body.w11b.pages-policy.4")}</p>
     ${appTables}
   </fieldset>
+  ${starterBedtimeFields}
   <div class="row policy-actions">
     <button type="submit">Publish these limits</button>
     <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced settings</a>
@@ -259,6 +323,7 @@ ${policyLintSection(lint)}
   <input type="hidden" name="section" value="advanced">
   <input type="hidden" name="expected_revision" value="${escapeHtml(String(revision?.revision ?? policy?.current_revision ?? 0))}">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
+  ${body?.rules?.trust_level ? `<input type="hidden" name="trust_level" value="${escapeHtml(String(body.rules.trust_level))}">` : ""}
 
   <fieldset class="stack">
     <legend>${t("body.w11b.pages-policy.8")}</legend>
