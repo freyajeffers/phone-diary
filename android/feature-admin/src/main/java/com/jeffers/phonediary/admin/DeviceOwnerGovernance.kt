@@ -3,7 +3,6 @@ package com.jeffers.phonediary.admin
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import android.view.inputmethod.InputMethodManager
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.EmergencySafetyFloor
@@ -547,15 +546,13 @@ object DeviceOwnerFocusController {
                 emergencyPackages,
             )
         manager.setLockTaskPackages(PhoneDiaryAdmin.component(context), packages.toTypedArray())
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            manager.setLockTaskFeatures(
-                PhoneDiaryAdmin.component(context),
-                DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
-                    DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW or
-                    DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS or
-                    DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS,
-            )
-        }
+        manager.setLockTaskFeatures(
+            PhoneDiaryAdmin.component(context),
+            DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
+                DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW or
+                DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS or
+                DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS,
+        )
         CaptureLog.forContext(context).record(
             "DO_FOCUS_POLICY_APPLIED",
             "Focus mode allowlist has ${packages.size} app(s)",

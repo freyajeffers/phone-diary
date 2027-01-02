@@ -188,7 +188,7 @@ class LocationCollector(
                         null
                     }
                 }.filterNot { fix ->
-                    if (android.os.Build.VERSION.SDK_INT >= 31 && fix.isMock) {
+                    if (fix.isMock) {
                         Log.w(TAG, "mock location rejected from provider=${fix.provider}")
                         false
                     } else {
@@ -223,7 +223,7 @@ class LocationCollector(
             altitude = if (best.hasAltitude()) best.altitude else null,
             speed = if (best.hasSpeed()) best.speed else null,
             bearing = if (best.hasBearing()) best.bearing else null,
-            mocked = if (android.os.Build.VERSION.SDK_INT >= 31) best.isMock else false,
+            mocked = best.isMock,
             // Stated, not implied: the portal shows "as of N minutes ago" from this.
             ageSeconds = ((nowMillis() - best.time) / 1000).coerceAtLeast(0),
             fixTimeMillis = best.time.takeIf { it > 0 },

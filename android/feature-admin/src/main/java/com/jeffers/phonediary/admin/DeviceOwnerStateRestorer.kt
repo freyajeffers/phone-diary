@@ -2,7 +2,6 @@ package com.jeffers.phonediary.admin
 
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.os.Build
 
 /** What offboarding does with one captured baseline, given what the platform says about it. */
 enum class BaselineRestore {
@@ -171,10 +170,8 @@ object DeviceOwnerStateRestorer {
         return runCatching {
             val admin = PhoneDiaryAdmin.component(context)
             manager.setLockTaskPackages(admin, state.baselineLockTaskPackages.toTypedArray())
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                manager.setLockTaskFeatures(admin, state.baselineLockTaskFeatures)
-                check(manager.getLockTaskFeatures(admin) == state.baselineLockTaskFeatures)
-            }
+            manager.setLockTaskFeatures(admin, state.baselineLockTaskFeatures)
+            check(manager.getLockTaskFeatures(admin) == state.baselineLockTaskFeatures)
             check(manager.getLockTaskPackages(admin).toSet() == state.baselineLockTaskPackages)
             true
         }.getOrDefault(false)

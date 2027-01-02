@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
-import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -45,14 +44,9 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         val statusStore = UpdateStatusStore(context)
         if (shouldRetainApk(status)) {
             val confirmationIntent =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent
-                        .getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                        ?.takeIf { intent.resolveActivityFlags(context) }
-                } else {
-                    @Suppress("DEPRECATION")
-                    (intent.getParcelableExtra(Intent.EXTRA_INTENT) as? Intent)
-                }
+                intent
+                    .getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    ?.takeIf { intent.resolveActivityFlags(context) }
             if (confirmationIntent == null) {
                 statusStore.recordOutcome(
                     checkedAtEpochMillis = System.currentTimeMillis(),
@@ -200,14 +194,10 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         confirmationIntent: Intent,
     ): Boolean {
         val granted =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) == PackageManager.PERMISSION_GRANTED
-            } else {
-                NotificationManagerCompat.from(context).areNotificationsEnabled()
-            }
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
         if (!granted) return false
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         return runCatching {

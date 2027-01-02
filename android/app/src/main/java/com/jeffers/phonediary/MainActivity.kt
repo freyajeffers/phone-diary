@@ -151,8 +151,7 @@ class MainActivity : ComponentActivity() {
 
         // Android 13+ will not post the watchdog notice without this. Asked once, and only
         // on a paired phone — a phone in setup has nothing to say yet.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             val appContext = applicationContext

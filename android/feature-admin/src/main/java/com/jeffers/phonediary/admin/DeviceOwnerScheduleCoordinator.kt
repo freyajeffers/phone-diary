@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.FocusReleaseStore
 import com.jeffers.phonediary.data.ManagedDevicePolicy
@@ -50,7 +49,7 @@ object DeviceOwnerScheduleCoordinator {
             }
         val pending = pendingIntent(context)
         val triggerAtMillis = boundary.toInstant().toEpochMilli()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarm.canScheduleExactAlarms()) {
+        if (alarm.canScheduleExactAlarms()) {
             alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
         } else {
             // Device Owner images may not expose the exact-alarm special access. The fallback

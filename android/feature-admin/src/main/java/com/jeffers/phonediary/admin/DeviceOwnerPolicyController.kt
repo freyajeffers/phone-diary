@@ -5,7 +5,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.EmergencySafetyFloor
@@ -329,9 +328,7 @@ object DeviceOwnerPolicyController {
                 if (("notifications" in requiredCategories || "notification_text" in requiredCategories) &&
                     CollectionGate.allows("notification_text")
                 ) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        add(Manifest.permission.POST_NOTIFICATIONS)
-                    }
+                    add(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 val locationRequested =
                     "location" in requiredCategories || "location_precise" in requiredCategories

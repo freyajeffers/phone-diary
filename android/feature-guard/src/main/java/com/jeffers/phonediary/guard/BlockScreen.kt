@@ -1,7 +1,6 @@
 package com.jeffers.phonediary.guard
 
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -344,17 +343,10 @@ fun appLabelFor(
     packageName: String,
 ): String =
     runCatching {
-        // ApplicationInfoFlags is API 33 and this app ships to 31: the old int-based call is
-        // deprecated but is the only one an Android 12 device understands.
         val info =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packageManager.getApplicationInfo(
-                    packageName,
-                    PackageManager.ApplicationInfoFlags.of(0),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getApplicationInfo(packageName, 0)
-            }
+            packageManager.getApplicationInfo(
+                packageName,
+                PackageManager.ApplicationInfoFlags.of(0),
+            )
         packageManager.getApplicationLabel(info).toString()
     }.getOrDefault(packageName)

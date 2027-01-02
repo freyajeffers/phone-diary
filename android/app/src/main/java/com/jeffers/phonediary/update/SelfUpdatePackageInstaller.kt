@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
-import android.os.Build
 import android.util.Log
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
@@ -15,16 +14,12 @@ import java.security.MessageDigest
 
 private const val TAG = "PD_UPDATE"
 
-private fun signingCertificateDigests(info: PackageInfo): Set<String> {
-    val signatures =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners.orEmpty()
-        } else {
-            @Suppress("DEPRECATION")
-            info.signatures.orEmpty()
-        }
-    return signatures.map(::certificateDigest).toSet()
-}
+private fun signingCertificateDigests(info: PackageInfo): Set<String> =
+    info.signingInfo
+        ?.apkContentsSigners
+        .orEmpty()
+        .map(::certificateDigest)
+        .toSet()
 
 private fun certificateDigest(signature: android.content.pm.Signature): String =
     MessageDigest
