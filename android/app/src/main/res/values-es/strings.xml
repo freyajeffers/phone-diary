@@ -74,4 +74,14 @@
     <string name="screen_preview_raw_description">Datos sin procesar de la previsualización de pantalla</string>
     <string name="consent_call_log_label">Historial de llamadas</string>
     <string name="consent_call_log_description">Historial completo de llamadas, incluidos números de teléfono, nombres de contacto, tipos de llamada y duración. Nunca se recopilan números de crisis.</string>
+
+    <!-- Tarjeta de historial completo del diario en la pestaña Diario. -->
+    <string name="diary_history_title">Historial completo del diario (por día)</string>
+    <string name="diary_history_subtitle">Explora todo lo sincronizado desde este teléfono —incluidos los días archivados— agrupado día por día.</string>
+    <string name="diary_history_load_action">Cargar historial del diario</string>
+    <string name="diary_history_refresh_action">Actualizar días recientes</string>
+    <string name="diary_history_load_earlier_action">Cargar días anteriores</string>
+    <string name="diary_history_loading">Cargando historial del diario…</string>
+    <string name="diary_history_empty_window">Todavía no hay eventos sincronizados en este periodo. Toca Cargar días anteriores para ver el historial archivado.</string>
+    <string name="diary_history_unknown_date">Fecha desconocida</string>
 </resources>

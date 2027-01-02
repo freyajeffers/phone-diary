@@ -100,4 +100,14 @@
     <string name="screen_preview_raw_description">Raw screen preview data</string>
     <string name="consent_call_log_label">Call history</string>
     <string name="consent_call_log_description">Full call history including phone numbers, contact names, call types, and duration. Crisis numbers are never collected.</string>
+
+    <!-- Full diary history card on the child-facing Diary tab. -->
+    <string name="diary_history_title">Full diary history (by day)</string>
+    <string name="diary_history_subtitle">Browse everything synced from this phone — including archived days — grouped day by day.</string>
+    <string name="diary_history_load_action">Load diary history</string>
+    <string name="diary_history_refresh_action">Refresh recent days</string>
+    <string name="diary_history_load_earlier_action">Load earlier days</string>
+    <string name="diary_history_loading">Loading diary history…</string>
+    <string name="diary_history_empty_window">No synced events in this window yet. Tap Load earlier days to inspect archived history.</string>
+    <string name="diary_history_unknown_date">Unknown date</string>
 </resources>
