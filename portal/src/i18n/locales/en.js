@@ -61,6 +61,13 @@ export default {
   "shell.languageChange": "Change language",
   "shell.language.en": "English",
   "shell.language.es": "Español",
+  "shell.preferences": "Preferences",
+  "preferences.title": "Preferences",
+  "preferences.lede": "Display settings for this browser. Changes are saved in cookies and take effect immediately.",
+  "preferences.back": "Back",
+  "preferences.languageHelp": "Choose the language used across the portal.",
+  "preferences.themeHelp": "Choose a light, dark, black, or high-contrast appearance.",
+  "preferences.active": "Current",
 
   // ---------------------------------------------------------------------------
   // Badge words that read as sentences rather than as a state

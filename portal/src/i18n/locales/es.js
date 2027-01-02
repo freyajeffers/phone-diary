@@ -54,6 +54,13 @@ export default {
   "shell.languageChange": "Cambiar idioma",
   "shell.language.en": "English",
   "shell.language.es": "Español",
+  "shell.preferences": "Preferencias",
+  "preferences.title": "Preferencias",
+  "preferences.lede": "Ajustes de pantalla para este navegador. Los cambios se guardan en cookies y se aplican de inmediato.",
+  "preferences.back": "Volver",
+  "preferences.languageHelp": "Elige el idioma que se usa en todo el portal.",
+  "preferences.themeHelp": "Elige una apariencia clara, oscura, negra o de alto contraste.",
+  "preferences.active": "Actual",
 
   "badge.namedByPhone": "nombre puesto en el teléfono",
   "badge.namedByPhoneNote": "El niño o la niña cambió el nombre de este teléfono. Es el nombre que eligió, no uno que hayas puesto tú.",

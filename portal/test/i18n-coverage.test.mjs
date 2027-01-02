@@ -46,6 +46,7 @@ const CONVERTED = Object.freeze([
   "pages-files.js",
   "pages-merge.js",
   "pages-owner.js",
+  "pages-preferences.js",
   "policy-fields.js",
   "policy-lint.js",
   "primitives.js",

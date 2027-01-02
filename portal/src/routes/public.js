@@ -3,12 +3,14 @@
 
 import { publicBaseUrl } from "../auth.js";
 import { config } from "../env.js";
+import { t } from "../i18n/index.js";
 import { LOCALE_COOKIE, USER_LOCALES, matchLocale } from "../i18n/locale.js";
 import { healthDetailAllowed, publicHealth } from "../lib/http-security.js";
 import { metrics, readBackupStatus, readOpsStatus } from "../lib/metrics.js";
 import { themeBackTarget } from "../lib/portal-controls.js";
-import { DEMO, devicePage, layout, statsPage } from "../views.js";
+import { DEMO, devicePage, layout, preferencesPage, statsPage } from "../views.js";
 import { THEMES, html } from "./page-frame.js";
+import { loadSession } from "./session-cookie.js";
 import { setCookie } from "hono/cookie";
 
 /**
@@ -158,6 +160,47 @@ export function getLanguage(c) {
     });
   }
   return c.redirect(back, 303);
+}
+
+/**
+ * Dedicated display preferences page: language and colour theme.
+ *
+ * Public on purpose: visitors on `/demo` and `/sign-in` need language and high-contrast
+ * options just as much as signed-in parents. When a session is present, the header keeps
+ * the parent's navigation and sign-out control.
+ *
+ * @param {import("hono").Context} c
+ */
+export async function getPreferences(c) {
+  let session = null;
+  try {
+    session = await loadSession(c);
+  } catch {
+    session = null;
+  }
+  const candidate = themeBackTarget({
+    back: String(c.req.query("back") ?? ""),
+    referer: c.req.header("referer") ?? "",
+    baseUrl: publicBaseUrl(c.req.raw),
+  });
+  const candidatePath = candidate.split(/[?#]/, 1)[0];
+  const back =
+    candidatePath === "/preferences" || candidatePath === "/language" || candidatePath === "/theme"
+      ? "/"
+      : candidate;
+
+  return html(
+    c,
+    layout({
+      title: t("preferences.title"),
+      email: session?.email ?? "",
+      current: "preferences",
+      body: preferencesPage({
+        theme: c.get("theme") ?? "system",
+        back,
+      }),
+    }),
+  );
 }
 
 export function getDemo(c) {
