@@ -14,6 +14,8 @@
   controls, and raw JSON remain on `/policy/advanced`, and both `section="everyday"` and
   `section="advanced"` publishes preserve untouched fields from the other page.
 
+## [0.85.0] — 2027-01-02
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01
