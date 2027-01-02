@@ -138,18 +138,84 @@ function extractMarkupLiterals(src) {
   return results;
 }
 
+const NON_TRANSLATABLE_TAGS = new Set(["style", "script", "pre", "code"]);
+
 /**
- * Strip non-translatable HTML blocks (styles, scripts, code/pre technical snippets, comments).
+ * Strip non-translatable HTML blocks (styles, scripts, code/pre technical snippets, comments)
+ * using a linear character scanner rather than regex tag filters.
  * @param {string} html
  * @returns {string}
  */
 function stripNonTranslatableHtml(html) {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<style\b[\s\S]*?<\/style>/gi, "")
-    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-    .replace(/<pre\b[\s\S]*?<\/pre>/gi, "")
-    .replace(/<code\b[\s\S]*?<\/code>/gi, "");
+  const lower = html.toLowerCase();
+  const n = html.length;
+  let out = "";
+  let i = 0;
+
+  while (i < n) {
+    if (html[i] !== "<") {
+      out += html[i++];
+      continue;
+    }
+
+    // HTML comment: <!-- ... -->
+    if (html.startsWith("<!--", i)) {
+      const end = html.indexOf("-->", i + 4);
+      i = end === -1 ? n : end + 3;
+      continue;
+    }
+
+    // Opening tag whose name is in NON_TRANSLATABLE_TAGS.
+    let j = i + 1;
+    while (j < n && lower[j] >= "a" && lower[j] <= "z") j++;
+    const tag = lower.slice(i + 1, j);
+    const nextChar = j < n ? html[j] : "";
+    const isTagBoundary =
+      nextChar === ">" ||
+      nextChar === "/" ||
+      nextChar === " " ||
+      nextChar === "\t" ||
+      nextChar === "\n" ||
+      nextChar === "\r";
+
+    if (NON_TRANSLATABLE_TAGS.has(tag) && isTagBoundary) {
+      const openEnd = html.indexOf(">", j);
+      if (openEnd === -1) {
+        i = n;
+        continue;
+      }
+      if (html[openEnd - 1] === "/") {
+        i = openEnd + 1;
+        continue;
+      }
+      // Find matching closing tag `</tag` followed by optional whitespace and `>`.
+      const closePrefix = `</${tag}`;
+      let searchFrom = openEnd + 1;
+      let closedAt = -1;
+      while (searchFrom < n) {
+        const idx = lower.indexOf(closePrefix, searchFrom);
+        if (idx === -1) break;
+        let k = idx + closePrefix.length;
+        while (
+          k < n &&
+          (html[k] === " " || html[k] === "\t" || html[k] === "\n" || html[k] === "\r")
+        ) {
+          k++;
+        }
+        if (k < n && html[k] === ">") {
+          closedAt = k + 1;
+          break;
+        }
+        searchFrom = idx + closePrefix.length;
+      }
+      i = closedAt === -1 ? n : closedAt;
+      continue;
+    }
+
+    out += html[i++];
+  }
+
+  return out;
 }
 
 /**
@@ -291,6 +357,13 @@ test("the detector catches hardcoded prose, buttons, fragments, and attributes (
     untranslatedMarkup("const html = `<pre><code>adb shell dpm set-device-owner</code></pre>`;").length,
     0,
     "technical commands in <code>/<pre> must pass",
+  );
+  assert.equal(
+    untranslatedMarkup(
+      "const html = `<!-- internal note --><style>.card { color: red; }</style ><script>const ok = true;</script >`;",
+    ).length,
+    0,
+    "HTML comments, <style>, and <script> blocks (including spaced end tags) must be stripped",
   );
   assert.equal(
     untranslatedMarkup("// This comment is English prose and must not be counted as UI text.").length,
