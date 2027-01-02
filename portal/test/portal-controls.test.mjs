@@ -13,7 +13,10 @@
 // is covered by e2e.sh and first-run.sh.
 
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -38,6 +41,7 @@ import {
   typedConfirmationMatches,
   UNENROLL_CONFIRMATION,
 } from "../src/lib/portal-controls.js";
+import { sealPayload } from "../src/lib/session-seal.js";
 import { devicePage, joinPage, overviewPage } from "../src/views.js";
 import { bundle, route as routeSource } from "./source-bundle.mjs";
 
@@ -197,14 +201,158 @@ test("the invite form redirects, and the overview reads the token once", () => {
   assert.match(get, /inviteLink\(publicBaseUrl\(c\.req\.raw\), issued\.token\)/);
 });
 
-test("a parent who already has a family accepts an invite on GET /join/:token", () => {
+test("a parent who already has a family is asked about an invite instead of being sent home", () => {
   const join = route('app.get("/join/:token"');
   assert.match(join, /inviteToken\(c\.req\.param\("token"\)\)/);
   assert.match(join, /const families = await listFamilies\(clientFor\(session\)\)/);
-  assert.match(join, /rpc_accept_invite_v1/);
-  assert.match(join, /inviteAcceptedTarget\(data\.family_id\)/);
-  assert.match(join, /return c\.redirect\(inviteAcceptedTarget\(data\.family_id\), 303\)/);
+  assert.match(join, /joinPage\(\{ csrf: ensureCsrf\(c\), token, email: session\.email \?\? "" \}\)/);
   assert.match(join, /return c\.redirect\("\/start", 303\)/, "a parent with no family still uses the first-run page");
+  // A GET that joins by itself would be a link anyone can make a parent follow.
+  assert.doesNotMatch(join, /rpc_accept_invite_v1/);
+  assert.doesNotMatch(join, /deleteCookie/);
+});
+
+test("a cross-site GET /join/:token without CSRF renders the POST confirmation form and never accepts the invite", async () => {
+  const inviteTokenValue = "testinvitetoken0123456789abcdef01";
+  const sessionSecret = "test-session-secret-for-join-csrf-regression";
+  const csrfSecret = "test-csrf-secret-for-join-csrf-regression";
+  /** @type {string[]} */
+  const rpcCalls = [];
+
+  const mockSupabase = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (req.method === "GET" && url.pathname === "/auth/v1/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ status: "ok" }));
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/rest/v1/rpc/rpc_portal_session_touch_v1") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/rest/v1/families") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify([
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            name: "Existing household",
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ]),
+      );
+      return;
+    }
+    if (url.pathname.startsWith("/rest/v1/rpc/")) {
+      rpcCalls.push(`${req.method} ${url.pathname}`);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ family_id: "22222222-2222-4222-8222-222222222222" }));
+      return;
+    }
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ message: "not found" }));
+  });
+
+  await new Promise((resolve) => mockSupabase.listen(0, "127.0.0.1", () => resolve(undefined)));
+  const supabaseAddress = mockSupabase.address();
+  assert.ok(supabaseAddress && typeof supabaseAddress === "object");
+  const supabaseUrl = `http://127.0.0.1:${supabaseAddress.port}`;
+
+  // Reserve an ephemeral port for the portal process.
+  const portProbe = createServer();
+  await new Promise((resolve) => portProbe.listen(0, "127.0.0.1", () => resolve(undefined)));
+  const probeAddress = portProbe.address();
+  assert.ok(probeAddress && typeof probeAddress === "object");
+  const portalPort = probeAddress.port;
+  await new Promise((resolve) => portProbe.close(() => resolve(undefined)));
+
+  const portalProc = spawn(process.execPath, ["src/index.js"], {
+    cwd: join(here, ".."),
+    env: {
+      ...process.env,
+      PORT: String(portalPort),
+      SUPABASE_URL: supabaseUrl,
+      SUPABASE_ANON_KEY: "test-anon-key",
+      PORTAL_SESSION_SECRET: sessionSecret,
+      PORTAL_CSRF_SECRET: csrfSecret,
+      PORTAL_PUBLIC_URL: "",
+      PORTAL_ALLOWED_HOSTS: "",
+      NODE_ENV: "test",
+      PORTAL_ENV: "test",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  let stderr = "";
+  portalProc.stderr.on("data", (chunk) => {
+    stderr += chunk.toString();
+  });
+
+  try {
+    const portalBase = `http://127.0.0.1:${portalPort}`;
+    let ready = false;
+    for (let i = 0; i < 60; i++) {
+      if (portalProc.exitCode !== null) {
+        throw new Error(`portal exited early (${portalProc.exitCode}): ${stderr}`);
+      }
+      try {
+        const health = await fetch(`${portalBase}/health`);
+        if (health.ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // Not listening yet.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(ready, `portal did not become ready: ${stderr}`);
+
+    const cookieName =
+      "pd_session_" + createHash("sha256").update(supabaseUrl).digest("hex").slice(0, 8);
+    const sessionKey = createHash("sha256").update(`pd-session-v1|${sessionSecret}`).digest();
+    const sealed = sealPayload(
+      {
+        access_token: "test-access-token",
+        refresh_token: "test-refresh-token",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        email: "parent@example.com",
+        user_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        sid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      },
+      sessionKey,
+      `session|${cookieName}`,
+    );
+
+    const response = await fetch(`${portalBase}/join/${inviteTokenValue}`, {
+      redirect: "manual",
+      headers: {
+        Cookie: `${cookieName}=${sealed}`,
+        "Sec-Fetch-Site": "cross-site",
+        "Sec-Fetch-Mode": "navigate",
+        Referer: "https://external.example/",
+      },
+    });
+    const body = await response.text();
+
+    assert.equal(response.status, 200, `expected 200 confirmation page, got ${response.status}`);
+    assert.match(body, /<form method="post" action="\/start\/join"/);
+    assert.match(body, /<input type="hidden" name="csrf" value="pd1\.[^"]+">/);
+    assert.match(body, new RegExp(`<input type="hidden" name="token" value="${inviteTokenValue}">`));
+    assert.deepEqual(rpcCalls, [], "GET /join/:token must never invoke rpc_accept_invite_v1");
+  } finally {
+    portalProc.kill("SIGTERM");
+    await new Promise((resolve) => {
+      if (portalProc.exitCode !== null) return resolve(undefined);
+      portalProc.once("exit", () => resolve(undefined));
+      setTimeout(() => {
+        portalProc.kill("SIGKILL");
+        resolve(undefined);
+      }, 2000).unref();
+    });
+    await new Promise((resolve) => mockSupabase.close(() => resolve(undefined)));
+  }
 });
 
 test("accepting an invite validates the token and answers on the page it came from", () => {
