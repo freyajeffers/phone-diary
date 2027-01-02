@@ -263,6 +263,34 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
   const camera = form.has("device_owner_camera_bedtime")
     ? { disabled_during_bedtime: form.has("device_owner_camera_bedtime") }
     : existingOwner?.camera;
+  const hasFocusPackageFields = form.has("device_owner_focus_packages");
+  const hasFocusWindowFields =
+    form.has("device_owner_focus_start") || form.has("device_owner_focus_end");
+  const hasBedtimeWindowFields =
+    form.has("device_owner_bedtime_start") || form.has("device_owner_bedtime_end");
+  const existingFocus =
+    existingOwner?.focus_lock_task && typeof existingOwner.focus_lock_task === "object"
+      ? existingOwner.focus_lock_task
+      : {};
+  const rulesFocus =
+    body?.rules?.focus && typeof body.rules.focus === "object" && !Array.isArray(body.rules.focus)
+      ? body.rules.focus
+      : null;
+  const focusPackages = hasFocusPackageFields
+    ? lines(form.get("device_owner_focus_packages"))
+    : Array.isArray(existingFocus.packages)
+      ? [...existingFocus.packages]
+      : Array.isArray(existingFocus.allow_packages)
+        ? [...existingFocus.allow_packages]
+        : Array.isArray(rulesFocus?.packages)
+          ? [...rulesFocus.packages]
+          : [];
+  const focusSchedule = hasFocusWindowFields
+    ? { start: get("device_owner_focus_start"), end: get("device_owner_focus_end") }
+    : existingFocus.schedule ?? rulesFocus?.schedule ?? null;
+  const bedtimeValue = hasBedtimeWindowFields
+    ? { start: get("device_owner_bedtime_start"), end: get("device_owner_bedtime_end") }
+    : existingOwner?.bedtime ?? (body?.rules?.bedtime && typeof body.rules.bedtime === "object" ? body.rules.bedtime : null);
   const managed = {
     auto_update: autoUpdate,
     hardening_profile: ["dev", "standard", "strict"].includes(get("device_owner_hardening_profile"))
@@ -277,16 +305,10 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     system_apps: systemApps,
     focus_lock_task: {
       enabled: form.has("device_owner_focus_enabled"),
-      packages: lines(form.get("device_owner_focus_packages")),
-      schedule: {
-        start: get("device_owner_focus_start"),
-        end: get("device_owner_focus_end"),
-      },
+      packages: focusPackages,
+      ...(focusSchedule ? { schedule: focusSchedule } : {}),
     },
-    bedtime: {
-      start: get("device_owner_bedtime_start"),
-      end: get("device_owner_bedtime_end"),
-    },
+    ...(bedtimeValue ? { bedtime: bedtimeValue } : {}),
     private_dns_host: get("device_owner_private_dns_host") || null,
     always_on_vpn: {
       package: get("device_owner_vpn_package"),
@@ -315,10 +337,16 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     // validator expects.
     if (value !== undefined && value !== null) managed[key] = value;
   }
-  if (!managed.focus_lock_task.schedule.start || !managed.focus_lock_task.schedule.end) {
+  if (
+    hasFocusWindowFields &&
+    managed.focus_lock_task.schedule &&
+    (!managed.focus_lock_task.schedule.start || !managed.focus_lock_task.schedule.end)
+  ) {
     delete managed.focus_lock_task.schedule;
   }
-  if (!managed.bedtime.start || !managed.bedtime.end) delete managed.bedtime;
+  if (hasBedtimeWindowFields && managed.bedtime && (!managed.bedtime.start || !managed.bedtime.end)) {
+    delete managed.bedtime;
+  }
   // An absent camera block is "camera stays available", so a cleared switch deletes the key
   // instead of writing a block that claims a control it does not have.
   if (camera?.disabled_during_bedtime === true) {
@@ -443,6 +471,271 @@ export const BEDTIME_WINDOW = Object.freeze({
   endField: "device_owner_bedtime_end",
   label: "Bedtime",
 });
+
+export const BEDTIME_WEEKDAYS_WINDOW = Object.freeze({
+  startField: "bedtime_weekdays_start",
+  endField: "bedtime_weekdays_end",
+  label: "Weekday bedtime",
+});
+
+export const BEDTIME_WEEKENDS_WINDOW = Object.freeze({
+  startField: "bedtime_weekends_start",
+  endField: "bedtime_weekends_end",
+  label: "Weekend bedtime",
+});
+
+export const FOCUS_WEEKDAYS_WINDOW = Object.freeze({
+  startField: "focus_weekdays_start",
+  endField: "focus_weekdays_end",
+  label: "Weekday focus",
+});
+
+export const FOCUS_WEEKENDS_WINDOW = Object.freeze({
+  startField: "focus_weekends_start",
+  endField: "focus_weekends_end",
+  label: "Weekend focus",
+});
+
+const MAX_BEDTIME_HOURS = 14;
+const MAX_FOCUS_HOURS = 10;
+const PACKAGE_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
+
+/**
+ * Unpack a stored daily window (legacy `{start, end}` or split `{weekdays, weekends}`) into
+ * the weekday and weekend clock pairs the Limits schedule form renders.
+ *
+ * @param {any} raw
+ * @returns {{weekdays_start: string, weekdays_end: string, weekends_start: string, weekends_end: string}}
+ */
+function unpackSplitWindow(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { weekdays_start: "", weekdays_end: "", weekends_start: "", weekends_end: "" };
+  }
+  const hasWeekdays = raw.weekdays && typeof raw.weekdays === "object";
+  const hasWeekends = raw.weekends && typeof raw.weekends === "object";
+  const defaultStart = typeof raw.start === "string" ? raw.start : "";
+  const defaultEnd = typeof raw.end === "string" ? raw.end : "";
+  const weekdaysStart = hasWeekdays
+    ? typeof raw.weekdays.start === "string" ? raw.weekdays.start : ""
+    : defaultStart;
+  const weekdaysEnd = hasWeekdays
+    ? typeof raw.weekdays.end === "string" ? raw.weekdays.end : ""
+    : defaultEnd;
+  const weekendsStart = hasWeekends
+    ? typeof raw.weekends.start === "string" ? raw.weekends.start : ""
+    : defaultStart;
+  const weekendsEnd = hasWeekends
+    ? typeof raw.weekends.end === "string" ? raw.weekends.end : ""
+    : defaultEnd;
+  return {
+    weekdays_start: weekdaysStart,
+    weekdays_end: weekdaysEnd,
+    weekends_start: weekendsStart,
+    weekends_end: weekendsEnd,
+  };
+}
+
+/**
+ * Build the compact policy window object from optional weekday and weekend windows.
+ * Identical weekday and weekend windows collapse to a single `{ start, end }` object so
+ * older Android builds continue reading them without change.
+ *
+ * @param {{start: string, end: string} | null} weekdays
+ * @param {{start: string, end: string} | null} weekends
+ * @returns {{start: string, end: string} | {weekdays?: {start: string, end: string}, weekends?: {start: string, end: string}} | null}
+ */
+export function buildSplitWindow(weekdays, weekends) {
+  if (!weekdays && !weekends) return null;
+  if (weekdays && weekends && weekdays.start === weekends.start && weekdays.end === weekends.end) {
+    return { start: weekdays.start, end: weekdays.end };
+  }
+  return {
+    ...(weekdays ? { weekdays } : {}),
+    ...(weekends ? { weekends } : {}),
+  };
+}
+
+/**
+ * Read Bedtime and Focus defaults for the shared Limits schedule editor.
+ * Prefers `rules.bedtime` and `rules.focus`, falling back to `device_owner` (and top-level
+ * `bedtime` for legacy unmanaged policies).
+ *
+ * @param {any} body
+ */
+export function schedulePolicyDefaults(body = {}) {
+  const owner =
+    body?.device_owner && typeof body.device_owner === "object" && !Array.isArray(body.device_owner)
+      ? body.device_owner
+      : body?.rules?.device_owner && typeof body.rules.device_owner === "object" && !Array.isArray(body.rules.device_owner)
+        ? body.rules.device_owner
+        : null;
+  const rules = body?.rules && typeof body.rules === "object" && !Array.isArray(body.rules) ? body.rules : {};
+  const bedtimeSource = Object.prototype.hasOwnProperty.call(rules, "bedtime")
+    ? rules.bedtime
+    : owner && Object.prototype.hasOwnProperty.call(owner, "bedtime")
+      ? owner.bedtime
+      : body?.bedtime ?? null;
+  const ownerFocus =
+    owner?.focus_lock_task && typeof owner.focus_lock_task === "object" ? owner.focus_lock_task : null;
+  const rulesFocus =
+    rules.focus && typeof rules.focus === "object" && !Array.isArray(rules.focus) ? rules.focus : null;
+  const focusSource = rulesFocus ?? ownerFocus ?? {};
+  const bedtime = unpackSplitWindow(bedtimeSource);
+  const focusSchedule = unpackSplitWindow(focusSource.schedule);
+  const focusEnabled = rulesFocus
+    ? rulesFocus.enabled === true
+    : owner?.focus_lock_task === true || ownerFocus?.enabled === true;
+  const focusPackages = Array.isArray(focusSource.packages)
+    ? [...focusSource.packages]
+    : Array.isArray(focusSource.allow_packages)
+      ? [...focusSource.allow_packages]
+      : [];
+
+  return {
+    bedtime_weekdays_start: bedtime.weekdays_start,
+    bedtime_weekdays_end: bedtime.weekdays_end,
+    bedtime_weekends_start: bedtime.weekends_start,
+    bedtime_weekends_end: bedtime.weekends_end,
+    focus_enabled: focusEnabled,
+    focus_packages: focusPackages,
+    focus_weekdays_start: focusSchedule.weekdays_start,
+    focus_weekdays_end: focusSchedule.weekdays_end,
+    focus_weekends_start: focusSchedule.weekends_start,
+    focus_weekends_end: focusSchedule.weekends_end,
+  };
+}
+
+/**
+ * Validate weekday/weekend Bedtime and Focus windows and Focus package names from a form.
+ *
+ * @param {{get?: (name: string) => unknown, has?: (name: string) => boolean} | null | undefined} form
+ */
+export function readScheduleWindows(form) {
+  /** @type {{field: string, message: string}[]} */
+  const problems = [];
+  const checkSpan = (spec, result, maxHours) => {
+    problems.push(...result.problems);
+    if (result.window) {
+      const minutes = dailyWindowMinutes(result.window);
+      if (minutes !== null && minutes > maxHours * 60) {
+        problems.push({
+          field: spec.endField,
+          message: `${spec.label} cannot be longer than ${maxHours} hours`,
+        });
+      }
+    }
+  };
+
+  const bedtimeWeekdays = readDailyWindow(form, BEDTIME_WEEKDAYS_WINDOW);
+  const bedtimeWeekends = readDailyWindow(form, BEDTIME_WEEKENDS_WINDOW);
+  const focusWeekdays = readDailyWindow(form, FOCUS_WEEKDAYS_WINDOW);
+  const focusWeekends = readDailyWindow(form, FOCUS_WEEKENDS_WINDOW);
+
+  checkSpan(BEDTIME_WEEKDAYS_WINDOW, bedtimeWeekdays, MAX_BEDTIME_HOURS);
+  checkSpan(BEDTIME_WEEKENDS_WINDOW, bedtimeWeekends, MAX_BEDTIME_HOURS);
+  checkSpan(FOCUS_WEEKDAYS_WINDOW, focusWeekdays, MAX_FOCUS_HOURS);
+  checkSpan(FOCUS_WEEKENDS_WINDOW, focusWeekends, MAX_FOCUS_HOURS);
+
+  const focusPackages = lines(form?.get?.("focus_packages"));
+  for (const pkg of focusPackages) {
+    if (!PACKAGE_NAME_RE.test(pkg)) {
+      problems.push({
+        field: "focus_packages",
+        message: `${pkg} is not a valid package name`,
+      });
+    }
+  }
+
+  return {
+    bedtime: buildSplitWindow(bedtimeWeekdays.window, bedtimeWeekends.window),
+    focusSchedule: buildSplitWindow(focusWeekdays.window, focusWeekends.window),
+    focusPackages,
+    problems,
+  };
+}
+
+const SCHEDULE_FORM_FIELDS = [
+  "edits_schedule",
+  "bedtime_weekdays_start",
+  "bedtime_weekdays_end",
+  "bedtime_weekends_start",
+  "bedtime_weekends_end",
+  "focus_enabled",
+  "focus_packages",
+  "focus_weekdays_start",
+  "focus_weekdays_end",
+  "focus_weekends_start",
+  "focus_weekends_end",
+];
+
+/**
+ * Whether a posted form carries the Limits Schedule fieldset.
+ *
+ * @param {{has?: (name: string) => boolean} | null | undefined} form
+ */
+export function hasScheduleEditorFields(form) {
+  return Boolean(form && typeof form.has === "function" && SCHEDULE_FORM_FIELDS.some((name) => form.has(name)));
+}
+
+/**
+ * Apply the shared Schedule fieldset to `rules.bedtime` and `rules.focus`, mirroring into
+ * `device_owner` when managed controls are active on the document.
+ *
+ * @param {any} body
+ * @param {URLSearchParams|FormData} form
+ */
+export function schedulePolicyFromEditorFields(body = {}, form) {
+  if (!hasScheduleEditorFields(form)) return { ...body };
+  const read = readScheduleWindows(form);
+  const focusEnabled = form.has("focus_enabled");
+  const next = { ...body };
+  const nextRules = { ...(body?.rules ?? {}) };
+
+  if (read.bedtime) {
+    nextRules.bedtime = read.bedtime;
+  } else {
+    delete nextRules.bedtime;
+  }
+  // Remove the legacy root-level bedtime default once the parent explicitly saves from the
+  // schedule editor, so clearing bedtime actually turns it off on unmanaged phones.
+  delete next.bedtime;
+
+  if (focusEnabled || read.focusPackages.length > 0 || read.focusSchedule) {
+    nextRules.focus = {
+      enabled: focusEnabled,
+      packages: read.focusPackages,
+      ...(read.focusSchedule ? { schedule: read.focusSchedule } : {}),
+    };
+  } else {
+    delete nextRules.focus;
+  }
+
+  next.rules = nextRules;
+
+  // Mirror into `device_owner` when managed controls are active so Device Owner phones
+  // and older clients reading `device_owner.bedtime` / `focus_lock_task` stay in sync.
+  if (next.device_owner && typeof next.device_owner === "object" && !Array.isArray(next.device_owner)) {
+    const owner = { ...next.device_owner };
+    if (read.bedtime) {
+      owner.bedtime = read.bedtime;
+    } else {
+      delete owner.bedtime;
+    }
+    const existingLockTask =
+      owner.focus_lock_task && typeof owner.focus_lock_task === "object" ? owner.focus_lock_task : {};
+    const lockTaskEnabled = focusEnabled
+      ? owner.focus_lock_task === true || existingLockTask.enabled === true
+      : false;
+    owner.focus_lock_task = {
+      enabled: lockTaskEnabled,
+      packages: read.focusPackages,
+      ...(read.focusSchedule ? { schedule: read.focusSchedule } : {}),
+    };
+    next.device_owner = owner;
+  }
+
+  return next;
+}
 
 /** The overnight Android-update window: the same shape, a different question. */
 export const UPDATE_WINDOW = Object.freeze({

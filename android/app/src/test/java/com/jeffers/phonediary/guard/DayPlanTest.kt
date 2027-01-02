@@ -192,4 +192,38 @@ class DayPlanTest {
         assertEquals(PlanSource.BASE_SCHEDULE, plan.source)
         assertNull(plan.badge)
     }
+
+    @Test
+    fun `weekday and weekend windows resolve from now dayOfWeek`() {
+        val weekdayBedtime = ManagedDevicePolicy.DailyWindow(LocalTime.of(21, 0), LocalTime.of(7, 0))
+        val weekendBedtime = ManagedDevicePolicy.DailyWindow(LocalTime.of(22, 30), LocalTime.of(8, 30))
+        val split =
+            ManagedDevicePolicy(
+                focusLockTask = true,
+                focusPackages = setOf("org.kiwix.kiwixmobile"),
+                bedtimeSchedule =
+                    ManagedDevicePolicy.ScheduleWindow(
+                        weekdays = weekdayBedtime,
+                        weekends = weekendBedtime,
+                    ),
+                focusScheduleWindow =
+                    ManagedDevicePolicy.ScheduleWindow(
+                        weekdays = morning,
+                        weekends = null,
+                    ),
+            )
+
+        // 2026-11-25 is Wednesday; 2026-11-28 is Saturday.
+        val wednesday = DayPlan.resolve(at(9, date = "2026-11-25"), split)
+        assertEquals(weekdayBedtime, wednesday.bedtime)
+        assertEquals(morning, wednesday.focusWindow)
+        assertTrue(wednesday.focusEnabled)
+        assertTrue(DayPlan.focusActive(at(9, date = "2026-11-25"), wednesday))
+
+        val saturday = DayPlan.resolve(at(9, date = "2026-11-28"), split)
+        assertEquals(weekendBedtime, saturday.bedtime)
+        assertNull(saturday.focusWindow)
+        assertFalse(saturday.focusEnabled)
+        assertFalse(DayPlan.focusActive(at(9, date = "2026-11-28"), saturday))
+    }
 }

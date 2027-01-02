@@ -253,12 +253,10 @@ object DeviceOwnerPackageController {
         }
 
         val exemptions = resolveExemptions(context)
+        val now = java.time.ZonedDateTime.now()
         val bedtimeActive =
-            managed.bedtime?.let { window ->
-                DeviceOwnerRuntimePolicy.isWindowActive(
-                    java.time.ZonedDateTime.now(),
-                    window,
-                )
+            managed.bedtimeFor(now.dayOfWeek)?.let { window ->
+                DeviceOwnerRuntimePolicy.isWindowActive(now, window)
             } == true
         val candidates =
             (
@@ -403,9 +401,10 @@ object DeviceOwnerPackageController {
                     exemptions.all,
                     exemptions.dialers,
                 )
+        val now = java.time.ZonedDateTime.now()
         val bedtimeActive =
-            managed.bedtime?.let { window ->
-                DeviceOwnerRuntimePolicy.isWindowActive(java.time.ZonedDateTime.now(), window)
+            managed.bedtimeFor(now.dayOfWeek)?.let { window ->
+                DeviceOwnerRuntimePolicy.isWindowActive(now, window)
             } == true
         val limit = store.rules()[packageName]
         if (limit == null && !paused && !bedtimeActive) return emptySet()

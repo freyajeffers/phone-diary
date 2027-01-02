@@ -12,6 +12,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.DayOfWeek
+import java.time.ZonedDateTime
 
 @Serializable
 data class StoredPolicy(
@@ -123,8 +125,11 @@ class PolicyStore private constructor(
      * the signed policy has one parser; a malformed body answers null, which is the safe
      * direction — no window means no bedtime block, never a permanent one.
      */
-    fun bedtimeWindow(): ManagedDevicePolicy.DailyWindow? =
-        runCatching { load()?.let { ManagedDevicePolicy.fromBody(it.body).bedtime } }.getOrNull()
+    fun bedtimeWindow(dayOfWeek: DayOfWeek = ZonedDateTime.now().dayOfWeek): ManagedDevicePolicy.DailyWindow? =
+        runCatching { load()?.let { ManagedDevicePolicy.fromBody(it.body).bedtimeFor(dayOfWeek) } }.getOrNull()
+
+    fun focusSchedule(dayOfWeek: DayOfWeek = ZonedDateTime.now().dayOfWeek): ManagedDevicePolicy.DailyWindow? =
+        runCatching { load()?.let { ManagedDevicePolicy.fromBody(it.body).focusScheduleFor(dayOfWeek) } }.getOrNull()
 
     /**
      * Categories the current policy requires collected.

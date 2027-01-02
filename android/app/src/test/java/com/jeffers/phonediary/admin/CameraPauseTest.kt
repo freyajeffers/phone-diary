@@ -58,4 +58,22 @@ class CameraPauseTest {
         val zeroLength = ManagedDevicePolicy.DailyWindow(LocalTime.of(21, 0), LocalTime.of(21, 0))
         assertFalse(CameraPause.shouldDisable(policy(bedtime = zeroLength), at(21, 0)))
     }
+
+    @Test
+    fun `weekday and weekend bedtime windows control camera pause by day of week`() {
+        val split =
+            ManagedDevicePolicy(
+                cameraDuringBedtime = true,
+                bedtimeSchedule =
+                    ManagedDevicePolicy.ScheduleWindow(
+                        weekdays = ManagedDevicePolicy.DailyWindow(LocalTime.of(21, 0), LocalTime.of(7, 0)),
+                        weekends = ManagedDevicePolicy.DailyWindow(LocalTime.of(23, 0), LocalTime.of(8, 30)),
+                    ),
+            )
+        // 2026-12-10 is Thursday; 2026-12-12 is Saturday.
+        val thursdayNight = ZonedDateTime.of(2026, 12, 10, 21, 30, 0, 0, ZoneId.of("America/Los_Angeles"))
+        val saturdayNight = ZonedDateTime.of(2026, 12, 12, 21, 30, 0, 0, ZoneId.of("America/Los_Angeles"))
+        assertTrue(CameraPause.shouldDisable(split, thursdayNight))
+        assertFalse(CameraPause.shouldDisable(split, saturdayNight))
+    }
 }

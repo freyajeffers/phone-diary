@@ -9,13 +9,14 @@ import android.content.Intent
 import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.FocusReleaseStore
+import com.jeffers.phonediary.data.GeofencePlace
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.DayPlan
 import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
+import com.jeffers.phonediary.guard.ManualOverride
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.ProfileState
-import com.jeffers.phonediary.guard.ScheduleEvaluator
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -129,13 +130,70 @@ object DeviceOwnerScheduleCoordinator {
         policy: ManagedDevicePolicy,
     ): ZonedDateTime? {
         val now = now(context)
-        val windows =
-            listOfNotNull(policy.bedtime, policy.focusSchedule, planFor(context, policy, now).focusWindow)
-                .distinct()
-                .map { window -> ScheduleEvaluator.nextBoundary(now, window.start, window.end) }
+        val state = ProfileState(context)
+        return nextBoundary(
+            now = now,
+            policy = policy,
+            place = state.placeIn(policy),
+            override = state.override(now.toLocalDate()),
+            studyEnd = StudySessionController.endBoundary(context, policy),
+        )
+    }
+
+    /**
+     * Next schedule transition after [now], inspecting the resolved weekday/weekend windows
+     * across today, tomorrow, and the rest of the week plus midnight whenever today's and
+     * tomorrow's resolved schedules differ.
+     */
+    fun nextBoundary(
+        now: ZonedDateTime,
+        policy: ManagedDevicePolicy,
+        place: GeofencePlace? = null,
+        override: ManualOverride = ManualOverride.NONE,
+        studyEnd: ZonedDateTime? = null,
+    ): ZonedDateTime? {
+        val candidates = mutableListOf<ZonedDateTime>()
+        val today = now.toLocalDate()
+        val todayPlan = DayPlan.resolve(now, policy, place, override)
+        val tomorrowStart = today.plusDays(1).atStartOfDay(now.zone)
+        val tomorrowPlan = DayPlan.resolve(tomorrowStart, policy, place, override)
+
+        if (todayPlan.bedtime != tomorrowPlan.bedtime ||
+            todayPlan.focusWindow != tomorrowPlan.focusWindow ||
+            todayPlan.focusEnabled != tomorrowPlan.focusEnabled
+        ) {
+            candidates += tomorrowStart
+        }
+
+        for (offset in 0L..7L) {
+            val day = today.plusDays(offset)
+            val reference = if (offset == 0L) now else day.atStartOfDay(now.zone)
+            val plan =
+                when (offset) {
+                    0L -> todayPlan
+                    1L -> tomorrowPlan
+                    else -> DayPlan.resolve(reference, policy, place, override)
+                }
+            val windows =
+                listOfNotNull(
+                    policy.bedtimeFor(day.dayOfWeek),
+                    policy.focusScheduleFor(day.dayOfWeek),
+                    plan.bedtime,
+                    plan.focusWindow,
+                ).distinct()
+            windows.forEach { window ->
+                candidates += day.atTime(window.start).atZone(now.zone)
+                candidates += day.atTime(window.end).atZone(now.zone)
+            }
+        }
+
         // A study session ends at its own published time, which is not a repeating window
         // the base schedule knows about.
-        return (windows + listOfNotNull(StudySessionController.endBoundary(context, policy)))
+        if (studyEnd != null) {
+            candidates += studyEnd
+        }
+
+        return candidates
             .filter { boundary -> boundary.isAfter(now) }
             .minOrNull()
     }
@@ -180,15 +238,6 @@ object DeviceOwnerScheduleCoordinator {
             .apply()
     }
 
-    private fun loadPolicy(context: Context): ManagedDevicePolicy? =
-        PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body) }
-
-    private fun now(context: Context): ZonedDateTime =
-        ZonedDateTime.ofInstant(
-            Instant.ofEpochMilli(PauseStore(context).clock().nowMillis()),
-            ZoneId.systemDefault(),
-        )
-
     private fun pendingIntent(context: Context): PendingIntent =
         PendingIntent.getBroadcast(
             context,
@@ -198,18 +247,16 @@ object DeviceOwnerScheduleCoordinator {
         )
 }
 
-/**
- * Today's plan, with the two facts the policy cannot carry: the place the phone is in and
- * any override a parent pressed.
- */
-private fun planFor(
-    context: Context,
-    policy: ManagedDevicePolicy,
-    now: ZonedDateTime,
-): DayPlan {
-    val state = ProfileState(context)
-    return DayPlan.resolve(now, policy, state.placeIn(policy), state.override(now.toLocalDate()))
-}
+private fun loadPolicy(context: Context): ManagedDevicePolicy? =
+    PolicyStore(context)
+        .load()
+        ?.let { ManagedDevicePolicy.fromBody(it.body) }
+
+private fun now(context: Context): ZonedDateTime =
+    ZonedDateTime.ofInstant(
+        Instant.ofEpochMilli(PauseStore(context).clock().nowMillis()),
+        ZoneId.systemDefault(),
+    )
 
 /** Whether Focus Mode applies now, calendar exceptions and place profiles included. */
 private fun focusNow(

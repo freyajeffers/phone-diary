@@ -140,3 +140,19 @@ test("policy contract states the split-custody block the phone reads", () => {
   const deviceOwner = schema.$defs.deviceOwner;
   assert.equal(deviceOwner.properties.split_custody.$ref, "#/$defs/splitCustody");
 });
+
+test("policy contract supports weekday and weekend schedule windows under rules and device_owner", () => {
+  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+  assert.equal(schema.properties.rules.properties.bedtime.oneOf[0].$ref, "#/$defs/dailyWindow");
+  assert.equal(schema.properties.rules.properties.bedtime.oneOf[1].type, "null");
+  assert.equal(schema.properties.rules.properties.focus.$ref, "#/$defs/focusSchedule");
+
+  const dailyWindow = schema.$defs.dailyWindow;
+  assert.equal(dailyWindow.properties.weekdays.$ref, "#/$defs/timeWindow");
+  assert.equal(dailyWindow.properties.weekends.$ref, "#/$defs/timeWindow");
+  assert.deepEqual(schema.$defs.timeWindow.required, ["start", "end"]);
+
+  const focusSchedule = schema.$defs.focusSchedule;
+  assert.equal(focusSchedule.properties.enabled.type, "boolean");
+  assert.equal(focusSchedule.properties.schedule.$ref, "#/$defs/dailyWindow");
+});

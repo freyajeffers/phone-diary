@@ -18,6 +18,9 @@ import {
   policyFromEditorFields,
   readAppBudget,
   readDailyWindow,
+  readScheduleWindows,
+  schedulePolicyDefaults,
+  schedulePolicyFromEditorFields,
   withApprovedPackage,
 } from "../src/lib/policy-editor.js";
 
@@ -527,20 +530,57 @@ test("the limits page counts what is set before it lists it", () => {
 /* The advanced page                                                           */
 /* -------------------------------------------------------------------------- */
 
-test("the advanced editor groups the bedtime and explains an overnight window", () => {
-  const html = advanced({
+test("the limits editor groups the bedtime and focus schedule and explains overnight windows", () => {
+  const limits = (body, page = {}) =>
+    policyPage({
+      device,
+      policy: { current_revision: 1 },
+      revision: revision(body),
+      family,
+      email: "parent@example.com",
+      csrf: "csrf",
+      ...page,
+    });
+
+  const html = limits({
     rules: { collection: { required: [] } },
     device_owner: { bedtime: { start: "21:00", end: "07:00" } },
   });
+  assert.match(html, /<fieldset class="stack">\s*<legend>Schedule<\/legend>/);
   assert.match(html, /<fieldset class="stack">\s*<legend>Bedtime<\/legend>/);
   assert.match(html, /id="bedtime-hint"[^>]*>[^<]*may cross midnight/);
-  assert.match(html, /name="device_owner_bedtime_start" type="time" value="21:00"/);
-  assert.match(html, /name="device_owner_bedtime_end" type="time" value="07:00"/);
+  assert.match(html, /name="bedtime_weekdays_start" type="time" value="21:00"/);
+  assert.match(html, /name="bedtime_weekdays_end" type="time" value="07:00"/);
+  assert.match(html, /name="bedtime_weekends_start" type="time" value="21:00"/);
+  assert.match(html, /name="bedtime_weekends_end" type="time" value="07:00"/);
   assert.match(html, /aria-describedby="bedtime-hint"/);
   // The pair that looks backwards is explained rather than left to arithmetic.
   assert.match(html, /Bedtime runs from 21:00 to 07:00, crossing midnight — 10 hours\./);
+  assert.match(html, /Accessibility overlay/);
 
-  const sameDay = advanced({
+  const split = limits({
+    rules: {
+      bedtime: {
+        weekdays: { start: "21:00", end: "07:00" },
+        weekends: { start: "22:30", end: "08:30" },
+      },
+      focus: {
+        enabled: true,
+        packages: ["com.example.study"],
+        schedule: { weekdays: { start: "08:30", end: "15:00" } },
+      },
+    },
+  });
+  assert.match(split, /name="bedtime_weekdays_start" type="time" value="21:00"/);
+  assert.match(split, /name="bedtime_weekends_start" type="time" value="22:30"/);
+  assert.match(split, /Weekday bedtime runs from 21:00 to 07:00, crossing midnight — 10 hours\./);
+  assert.match(split, /Weekend bedtime runs from 22:30 to 08:30, crossing midnight — 10 hours\./);
+  assert.match(split, /name="focus_enabled" value="on" checked/);
+  assert.match(split, /name="focus_weekdays_start" type="time" value="08:30"/);
+  assert.match(split, /name="focus_weekends_start" type="time" value=""/);
+  assert.match(split, /Weekday focus runs from 08:30 to 15:00 — 6 hours 30 minutes\./);
+
+  const sameDay = limits({
     rules: { collection: { required: [] } },
     device_owner: { bedtime: { start: "13:00", end: "15:00" } },
   });
@@ -548,30 +588,102 @@ test("the advanced editor groups the bedtime and explains an overnight window", 
   assert.doesNotMatch(sameDay, /crossing midnight —/);
 
   // No window, no sentence: there is no length to report.
-  const none = advanced({ rules: { collection: { required: [] } }, device_owner: {} });
+  const none = limits({ rules: { collection: { required: [] } }, device_owner: {} });
   assert.doesNotMatch(none, /id="bedtime-window"/);
 });
 
-test("a refused bedtime keeps the chosen times and the other fields", () => {
+test("a refused bedtime on the limits page keeps the chosen times and the other fields", () => {
   const problems = [
-    { field: "device_owner_bedtime_end", message: "Bedtime must end at a different time than it starts" },
+    { field: "bedtime_weekdays_end", message: "Weekday bedtime must end at a different time than it starts" },
   ];
-  const html = advanced(
-    { rules: { collection: { required: [] } }, device_owner: {} },
-    {
-      draft: postedForm({
-        managed_device_owner: "on",
-        device_owner_bedtime_start: "21:00",
-        device_owner_bedtime_end: "21:00",
-      }),
-      problems,
-    },
-  );
-  assert.match(html, /name="device_owner_bedtime_end" type="time" value="21:00"/);
-  assert.match(html, /id="device_owner_bedtime_end-error">Bedtime must end at a different time than it starts</);
+  const html = policyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision({ rules: { collection: { required: [] } } }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+    draft: postedForm({
+      edits_schedule: "1",
+      bedtime_weekdays_start: "21:00",
+      bedtime_weekdays_end: "21:00",
+    }),
+    problems,
+  });
+  assert.match(html, /name="bedtime_weekdays_end" type="time" value="21:00"/);
+  assert.match(html, /id="bedtime_weekdays_end-error">Weekday bedtime must end at a different time than it starts</);
   // The refusal is read first; the hint that explains the field is still there.
-  assert.match(html, /aria-invalid="true" aria-describedby="device_owner_bedtime_end-error bedtime-hint"/);
+  assert.match(html, /aria-invalid="true" aria-describedby="bedtime_weekdays_end-error bedtime-hint"/);
   assert.doesNotMatch(html, /id="bedtime-window"/);
+});
+
+test("schedulePolicyFromEditorFields saves weekday/weekend bedtime and focus on unmanaged phones and mirrors when managed", () => {
+  const form = postedForm({
+    edits_schedule: "1",
+    bedtime_weekdays_start: "21:00",
+    bedtime_weekdays_end: "07:00",
+    bedtime_weekends_start: "22:30",
+    bedtime_weekends_end: "08:30",
+    focus_enabled: "on",
+    focus_packages: "com.example.study\ncom.example.reader",
+    focus_weekdays_start: "08:00",
+    focus_weekdays_end: "15:00",
+    focus_weekends_start: "",
+    focus_weekends_end: "",
+  });
+
+  // Unmanaged phone: writes rules.bedtime and rules.focus without creating device_owner.
+  const unmanaged = schedulePolicyFromEditorFields(
+    { rules: { apps: [] }, bedtime: { start: "21:00", end: "07:00" } },
+    form,
+  );
+  assert.equal("device_owner" in unmanaged, false);
+  assert.equal("bedtime" in unmanaged, false);
+  assert.deepEqual(unmanaged.rules.bedtime, {
+    weekdays: { start: "21:00", end: "07:00" },
+    weekends: { start: "22:30", end: "08:30" },
+  });
+  assert.deepEqual(unmanaged.rules.focus, {
+    enabled: true,
+    packages: ["com.example.study", "com.example.reader"],
+    schedule: { weekdays: { start: "08:00", end: "15:00" } },
+  });
+
+  // Managed phone: mirrors into device_owner while preserving Lock Task pinning state.
+  const managed = schedulePolicyFromEditorFields(
+    {
+      rules: { apps: [] },
+      device_owner: { hardening_profile: "standard", focus_lock_task: { enabled: true } },
+    },
+    form,
+  );
+  assert.deepEqual(managed.device_owner.bedtime, unmanaged.rules.bedtime);
+  assert.deepEqual(managed.device_owner.focus_lock_task, {
+    enabled: true,
+    packages: ["com.example.study", "com.example.reader"],
+    schedule: { weekdays: { start: "08:00", end: "15:00" } },
+  });
+
+  // Duration ceilings: >14h bedtime and >10h focus are refused inline.
+  const tooLong = readScheduleWindows(
+    postedForm({
+      bedtime_weekdays_start: "18:00",
+      bedtime_weekdays_end: "09:00",
+      focus_weekdays_start: "07:00",
+      focus_weekdays_end: "18:00",
+    }),
+  );
+  assert.equal(tooLong.problems.length, 2);
+  assert.equal(tooLong.problems[0].field, "bedtime_weekdays_end");
+  assert.equal(tooLong.problems[1].field, "focus_weekdays_end");
+
+  // Defaults read rules.bedtime/rules.focus with fallback to device_owner.
+  const defaults = schedulePolicyDefaults(unmanaged);
+  assert.equal(defaults.bedtime_weekdays_start, "21:00");
+  assert.equal(defaults.bedtime_weekends_start, "22:30");
+  assert.equal(defaults.focus_enabled, true);
+  assert.equal(defaults.focus_weekdays_start, "08:00");
+  assert.equal(defaults.focus_weekends_start, "");
 });
 
 /* -------------------------------------------------------------------------- */

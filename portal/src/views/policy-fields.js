@@ -182,8 +182,9 @@ export function dayWindowSentence(window, label, id) {
  * has a spoken equivalent rather than asking a reader to infer a colour.
  *
  * @param {{start?: string, end?: string}} window
+ * @param {string} [describedBy]
  */
-export function bedtimeBar(window) {
+export function bedtimeBar(window, describedBy = "bedtime-window") {
   const minutes = dailyWindowMinutes(window);
   const start = clockMinutes(window?.start);
   if (minutes === null || start === null) return "";
@@ -197,7 +198,7 @@ export function bedtimeBar(window) {
   const schedule = hours
     .map(({ inside, startLabel, endLabel }) => `<li>${startLabel}–${endLabel}: ${inside ? "bedtime" : "daytime"}</li>`)
     .join("");
-  return `<figure class="bedtime-figure" aria-describedby="bedtime-window">
+  return `<figure class="bedtime-figure" aria-describedby="${escapeHtml(describedBy)}">
       <div class="bedtime-bar" aria-hidden="true">${cells}</div>
       <p class="bedtime-axis" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></p>
       <ol class="sr-only" aria-label="Bedtime hours">${schedule}</ol>

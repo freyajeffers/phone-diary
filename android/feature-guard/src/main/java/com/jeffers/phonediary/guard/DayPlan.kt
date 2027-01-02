@@ -97,14 +97,23 @@ data class DayPlan(
         ): DayPlan {
             val calendar = policy.calendar
             val today = now.toLocalDate()
+            val dayOfWeek = now.dayOfWeek
+            val baseBedtime = policy.bedtimeFor(dayOfWeek)
+            val baseFocusWindow = policy.focusScheduleFor(dayOfWeek)
+            val baseFocusEnabled = policy.focusLockTask && (!policy.hasFocusSchedule() || baseFocusWindow != null)
 
             if (override.appliesOn(today)) {
-                return closed(PlanSource.MANUAL_OVERRIDE, policy, override.kind.label)
+                return closed(PlanSource.MANUAL_OVERRIDE, policy, baseBedtime, override.kind.label)
             }
 
             val exception = calendar?.exceptionOn(today)
             if (exception?.kind == SchoolDayKind.NO_SCHOOL || exception?.kind == SchoolDayKind.SUMMER_BREAK) {
-                return closed(PlanSource.CALENDAR_EXCEPTION, policy, exception.summary.ifBlank { "No school" })
+                return closed(
+                    PlanSource.CALENDAR_EXCEPTION,
+                    policy,
+                    baseBedtime,
+                    exception.summary.ifBlank { "No school" },
+                )
             }
 
             val overlay = overlayFor(policy, place)
@@ -112,12 +121,12 @@ data class DayPlan(
             val earlyEnd = if (earlyRelease) calendar.earlyDismissalOn(today) else null
 
             if (overlay != null) {
-                val window = shorten(policy.focusSchedule, earlyEnd)
+                val window = shorten(baseFocusWindow, earlyEnd)
                 val packages = overlay.focusPackages.ifEmpty { policy.focusPackages }
                 return DayPlan(
                     source = PlanSource.GEOFENCE_OVERLAY,
-                    bedtime = overlay.bedtime ?: policy.bedtime,
-                    focusEnabled = overlay.focus ?: policy.focusLockTask,
+                    bedtime = overlay.bedtime ?: baseBedtime,
+                    focusEnabled = overlay.focus ?: baseFocusEnabled,
                     focusWindow = window,
                     focusPackages = packages,
                     badge = place?.profile?.label,
@@ -128,9 +137,9 @@ data class DayPlan(
             if (earlyEnd != null) {
                 return DayPlan(
                     source = PlanSource.CALENDAR_EXCEPTION,
-                    bedtime = policy.bedtime,
-                    focusEnabled = policy.focusLockTask,
-                    focusWindow = shorten(policy.focusSchedule, earlyEnd),
+                    bedtime = baseBedtime,
+                    focusEnabled = baseFocusEnabled,
+                    focusWindow = shorten(baseFocusWindow, earlyEnd),
                     focusPackages = policy.focusPackages,
                     badge = "School ends early",
                     calendarKind = exception?.kind,
@@ -139,9 +148,9 @@ data class DayPlan(
 
             return DayPlan(
                 source = PlanSource.BASE_SCHEDULE,
-                bedtime = policy.bedtime,
-                focusEnabled = policy.focusLockTask,
-                focusWindow = policy.focusSchedule,
+                bedtime = baseBedtime,
+                focusEnabled = baseFocusEnabled,
+                focusWindow = baseFocusWindow,
                 focusPackages = policy.focusPackages,
                 badge = null,
                 calendarKind = exception?.kind,
@@ -167,11 +176,12 @@ data class DayPlan(
         private fun closed(
             source: PlanSource,
             policy: ManagedDevicePolicy,
+            bedtime: ManagedDevicePolicy.DailyWindow?,
             badge: String,
         ): DayPlan =
             DayPlan(
                 source = source,
-                bedtime = policy.bedtime,
+                bedtime = bedtime,
                 focusEnabled = false,
                 focusWindow = null,
                 focusPackages = policy.focusPackages,

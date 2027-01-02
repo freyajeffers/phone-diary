@@ -24,6 +24,7 @@ import {
   collectionBoxesHtml,
   deviceOwnerFieldsHtml,
   locationFieldsHtml,
+  scheduleFieldsHtml,
 } from "./policy-forms.js";
 
 /**
@@ -199,6 +200,7 @@ ${appSearch}
     <p class="meta field-hint" id="daily-limits-hint">${t("body.w11b.pages-policy.4")}</p>
     ${appTables}
   </fieldset>
+  ${scheduleFieldsHtml(body, { draft, problems })}
   <div class="row policy-actions">
     <button type="submit">Publish these limits</button>
     <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced settings</a>

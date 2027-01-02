@@ -48,8 +48,8 @@ object LimitsWatchdog {
             guardNeeded =
                 GuardAccess.guardNeeded(
                     hasLimits = hasLimits,
-                    bedtime = policy?.bedtime != null,
-                    focus = policy?.focusLockTask == true || policy?.focusSchedule != null,
+                    bedtime = policy?.hasBedtimeSchedule() == true,
+                    focus = policy?.focusLockTask == true || policy?.hasFocusSchedule() == true,
                     pauseScopeAll = PolicyStore(context).pauseScope() == PauseScope.ALL,
                 ),
             services =

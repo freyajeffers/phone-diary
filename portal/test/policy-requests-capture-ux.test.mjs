@@ -198,7 +198,7 @@ test("the device-owner block survives the refusal, with the choices she made", (
   assert.match(html, /Managed device controls/);
   assert.match(html, /name="device_owner_lock_tethering"/);
   assert.match(html, /name="device_owner_lock_factory_reset"/);
-  assert.match(html, /value="08:30"/);
+  assert.match(html, /name="device_owner_focus_enabled" value="on" checked/);
   assert.match(html, /com\.example\.vpn/);
   assert.match(html, /parent@example\.test/);
   // Opaque tokens, never the category names, and both boxes are ticked from the draft.

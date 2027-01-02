@@ -108,14 +108,22 @@ class AppGuardService : AccessibilityService() {
      * half of a split screen with no limit at all.
      */
     private val trackablePane: (String) -> Boolean = { pkg ->
+        val wallNow = ZonedDateTime.now()
+        val plan = dayPlan(wallNow)
+        val bedtimeActive =
+            BlockCause.bedtimeEndMillis(wallNow, plan?.bedtime ?: policy.bedtimeWindow(wallNow.dayOfWeek)) != null
+        val focusActive = plan != null && DayPlan.focusActive(wallNow, plan) && pkg !in plan.focusPackages
         PaneScope.watch(
             packageName = pkg,
             managed = policy.rules().keys,
             exempt = exemptPackages,
             pauseCoversUnmanaged =
                 homeResolved &&
-                    pauses.activeDeadline() != null &&
-                    policy.pauseScope() == PauseScope.ALL,
+                    (
+                        (pauses.activeDeadline() != null && policy.pauseScope() == PauseScope.ALL) ||
+                            bedtimeActive ||
+                            focusActive
+                    ),
         )
     }
 
@@ -747,18 +755,18 @@ class AppGuardService : AccessibilityService() {
     }
 
     /**
-     * Tonight's bedtime, after the day's own inputs.
+     * Today's resolved plan, after the day's own inputs.
      *
-     * A place profile may move bedtime (a child at a grandparent's house), and a policy
+     * A weekday/weekend split or place profile may move bedtime or focus, and a policy
      * that names no place leaves the base window untouched. The policy store reads the
      * signed body; the place and any one-tap override come from local state.
      */
-    private fun dayBedtime(now: ZonedDateTime): ManagedDevicePolicy.DailyWindow? {
+    private fun dayPlan(now: ZonedDateTime): DayPlan? {
         val model =
             runCatching { policy.load()?.let { stored -> ManagedDevicePolicy.fromBody(stored.body) } }.getOrNull()
-                ?: return policy.bedtimeWindow()
+                ?: return null
         val state = ProfileState(this)
-        return DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate())).bedtime
+        return DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate()))
     }
 
     private fun endCurrent() {
@@ -867,26 +875,9 @@ class AppGuardService : AccessibilityService() {
             return
         }
 
-        val limit = rules[pkg] ?: return
+        if (enforceSchedule(pkg, rules, used)) return
 
-        // Bedtime is a rule about managed apps, like a budget is, so it is checked once the
-        // app is known to be managed and before the budget: a spent budget and an active
-        // bedtime can both be true, and bedtime is the cause a child can act on (sleep)
-        // rather than one they can negotiate. Until this card only the Device Owner
-        // reconcile path enforced bedtime, so an overlay-mode phone honoured the window in
-        // the portal and not on the phone.
-        val wallNow = ZonedDateTime.now()
-        val bedtimeEnd = BlockCause.bedtimeEndMillis(wallNow, dayBedtime(wallNow))
-        if (bedtimeEnd != null) {
-            block(
-                pkg,
-                budgetSeconds = 0,
-                usedSeconds = used,
-                cause = BlockCause.BEDTIME_DOWNTIME,
-                windowEndMillis = bedtimeEnd,
-            )
-            return
-        }
+        val limit = rules[pkg] ?: return
 
         // A parent's yes adds to today's allowance and raises a floor measured from the
         // moment of the grant, so "fifteen more minutes" is worth fifteen more minutes even
@@ -921,6 +912,51 @@ class AppGuardService : AccessibilityService() {
         // a floor behind even after its minutes stop counting today, and a parent who set
         // one minute then reads "59 minutes" on the block screen with no explanation.
         block(pkg, budget, used, cause = cause, grantedSeconds = (budget - limit).coerceAtLeast(0))
+    }
+
+    private fun enforceSchedule(
+        pkg: String,
+        rules: Map<String, Int>,
+        used: Int,
+    ): Boolean {
+        // Bedtime and Focus apply to all non-exempt apps on unmanaged phones too — not only
+        // apps with an explicit daily budget — so they are checked before the per-app limit
+        // lookup and guarded by PauseScope.shouldBlock so emergency dialers, the home launcher,
+        // and exemptPackages are never blocked. With no home app resolved, scope degrades to
+        // managed so the phone can never be stranded.
+        val wallNow = ZonedDateTime.now()
+        val plan = dayPlan(wallNow)
+        val scheduleScope = if (homeResolved) PauseScope.ALL else PauseScope.MANAGED
+        if (!PauseScope.shouldBlock(pkg, scheduleScope, rules.keys, exemptPackages, dialerPackages)) {
+            return false
+        }
+        val bedtimeWindow = plan?.bedtime ?: policy.bedtimeWindow(wallNow.dayOfWeek)
+        val bedtimeEnd = BlockCause.bedtimeEndMillis(wallNow, bedtimeWindow)
+        if (bedtimeEnd != null) {
+            block(
+                pkg,
+                budgetSeconds = 0,
+                usedSeconds = used,
+                cause = BlockCause.BEDTIME_DOWNTIME,
+                windowEndMillis = bedtimeEnd,
+            )
+            return true
+        }
+        if (plan != null && DayPlan.focusActive(wallNow, plan) && pkg !in plan.focusPackages) {
+            val focusEnd =
+                plan.focusWindow?.let { window ->
+                    ScheduleEvaluator.nextBoundary(wallNow, window.start, window.end).toInstant().toEpochMilli()
+                } ?: 0L
+            block(
+                pkg,
+                budgetSeconds = 0,
+                usedSeconds = used,
+                cause = BlockCause.PARENT_PAUSE,
+                windowEndMillis = focusEnd,
+            )
+            return true
+        }
+        return false
     }
 
     private fun block(

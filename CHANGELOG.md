@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- Bedtime and Focus Mode schedule controls with weekday/weekend split (`weekdays` and `weekends` windows alongside the default daily window) are now available on the primary Limits page (`/policy`) for all devices, stored under `rules.bedtime` and `rules.focus` (mirrored to `device_owner` when managed controls are active).
+- Supabase policy validation (`policy_device_owner_issues` and `policy_schedule_span_issues`) now validates optional `weekdays` and `weekends` windows under `rules.bedtime`, `rules.focus.schedule`, `device_owner.bedtime`, and `device_owner.focus_lock_task.schedule`.
+- Android `ManagedDevicePolicy`, `PolicyStore`, `DayPlan.resolve`, `CameraPause`, `DeviceOwnerGovernance`, and `DeviceOwnerScheduleCoordinator.nextBoundary` now read `rules.bedtime` / `rules.focus` with fallback to `device_owner`, resolve weekday vs. weekend windows from `dayOfWeek`, and schedule alarms across weekday-to-weekend transitions.
+
+### Changed
+
+- `AppGuardService.enforce` now checks active bedtime and focus windows before the per-app budget lookup (guarded by `PauseScope.shouldBlock`) so unmanaged Accessibility-only phones block all non-exempt apps during bedtime and focus while never blocking emergency dialers, the home launcher, or exempt packages.
+- Lock Task pinning (`device_owner_focus_enabled`) and camera bedtime pause (`device_owner_camera_bedtime`) remain gated to Device Owner devices on `/policy/advanced`.
 ## [0.87.0] — 2027-01-02
 
 ### Added

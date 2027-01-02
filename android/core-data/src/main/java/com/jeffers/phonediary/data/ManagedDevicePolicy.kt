@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.time.DayOfWeek
 import java.time.LocalTime
 
 /**
@@ -48,6 +49,8 @@ data class ManagedDevicePolicy(
     val focusPackages: Set<String> = emptySet(),
     val bedtime: DailyWindow? = null,
     val focusSchedule: DailyWindow? = null,
+    val bedtimeSchedule: ScheduleWindow? = null,
+    val focusScheduleWindow: ScheduleWindow? = null,
     val privateDnsHost: String? = null,
     val vpnPackage: String? = null,
     val vpnLockdown: Boolean = false,
@@ -91,6 +94,37 @@ data class ManagedDevicePolicy(
         val start: LocalTime,
         val end: LocalTime,
     )
+
+    /**
+     * A schedule that may hold a single everyday window, separate weekday/weekend windows, or
+     * a default window overridden on weekdays or weekends.
+     */
+    data class ScheduleWindow(
+        val default: DailyWindow? = null,
+        val weekdays: DailyWindow? = null,
+        val weekends: DailyWindow? = null,
+    ) {
+        fun forDay(dayOfWeek: DayOfWeek): DailyWindow? =
+            when (dayOfWeek) {
+                DayOfWeek.SATURDAY, DayOfWeek.SUNDAY -> weekends ?: default
+                else -> weekdays ?: default
+            }
+
+        fun hasAnyWindow(): Boolean = default != null || weekdays != null || weekends != null
+    }
+
+    fun bedtimeFor(dayOfWeek: DayOfWeek): DailyWindow? =
+        when (bedtimeSchedule) {
+            null -> bedtime
+            else -> bedtimeSchedule.forDay(dayOfWeek)
+        }
+
+    fun hasBedtimeSchedule(): Boolean = bedtimeSchedule?.hasAnyWindow() == true || bedtime != null
+
+    fun focusScheduleFor(dayOfWeek: DayOfWeek): DailyWindow? =
+        if (focusScheduleWindow != null) focusScheduleWindow.forDay(dayOfWeek) else focusSchedule
+
+    fun hasFocusSchedule(): Boolean = focusScheduleWindow?.hasAnyWindow() == true || focusSchedule != null
 
     /**
      * One parent-approved binary: this package, this version code, these bytes (R9-UP-03).
@@ -142,20 +176,17 @@ data class ManagedDevicePolicy(
             val rootObject = root as? JsonObject ?: return ManagedDevicePolicy()
             val owner = ownerFrom(rootObject)
             val systemApps = owner["system_apps"] as? JsonObject
-            val focus = owner["focus_lock_task"]
-            val focusObject = focus as? JsonObject
             val vpn = owner["always_on_vpn"] as? JsonObject
             val update = owner["auto_update"] as? JsonObject
-            val autoUpdate =
-                if (update != null) {
-                    update.boolean("enabled") ?: true
-                } else {
-                    owner.boolean("auto_update") ?: true
-                }
+            val autoUpdate = update?.boolean("enabled") ?: owner.boolean("auto_update") ?: true
             val hiddenSystemApps = systemApps?.packageSet("hidden", "hide").orEmpty()
-            val allowed = systemApps?.strings("allow").orEmpty()
-            val allowedSystemApps = allowed.filter(String::isNotBlank).toSet()
-            val focusPackages = focusObject?.packageSet("packages", "allow_packages").orEmpty()
+            val allowedSystemApps =
+                systemApps
+                    ?.strings("allow")
+                    .orEmpty()
+                    .filter(String::isNotBlank)
+                    .toSet()
+            val schedules = parseSchedules(rootObject, owner)
             val vpnAllowlist = vpn?.packageSet("allowlist", "exempt").orEmpty()
             val guardrails = ManagedDevicePolicyGuardrails.of(owner)
 
@@ -193,15 +224,12 @@ data class ManagedDevicePolicy(
                 restoreSystemApps = systemApps?.boolean("restore") ?: true,
                 allowedSystemApps = allowedSystemApps,
                 hiddenSystemApps = hiddenSystemApps,
-                focusLockTask =
-                    when {
-                        focusObject != null -> focusObject.boolean("enabled") ?: false
-                        focus is JsonPrimitive -> focus.booleanValue()
-                        else -> false
-                    },
-                focusPackages = focusPackages,
-                bedtime = owner.dailyWindow("bedtime"),
-                focusSchedule = focusObject?.dailyWindow("schedule"),
+                focusLockTask = schedules.focusLockTask,
+                focusPackages = schedules.focusPackages,
+                bedtime = schedules.bedtimeSchedule?.default,
+                focusSchedule = schedules.focusScheduleWindow?.default,
+                bedtimeSchedule = schedules.bedtimeSchedule,
+                focusScheduleWindow = schedules.focusScheduleWindow,
                 privateDnsHost = owner.string("private_dns_host")?.takeIf { it.isNotBlank() },
                 vpnPackage = vpn?.string("package")?.takeIf(::validPackage),
                 vpnLockdown = vpn?.boolean("lockdown") ?: false,
@@ -252,49 +280,97 @@ data class ManagedDevicePolicy(
             )
         }
 
-        /**
-         * A package list under a key, or its older alias when that key is absent.
-         *
-         * The aliases exist because two waves of the policy document spelled these fields
-         * differently (`hidden`/`hide`, `packages`/`allow_packages`, `allowlist`/`exempt`).
-         * Both spellings are still accepted, the newer one wins, and every entry keeps the
-         * package shape — an unreadable name is dropped rather than passed to Android.
-         */
-        private fun JsonObject.packageSet(
-            key: String,
-            alias: String,
-        ): Set<String> = strings(key).ifEmpty { strings(alias) }.filter(::validPackage).toSet()
-
-        private fun ownerFrom(rootObject: JsonObject): JsonObject =
-            (rootObject["device_owner"] as? JsonObject)
-                ?: ((rootObject["rules"] as? JsonObject)?.get("device_owner") as? JsonObject)
-                ?: JsonObject(emptyMap())
-
         /** The same package shape Supabase validates; shared so the two cannot drift. */
         internal fun validPackage(value: String): Boolean = packagePattern.matches(value)
-
-        private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-        private fun JsonObject.boolean(key: String): Boolean? =
-            string(key)?.let { value ->
-                when (value.lowercase()) {
-                    "true" -> true
-                    "false" -> false
-                    else -> null
-                }
-            }
-
-        private fun JsonObject.dailyWindow(key: String): DailyWindow? {
-            val window = this[key] as? JsonObject ?: return null
-            val start = window.string("start")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            val end = window.string("end")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            return if (start != null && end != null && start != end) DailyWindow(start, end) else null
-        }
-
-        private fun JsonPrimitive.booleanValue(): Boolean = contentOrNull?.equals("true", ignoreCase = true) == true
-
-        private fun JsonObject.strings(key: String): List<String> =
-            ((this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
-                .orEmpty()
     }
 }
+
+private fun ownerFrom(rootObject: JsonObject): JsonObject =
+    (rootObject["device_owner"] as? JsonObject)
+        ?: ((rootObject["rules"] as? JsonObject)?.get("device_owner") as? JsonObject)
+        ?: JsonObject(emptyMap())
+
+private data class ParsedSchedules(
+    val bedtimeSchedule: ManagedDevicePolicy.ScheduleWindow?,
+    val focusScheduleWindow: ManagedDevicePolicy.ScheduleWindow?,
+    val focusLockTask: Boolean,
+    val focusPackages: Set<String>,
+)
+
+private fun parseSchedules(
+    rootObject: JsonObject,
+    owner: JsonObject,
+): ParsedSchedules {
+    val rules = rootObject["rules"] as? JsonObject
+    val rulesFocus = rules?.get("focus") as? JsonObject
+    val focus = owner["focus_lock_task"]
+    val focusObject = focus as? JsonObject
+    val focusPackages =
+        if (rulesFocus != null && ("packages" in rulesFocus || "allow_packages" in rulesFocus)) {
+            rulesFocus.packageSet("packages", "allow_packages")
+        } else {
+            focusObject?.packageSet("packages", "allow_packages").orEmpty()
+        }
+    val bedtimeSchedule =
+        when {
+            rules != null && "bedtime" in rules -> rules.scheduleWindow("bedtime")
+            "bedtime" in owner -> owner.scheduleWindow("bedtime")
+            else -> rootObject.scheduleWindow("bedtime")
+        }
+    val focusScheduleWindow =
+        when {
+            rulesFocus != null && "schedule" in rulesFocus -> rulesFocus.scheduleWindow("schedule")
+            else -> focusObject?.scheduleWindow("schedule")
+        }
+    val focusLockTask =
+        when {
+            rulesFocus != null && "enabled" in rulesFocus -> rulesFocus.boolean("enabled") ?: false
+            focusObject != null -> focusObject.boolean("enabled") ?: false
+            focus is JsonPrimitive -> focus.booleanValue()
+            else -> false
+        }
+    return ParsedSchedules(
+        bedtimeSchedule = bedtimeSchedule,
+        focusScheduleWindow = focusScheduleWindow,
+        focusLockTask = focusLockTask,
+        focusPackages = focusPackages,
+    )
+}
+
+private fun JsonObject.packageSet(
+    key: String,
+    alias: String,
+): Set<String> = strings(key).ifEmpty { strings(alias) }.filter(ManagedDevicePolicy::validPackage).toSet()
+
+private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+private fun JsonObject.boolean(key: String): Boolean? =
+    string(key)?.let { value ->
+        when (value.lowercase()) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+    }
+
+private fun JsonObject.scheduleWindow(key: String): ManagedDevicePolicy.ScheduleWindow? {
+    val window = this[key] as? JsonObject ?: return null
+    val default = window.parseDailyWindow()
+    val weekdays = (window["weekdays"] as? JsonObject)?.parseDailyWindow()
+    val weekends = (window["weekends"] as? JsonObject)?.parseDailyWindow()
+    return ManagedDevicePolicy
+        .ScheduleWindow(default = default, weekdays = weekdays, weekends = weekends)
+        .takeIf { it.hasAnyWindow() }
+}
+
+private fun JsonObject.parseDailyWindow(): ManagedDevicePolicy.DailyWindow? {
+    val start = string("start")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    val end = string("end")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    return if (start != null && end != null && start != end) ManagedDevicePolicy.DailyWindow(start, end) else null
+}
+
+private fun JsonPrimitive.booleanValue(): Boolean = contentOrNull?.equals("true", ignoreCase = true) == true
+
+private fun JsonObject.strings(key: String): List<String> =
+    ((this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+        .orEmpty()
