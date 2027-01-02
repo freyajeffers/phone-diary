@@ -40,6 +40,7 @@ export default {
     "El teléfono sigue registrando y cualquier otro navegador sigue con la sesión abierta. Para cerrarlas todas, abre {sessions}.",
   "shell.sessionsLink": "Sesiones",
   "shell.staySignedIn": "Seguir con la sesión abierta",
+  "shell.preferences": "Pantalla e idioma",
   "shell.themeGroup": "Tema de color",
   "shell.theme.light": "Claro",
   "shell.theme.dark": "Oscuro",

@@ -109,13 +109,39 @@ export function layout({
   // The theme links beside it are GETs for the same reason, and a prefetcher that flips
   // the reader's language and back is harmless where one that ended a session was not.
   // Only real locales are offered; en-XA and ar-XB are verification probes, not choices.
-  const languagePicker = `<details class="picker-menu language-picker">
-      <summary aria-label="${t("shell.languageLabel")}: ${t(`shell.language.${locale}`)}">${t(`shell.language.${locale}`)}</summary>
-      <div class="picker-list">
-        ${USER_LOCALES.map(
-          (code) =>
-            `<a href="/language?set=${escapeHtml(code)}"${code === locale ? ' data-active="true"' : ""}>${t(`shell.language.${code}`)}</a>`,
-        ).join("")}
+  // Both controls live inside one native <details> popover so the mobile header stays on
+  // a single compact row without JavaScript, while keeping language and high-contrast
+  // themes one tap away.
+  const preferencesMenu = `<details class="prefs-menu">
+      <summary>${t("shell.preferences")}</summary>
+      <div class="prefs-panel">
+        <form class="prefs-language" method="get" action="/language">
+          <label class="prefs-heading" for="pd-language">${t("shell.languageLabel")}</label>
+          <div class="prefs-language-row">
+            <select id="pd-language" name="set">
+              ${USER_LOCALES.map(
+                (code) =>
+                  `<option value="${escapeHtml(code)}"${code === locale ? " selected" : ""}>${t(`shell.language.${code}`)}</option>`,
+              ).join("")}
+            </select>
+            <button type="submit" class="prefs-submit">${t("shell.languageChange")}</button>
+          </div>
+        </form>
+        <!-- Words, not glyphs. The labels used to be ☀ ☾ ● A with title tooltips, which
+             are invisible on a touch screen and unreadable at 12 px for the parent this is
+             built for; the glyphs survive as decoration only. Both high-contrast modes
+             remain written out in full with visible text labels inside the popover. -->
+        <div class="prefs-theme" role="group" aria-labelledby="pd-theme-heading">
+          <span class="prefs-heading" id="pd-theme-heading">${t("shell.themeGroup")}</span>
+          <div class="prefs-theme-grid">
+            <a href="/theme?set=light"><span aria-hidden="true">☀</span> <span>${t("shell.theme.light")}</span></a>
+            <a href="/theme?set=dark"><span aria-hidden="true">☾</span> <span>${t("shell.theme.dark")}</span></a>
+            <a href="/theme?set=oled"><span aria-hidden="true">●</span> <span>${t("shell.theme.oled")}</span></a>
+            <a href="/theme?set=system"><span aria-hidden="true">A</span> <span>${t("shell.theme.auto")}</span></a>
+            <a href="/theme?set=hc-light">${t("shell.theme.hcLight")}</a>
+            <a href="/theme?set=hc-dark">${t("shell.theme.hcDark")}</a>
+          </div>
+        </div>
       </div>
     </details>`;
 
@@ -151,24 +177,7 @@ ${noindex
   <a class="brand-link" href="${email ? "/" : "/sign-in"}"><strong>${t("shell.brand")}</strong></a>
   ${nav}
   <span class="who">
-    ${languagePicker}
-    <!-- Words, not glyphs. The labels used to be ☀ ☾ ● A with title tooltips, which
-         are invisible on a touch screen and unreadable at 12 px for the parent this is
-         built for; the glyphs survive as decoration only. axe cannot measure the contrast
-         of a symbol character — it reports these two as needing review rather than as
-         violations — which is why Pa11y's "needs review" results are warnings in this
-         repository's gate and not errors. -->
-    <details class="picker-menu theme-picker">
-      <summary aria-label="${t("shell.themeGroup")}">${t("shell.themeGroup")}</summary>
-      <div class="picker-list">
-        <a href="/theme?set=system">${t("shell.theme.auto")}</a>
-        <a href="/theme?set=light">${t("shell.theme.light")}</a>
-        <a href="/theme?set=dark">${t("shell.theme.dark")}</a>
-        <a href="/theme?set=oled">${t("shell.theme.oled")}</a>
-        <a href="/theme?set=hc-light">${t("shell.theme.hcLight")}</a>
-        <a href="/theme?set=hc-dark">${t("shell.theme.hcDark")}</a>
-      </div>
-    </details>
+    ${preferencesMenu}
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> ${SIGN_OUT_SLOT}` : ""}
   </span>
 </header>

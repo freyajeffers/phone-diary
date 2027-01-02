@@ -47,6 +47,7 @@ export default {
     "The phone keeps recording, and any other browser stays signed in. To end all of them, open {sessions}.",
   "shell.sessionsLink": "Sessions",
   "shell.staySignedIn": "Stay signed in",
+  "shell.preferences": "Display & language",
   "shell.themeGroup": "Colour theme",
   "shell.theme.light": "Light",
   "shell.theme.dark": "Dark",
