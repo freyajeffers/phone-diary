@@ -125,10 +125,12 @@ jobs:
                   print(f"{key}={val_str}")
           PY
 
-  portal:
-    name: Portal
-    needs: changes
-    if: needs.changes.outputs.portal == 'true'
+  # Repository-wide static checks (licence audit across Android/Portal lockfiles,
+  # REUSE SPDX metadata across all tracked files, and governance docs including
+  # PRIVACY.md vs AndroidManifest.xml). Always runs unconditionally so Android-only
+  # or doc-only changes cannot bypass these gates when the Portal job is skipped.
+  repo-checks:
+    name: Repository checks
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,16 +138,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            portal/package-lock.json
 
       # The licence promise, checked before anything expensive: GPL-3.0 applies to the
       # whole distributed artifact, so one unclassified dependency or one proprietary
-      # transitive artifact breaks it while every other gate stays green. Runs here (and
-      # not in the Android job) because it reads the build files, the verification metadata
-      # and the lockfile as text — no SDK, no stack, a few seconds.
+      # transitive artifact breaks it while every other gate stays green. Reads the
+      # build files, verification metadata and lockfiles as text — no SDK, no stack.
       - name: Licence audit (GPL-3.0, attribution, no proprietary SDKs)
         run: |
           node tools/licensing/test_license_audit.mjs
@@ -167,6 +164,22 @@ jobs:
         run: |
           node tools/governance/check-docs.mjs --self-test
           node tools/governance/check-docs.mjs
+
+  portal:
+    name: Portal
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            portal/package-lock.json
 
       # The offline verifier a parent or a child runs on an exported bundle (W12-02F).
       # Node-only and zero-dependency.
@@ -755,20 +768,21 @@ jobs:
   visual-regression-gate:
     name: Visual regression gate (required)
     if: ${{ !cancelled() && always() }}
-    needs: [changes, portal, database, android]
+    needs: [changes, repo-checks, portal, database, android]
     runs-on: ubuntu-24.04
     steps:
-      - name: Require Portal, Database, and Android jobs
+      - name: Require Repository checks, Portal, Database, and Android jobs
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
+          REPO_CHECKS_RESULT: ${{ needs.repo-checks.result }}
           PORTAL_CHANGED: ${{ needs.changes.outputs.portal }}
           ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
           PORTAL_RESULT: ${{ needs.portal.result }}
           DATABASE_RESULT: ${{ needs.database.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
         run: |
-          if [[ "$CHANGES_RESULT" != "success" ]]; then
-            echo "::error::Visual regression gate blocked: changes=$CHANGES_RESULT" >&2
+          if [[ "$CHANGES_RESULT" != "success" || "$REPO_CHECKS_RESULT" != "success" ]]; then
+            echo "::error::Visual regression gate blocked: changes=$CHANGES_RESULT repo-checks=$REPO_CHECKS_RESULT" >&2
             exit 1
           fi
           portal_ok=false
