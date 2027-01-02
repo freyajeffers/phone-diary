@@ -10,6 +10,7 @@
   `family_authorizations` (`POST /account/passkeys/step-up/options`, server-verified
   `POST /account/passkeys/step-up` with fresh WebAuthn `amr` check, and
   `20270101120000_passkey_step_up_recovery.sql`).
+## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
 
@@ -17,6 +18,7 @@
 
 - The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
 - `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
+- Robolectric call-log integration tests cover policy, consent, and `READ_CALL_LOG` gating; crisis-number filtering; composite watermark persistence and idempotence; consent revocation; and emergency-stop rejection against a Room-backed queue.
 ### Fixed
 
 - Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
