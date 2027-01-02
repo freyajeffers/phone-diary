@@ -6,7 +6,7 @@ export const LAYOUT_CSS = `
 @layer layout {
   /* The header is the page's frame, and the containing block for the phone menu that drops
      out of it: an absolutely positioned drawer measures itself against this bar. */
-  header.bar { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap;
+  header.bar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap;
     position: relative;
     padding: .85rem 1.25rem; border-bottom: 1px solid var(--card-edge); background: var(--card); }
   header.bar strong { font-size: var(--text-base); letter-spacing: .01em; }
@@ -21,20 +21,7 @@ export const LAYOUT_CSS = `
     display: inline-flex; align-items: center; min-height: 1.5rem; }
   header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
   header.bar .who { margin-inline-start: auto; color: var(--muted); font-size: .85rem; }
-  /* The language switcher is a toolbar control, like the theme links: one word of label,
-     a select the width of the longest language name, and a button that names the action.
-     A select whose visible label is only its own value is a control a screen-reader user
-     cannot tell from the theme; the label above is screen-reader-only, so it is announced and the
-     bar stays one line. */
-  header.bar .language { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem;
-    min-width: 0; font-size: var(--text-xs); }
-  header.bar .language select { min-height: 1.5rem; max-width: 100%; min-width: 0;
-    padding: 0 .2rem; font-size: var(--text-xs); }
-  header.bar .language button { min-height: 1.5rem; padding: .15rem .4rem; font-size: var(--text-xs);
-    background: transparent; border: 0; color: inherit; }
-  header.bar .language button:hover { color: var(--fg); background: var(--line); }
-  .who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
-  .theme-group { display: inline-flex; flex-wrap: wrap; gap: .15rem; }
+  .who { display: inline-flex; align-items: center; gap: .5rem; flex-wrap: wrap; max-width: 100%; }
   /* The signed-in address is one unbreakable token — an email has no spaces to wrap at — so
      at 200% type it was wider than the phone and the whole page scrolled sideways. Anywhere
      is the right break for an address: a hyphen would invent one that is not there. */
@@ -121,29 +108,68 @@ export const LAYOUT_CSS = `
   .chart-key { display: inline-flex; align-items: center; gap: .35rem; }
   header.bar .brand-link { color: inherit; text-decoration: none; }
   header.bar .brand-link:hover { text-decoration: underline; }
-  header.bar .picker-menu { position: relative; display: inline-block; margin: 0; }
-  header.bar .picker-menu > summary {
-    list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .3rem;
-    padding: .25rem .55rem; border: 1px solid var(--line); border-radius: var(--radius-sm);
-    background: var(--card); color: var(--fg); font-size: .85rem; font-weight: 500;
-    min-height: 2rem; white-space: nowrap;
+  /* Consolidated zero-JS preferences popover: <details> stays position: static so the
+     absolutely positioned panel anchors to header.bar and overlays <main> without
+     shifting page content down. */
+  header.bar .prefs-menu { position: static; display: inline-block; margin: 0; max-width: 100%; }
+  header.bar .prefs-menu > summary {
+    list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .35rem;
+    padding: .3rem .65rem; border: 1px solid var(--card-edge); border-radius: var(--radius-sm);
+    background: var(--card); color: var(--fg); font-size: var(--text-xs); font-weight: 500;
+    min-height: 2rem; max-width: 100%;
   }
-  header.bar .picker-menu > summary::-webkit-details-marker { display: none; }
-  header.bar .picker-menu > summary::after { content: "▾"; font-size: .75em; line-height: 1; }
-  header.bar .picker-menu[open] > summary { background: var(--sunken); }
-  header.bar .picker-menu[open] > summary::after { content: "▴"; }
-  header.bar .picker-menu .picker-list {
-    position: absolute; inset-inline-end: 0; top: calc(100% + .25rem); min-width: min(10.5rem, calc(100vw - 1.5rem)); max-width: calc(100vw - 1.5rem);
-    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md);
-    padding: .3rem; z-index: 30; display: grid; gap: .1rem;
+  header.bar .prefs-menu > summary::-webkit-details-marker { display: none; }
+  header.bar .prefs-menu > summary::after { content: "▾"; font-size: .75em; line-height: 1; }
+  header.bar .prefs-menu[open] > summary { background: var(--sunken); border-color: var(--rule); }
+  header.bar .prefs-menu[open] > summary::after { content: "▴"; }
+  header.bar .prefs-panel {
+    position: absolute; inset-inline-end: 1.25rem; top: calc(100% - .25rem); z-index: 30;
+    width: min(23rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem);
+    background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--radius-md);
+    padding: 1rem;
+    color: var(--fg);
   }
-  header.bar .picker-menu .picker-list a {
-    display: flex; align-items: center; padding: .4rem .6rem; border-radius: var(--radius-sm);
-    color: var(--fg); text-decoration: none; font-size: .85rem; white-space: nowrap;
+  header.bar .prefs-heading {
+    display: block; margin: 0 0 .5rem;
+    font-size: var(--text-2xs); font-weight: 600; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--muted);
   }
-  header.bar .picker-menu .picker-list a:hover { background: var(--sunken); }
-  header.bar .picker-menu .picker-list a[data-active="true"] {
-    font-weight: 600; background: var(--sunken);
+  header.bar .prefs-language { margin: 0 0 1rem; }
+  header.bar .prefs-language-row {
+    display: flex; flex-wrap: wrap; align-items: stretch; gap: .5rem;
+  }
+  header.bar .prefs-language-row select {
+    flex: 1 1 8rem; min-width: 0; min-height: 44px;
+    padding: .4rem .6rem; font-size: var(--text-xs);
+    background: var(--card); color: var(--fg);
+    border: 1px solid var(--rule); border-radius: var(--radius-sm);
+  }
+  header.bar .prefs-submit {
+    flex: 0 1 auto; min-height: 44px; padding: .45rem .75rem;
+    font-size: var(--text-xs); font-weight: 500;
+    background: var(--sunken); color: var(--fg);
+    border: 1px solid var(--rule); border-radius: var(--radius-sm);
+    cursor: pointer; max-width: 100%;
+  }
+  header.bar .prefs-submit:hover {
+    background: var(--accent-soft); color: var(--on-accent-soft); border-color: var(--accent);
+  }
+  header.bar .prefs-theme-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem;
+  }
+  header.bar .prefs-theme-grid a {
+    display: flex; align-items: center; gap: .45rem;
+    min-height: 44px; padding: .45rem .65rem;
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--bg); color: var(--fg);
+    text-decoration: none; font-size: var(--text-xs); text-align: start;
+  }
+  header.bar .prefs-theme-grid a:hover {
+    background: var(--sunken); border-color: var(--rule);
+  }
+  header.bar .prefs-theme-grid a[data-active="true"] {
+    background: var(--accent-soft); color: var(--on-accent-soft);
+    border-color: var(--accent); font-weight: 600;
   }
 }
 `;

@@ -5,13 +5,12 @@
 export const OVERRIDES_CSS = `
 @layer overrides {
   @media (max-width: 40rem) {
-    header.bar { align-items: flex-start; padding: .75rem 1rem; }
+    header.bar { align-items: center; gap: .5rem; padding: .75rem 1rem; }
     /* The account nav, and any nav still in the bar: the family's four links are in the
        drawer at this width, and the drawer's own rules (further down) give its list its
        geometry. */
     header.bar nav { width: 100%; gap: .7rem; overflow-x: auto; padding-bottom: .15rem; }
-    header.bar .who { margin-inline-start: 0; width: 100%; }
-    header.bar .picker-menu .picker-list { inset-inline-start: 0; inset-inline-end: auto; }
+    header.bar .prefs-panel { inset-inline: 1rem; width: auto; }
     main { padding: 1rem .85rem 3rem; }
     h1 { font-size: var(--text-xl); }
     table { display: block; overflow-x: auto; white-space: nowrap; }
@@ -100,6 +99,9 @@ export const OVERRIDES_CSS = `
       font-size: var(--text-xs); font-weight: 600;
       list-style: none; cursor: pointer;
     }
+    header.bar .prefs-menu > summary {
+      min-height: 44px; padding: .35rem .65rem;
+    }
     header.bar .nav-drawer > summary::-webkit-details-marker { display: none; }
     header.bar .nav-drawer > summary::after { content: "▾"; font-size: .8em; line-height: 1; }
     header.bar .nav-drawer[open] > summary { background: var(--sunken); }
@@ -137,8 +139,9 @@ export const OVERRIDES_CSS = `
     }
     .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
     .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td,
-    .nav-drawer > summary, .nav-drawer nav, .picker-menu > summary, .picker-menu .picker-list, .chip, .switch-track, .mirror, .bedtime-bar,
+    .nav-drawer > summary, .nav-drawer nav, .prefs-menu > summary, .prefs-panel, .prefs-theme-grid a, .prefs-submit, .chip, .switch-track, .mirror, .bedtime-bar,
     .filter-chip, .type-chip, .policy-actions { border-color: CanvasText; }
+    .prefs-theme-grid a[data-active="true"] { background: Highlight; color: HighlightText; border-color: Highlight; }
     /* A quotation is marked by its rule, which colour cannot carry here: the rule is
        kept and drawn in the system ink like every other border on the page. */
     .timeline blockquote { background: Canvas; border-inline-start-color: CanvasText; color: CanvasText; }
@@ -186,7 +189,7 @@ export const OVERRIDES_CSS = `
      near-black rectangles. Cards and rows refuse to split across a page break; a table
      may break between rows, never through one, and repeats its headings. */
   @media print {
-    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, .back-link, dialog.snapshot-modal,
+    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, .prefs-menu, .back-link, dialog.snapshot-modal,
     form, button, .button, .filter-chips, .type-chips, .link-button, .tooltip, [role="tooltip"], [data-tooltip] {
       display: none;
     }

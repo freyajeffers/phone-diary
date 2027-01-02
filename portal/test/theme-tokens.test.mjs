@@ -205,7 +205,7 @@ test("both high-contrast themes are selectable and paintable", () => {
   }
   assert.match(page, />Contrast light<\/a>/);
   assert.match(page, />Contrast dark<\/a>/);
-  assert.match(page, /<details class="picker-menu theme-picker">/);
+  assert.match(page, /<details class="prefs-menu">/);
 
   // index.js starts a server at import time, so the cookie contract is pinned as source:
   // every name the stylesheet can paint is a name the /theme route may store.

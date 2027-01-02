@@ -15,6 +15,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
+import { layout } from "../../src/views/frame.js";
 import { launchBrowser } from "./browser.mjs";
 import { RENDERS } from "./pages.mjs";
 import { serveRenders } from "./serve.mjs";
@@ -285,4 +286,115 @@ test("table-card pages stack at phone widths and keep native tables on desktop",
       await page.close();
     }
   }
+});
+
+test("Display & language popover keeps mobile header to one row and overlays without shifting main", async () => {
+  const signInIndex = RENDERS.findIndex((r) => r.name === "sign-in");
+  assert.ok(signInIndex >= 0, "the sign-in render is missing");
+
+  // Render a signed-out page (matching /demo and /sign-in) with the real portal stylesheet.
+  const page = await open(signInIndex, { width: 390, height: 844 });
+  const baseOrigin = new URL(site.url(signInIndex)).origin;
+  const signedOutHtml = layout({ title: "Demo", body: "<h1>Demo</h1><p>Status summary.</p>" }).replace(
+    'href="/assets/portal.css"',
+    `href="${baseOrigin}/assets/portal.css"`,
+  );
+  await page.setContent(signedOutHtml, { waitUntil: "load" });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+  const closed = await page.evaluate(() => {
+    const rect = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    };
+    const brand = rect(document.querySelector("header.bar .brand-link"));
+    const summary = rect(document.querySelector("header.bar .prefs-menu > summary"));
+    const main = rect(document.querySelector("main"));
+    return {
+      scroll: document.documentElement.scrollWidth,
+      client: document.documentElement.clientWidth,
+      brand,
+      summary,
+      mainTop: main?.top ?? 0,
+    };
+  });
+
+  assert.ok(closed.scroll <= closed.client + 1, `closed header overflows at 390px: ${closed.scroll} > ${closed.client}`);
+  assert.ok(closed.brand && closed.summary, "brand and Display & language summary must be present");
+  assert.ok(
+    closed.summary.top < closed.brand.bottom && closed.brand.top < closed.summary.bottom,
+    `brand (${closed.brand.top}..${closed.brand.bottom}) and trigger (${closed.summary.top}..${closed.summary.bottom}) must share one row`,
+  );
+
+  await page.click("header.bar .prefs-menu > summary");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+
+  const opened = await page.evaluate(() => {
+    const details = document.querySelector("header.bar .prefs-menu");
+    const panel = document.querySelector("header.bar .prefs-panel");
+    const main = document.querySelector("main");
+    const select = document.querySelector("header.bar .prefs-panel select");
+    const button = document.querySelector("header.bar .prefs-panel button[type='submit']");
+    const links = [...document.querySelectorAll("header.bar .prefs-theme-grid a")];
+    const btnStyle = button ? getComputedStyle(button) : null;
+    return {
+      isOpen: details?.hasAttribute("open") ?? false,
+      scroll: document.documentElement.scrollWidth,
+      client: document.documentElement.clientWidth,
+      mainTop: main?.getBoundingClientRect().top ?? 0,
+      panelPosition: panel ? getComputedStyle(panel).position : "",
+      selectHeight: select?.getBoundingClientRect().height ?? 0,
+      buttonHeight: button?.getBoundingClientRect().height ?? 0,
+      buttonBg: btnStyle?.backgroundColor ?? "",
+      buttonBorderWidth: btnStyle?.borderTopWidth ?? "",
+      linkCount: links.length,
+      minLinkHeight: links.length > 0 ? Math.min(...links.map((a) => a.getBoundingClientRect().height)) : 0,
+    };
+  });
+
+  assert.equal(opened.isOpen, true, "clicking summary must open the native details popover");
+  assert.equal(opened.panelPosition, "absolute", "open popover panel must be positioned as an overlay");
+  assert.equal(opened.mainTop, closed.mainTop, "opening the popover must not shift <main> down");
+  assert.ok(opened.scroll <= opened.client + 1, `open popover overflows at 390px: ${opened.scroll} > ${opened.client}`);
+  assert.ok(opened.selectHeight >= 44, `language select is ${opened.selectHeight}px tall, below 44px`);
+  assert.ok(opened.buttonHeight >= 44, `submit button is ${opened.buttonHeight}px tall, below 44px`);
+  assert.notEqual(opened.buttonBg, "rgba(0, 0, 0, 0)", "submit button must have a surface fill");
+  assert.notEqual(opened.buttonBorderWidth, "0px", "submit button must have a visible border");
+  assert.equal(opened.linkCount, 6, "all 6 theme links must be present in the popover");
+  assert.ok(opened.minLinkHeight >= 44, `theme link target is ${opened.minLinkHeight}px tall, below 44px`);
+  await page.close();
+
+  // Authenticated family route: popover trigger must not collide with .nav-drawer or shift <main>.
+  const overviewIndex = RENDERS.findIndex((r) => r.name === "overview");
+  assert.ok(overviewIndex >= 0, "the overview render is missing");
+  const authPage = await open(overviewIndex, { width: 390, height: 844 });
+  const authBefore = await authPage.evaluate(() => {
+    const rect = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    };
+    return {
+      mainTop: document.querySelector("main")?.getBoundingClientRect().top ?? 0,
+      drawer: rect(document.querySelector("header.bar .nav-drawer > summary")),
+      prefs: rect(document.querySelector("header.bar .prefs-menu > summary")),
+    };
+  });
+  assert.ok(authBefore.drawer && authBefore.prefs, "authenticated mobile header has both nav-drawer and prefs-menu");
+  const overlapsHorizontally =
+    authBefore.drawer.left < authBefore.prefs.right && authBefore.prefs.left < authBefore.drawer.right;
+  const overlapsVertically =
+    authBefore.drawer.top < authBefore.prefs.bottom && authBefore.prefs.top < authBefore.drawer.bottom;
+  assert.equal(overlapsHorizontally && overlapsVertically, false, "nav-drawer and prefs-menu triggers must not collide");
+
+  await authPage.click("header.bar .prefs-menu > summary");
+  await authPage.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+  const authAfter = await authPage.evaluate(() => ({
+    mainTop: document.querySelector("main")?.getBoundingClientRect().top ?? 0,
+    scroll: document.documentElement.scrollWidth,
+    client: document.documentElement.clientWidth,
+  }));
+  assert.equal(authAfter.mainTop, authBefore.mainTop, "opening popover on authenticated route must not shift <main>");
+  assert.ok(authAfter.scroll <= authAfter.client + 1, `authenticated open popover overflows: ${authAfter.scroll} > ${authAfter.client}`);
+  await authPage.close();
 });
