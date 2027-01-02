@@ -20,6 +20,16 @@ import { timeRequestTriage } from "../src/views/time-requests.js";
 
 const SCHEMA_PATH = resolve(import.meta.dirname, "../../contracts/policy.schema.json");
 
+function elementText(html, tag, attr) {
+  const start = html.indexOf(`<${tag} ${attr}`);
+  assert.notEqual(start, -1, `expected <${tag} ${attr}...>`);
+  const openEnd = html.indexOf(">", start);
+  const close = html.indexOf(`</${tag}>`, openEnd + 1);
+  assert.notEqual(openEnd, -1);
+  assert.notEqual(close, -1);
+  return html.slice(openEnd + 1, close);
+}
+
 test("policy.schema.json defines web_filter on rules and device_owner with domain and category constraints", () => {
   const schema = JSON.parse(readFileSync(SCHEMA_PATH, "utf8"));
   assert.equal(schema.properties.rules.properties.web_filter.$ref, "#/$defs/webFilter");
@@ -144,8 +154,8 @@ test("domainsFieldsHtml and advancedPolicyPage render Domains section, checkboxe
   assert.match(html, /name="web_filter_enabled"[^>]*checked/);
   assert.match(html, /name="web_filter_category" value="adult"[^>]*checked/);
   assert.match(html, /name="web_filter_category" value="gaming"[^>]*checked/);
-  assert.ok(html.includes("wikipedia.org"));
-  assert.ok(html.includes("blocked.example"));
+  assert.equal(elementText(html, "textarea", 'id="web_filter_allow_domains"'), "wikipedia.org");
+  assert.equal(elementText(html, "textarea", 'id="web_filter_block_domains"'), "blocked.example");
   assert.match(html, /name="web_filter_action" value="restore_defaults"/);
   assert.match(html, /Restore defaults/);
   assert.match(html, /Default domain filter settings are previewed below/);
@@ -255,7 +265,7 @@ test("timeRequestTriage renders website unblock requests alongside app time requ
     returnTo: "/f/fam-1/requests",
   });
 
-  assert.ok(html.includes("science.example.org"));
+  assert.equal(elementText(html, "td", 'data-label="App"'), "science.example.org");
   assert.match(html, /Website access/);
   assert.match(html, /value="allow_site"/);
   assert.match(html, /Allow site/);
