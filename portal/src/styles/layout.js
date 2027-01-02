@@ -10,7 +10,7 @@ export const LAYOUT_CSS = `
     position: relative;
     padding: .85rem 1.25rem; border-bottom: 1px solid var(--card-edge); background: var(--card); }
   header.bar strong { font-size: var(--text-base); letter-spacing: .01em; }
-  header.bar nav { display: flex; gap: .9rem; font-size: var(--text-xs); }
+  header.bar nav { display: flex; flex-wrap: wrap; gap: .25rem .9rem; max-width: 100%; font-size: var(--text-xs); }
   /* One link per line's worth of words: a count pill that wrapped away from its label
      would read as a number belonging to nothing. The nav scrolls sideways on a narrow
      screen rather than breaking a link in half. */
