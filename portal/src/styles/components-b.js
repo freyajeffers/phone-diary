@@ -78,7 +78,7 @@ export const COMPONENTS_B_CSS = `
      row it is meant to save). The bottom padding keeps the actions above a phone's home
      indicator, while the fallback below leaves the row in normal flow on older browsers. */
   .policy-actions { position: sticky; bottom: 0; z-index: 1; margin: .75rem 0 0;
-    padding: .6rem 0; padding-bottom: calc(.6rem + env(safe-area-inset-bottom, 0px));
+    padding: .5rem 0; padding-bottom: calc(.5rem + env(safe-area-inset-bottom, 0px));
     background: var(--bg); border-top: 1px solid var(--card-edge); }
   @supports not (position: sticky) {
     .policy-actions { position: static; }
