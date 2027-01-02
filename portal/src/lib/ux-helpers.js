@@ -175,7 +175,7 @@ function isAnswerPage(path, family) {
   if (address === `/f/${family}/requests`) return true;
   if (address === `/f/${family}`) return true;
 
-  const device = address.match(/^\/f\/([^/]+)\/devices\/([^/]+)$/);
+  const device = address.match(/^\/f\/([^/]+)\/devices\/([^/]+)(?:\/controls)?$/);
   return Boolean(device) && device?.[1] === family;
 }
 

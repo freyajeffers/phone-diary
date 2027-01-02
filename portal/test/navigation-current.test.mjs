@@ -57,24 +57,39 @@ test("unknown and nested family keys do not guess a current page from a URL", ()
 });
 
 test("phone navigation marks the nested page only, with a named landmark and accessible link text", () => {
+  const base = `/f/${family.id}/devices/${device.id}`;
   const expected = {
-    status: `/f/${family.id}/devices/${device.id}`,
-    limits: `/f/${family.id}/devices/${device.id}/policy`,
-    stats: `/f/${family.id}/devices/${device.id}/stats`,
-    advanced: `/f/${family.id}/devices/${device.id}/policy/advanced`,
-    calendar: `/f/${family.id}/devices/${device.id}/calendar`,
-    diary: `/f/${family.id}/devices/${device.id}/diary`,
-    calls: `/f/${family.id}/devices/${device.id}/calls`,
-    sms: `/f/${family.id}/devices/${device.id}/sms`,
-    files: `/f/${family.id}/devices/${device.id}/files`,
+    status: { tab: base, subNav: null, subHref: null },
+    diary: { tab: `${base}/diary`, subNav: "Activity & Diary sections", subHref: `${base}/diary` },
+    stats: { tab: `${base}/diary`, subNav: "Activity & Diary sections", subHref: `${base}/stats` },
+    calls: { tab: `${base}/diary`, subNav: "Activity & Diary sections", subHref: `${base}/calls` },
+    sms: { tab: `${base}/diary`, subNav: "Activity & Diary sections", subHref: `${base}/sms` },
+    files: { tab: `${base}/diary`, subNav: "Activity & Diary sections", subHref: `${base}/files` },
+    controls: { tab: `${base}/controls`, subNav: "Controls & Safety sections", subHref: `${base}/controls` },
+    limits: { tab: `${base}/controls`, subNav: "Controls & Safety sections", subHref: `${base}/policy` },
+    advanced: { tab: `${base}/controls`, subNav: "Controls & Safety sections", subHref: `${base}/policy/advanced` },
+    calendar: { tab: `${base}/controls`, subNav: "Controls & Safety sections", subHref: `${base}/calendar` },
+    updates: { tab: `${base}/controls`, subNav: "Controls & Safety sections", subHref: `${base}/updates` },
+    settings: { tab: `${base}/settings`, subNav: "Device & Danger Zone sections", subHref: `${base}/settings` },
+    managed: { tab: `${base}/settings`, subNav: "Device & Danger Zone sections", subHref: `${base}/managed` },
+    owner: { tab: `${base}/settings`, subNav: "Device & Danger Zone sections", subHref: `${base}/owner` },
   };
 
-  for (const [key, href] of Object.entries(expected)) {
-    const entries = links(navBody(deviceNavigation(family, device, key), "Phone navigation"));
-    const marked = current(entries);
-    assert.equal(marked.length, 1, `${key} should have one current link`);
-    assert.equal(marked[0].href, href, `${key} should mark its own nested link`);
-    assert.ok(entries.every((entry) => entry.href === href || !/\baria-current=/.test(entry.attrs)));
+  for (const [key, { tab, subNav, subHref }] of Object.entries(expected)) {
+    const rendered = deviceNavigation(family, device, key);
+    const tabEntries = links(navBody(rendered, "Phone navigation"));
+    const tabMarked = current(tabEntries);
+    assert.equal(tabMarked.length, 1, `${key} should mark one top-level device tab`);
+    assert.equal(tabMarked[0].href, tab, `${key} should mark its owning device tab`);
+    assert.ok(tabEntries.every((entry) => entry.href === tab || !/\baria-current=/.test(entry.attrs)));
+
+    if (subNav && subHref) {
+      const subEntries = links(navBody(rendered, subNav));
+      const subMarked = current(subEntries);
+      assert.equal(subMarked.length, 1, `${key} should mark one sub-navigation link`);
+      assert.equal(subMarked[0].href, subHref, `${key} should mark its own nested link`);
+      assert.ok(subEntries.every((entry) => entry.href === subHref || !/\baria-current=/.test(entry.attrs)));
+    }
   }
 
   const calls = deviceNavigation(family, device, "calls");

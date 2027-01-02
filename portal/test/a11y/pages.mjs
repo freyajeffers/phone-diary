@@ -716,6 +716,48 @@ export const RENDERS = [
     ),
   },
   {
+    source: "deviceControlsPage",
+    name: "device controls",
+    html: frame(
+      views.deviceControlsPage({
+        ...common,
+        policy,
+        revision,
+        commands,
+        ack: { result: "rejected", revision: 2, acknowledged_at: EARLIER, reason_code: "unsupported_package" },
+        timeRequests: asks,
+        location: {
+          available: true,
+          latitude: 39.5296,
+          longitude: -119.8138,
+          accuracy_m: 25,
+          provider: "gps",
+          precision: "exact",
+          observed_at: EARLIER,
+          fix_age_seconds: 60,
+        },
+        required: ["usage", "location"],
+        notice: "command-sent",
+      }),
+    ),
+  },
+  {
+    source: "deviceSettingsPage",
+    name: "device settings",
+    html: frame(
+      views.deviceSettingsPage({
+        ...common,
+        policy,
+        revision,
+        restoreCode: { code: "1234567890", expiresAt: NOW },
+        capture: { retention_days: 30, blocked: ["com.example.game"] },
+        installedApps,
+        breakglass: { registered: true, created_at: EARLIER, rotated_at: null, digits: 8, period_seconds: 30 },
+        breakglassError: "That phone has not set up an offline code yet, so there is nothing to derive. Try again after it checks in.",
+      }),
+    ),
+  },
+  {
     source: "breakglassPage",
     name: "parent code",
     html: frame(

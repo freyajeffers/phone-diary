@@ -40,7 +40,7 @@ export async function postSneakernetPolicy(c) {
   const client = c.get("client");
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
-  const back = `/f/${family.id}/devices/${deviceId}`;
+  const back = `/f/${family.id}/devices/${deviceId}/settings`;
 
   if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
 
@@ -84,7 +84,7 @@ export async function postSneakernetEvents(c) {
   const client = c.get("client");
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
-  const back = `/f/${family.id}/devices/${deviceId}`;
+  const back = `/f/${family.id}/devices/${deviceId}/settings`;
 
   const device = await deviceInFamily(client, family, deviceId);
   if (!device) return c.redirect(back, 303);

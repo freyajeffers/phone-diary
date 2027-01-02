@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CSS, deviceLiveFragment, devicePage } from "../src/views.js";
+import { CSS, deviceLiveFragment, devicePage, deviceSettingsPage } from "../src/views.js";
 
 // Two complaints about the device page, both about what sits where.
 //
@@ -163,14 +163,14 @@ test("the warnings a refresh cannot rebuild sit outside the refreshed summary", 
 });
 
 test("the dangerous actions live in one labelled Danger Zone", () => {
-  const zone = dangerOf(devicePage(base()));
+  const zone = dangerOf(deviceSettingsPage(base()));
   assert.match(zone, /<section id="danger-zone" class="panel danger" aria-labelledby="danger-zone-heading">/);
   assert.match(zone, /<h2 id="danger-zone-heading">Danger Zone<\/h2>/);
   assert.match(zone, /none of them can be undone from this page/);
 });
 
 test("a managed phone offers all four actions, each behind its own confirmation", () => {
-  const zone = dangerOf(devicePage(base({ device: { ...base().device, info: { device_owner: "true" } } })));
+  const zone = dangerOf(deviceSettingsPage(base({ device: { ...base().device, info: { device_owner: "true" } } })));
   const disclosures = zone.match(/<details id="[a-z-]+" class="danger-action">/g) ?? [];
   assert.deepEqual(disclosures, [
     '<details id="unenroll" class="danger-action">',
@@ -198,7 +198,7 @@ test("a managed phone offers all four actions, each behind its own confirmation"
 // A merge needs somewhere to merge into: with a second phone in the family the merge
 // form appears, names it, and neither a tombstoned row nor a revoked one is offered.
 test("the merge form lists the family's other phones, and only live ones", () => {
-  const html = devicePage(
+  const html = deviceSettingsPage(
     base({
       familyDevices: [
         { id: "d1", nickname: "Freya phone" },
@@ -220,7 +220,7 @@ test("the merge form lists the family's other phones, and only live ones", () =>
 });
 
 test("with no other phone the card says so instead of offering a merge", () => {
-  const zone = dangerOf(devicePage(base()));
+  const zone = dangerOf(deviceSettingsPage(base()));
   assert.match(zone, /id="child-entity"/);
   assert.match(zone, /action="\/f\/f1\/devices\/d1\/delete-child-entity"/);
   assert.doesNotMatch(zone, /merge-child-entity/);
@@ -229,7 +229,7 @@ test("with no other phone the card says so instead of offering a merge", () => {
 
 test("a tombstoned row is offered neither a delete nor a merge again", () => {
   const zone = dangerOf(
-    devicePage(base({ device: { ...base().device, tombstone_kind: "deleted" } })),
+    deviceSettingsPage(base({ device: { ...base().device, tombstone_kind: "deleted" } })),
   );
   assert.doesNotMatch(zone, /id="child-entity"/);
 });
@@ -237,11 +237,11 @@ test("a tombstoned row is offered neither a delete nor a merge again", () => {
 // The reason the name replaced the word: two handsets in one family, one scroll apart.
 // A confirmation that reads the same on both is a confirmation that confirms nothing.
 test("each phone asks for its own name, not the other phone's", () => {
-  const kitchen = dangerOf(devicePage(base({ device: { ...base().device, nickname: "Kitchen phone" } })));
+  const kitchen = dangerOf(deviceSettingsPage(base({ device: { ...base().device, nickname: "Kitchen phone" } })));
   assert.equal((kitchen.match(/Type <strong>Kitchen phone<\/strong> to confirm/g) ?? []).length, 3);
   assert.doesNotMatch(kitchen, /Freya phone/);
 
-  const freya = dangerOf(devicePage(base()));
+  const freya = dangerOf(deviceSettingsPage(base()));
   assert.doesNotMatch(freya, /Kitchen phone/);
 });
 
@@ -249,13 +249,13 @@ test("a phone with no name falls back to the old words rather than asking for no
   // `devices.nickname` is not-null and 1–60 characters, so this is a damaged row rather
   // than a design: it must stay possible to remove, and it must not ask a parent to type
   // an empty string.
-  const zone = dangerOf(devicePage(base({ device: { ...base().device, nickname: "" } })));
+  const zone = dangerOf(deviceSettingsPage(base({ device: { ...base().device, nickname: "" } })));
   assert.match(zone, /Type <strong>REMOVE<\/strong> to confirm/);
   assert.match(zone, /Type <strong>RESET<\/strong> to confirm/);
 });
 
 test("an unmanaged phone is not offered a Device Owner removal it cannot perform", () => {
-  const zone = dangerOf(devicePage(base()));
+  const zone = dangerOf(deviceSettingsPage(base()));
   assert.doesNotMatch(zone, /id="unenroll"/);
   assert.match(zone, /id="remove-phone"/);
   assert.match(zone, /id="start-over"/);
@@ -265,7 +265,7 @@ test("an unmanaged phone is not offered a Device Owner removal it cannot perform
 // `<details>`, so opening the erase confirmation showed a second action's consequences in
 // the middle of it.
 test("removing a phone is its own disclosure, not a panel inside Start over", () => {
-  const zone = dangerOf(devicePage(base()));
+  const zone = dangerOf(deviceSettingsPage(base()));
   const startOver = zone.slice(zone.indexOf('id="start-over"'));
   assert.doesNotMatch(startOver, /id="remove-phone"/);
   assert.doesNotMatch(startOver, /action="\/f\/f1\/devices\/d1\/remove"/);
@@ -275,22 +275,22 @@ test("removing a phone is its own disclosure, not a panel inside Start over", ()
 });
 
 test("the Danger Zone comes after the ordinary controls, not beside them", () => {
-  const html = devicePage(base());
+  const html = deviceSettingsPage(base());
   const zoneAt = html.indexOf('id="danger-zone"');
-  for (const anchor of ['value="pause"', 'value="check_update"', 'id="manual-sync-heading"', "Phone details"]) {
+  for (const anchor of ["Phone details", 'id="device-restore-code"', 'id="device-recovery-code"']) {
     assert.ok(html.indexOf(anchor) < zoneAt, `the danger zone should follow ${anchor}`);
   }
 });
 
 test("a removed phone gets no Danger Zone at all", () => {
-  const html = devicePage(base({ device: { ...base().device, enrollment_state: "revoked" } }));
+  const html = deviceSettingsPage(base({ device: { ...base().device, enrollment_state: "revoked" } }));
   assert.equal(html.includes('id="danger-zone"'), false);
   assert.equal(html.includes('action="/f/f1/devices/d1/remove"'), false);
   assert.doesNotMatch(html, /name="kind"/);
 });
 
 test("the demo phone keeps the zone but no controls", () => {
-  const zone = dangerOf(devicePage(base({ readOnly: true })));
+  const zone = dangerOf(deviceSettingsPage(base({ readOnly: true })));
   assert.doesNotMatch(zone, /<details/);
   assert.doesNotMatch(zone, /name="csrf"/);
   assert.match(zone, /In a real family this is where you would stop managing this phone/);

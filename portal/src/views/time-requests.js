@@ -137,8 +137,16 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
  * @param {any} family
  * @param {string} csrf
  * @param {boolean} readOnly
+ * @param {string} [returnTo]
  */
-export function timeRequestSection(requests, device, family, csrf, readOnly = false) {
+export function timeRequestSection(
+  requests,
+  device,
+  family,
+  csrf,
+  readOnly = false,
+  returnTo = `/f/${family.id}/devices/${device.id}/controls`,
+) {
   if (!requests || requests.length === 0) return "";
   const rows = requests
     .map((r) => {
@@ -146,7 +154,7 @@ export function timeRequestSection(requests, device, family, csrf, readOnly = fa
         ? `<span class="meta">${t("body.time-requests.2")}</span>`
         : `<form method="post" action="/f/${family.id}/time-requests/${r.id}" class="row">
           <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-          <input type="hidden" name="return_to" value="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">
+          <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">
           <input name="minutes" type="number" inputmode="numeric" min="5" max="120" step="5"
                  value="${escapeHtml(String(r.minutes_requested))}" aria-label="Minutes to grant">
           <button type="submit" name="decision" value="approve">Give time</button>

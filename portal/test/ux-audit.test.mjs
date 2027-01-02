@@ -6,7 +6,9 @@ import {
   accountPage,
   advancedPolicyPage,
   browserLabel,
+  deviceControlsPage,
   devicePage,
+  deviceSettingsPage,
   deviceOwnerPage,
   diaryPage,
   errorPage,
@@ -36,11 +38,10 @@ test("signed-in pages without a family still expose Account navigation", () => {
 });
 
 test("restore form carries its own CSRF token", () => {
-  const html = devicePage({
+  const html = deviceSettingsPage({
     ...common,
     policy: { current_revision: 0 },
     revision: null,
-    usageRows: [],
     commands: [],
   });
   const form = html.match(/<form method="post" action="\/f\/family-1\/devices\/device-1\/restore-code">[^]*?<\/form>/)?.[0];
@@ -54,7 +55,7 @@ test("device pages expose a consistent path to status, limits, collection, diary
     policy: { current_revision: 2 },
     revision: { revision: 2, body: { rules: { apps: [] } } },
   });
-  for (const label of ["Home", "Device status", "Limits", "Advanced collection", "Diary"]) {
+  for (const label of ["Overview", "Activity &amp; Diary", "Controls &amp; Safety", "Device &amp; Danger Zone", "Limits", "Advanced collection"]) {
     assert.match(html, new RegExp(`>${label}</a>`));
   }
 });
@@ -164,20 +165,18 @@ test("secondary device pages provide the same return path", () => {
   const owner = managedPhonePage({ device, family, isOwner: false });
   for (const html of [stats, owner]) {
     assert.match(html, /aria-label="Phone navigation"/);
-    assert.match(html, />Home<\/a>/);
-    assert.match(html, />Device status<\/a>/);
+    assert.match(html, />Overview<\/a>/);
   }
   assert.match(stats, />Stats<\/a>/);
   assert.match(stats, /href="\/f\/family-1\/devices\/device-1\/stats"[^>]*aria-current="page"/);
 });
 
 test("managed device status exposes a visible, guarded offboarding action", () => {
-  const html = devicePage({
+  const html = deviceSettingsPage({
     ...common,
     device: { ...device, info: { device_owner: true } },
     policy: { current_revision: 1 },
     revision: { body: { rules: { apps: [] } } },
-    usageRows: [],
     commands: [],
   });
   assert.match(html, /name="kind" value="unenroll_device_owner"/);
@@ -186,12 +185,11 @@ test("managed device status exposes a visible, guarded offboarding action", () =
 });
 
 test("device status offers an explicit signed app-update check", () => {
-  const html = devicePage({
+  const html = deviceControlsPage({
     ...common,
     device: { ...device, info: { device_owner: "true" } },
     policy: { current_revision: 1 },
     revision: { body: { rules: { apps: [] } } },
-    usageRows: [],
     commands: [],
   });
   assert.match(html, /name="kind" value="check_update"/);

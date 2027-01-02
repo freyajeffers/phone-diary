@@ -144,11 +144,11 @@ export async function postDeviceRemove(c) {
   const deviceId = c.req.param("deviceId");
 
   const device = await deviceInFamily(client, family, deviceId);
-  if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}?error=missing`, 303);
+  if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}/settings?error=missing`, 303);
 
   const expected = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.remove);
   if (!typedConfirmationMatches(formValue(c, "confirm"), expected)) {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=confirm-name`, 303);
+    return c.redirect(`/f/${family.id}/devices/${deviceId}/settings?error=confirm-name`, 303);
   }
 
   const { error } = await client.rpc("rpc_revoke_device_v1", { p_device: deviceId });
@@ -162,7 +162,7 @@ export async function postDeviceRemove(c) {
           : code === "PT403" && String(error.message ?? "").includes("SECOND_PARENT_REQUIRED")
             ? "second-parent-required"
             : "failed";
-    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=${message}`, 303);
+    return c.redirect(`/f/${family.id}/devices/${deviceId}/settings?error=${message}`, 303);
   }
 
   return c.redirect(`/f/${family.id}?notice=device-removed`, 303);
@@ -182,7 +182,7 @@ function confirmDeviceName(c, family, device, query) {
   const expected = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.remove);
   return typedConfirmationMatches(formValue(c, "confirm"), expected)
     ? null
-    : c.redirect(`/f/${family.id}/devices/${device.id}?error=confirm-name${query}`, 303);
+    : c.redirect(`/f/${family.id}/devices/${device.id}/settings?error=confirm-name${query}`, 303);
 }
 
 /**
@@ -214,20 +214,20 @@ export async function postDeviceDeleteChildEntity(c) {
   const deviceId = c.req.param("deviceId");
 
   const device = await deviceInFamily(client, family, deviceId);
-  if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}?error=missing`, 303);
+  if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}/settings?error=missing`, 303);
   const refused = confirmDeviceName(c, family, device, "#child-entity");
   if (refused) return refused;
 
   const { data, error } = await client.rpc("rpc_delete_child_entity_v1", { p_device: deviceId });
   if (error) {
     return c.redirect(
-      `/f/${family.id}/devices/${deviceId}?error=${childEntityErrorCode(error)}#child-entity`,
+      `/f/${family.id}/devices/${deviceId}/settings?error=${childEntityErrorCode(error)}#child-entity`,
       303,
     );
   }
   const already = Boolean(data?.already);
   return c.redirect(
-    `/f/${family.id}/devices/${deviceId}?notice=${already ? "device-already-tombstoned" : "device-deleted"}#child-entity`,
+    `/f/${family.id}/devices/${deviceId}/settings?notice=${already ? "device-already-tombstoned" : "device-deleted"}#child-entity`,
     303,
   );
 }
@@ -247,17 +247,17 @@ export async function postDeviceMergeChildEntity(c) {
   const deviceId = c.req.param("deviceId");
 
   const device = await deviceInFamily(client, family, deviceId);
-  if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}?error=missing`, 303);
+  if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}/settings?error=missing`, 303);
   const refused = confirmDeviceName(c, family, device, "#child-entity");
   if (refused) return refused;
 
   const survivorId = String(formValue(c, "survivor") ?? "").trim();
   if (!survivorId || survivorId === deviceId) {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=merge-invalid#child-entity`, 303);
+    return c.redirect(`/f/${family.id}/devices/${deviceId}/settings?error=merge-invalid#child-entity`, 303);
   }
   const survivor = await deviceInFamily(client, family, survivorId);
   if (!survivor) {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=missing#child-entity`, 303);
+    return c.redirect(`/f/${family.id}/devices/${deviceId}/settings?error=missing#child-entity`, 303);
   }
 
   const { data, error } = await client.rpc("rpc_merge_child_entities_v1", {
@@ -266,7 +266,7 @@ export async function postDeviceMergeChildEntity(c) {
   });
   if (error) {
     return c.redirect(
-      `/f/${family.id}/devices/${deviceId}?error=${childEntityErrorCode(error)}#child-entity`,
+      `/f/${family.id}/devices/${deviceId}/settings?error=${childEntityErrorCode(error)}#child-entity`,
       303,
     );
   }

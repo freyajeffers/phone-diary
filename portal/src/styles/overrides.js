@@ -156,6 +156,8 @@ export const OVERRIDES_CSS = `
     .switch:has(> input:checked) .switch-track::after { background: HighlightText; }
     .bedtime-bar > span.night { background: Highlight; }
     .mirror li::before, .mirror .mirror-none::before { color: CanvasText; }
+    .subnav.device-tabs { border-bottom-color: CanvasText; }
+    .subnav.device-tabs a[aria-current="page"] { border-bottom-color: Highlight; }
     .skip-link { border-color: CanvasText; }
     a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
     textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible,

@@ -175,22 +175,27 @@ test("the primary bar still fits on one line at the matrix width", async () => {
 test("the device subnav names the call log and SMS, and stays on one line", async () => {
   // F-004: the call log was unreachable from the phone's own page. Both entries are
   // measured for size and fit here, so the links cannot silently become 22px again.
-  const page = await open(RENDERS.findIndex((render) => render.name === "device"), {
+  const page = await open(RENDERS.findIndex((render) => render.name === "diary"), {
     width: 1280,
     height: 900,
   });
   const nav = await page.evaluate(() => {
-    const links = [...document.querySelectorAll(".subnav a")];
+    const tabs = [...document.querySelectorAll(".subnav.device-tabs a")];
+    const sub = [...document.querySelectorAll(".subnav.device-subnav a")];
     return {
-      hrefs: links.map((link) => link.getAttribute("href")),
-      heights: links.map((link) => link.getBoundingClientRect().height),
-      rows: new Set(links.map((link) => Math.round(link.getBoundingClientRect().top))).size,
+      hrefs: sub.map((link) => link.getAttribute("href")),
+      tabHeights: tabs.map((link) => link.getBoundingClientRect().height),
+      subHeights: sub.map((link) => link.getBoundingClientRect().height),
+      tabRows: new Set(tabs.map((link) => Math.round(link.getBoundingClientRect().top))).size,
+      subRows: new Set(sub.map((link) => Math.round(link.getBoundingClientRect().top))).size,
     };
   });
   assert.ok(nav.hrefs.some((href) => href.endsWith("/calls")), "the device subnav does not link the call log");
   assert.ok(nav.hrefs.some((href) => href.endsWith("/sms")), "the device subnav does not link SMS");
-  assert.ok(Math.min(...nav.heights) >= 24, `subnav targets are ${Math.min(...nav.heights)}px tall, below 24px`);
-  assert.equal(nav.rows, 1, "the device subnav wraps to more than one row");
+  assert.ok(Math.min(...nav.tabHeights) >= 24, `device tab targets are ${Math.min(...nav.tabHeights)}px tall, below 24px`);
+  assert.ok(Math.min(...nav.subHeights) >= 24, `subnav targets are ${Math.min(...nav.subHeights)}px tall, below 24px`);
+  assert.equal(nav.tabRows, 1, "the device tabs wrap to more than one row");
+  assert.equal(nav.subRows, 1, "the device subnav wraps to more than one row");
   await page.close();
 });
 

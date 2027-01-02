@@ -13,6 +13,7 @@
 // delegated to the browser.
 
 import { escapeHtml, isoDateTime } from "../lib/format.js";
+import { deviceNavigation } from "./frame.js";
 import {
   PIN_DEFAULT_DAYS,
   PIN_MAX_DAYS,
@@ -199,10 +200,9 @@ export function updatesPage({
   problems = [],
 }) {
   const problemText = problems.length ? pinProblemSentence(problems) : error;
-  const back = `/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}`;
   return `<h1>Update approval</h1>
+${deviceNavigation(family, device, "updates")}
 <p class="lede">${escapeHtml(family.name)} · ${escapeHtml(device.nickname ?? "")}</p>
-<p class="meta"><a href="${back}">Back to the phone</a></p>
 ${flash ? `<div class="notice" role="status">${escapeHtml(flash)}</div>` : ""}
 ${problemText ? `<div class="notice bad" role="alert">${escapeHtml(problemText)}</div>` : ""}
 ${currentPinSection({ gate, candidate })}

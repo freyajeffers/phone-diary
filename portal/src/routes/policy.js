@@ -375,7 +375,7 @@ export async function postPolicy(c) {
   const captureAction = ["block", "unblock"].includes(String(formValue(c, "action") ?? ""))
     ? /** @type {"block"|"unblock"} */ (String(formValue(c, "action")))
     : null;
-  const captureBack = `/f/${family.id}/devices/${deviceId}`;
+  const captureBack = `/f/${family.id}/devices/${deviceId}/settings`;
 
   /**
    * Answer a capture edit. A form gets the phone's page with its usual flash; a caller
@@ -935,7 +935,7 @@ export async function postPolicy(c) {
           baseRevision: expected,
           theirsRevision: /** @type {number} */ (result.current),
           error: "Somebody else published a policy while you were changing the capture block list, so this is the difference now.",
-          formAction: `${captureBack}/capture`,
+          formAction: `/f/${family.id}/devices/${deviceId}/capture`,
           hidden: { action: captureAction, package: pkg, expected_revision: String(expected) },
         });
       }

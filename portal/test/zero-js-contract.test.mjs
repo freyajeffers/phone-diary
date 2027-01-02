@@ -19,6 +19,7 @@ import { PORTAL_REFRESH_JS } from "../src/assets.js";
 import {
   LIVE_REFRESH_SCRIPT_URL,
   LIVE_REFRESH_SCRIPT_URL as scriptUrl,
+  deviceControlsPage,
   deviceLiveFragment,
   devicePage,
   layout,
@@ -70,9 +71,10 @@ test("the device route opts the page in through that one value", () => {
   // renderer a URL it does not also give the script tag, or the other way round.
   const route = readFileSync(new URL("../src/routes/device.js", import.meta.url), "utf8");
   assert.match(route, /const refreshUrl = liveRefreshUrl\(family\.id, device\.id\);/);
-  // The refresh script is paired with its URL, and the countdown script with the code
-  // that carries an expiry: each tag is emitted from the same value its page uses.
-  assert.match(route, /scripts: liveRefreshScript\(refreshUrl\) \+ countdownScript\(recoveryCode\) \+ dangerConfirmationScript\(\),/);
+  // Overview and Controls & Safety opt into live refresh; Settings carries the countdown
+  // and danger confirmation scripts paired with its recovery code and danger zone.
+  assert.match(route, /scripts: liveRefreshScript\(refreshUrl\),/);
+  assert.match(route, /scripts: countdownScript\(recoveryCode\) \+ dangerConfirmationScript\(\),/);
   assert.match(route, /liveRefreshUrl: refreshUrl,/);
   assert.doesNotMatch(route, /"\/assets\/device-refresh\.js"/, "the path may only live in live-refresh.js");
 });
@@ -135,13 +137,23 @@ test("every enhancement-only region the server sends reads as nothing at all", (
 test("every refresh target already has server-rendered content", () => {
   // The script replaces a region with a newer copy of itself. A target that only the
   // fragment could fill would be an empty hole to a browser with scripts off.
-  const documents = [
-    page("/f/f1/devices/d1/live"),
-    deviceLiveFragment({ device, family: { id: "f1" }, refreshUrl: "/f/f1/devices/d1/live" }),
+  const controls = deviceControlsPage({
+    device,
+    policy: { current_revision: 1, state: "active" },
+    revision: null,
+    commands: [],
+    family: { id: "f1", name: "Household" },
+    csrf: "token-1",
+    liveRefreshUrl: "/f/f1/devices/d1/live",
+  });
+  const cases = [
+    { name: "overview", html: page("/f/f1/devices/d1/live"), expected: 1 },
+    { name: "controls", html: controls, expected: 1 },
+    { name: "fragment", html: deviceLiveFragment({ device, family: { id: "f1" }, refreshUrl: "/f/f1/devices/d1/live" }), expected: 2 },
   ];
-  for (const html of documents) {
+  for (const { name, html, expected } of cases) {
     const targets = html.match(/<section[^>]*data-refresh-target="[^"]+"[^>]*>[\s\S]*?<\/section>/g) ?? [];
-    assert.equal(targets.length, 2, "the summary and the commands section");
+    assert.equal(targets.length, expected, `${name} should expose ${expected} refresh target(s)`);
     for (const section of targets) {
       assert.ok(textOf(section).length > 0, `empty refresh target: ${section.slice(0, 80)}`);
     }

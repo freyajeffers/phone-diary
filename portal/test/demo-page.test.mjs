@@ -119,9 +119,9 @@ test("the demo does not claim a live refresh it never starts", () => {
 
 test("the real pages still link to the real routes", () => {
   const device = devicePage(realDevice());
-  assert.match(device, /href="\/f\/demo-family\/devices\/demo-device\/policy"/);
   assert.match(device, /href="\/f\/demo-family\/devices\/demo-device\/diary"/);
-  assert.match(device, /href="\/f\/demo-family\/devices\/demo-device\/stats"/);
+  assert.match(device, /href="\/f\/demo-family\/devices\/demo-device\/controls"/);
+  assert.match(device, /href="\/f\/demo-family\/devices\/demo-device\/settings"/);
   const stats = statsPage({ ...demoStats(), demo: false });
   assert.match(stats, /export\?format=json/);
   assert.match(stats, /export\?format=csv/);

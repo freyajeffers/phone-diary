@@ -291,6 +291,7 @@ export function deviceLiveFragment({
 </table>`
     : `<p class="meta">${t("body.w11b.device-summary.6")}</p>`;
 
+  const refreshAttr = refreshUrl ? ` data-refresh-url="${escapeHtml(refreshUrl)}"` : "";
   return `${deviceSummarySection({
     device,
     family,
@@ -300,7 +301,7 @@ export function deviceLiveFragment({
   ${usageBasis}
   ${usageState}`,
   })}
-<section${target("device-live-commands")}>
+<section${target("device-live-commands")}${refreshAttr}>
   <h2>Recent commands</h2>
   ${commandRows}
 </section>`;

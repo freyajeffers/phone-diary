@@ -17,7 +17,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CSS, advancedPolicyPage, devicePage, policyPage, requestsPage } from "../src/views.js";
+import { CSS, advancedPolicyPage, deviceControlsPage, devicePage, policyPage, requestsPage } from "../src/views.js";
 import { APP_BUDGET_PRESETS, POLICY_COLLECTION_FORM_TOKENS } from "../src/lib/policy-editor.js";
 import { PAUSE_PRESETS } from "../src/lib/portal-controls.js";
 
@@ -207,7 +207,14 @@ test("disabled chips and switches keep their native state visible", () => {
 });
 
 test("the pause control is the same chips, and still posts one pause_minutes", () => {
-  const html = devicePageOf();
+  const html = deviceControlsPage({
+    device,
+    policy: { current_revision: 2 },
+    revision: revision({ rules: { apps: [] } }),
+    commands: [],
+    family,
+    csrf: "csrf",
+  });
   // A fieldset keeps the id the e2e locates the control by, and the radio keeps the name
   // the route reads: the control changed shape, not its contract.
   assert.match(html, /<fieldset class="chips" id="pause_minutes">/);

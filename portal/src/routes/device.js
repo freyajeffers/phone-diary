@@ -35,9 +35,11 @@ import { denialPage, isForbidden, isNotFound } from "../lib/access.js";
 import { FLASH_KEYS } from "../lib/ux-helpers.js";
 import {
   breakglassPage,
+  deviceControlsPage,
   deviceLiveFragment,
   deviceOwnerPage,
   devicePage,
+  deviceSettingsPage,
   errorPage,
   formErrorSentence,
   countdownScript,
@@ -204,40 +206,6 @@ async function getDevicePageUnsafe(c) {
     return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  // Issued by the POST into a two-minute cookie scoped to this device's page: read once,
-  // then expired. The query string is deliberately not consulted — a code in the URL is
-  // the leak this replaces.
-  const restoreCode = (() => {
-    const raw = getCookie(c, RESTORE_CODE_COOKIE);
-    if (!raw) return null;
-    const path = restoreCodePath(family.id, device.id);
-    if (path) deleteCookie(c, RESTORE_CODE_COOKIE, { path });
-    const issued = decodeRestoreCode(raw);
-    return restoreCodeIsFresh(issued) ? issued : null;
-  })();
-
-  // Same one-shot shape, and the same rule about expiry: a code whose countdown has run
-  // out is dropped before its letters reach the page. What survives is the target the
-  // code is bound to plus whether it was reused, so the page can say which it is.
-  const recoveryCode = (() => {
-    const raw = getCookie(c, DEVICE_RECOVERY_CODE_COOKIE);
-    if (!raw) return null;
-    deleteCookie(c, DEVICE_RECOVERY_CODE_COOKIE, { path: `/f/${family.id}/devices/${device.id}` });
-    const issued = decodeRecoveryCode(raw);
-    return recoveryCodeIsFresh(issued) ? issued : null;
-  })();
-  // ?state= is the refusal or outcome the POST could not put in a cookie: expired,
-  // revoked, superseded, cross-family, or a plain refusal.
-  const recoveryState = { status: String(c.req.query("state") ?? "") };
-  // What the delete/merge card may offer: every other phone of this family, read in one
-  // query rather than reusing the overview's filtered list.
-  //
-  // Revoked rows are not merge targets. rpc_merge_child_entities_v1 only tombstones the
-  // source; it never reactivates the survivor, so merging into a removed phone would leave
-  // both unable to sync, and the success notice would claim the kept phone is now open.
-  // Until a reactivation flow exists, a revoked phone is excluded here rather than offered.
-  const mergeTargets = await familyPhonesForMerge(client, family.id).catch(() => []);
-
   // "Today" means today where the phone is, not where the server is. A phone that has
   // not synced since its midnight has nothing for today; show its last reported day and
   // say which day it is, rather than an empty table that reads as "nothing happened".
@@ -253,25 +221,18 @@ async function getDevicePageUnsafe(c) {
     }
   }
 
-  // Whether this phone has an offline code, so the section knows whether to offer the
-  // form or say "not yet". Null (the RPC failed) means the section is not drawn at all.
-  const [breakglass, policy, revision, commands, ack, timeRequests, collectionGapResult, location, capture, installedApps, capabilities] =
+  const [policy, revision, ack, collectionGapResult, installedApps, capabilities] =
     await Promise.all([
-    breakglassStatus(client, device.id).catch(() => null),
-    getPolicy(client, device.id),
-    latestRevision(client, device.id),
-    recentCommands(client, device.id),
-    latestAcknowledgement(client, device.id),
-    pendingTimeRequests(client, device.id),
-    client
-      .rpc("device_collection_gaps", { p_device: device.id })
-      .then((r) => ({ data: r.data ?? null, unavailable: Boolean(r.error) || r.data == null }))
-      .catch(() => ({ data: null, unavailable: true })),
-    latestLocation(client, device.id),
-    capturePolicy(client, device.id),
-    deviceApps(client, device.id),
-    deviceCapabilities(client, device.id),
-  ]);
+      getPolicy(client, device.id),
+      latestRevision(client, device.id),
+      latestAcknowledgement(client, device.id),
+      client
+        .rpc("device_collection_gaps", { p_device: device.id })
+        .then((r) => ({ data: r.data ?? null, unavailable: Boolean(r.error) || r.data == null }))
+        .catch(() => ({ data: null, unavailable: true })),
+      deviceApps(client, device.id),
+      deviceCapabilities(client, device.id),
+    ]);
 
   let usageBasis;
   try {
@@ -294,10 +255,6 @@ async function getDevicePageUnsafe(c) {
     }
     throw error;
   }
-  const renderedCapture = captureFromSignedRevision(revision, capture);
-  // The facts a reconcile redirect carried, if this page was reached by one. Parsed
-  // strictly: a hand-typed URL cannot invent a count or a revision.
-  const reconcile = captureReconciliation(c.req.query());
 
   // The marker and the script tag come from one value, so a page can never carry the
   // enhancement without opting in, or opt in without the script that honours it.
@@ -310,7 +267,7 @@ async function getDevicePageUnsafe(c) {
       email: session.email,
       familyId: family.id,
       current: "overview",
-      scripts: liveRefreshScript(refreshUrl) + countdownScript(recoveryCode) + dangerConfirmationScript(),
+      scripts: liveRefreshScript(refreshUrl),
       body: devicePage({
         device,
         liveRefreshUrl: refreshUrl,
@@ -320,18 +277,180 @@ async function getDevicePageUnsafe(c) {
         usageRows,
         usageDate,
         usageIsToday: usageDate === todayHere,
-        // The view filters these against the phone's reported app list and renders the
-        // remainder as rows marked "not in the phone's app list". Without them the page
-        // has no row — and no anchor — for an app the family card links to, which is the
-        // one thing a parent who just noticed 40 minutes of Chrome came here to limit.
-        usageOnlyApps: usageRows.map((r) => r.package_name),
-      usage: usageBasis,
+        usage: usageBasis,
+        ack,
+        collectionGaps: collectionGapResult.data,
+        collectionGapsUnavailable: collectionGapResult.unavailable,
+        installedApps,
+        capabilities,
+        required: collectionGapResult.data?.required ?? [],
+        family,
+        email: session.email,
+        csrf,
+        notice: c.req.query("notice") || (c.req.query("ok") === "command" ? FLASH_KEYS.commandSent : ""),
+        flash:
+          c.req.query("ok") === "sync-requested"
+            ? "Sync requested. Waiting for the phone to check in; this page will update automatically."
+            : "",
+      }),
+    }),
+  );
+}
+
+/** @param {any} c */
+export async function getDeviceControlsPage(c) {
+  try {
+    return await getDeviceControlsPageUnsafe(c);
+  } catch (error) {
+    const family = c.get("family");
+    const device = await deviceInFamily(c.get("client"), family, c.req.param("deviceId"));
+    if (device && isForbidden(error)) {
+      return denialPage(c, {
+        reason: "overview",
+        family,
+        device,
+        current: "controls",
+        backHref: `/f/${family.id}`,
+      });
+    }
+    if (!device || isNotFound(error)) return c.notFound();
+    throw error;
+  }
+}
+
+/** @param {any} c */
+async function getDeviceControlsPageUnsafe(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  /** @type {any} */
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  const device = await getDevice(client, c.req.param("deviceId"));
+  if (!device || device.family_id !== family.id) {
+    return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
+  }
+
+  const [policy, revision, commands, ack, timeRequests, collectionGapResult, location] =
+    await Promise.all([
+      getPolicy(client, device.id),
+      latestRevision(client, device.id),
+      recentCommands(client, device.id),
+      latestAcknowledgement(client, device.id),
+      pendingTimeRequests(client, device.id),
+      client
+        .rpc("device_collection_gaps", { p_device: device.id })
+        .then((r) => ({ data: r.data ?? null, unavailable: Boolean(r.error) || r.data == null }))
+        .catch(() => ({ data: null, unavailable: true })),
+      latestLocation(client, device.id),
+    ]);
+
+  const refreshUrl = liveRefreshUrl(family.id, device.id);
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: `Controls & Safety · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      scripts: liveRefreshScript(refreshUrl),
+      body: deviceControlsPage({
+        device,
+        liveRefreshUrl: refreshUrl,
+        policy,
+        revision,
         commands,
         ack,
         timeRequests,
-        collectionGaps: collectionGapResult.data,
-        collectionGapsUnavailable: collectionGapResult.unavailable,
         location,
+        required: collectionGapResult.data?.required ?? [],
+        family,
+        csrf,
+        error: formErrorSentence(c.req.query("error")),
+        notice: c.req.query("notice") || (c.req.query("ok") === "command" ? FLASH_KEYS.commandSent : ""),
+      }),
+    }),
+  );
+}
+
+/** @param {any} c */
+export async function getDeviceSettingsPage(c) {
+  try {
+    return await getDeviceSettingsPageUnsafe(c);
+  } catch (error) {
+    const family = c.get("family");
+    const device = await deviceInFamily(c.get("client"), family, c.req.param("deviceId"));
+    if (device && isForbidden(error)) {
+      return denialPage(c, {
+        reason: "overview",
+        family,
+        device,
+        current: "settings",
+        backHref: `/f/${family.id}`,
+      });
+    }
+    if (!device || isNotFound(error)) return c.notFound();
+    throw error;
+  }
+}
+
+/** @param {any} c */
+async function getDeviceSettingsPageUnsafe(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  /** @type {any} */
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  const device = await getDevice(client, c.req.param("deviceId"));
+  if (!device || device.family_id !== family.id) {
+    return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
+  }
+
+  // Issued by the POST into a two-minute cookie scoped to this device's path: read once,
+  // then expired.
+  const restoreCode = (() => {
+    const raw = getCookie(c, RESTORE_CODE_COOKIE);
+    if (!raw) return null;
+    const path = restoreCodePath(family.id, device.id);
+    if (path) deleteCookie(c, RESTORE_CODE_COOKIE, { path });
+    const issued = decodeRestoreCode(raw);
+    return restoreCodeIsFresh(issued) ? issued : null;
+  })();
+
+  const recoveryCode = (() => {
+    const raw = getCookie(c, DEVICE_RECOVERY_CODE_COOKIE);
+    if (!raw) return null;
+    deleteCookie(c, DEVICE_RECOVERY_CODE_COOKIE, { path: `/f/${family.id}/devices/${device.id}` });
+    const issued = decodeRecoveryCode(raw);
+    return recoveryCodeIsFresh(issued) ? issued : null;
+  })();
+  const recoveryState = { status: String(c.req.query("state") ?? "") };
+  const mergeTargets = await familyPhonesForMerge(client, family.id).catch(() => []);
+
+  const [breakglass, revision, capture, installedApps] = await Promise.all([
+    breakglassStatus(client, device.id).catch(() => null),
+    latestRevision(client, device.id),
+    capturePolicy(client, device.id),
+    deviceApps(client, device.id),
+  ]);
+
+  const renderedCapture = captureFromSignedRevision(revision, capture);
+  const reconcile = captureReconciliation(c.req.query());
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: `Device & Danger Zone · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      scripts: countdownScript(recoveryCode) + dangerConfirmationScript(),
+      body: deviceSettingsPage({
+        device,
+        family,
+        csrf,
         restoreCode,
         recoveryCode,
         recoveryState,
@@ -339,25 +458,14 @@ async function getDevicePageUnsafe(c) {
         capture: renderedCapture,
         reconcile,
         installedApps,
-        capabilities,
-        required: collectionGapResult.data?.required ?? [],
-        family,
-        email: session.email,
-        csrf,
-        // `?notice=` is the flash a POST writes (`flashPath`); `?ok=` is what the older
-        // redirects still carry, kept so a bookmark or a stale tab lands on its sentence
-        // instead of a page that says nothing.
         breakglass,
-        // A break-glass refusal belongs beside the form that caused it, not in the page-wide
-        // banner: "that phone has not set up" is about this section, not the whole phone.
         breakglassError: String(c.req.query("error") ?? "").startsWith("breakglass-")
           ? formErrorSentence(c.req.query("error"))
           : "",
+        error: String(c.req.query("error") ?? "").startsWith("breakglass-")
+          ? ""
+          : formErrorSentence(c.req.query("error")),
         notice: c.req.query("notice") || (c.req.query("ok") === "command" ? FLASH_KEYS.commandSent : ""),
-        flash:
-          c.req.query("ok") === "sync-requested"
-            ? "Sync requested. Waiting for the phone to check in; this page will update automatically."
-            : "",
       }),
     }),
   );
@@ -410,7 +518,7 @@ export async function postDeviceBreakglass(c) {
   const session = c.get("session");
   /** @type {any} */
   const family = c.get("family");
-  const path = `/f/${family.id}/devices/${c.req.param("deviceId")}`;
+  const path = `/f/${family.id}/devices/${c.req.param("deviceId")}/settings`;
 
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
   if (!device) return c.notFound();

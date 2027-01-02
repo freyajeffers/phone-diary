@@ -43,6 +43,7 @@ import {
 import { formErrorTarget } from "../src/lib/csrf.js";
 import {
   advancedPolicyPage,
+  deviceControlsPage,
   devicePage,
   formErrorSentence,
   invitePanel,
@@ -230,7 +231,14 @@ test("an override length is clamped to the window the family can offer", () => {
 });
 
 test("the device page offers the presets with no JavaScript", () => {
-  const html = devicePageOf();
+  const html = deviceControlsPage({
+    device: { id: "d1", family_id: "f1", nickname: "Sam's phone", model: "Pixel", policy_state: "active" },
+    policy: { current_revision: 1 },
+    revision: null,
+    commands: [],
+    family: { id: "f1", name: "Household" },
+    csrf: "csrf",
+  });
   // A row of chips over a radio group rather than a select: on a phone the native picker
   // is a second screen for four words, and a radio is still one form value.
   assert.match(html, /<fieldset class="chips" id="pause_minutes">/);
@@ -505,7 +513,7 @@ test("the invite POST still redirects, and the link is rebuilt from the cookie",
 test("the restore POST redirects to the issued code anchor", () => {
   const post = route('app.post("/f/:familyId/devices/:deviceId/restore-code"');
   assert.match(post, /setCookie\(c, RESTORE_CODE_COOKIE/);
-  assert.match(post, /return c\.redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}#device-restore-code`, 303\)/);
+  assert.match(post, /return c\.redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}\/settings#device-restore-code`, 303\)/);
   assert.doesNotMatch(post, /\?[^`]*issued\.code/, "the code must not be placed in a query parameter");
 });
 
