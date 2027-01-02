@@ -820,6 +820,7 @@ for required_path in (
     "contracts/",
     "supabase/migrations/",
     "docs/03-backend-api.md",
+    "docs/ops/postgres-portability-runbook.md",
     "CHANGELOG.md",
 ):
     if required_path not in changes_job:
