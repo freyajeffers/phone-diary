@@ -2,6 +2,16 @@
 
 ### Added
 
+- A collapsible **"How this phone protects your diary"** card (`LocalProtectionCard`) on
+  `OnboardingScreen` and `PairedSettingsTab` (collapsed by default to stay compact at 200%
+  font scale) that explains SQLCipher local database encryption with `secure_delete`,
+  StrongBox hardware Keystore wrapping, disabled Android cloud backup and cable transfer (with
+  manual `.pdb` export), HTTPS-only system-CA transport, app-wide `FLAG_SECURE` screenshot and
+  recents blocking, and the **"Save my proof"** JSON export on the `Recorded` tab.
+- Updated `StorageHealthCopy` for `StorageState.CORRUPTED_OR_WIPED` to explain fail-closed
+  local encryption and missing hardware Keystore keys in plain language, and documented all
+  enforced Android local defenses and blanket `FLAG_SECURE` in `PRIVACY.md` and
+  `docs/SECURITY_MODEL.md`.
 - The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
 - `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
 ### Fixed
