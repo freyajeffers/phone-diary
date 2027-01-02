@@ -18,6 +18,10 @@
     <string name="guard_notifications_sentence">Phone Diary necesita notificaciones para mostrar avisos de límites y de seguridad. Puedes cambiar este permiso cuando quieras.</string>
     <string name="guard_notifications_action">Permitir notificaciones</string>
     <string name="guard_notifications_settings_action">Abrir ajustes de notificaciones</string>
+    <string name="guard_call_log_title">Falta el acceso al registro de llamadas</string>
+    <string name="guard_call_log_sentence">Phone Diary necesita acceso al registro de llamadas para recopilar los metadatos que elegiste compartir. Nunca se recopilan el contenido de las llamadas ni los números de crisis.</string>
+    <string name="guard_call_log_action">Permitir acceso al registro de llamadas</string>
+    <string name="guard_call_log_request_failed">Android no pudo abrir la solicitud de permiso del registro de llamadas. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
     <string name="guard_file_system_title">El acceso a archivos está desactivado</string>
     <string name="guard_file_system_sentence">Activaste los detalles de archivos, pero Android todavía no ha dado acceso. Phone Diary solo guarda detalles de los archivos —nombre, ruta, tamaño, tipo, fecha de modificación— en el almacenamiento que cubre el acceso, y nunca lee ni envía lo que contienen.</string>
     <string name="guard_file_system_action">Permitir acceso a archivos</string>
@@ -73,7 +77,11 @@
     <string name="screen_preview_canvas_description">Previsualización esquemática de la pantalla capturada</string>
     <string name="screen_preview_raw_description">Datos sin procesar de la previsualización de pantalla</string>
     <string name="consent_call_log_label">Historial de llamadas</string>
-    <string name="consent_call_log_description">Historial completo de llamadas, incluidos números de teléfono, nombres de contacto, tipos de llamada y duración. Nunca se recopilan números de crisis.</string>
+    <string name="consent_call_log_description">El acceso al historial de llamadas se necesita cuando una política familiar pide a Phone Diary registrar la actividad de llamadas para que tu familia pueda comprender patrones de contacto y apoyarte. Si aceptas, recopila llamadas entrantes, salientes, perdidas, rechazadas y bloqueadas; números de teléfono, nombres de contactos, tipos de llamada, horas, duraciones y otros metadatos del historial. Puedes aceptar o retirar esta opción en cualquier momento desde esta sección. Nunca se recopilan números de crisis.</string>
+    <string name="consent_call_log_unavailable">El acceso al registro de llamadas no está disponible en este dispositivo. Android no puede solicitarlo aquí.</string>
+    <string name="consent_permission_unavailable">Este acceso de Android no está disponible en este dispositivo, por lo que no se abrió ninguna solicitud de permiso.</string>
+    <string name="consent_call_log_request_failed">Android no pudo abrir la solicitud de permiso del registro de llamadas. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
+    <string name="consent_permission_request_failed">Android no pudo abrir la solicitud de permiso. Inténtalo de nuevo aquí o abre los ajustes de la app.</string>
 
     <!-- Asistente de configuración tras el emparejamiento y lista de verificación. -->
     <string name="setup_wizard_title">Terminar la configuración del teléfono</string>

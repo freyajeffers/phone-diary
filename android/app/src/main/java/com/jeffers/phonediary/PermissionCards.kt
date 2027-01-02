@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 internal enum class HomePermissionCard {
     ACCESSIBILITY,
     NOTIFICATIONS,
+    CALL_LOG,
     FILE_SYSTEM,
 }
 
@@ -58,13 +59,18 @@ internal enum class HomePermissionCard {
  * [fileSystemConsentOn] and [fileSystemGranted] are the filesystem-metadata pair, and they
  * are deliberately two facts rather than one: Android's grant without the child's opt-in
  * records nothing, and the opt-in without the grant can only ask. The card is drawn for the
- * second case only, which is why consent is what decides whether it appears at all.
+ * second case only, which is why consent is what decides whether it appears at all. Call-log
+ * access follows the same separation, with [callLogAvailable] preventing an impossible prompt
+ * on a device without telephony hardware.
  */
 internal data class HomePermissionState(
     val accessibilityGranted: Boolean,
     val notificationsGranted: Boolean,
     val batteryUnrestricted: Boolean = true,
     val restrictedSettingsMayApply: Boolean = false,
+    val callLogConsentOn: Boolean = false,
+    val callLogGranted: Boolean = false,
+    val callLogAvailable: Boolean = true,
     val fileSystemConsentOn: Boolean = false,
     val fileSystemGranted: Boolean = false,
 )
@@ -73,6 +79,12 @@ internal fun visiblePermissionCards(state: HomePermissionState): List<HomePermis
     buildList {
         if (!state.accessibilityGranted) add(HomePermissionCard.ACCESSIBILITY)
         if (!state.notificationsGranted) add(HomePermissionCard.NOTIFICATIONS)
+        // Only after the child turns the category on: a card asking for call history access
+        // before she has agreed to call-log collection would be a prompt for something the
+        // phone is not collecting. Devices without telephony have no request they can fulfill.
+        if (state.callLogConsentOn && state.callLogAvailable && !state.callLogGranted) {
+            add(HomePermissionCard.CALL_LOG)
+        }
         // Only after the child turns the category on: a card asking for media access
         // before she has agreed to file metadata collection would be a prompt for
         // something the phone is not collecting.
@@ -132,6 +144,7 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var state by remember { mutableStateOf(readHomePermissionState(context)) }
+    var callLogRequestFailed by remember { mutableStateOf(false) }
 
     fun refresh() {
         state = readHomePermissionState(context)
@@ -139,6 +152,11 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
 
     val notificationPermissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            refresh()
+        }
+    val callLogPermissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            callLogRequestFailed = false
             refresh()
         }
 
@@ -217,6 +235,31 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
                                                     }
                                                 }
                                         }
+                                    }
+                                },
+                            )
+                        },
+                    )
+                HomePermissionCard.CALL_LOG ->
+                    PdStatusBanner(
+                        tone = PdBadgeTone.Warn,
+                        title = stringResource(R.string.guard_call_log_title),
+                        sentence =
+                            stringResource(
+                                if (callLogRequestFailed) {
+                                    R.string.guard_call_log_request_failed
+                                } else {
+                                    R.string.guard_call_log_sentence
+                                },
+                            ),
+                        action = {
+                            PdPrimaryButton(
+                                label = stringResource(R.string.guard_call_log_action),
+                                onClick = {
+                                    runCatching {
+                                        callLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
+                                    }.onFailure {
+                                        callLogRequestFailed = true
                                     }
                                 },
                             )
@@ -342,16 +385,31 @@ internal fun appDetailsIntent(context: Context): Intent =
 private const val STORAGE_PROMPT_PREFS = "storage_prompt"
 private const val KEY_STORAGE_PERMISSION_ASKED = "storage_permission_asked"
 
-internal fun readHomePermissionState(context: Context): HomePermissionState =
-    HomePermissionState(
+internal fun readHomePermissionState(context: Context): HomePermissionState {
+    val callLogAvailable =
+        runCatching {
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        }.getOrDefault(false)
+    val callLogGranted =
+        runCatching {
+            callLogAvailable &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+                PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+    return HomePermissionState(
         accessibilityGranted = readAccessibilityGranted(context),
         notificationsGranted = readNotificationsGranted(context),
         batteryUnrestricted = BatteryOptimization.read(context) == BatteryStanding.UNRESTRICTED,
         restrictedSettingsMayApply = InstallSource.restrictedSettingsMayApplyNow(context),
+        callLogConsentOn =
+            ConsentPreferences(context).categoryOptedIn(ConsentPreferences.CATEGORY_CALL_LOG),
+        callLogGranted = callLogGranted,
+        callLogAvailable = callLogAvailable,
         fileSystemConsentOn =
             ConsentPreferences(context).categoryOptedIn(ConsentPreferences.CATEGORY_FILE_SYSTEM),
         fileSystemGranted = StoragePermissions.isGranted(context),
     )
+}
 
 private fun readAccessibilityGranted(context: Context): Boolean =
     runCatching {
