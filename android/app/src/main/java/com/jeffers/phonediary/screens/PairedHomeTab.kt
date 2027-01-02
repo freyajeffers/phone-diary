@@ -87,10 +87,6 @@ internal fun PairedHomeTab(
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.
         SyncNowSection(onEnrollmentChanged = onCheckedIn)
-        // How this phone is told, which is not the same question as what it is allowed: the
-        // wake-up notices live in their own file, and the rest of this screen is a receipt of
-        // the family's rules.
-        PairedNoticeCards(canChooseDistributor = !blocking)
 
         // What is left today, directly under the status sentence: "what am I allowed?" is the
         // first question this screen should answer, and a budget that only appears as a wall
@@ -104,6 +100,11 @@ internal fun PairedHomeTab(
         // service, so this is the one card that explains a budget which appears to do
         // nothing; it stops drawing itself the moment the service is on.
         GuardSection()
+
+        // How this phone is told, which is not the same question as what it is allowed: the
+        // wake-up notices live in their own file, and the rest of this screen is a receipt of
+        // the family's rules.
+        PairedNoticeCards(canChooseDistributor = !blocking)
 
         // The one sentence the diary page cannot give: this page is where the phone's state
         // is answered, so the pointer to the pages below it lives here.

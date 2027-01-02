@@ -15,6 +15,10 @@
     <string name="limits_title">Tus límites</string>
     <string name="limits_none_today">Hoy ninguna app tiene un límite diario.</string>
     <string name="limits_set_by_parent">Lo puso tu familia.</string>
+    <string name="limits_active_pause">El tiempo de pantalla está en pausa hasta %1$s. Las llamadas de emergencia siguen funcionando.</string>
+    <string name="limits_active_bedtime">Las horas de descanso están activas hasta %1$s.</string>
+    <string name="limits_active_focus">El modo enfoque está activo en este momento.</string>
+    <string name="limits_active_focus_until">El modo enfoque está activo hasta %1$s.</string>
     <string name="limits_app_removed">Una app que ya no está en este teléfono</string>
     <string name="limits_row">%1$s — %2$s</string>
     <string name="limits_bonus_added">Tu familia añadió %1$d min hoy.</string>
