@@ -24,6 +24,8 @@
   that the encrypted local diary failed closed because the hardware key is missing or
   reset, while `StorageState.READY` remains silent.
 
+## [0.85.0] — 2027-01-02
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01

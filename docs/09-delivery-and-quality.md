@@ -576,12 +576,13 @@ both create real rows against whatever database the process is pointed at.
 
 #### What CI actually runs (`.github/workflows/ci.yml`)
 
-Two jobs, both from a clean checkout with no secrets:
+Parallel jobs, all from a clean checkout with no secrets:
 
 | Job | Steps | Why it can run there |
 |---|---|---|
-| Portal and database | `supabase start`, `supabase test db`, portal units, `portal/test/first-run.sh` | The stack is started inside the runner and thrown away with it, so "creates real rows" costs nothing — the objection above was about a shared database, not about the tests. |
-| Android | `:app:ktlintCheck`, `:app:detekt`, `:app:lintDebug`, `:app:testDebugUnitTest`, `:app:assembleDebug` | JDK 17 and the SDK ship with the image; `platforms;android-37.2` and `build-tools;37.0.0` are fetched from Google's index. |
+| Portal (`portal`) | Licence audit, REUSE, governance docs, offline verifiers, schema discipline, portal units, Edge Functions, visual regression matrix, accessibility layers, zero-JS parity, i18n | Database-free checks that run directly on the runner with Node and Chromium, without waiting for Supabase containers. |
+| Database (`database`) | `supabase start`, `supabase test db`, red team, diary search benchmark, `portal/test/first-run.sh` | The stack is started inside the runner and thrown away with it, so "creates real rows" costs nothing — the objection above was about a shared database, not about the tests. |
+| Android (`android`) | `:app:ktlintCheck`, `:app:detekt`, `:app:lintDebug`, `:app:testDebugUnitTest`, `:app:assembleDebug` | JDK 17 and the SDK ship with the image; `platforms;android-37.2` and `build-tools;37.0.0` are fetched from Google's index. |
 
 Deliberately **not** in CI, with the reason rather than an omission:
 
