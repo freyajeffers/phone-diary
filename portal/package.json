@@ -1,6 +1,6 @@
 {
   "name": "phone-diary-portal",
-  "version": "0.83.0",
+  "version": "0.85.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
@@ -14,6 +14,8 @@
     "a11y:pa11y": "node test/a11y/run-pa11y.mjs",
     "test:a11y": "node --test test/a11y/axe.test.mjs test/a11y/pa11y.test.mjs test/a11y/screen-snapshot-a11y.test.mjs",
     "test:a11y-modal": "node --test test/a11y/snapshot-modal.test.mjs",
+    "test:a11y-modal-nojs": "node --test test/a11y/snapshot-modal-nojs.test.mjs",
+    "test:a11y-responsive": "node --test test/a11y/responsive.test.mjs",
     "test:nojs": "node --test test/nojs/zero-js-parity.test.mjs",
     "test:visual": "playwright test",
     "test:visual:update": "playwright test --update-snapshots",
