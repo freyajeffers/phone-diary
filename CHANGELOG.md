@@ -11,6 +11,8 @@
 - `AppGuardService.enforce` now checks active bedtime and focus windows before the per-app budget lookup (guarded by `PauseScope.shouldBlock`) so unmanaged Accessibility-only phones block all non-exempt apps during bedtime and focus while never blocking emergency dialers, the home launcher, or exempt packages.
 - Lock Task pinning (`device_owner_focus_enabled`) and camera bedtime pause (`device_owner_camera_bedtime`) remain gated to Device Owner devices on `/policy/advanced`.
 
+## [0.85.0] — 2027-01-02
+
 ## [0.84.0] — 2027-01-01
 
 ## [0.83.0] — 2027-01-01
