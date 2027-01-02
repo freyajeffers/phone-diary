@@ -14,6 +14,7 @@
 
 - The self-row link on the Household page (`member.is_self`) now points to `/account`
   instead of `/sign-out`.
+
 ## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
