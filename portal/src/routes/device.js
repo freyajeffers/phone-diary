@@ -317,6 +317,7 @@ async function getDevicePageUnsafe(c) {
         policy,
         revision,
         error: formErrorSentence(c.req.query("error")),
+        errorCode: String(c.req.query("error") ?? ""),
         usageRows,
         usageDate,
         usageIsToday: usageDate === todayHere,

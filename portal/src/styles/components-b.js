@@ -208,6 +208,24 @@ export const COMPONENTS_B_CSS = `
      "pause for 15 minutes". The border is the containment; each action is its own
      disclosure so nothing destructive is one click from the page. */
   .panel.danger { border-color: var(--bad); }
+  details.device-card { padding: 0; margin: .75rem 0; }
+  details.device-card.device-card-danger { border-color: var(--bad); }
+  .device-card-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: .4rem .75rem; min-height: 44px; padding: .7rem 1rem; cursor: pointer; list-style: none;
+    font-weight: 600; color: var(--fg); }
+  .device-card-summary::-webkit-details-marker { display: none; }
+  .device-card-title { display: inline-flex; align-items: center; gap: .5rem; min-width: 0; }
+  .device-card-title::before { content: "▸"; flex: none; font-size: .85em; color: var(--muted); line-height: 1; }
+  details.device-card[open] > .device-card-summary .device-card-title::before { content: "▾"; }
+  .device-card-summary:hover { background: var(--sunken); border-radius: var(--radius-lg); }
+  details.device-card[open] > .device-card-summary { border-bottom: 1px solid var(--line);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .device-card-meta { font-size: var(--text-xs); font-weight: 400; color: var(--muted); }
+  .device-card-body { padding: .85rem 1rem 1rem; }
+  .device-card-body > :first-child { margin-top: 0; }
+  .device-card-body > :last-child { margin-bottom: 0; }
+  .device-card-body > .panel { margin: .75rem 0 0; }
+  .device-card-body > .panel:first-child { margin-top: 0; }
   .danger-action { border-top: 1px solid var(--line); padding: .7rem 0 .15rem; }
   .danger-action:first-of-type { border-top: 0; }
   .danger-action > summary { font-weight: 600; cursor: pointer; }

@@ -1,7 +1,7 @@
 // @ts-check
 // The phone page.
 
-import { t } from "../i18n/index.js";
+import { t, tp } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 import { packageDisplayLabel } from "../lib/usage.js";
 import { PAUSE_PRESETS } from "../lib/portal-controls.js";
@@ -37,6 +37,88 @@ function liveRefreshNotice() {
 <p id="device-refresh-status" data-refresh-status data-enhance-only class="meta" role="status" aria-live="polite" hidden></p>`;
 }
 
+/**
+ * Native disclosure card with an inline summary hint or count on the right.
+ * Works identically with zero JavaScript.
+ *
+ * @param {{id: string, title: string, meta?: string, open?: boolean, danger?: boolean, body: string}} opts
+ */
+function deviceCard({ id, title, meta = "", open = false, danger = false, body }) {
+  return `<details class="panel device-card${danger ? " device-card-danger" : ""}" id="${escapeHtml(id)}"${open ? " open" : ""}>
+  <summary class="device-card-summary"><span class="device-card-title">${escapeHtml(title)}</span>${meta ? `<span class="device-card-meta">${escapeHtml(meta)}</span>` : ""}</summary>
+  <div class="device-card-body">
+${body}
+  </div>
+</details>`;
+}
+
+/**
+ * Computes which device disclosure cards should auto-open on initial render.
+ *
+ * @param {any} opts
+ */
+function cardOpenStates({
+  errorCode = "",
+  notice = "",
+  timeRequests = [],
+  reconcile = null,
+  restoreCode = null,
+  recoveryCode = null,
+  recoveryState = null,
+  breakglass = null,
+  breakglassError = "",
+}) {
+  const errKey = String(errorCode ?? "");
+  const noticeKey = String(notice ?? "");
+  const recoveryActive = Boolean(
+    restoreCode ||
+    recoveryCode ||
+    recoveryState?.status ||
+    breakglassError ||
+    breakglass?.active,
+  );
+  return {
+    recoveryActive,
+    quickControls:
+      noticeKey === "command-sent" ||
+      errKey === "lost-needs-managed" ||
+      errKey === "override-invalid" ||
+      errKey === "not-managed",
+    locationTime:
+      Boolean(timeRequests.length) ||
+      noticeKey === "time-request-approved" ||
+      noticeKey === "time-request-denied",
+    recentCommands: noticeKey === "command-sent",
+    phoneDetails:
+      noticeKey === "capture-saved" ||
+      noticeKey === "capture-reconciled" ||
+      noticeKey === "capture-reconcile-failed" ||
+      errKey === "capture-failed" ||
+      Boolean(reconcile?.failed || reconcile?.ok),
+    recoveryBreakglass:
+      recoveryActive ||
+      noticeKey === "recovery-superseded" ||
+      noticeKey === "recovery-revoked" ||
+      errKey.startsWith("restore-") ||
+      errKey.startsWith("recovery-") ||
+      errKey.startsWith("breakglass-"),
+    sneakernet: noticeKey === "bundle-imported" || errKey.startsWith("bundle-"),
+    dangerZone:
+      noticeKey === "device-deleted" ||
+      noticeKey === "device-merged" ||
+      noticeKey === "device-already-tombstoned" ||
+      errKey === "confirm-reset" ||
+      errKey === "confirm-name" ||
+      errKey === "confirm-cosign" ||
+      errKey === "second-parent-required" ||
+      errKey === "already" ||
+      errKey === "missing" ||
+      errKey === "failed" ||
+      errKey === "merge-invalid" ||
+      errKey === "Type UNENROLL to confirm",
+  };
+}
+
 /** @param {any} opts */
 export function devicePage({
   device,
@@ -67,6 +149,7 @@ export function devicePage({
   flash = "",
   notice = "",
   error = "",
+  errorCode = "",
   readOnly = false,
   demo = false,
   liveRefreshUrl = "",
@@ -170,52 +253,19 @@ export function devicePage({
 </table>`
     : `<p class="meta">${t("body.w11b.pages-device.7")}</p>`;
 
-  // Ordered the way a parent asks: what happened, what is limited, then the knobs.
-  // The hardware table used to be first — SDK, ABI, density — before anything they
-  // came for, and "Start over" sat among ordinary controls.
-  //
-  // The notices sit outside `#device-live-summary` on purpose. That element is replaced
-  // wholesale every fifteen seconds by `/live`, and the fragment cannot rebuild a
-  // capability warning or a collection gap without re-running the RPCs that produced
-  // them: inside the section they vanished on the first refresh. What the fragment does
-  // own — the facts and the usage table — is rendered by deviceSummarySection() for both
-  // callers, so the two cannot drift apart again.
-  return `
-<h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
-${demo ? demoNavigation() : deviceNavigation(family, device, "status")}
-${liveRefreshUrl ? liveRefreshNotice() : ""}
-${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
-${noticeSentence(notice)}
-${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
-${ackNotice(ack)}
-${enforcementWarning}
-${capabilityWarnings(required, capabilities, collectionGaps, collectionGapsUnavailable)}
-${collectionSection(collectionGaps, collectionGapsUnavailable, capabilities)}
-${deviceSummarySection({
-    device,
-    family,
-    demo,
-    refreshUrl: liveRefreshUrl,
-    capabilities,
-    body: `<h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
-${usage?.basis === "since_pairing"
-      ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`
-      : ""}
-${usageDayNotice}
-${usageTable}`,
-  })}
+  const open = cardOpenStates({
+    errorCode,
+    notice,
+    timeRequests,
+    reconcile,
+    restoreCode,
+    recoveryCode,
+    recoveryState,
+    breakglass,
+    breakglassError,
+  });
 
-${viewReadOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-heading">
-  <h2 id="manual-sync-heading">Check in now</h2>
-  <p>Ask this phone to sync as soon as it can. The request contains no diary data; the phone fetches its data through its normal authenticated connection.</p>
-  <form method="post" action="/f/${family.id}/devices/${device.id}/sync">
-    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <button type="submit">Request a sync now</button>
-  </form>
-  <p class="meta">This is a request, not proof that the phone received or applied it. Periodic and foreground sync remain active.</p>
-</section>`}
-
-<h2 id="limits">Limits</h2>
+  const quickControlsBody = `<h2 id="limits">Limits</h2>
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
 ${demo
       // Every one of these is a real route in a real family, and every one of them is
@@ -286,34 +336,136 @@ ${managed
 </form>`
         : ""}`}
 <p class="meta">${t("body.w11b.pages-device.11")}</p>
-${managed ? `<p class="meta">The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.</p>` : ""}
+${managed ? `<p class="meta">The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.</p>` : ""}`;
 
-${locationSection(location, { locationRequired })}
-${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
+  const locationTimeMeta = timeRequests.length > 0
+    ? tp("device.cards.locationTimePending", timeRequests.length)
+    : t("device.cards.locationTimeNone");
+  const recentCommandsMeta = commands.length > 0
+    ? tp("device.cards.recentCommandsCount", commands.length)
+    : t("device.cards.recentCommandsNone");
+  const phoneDetailsMeta = device.model ? String(device.model) : t("device.cards.phoneDetailsFallback");
+  const recoveryMeta = open.recoveryActive
+    ? t("device.cards.recoveryBreakglassActive")
+    : t("device.cards.recoveryBreakglassHint");
+  const dangerHtml = dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly, familyDevices });
 
-<details class="panel">
-  <summary>Phone details</summary>
-  ${deviceIdentitySection(device)}
-  ${captureSection(device, family, csrf, capture, installedApps, viewReadOnly, reconcile)}
-</details>
+  // Ordered the way a parent asks: what happened, what is limited, then the knobs.
+  // The hardware table used to be first — SDK, ABI, density — before anything they
+  // came for, and "Start over" sat among ordinary controls.
+  //
+  // The notices sit outside `#device-live-summary` on purpose. That element is replaced
+  // wholesale every fifteen seconds by `/live`, and the fragment cannot rebuild a
+  // capability warning or a collection gap without re-running the RPCs that produced
+  // them: inside the section they vanished on the first refresh. What the fragment does
+  // own — the facts and the usage table — is rendered by deviceSummarySection() for both
+  // callers, so the two cannot drift apart again.
+  return `
+<h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
+${demo ? demoNavigation() : deviceNavigation(family, device, "status")}
+${liveRefreshUrl ? liveRefreshNotice() : ""}
+${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
+${noticeSentence(notice)}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+${ackNotice(ack)}
+${enforcementWarning}
+${capabilityWarnings(required, capabilities, collectionGaps, collectionGapsUnavailable)}
+${collectionSection(collectionGaps, collectionGapsUnavailable, capabilities)}
+${deviceSummarySection({
+    device,
+    family,
+    demo,
+    refreshUrl: liveRefreshUrl,
+    capabilities,
+    body: `<h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
+${usage?.basis === "since_pairing"
+      ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`
+      : ""}
+${usageDayNotice}
+${usageTable}`,
+  })}
 
-<details class="panel" id="device-restore"${restoreCode ? " open" : ""}>
+${viewReadOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-heading">
+  <h2 id="manual-sync-heading">Check in now</h2>
+  <p>Ask this phone to sync as soon as it can. The request contains no diary data; the phone fetches its data through its normal authenticated connection.</p>
+  <form method="post" action="/f/${family.id}/devices/${device.id}/sync">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <button type="submit">Request a sync now</button>
+  </form>
+  <p class="meta">This is a request, not proof that the phone received or applied it. Periodic and foreground sync remain active.</p>
+</section>`}
+
+${deviceCard({
+    id: "device-quick-controls",
+    title: t("device.cards.quickControls"),
+    meta: t("device.cards.quickControlsHint"),
+    open: open.quickControls,
+    body: quickControlsBody,
+  })}
+
+${deviceCard({
+    id: "device-location-requests",
+    title: t("device.cards.locationTime"),
+    meta: locationTimeMeta,
+    open: open.locationTime,
+    body: `${locationSection(location, { locationRequired })}
+${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}`,
+  })}
+
+${deviceCard({
+    id: "device-recent-commands",
+    title: t("device.cards.recentCommands"),
+    meta: recentCommandsMeta,
+    open: open.recentCommands,
+    body: `<section id="device-live-commands" data-refresh-target="device-live-commands">
+<h2>Recent commands</h2>
+${commandRows}
+</section>`,
+  })}
+
+${deviceCard({
+    id: "device-phone-details",
+    title: t("device.cards.phoneDetails"),
+    meta: phoneDetailsMeta,
+    open: open.phoneDetails,
+    body: `${deviceIdentitySection(device)}
+${captureSection(device, family, csrf, capture, installedApps, viewReadOnly, reconcile)}`,
+  })}
+
+${deviceCard({
+    id: "device-recovery-codes",
+    title: t("device.cards.recoveryBreakglass"),
+    meta: recoveryMeta,
+    open: open.recoveryBreakglass,
+    body: `<details class="panel" id="device-restore"${restoreCode ? " open" : ""}>
   <summary>${t("body.w11b.pages-device.12")}</summary>
   ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
-<details class="panel" id="device-recovery"${recoveryCode ? " open" : ""}>
+<details class="panel" id="device-recovery"${recoveryCode || recoveryState?.status ? " open" : ""}>
   <summary>${t("body.w11b.device-danger.12")}</summary>
   ${viewReadOnly ? `<p class="meta">${t("body.w11b.pages-device.13")}</p>` : recoverySection(device, recoveryCode, family.id, csrf, { devices: familyDevices, state: recoveryState })}
 </details>
-${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}
+${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}`,
+  })}
 
-${sneakernetSection({ device, family, csrf, readOnly: viewReadOnly, demo })}
-${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly, familyDevices })}
+${deviceCard({
+    id: "device-sneakernet",
+    title: t("device.cards.sneakernet"),
+    meta: t("device.cards.sneakernetHint"),
+    open: open.sneakernet,
+    body: sneakernetSection({ device, family, csrf, readOnly: viewReadOnly, demo }),
+  })}
 
-<section id="device-live-commands" data-refresh-target="device-live-commands">
-<h2>Recent commands</h2>
-${commandRows}
-</section>`;
+${dangerHtml
+    ? deviceCard({
+      id: "device-danger-zone",
+      title: t("device.cards.dangerZone"),
+      meta: t("device.cards.dangerZoneHint"),
+      open: open.dangerZone,
+      danger: true,
+      body: dangerHtml,
+    })
+    : ""}`;
 }
 
 // ---------------------------------------------------------------------------
