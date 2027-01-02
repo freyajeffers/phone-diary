@@ -10,6 +10,9 @@
   `family_authorizations` (`POST /account/passkeys/step-up/options`, server-verified
   `POST /account/passkeys/step-up` with fresh WebAuthn `amr` check, and
   `20270101120000_passkey_step_up_recovery.sql`).
+
+## [0.89.0] — 2027-01-02
+
 ## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
