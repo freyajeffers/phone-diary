@@ -46,6 +46,8 @@ def steps_for_job(lines: list[str]) -> list[list[str]]:
     return steps
 
 
+repo_checks_block = block_for_job("repo-checks")
+repo_checks_steps = steps_for_job(repo_checks_block)
 portal_steps = steps_for_job(block_for_job("portal"))
 database_steps = steps_for_job(block_for_job("database"))
 
@@ -153,16 +155,21 @@ for job_name in ("portal", "database"):
 # The licence audit has to run on every push: a dependency change that breaks the GPL
 # promise is otherwise invisible until someone reads the lockfile. Both commands are
 # asserted, because the self-tests are what make the audit's PASS mean anything.
-licence_step = step_named("Licence audit (GPL-3.0, attribution, no proprietary SDKs)")
+if any(line.startswith("    if:") for line in repo_checks_block):
+    raise SystemExit("ci.yml:repo-checks must run unconditionally without a path-filter if: gate")
+
+licence_step = step_named("Licence audit (GPL-3.0, attribution, no proprietary SDKs)", repo_checks_steps)
 licence_run = "\n".join(licence_step)
 for command in ("node tools/licensing/test_license_audit.mjs", "node tools/licensing/license-audit.mjs"):
     if command not in licence_run:
         raise SystemExit(f"licence audit step must run {command}")
 
+step_named("REUSE compliance check (SPDX metadata & LICENSES/)", repo_checks_steps)
+
 # The governance documents are asserted for the same reason: a security policy or a
 # storefront nobody validates on a pull request is a file that rots quietly. Both commands
 # are named, because the self-test is what makes the check's PASS mean anything.
-governance_step = step_named("Governance documents (security policy, contribution terms, storefront)")
+governance_step = step_named("Governance documents (security policy, contribution terms, storefront)", repo_checks_steps)
 governance_run = "\n".join(governance_step)
 for command in ("node tools/governance/check-docs.mjs --self-test", "node tools/governance/check-docs.mjs"):
     if command not in governance_run:
@@ -395,14 +402,15 @@ if "name: Visual regression gate (required)" not in visual_gate_text:
     raise SystemExit("missing required visual regression gate check name")
 if (
     "if: ${{ !cancelled() && always() }}" not in visual_gate_text
-    or "needs: [changes, portal, database, android]" not in visual_gate_text
+    or "needs: [changes, repo-checks, portal, database, android]" not in visual_gate_text
 ):
     raise SystemExit(
         "visual regression gate must use if: ${{ !cancelled() && always() }} "
-        "and needs: [changes, portal, database, android]"
+        "and needs: [changes, repo-checks, portal, database, android]"
     )
 for token in (
     "needs.changes.result",
+    "needs.repo-checks.result",
     "needs.portal.result",
     "needs.database.result",
     "needs.android.result",
@@ -848,7 +856,7 @@ if f"group: witness-integration-${{{{ {MASTER_SHA_EXPR} }}}}" not in witness_tex
     raise SystemExit("witness-integration.yml concurrency must isolate master commits by github.sha")
 if "  cancel-in-progress: true" not in witness_text:
     raise SystemExit("witness-integration.yml must keep cancel-in-progress: true")
-for path_filter in ("'tools/verify/**'", "'.github/workflows/witness-integration.yml'", "workflow_dispatch:"):
+for path_filter in ("'tools/verify/**'", "'tools/witness/**'", "'.github/workflows/witness-integration.yml'", "workflow_dispatch:"):
     if path_filter not in witness_text:
         raise SystemExit(f"witness-integration.yml must include {path_filter}")
 

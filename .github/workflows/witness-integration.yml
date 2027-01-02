@@ -14,10 +14,12 @@ on:
     branches: [master]
     paths:
       - 'tools/verify/**'
+      - 'tools/witness/**'
       - '.github/workflows/witness-integration.yml'
   pull_request:
     paths:
       - 'tools/verify/**'
+      - 'tools/witness/**'
       - '.github/workflows/witness-integration.yml'
   workflow_dispatch:
 
