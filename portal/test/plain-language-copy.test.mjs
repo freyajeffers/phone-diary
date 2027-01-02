@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { Window } from "happy-dom";
 
 process.env.SUPABASE_ANON_KEY ||= "test-anon-key";
 process.env.SUPABASE_URL ||= "http://127.0.0.1:54321";
@@ -16,9 +17,30 @@ const { gateForCandidate, TRUSTED_SELF_SIGNER_SHA256 } = await import("../src/li
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
-/** Strip collapsed <details>...</details> blocks to inspect primary visible copy. */
-function withoutDetails(html) {
-  return html.replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, "");
+/**
+ * Parse trusted test HTML with happy-dom and return visible text after removing
+ * elements matching `excludeSelector` (for example `"script"` or `"details, script"`).
+ *
+ * @param {string} html
+ * @param {string} excludeSelector
+ */
+function visibleTextWithout(html, excludeSelector) {
+  const window = new Window({
+    settings: {
+      disableCSSFileLoading: true,
+      disableJavaScriptEvaluation: true,
+      disableJavaScriptFileLoading: true,
+    },
+  });
+  try {
+    window.document.body.innerHTML = html;
+    for (const el of window.document.body.querySelectorAll(excludeSelector)) {
+      el.remove();
+    }
+    return window.document.body.textContent ?? "";
+  } finally {
+    window.happyDOM.close();
+  }
 }
 
 test("commandKindLabel maps raw command tokens to plain family labels", () => {
@@ -36,7 +58,7 @@ test("commandKindLabel maps raw command tokens to plain family labels", () => {
 
 test("sign-in page does not mention Supabase in visible copy", () => {
   const html = signInPage({ csrf: "csrf-1", emailSignIn: true });
-  const visible = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+  const visible = visibleTextWithout(html, "script");
   assert.doesNotMatch(visible, /Supabase/i);
   assert.match(visible, /Accounts created with Google/);
 });
@@ -70,7 +92,7 @@ test("updates page shows version, readable expiry, and release notes first and m
     policyRevision: 3,
   });
 
-  const primary = withoutDetails(html);
+  const primary = visibleTextWithout(html, "details, script");
   assert.match(primary, /v0\.29\.0/);
   assert.match(primary, /Dec 21, 2026, 4:00 PM UTC/);
   assert.match(primary, /Release notes for v0\.29\.0/);
@@ -92,7 +114,7 @@ test("custody page moves CLI keygen command and PEM headers into collapsed Techn
     standing: custodyStanding({ split_custody_latched: false, keys: [] }),
   });
 
-  const primary = withoutDetails(html);
+  const primary = visibleTextWithout(html, "details, script");
   assert.doesNotMatch(primary, /cosign-offline\.mjs|BEGIN PUBLIC KEY/);
   assert.match(html, /<details>[\s\S]*?tools\/signing\/cosign-offline\.mjs keygen[\s\S]*?-----BEGIN PUBLIC KEY-----[\s\S]*?<\/details>/);
 });
@@ -112,10 +134,10 @@ test("device page renders plain command labels and moves signing_key_id into col
     csrf: "csrf-1",
   });
 
-  const primary = withoutDetails(html);
+  const primary = visibleTextWithout(html, "details, script");
   assert.match(primary, /Grant bonus time/);
   assert.match(primary, /Check for app update/);
-  assert.doesNotMatch(primary, />bonus_time<|>check_update</);
+  assert.doesNotMatch(primary, /\b(bonus_time|check_update)\b/);
   assert.doesNotMatch(primary, /key-prod-2026/);
   assert.match(html, /<details>[\s\S]*?<summary>Technical details<\/summary>[\s\S]*?key-prod-2026[\s\S]*?<\/details>/);
 });
@@ -123,7 +145,7 @@ test("device page renders plain command labels and moves signing_key_id into col
 test("standalone verify.html introduces six verification words in plain language and collapses SAS formula", () => {
   const html = readFileSync(path.join(ROOT, "tools/verify-standalone/verify.html"), "utf8");
   const mainBody = html.match(/<main>([\s\S]*?)<\/main>/i)?.[1] ?? "";
-  const primary = withoutDetails(mainBody);
+  const primary = visibleTextWithout(mainBody, "details, script");
   assert.match(primary, /Six verification words/);
   assert.doesNotMatch(primary, /Operation SAS|PBKDF2-HMAC-SHA256|PD_COSIGN_V1/);
   assert.match(mainBody, /<details><summary>Technical details<\/summary>[\s\S]*?Operation SAS[\s\S]*?PBKDF2-HMAC-SHA256[\s\S]*?PD_COSIGN_V1[\s\S]*?<\/details>/);
