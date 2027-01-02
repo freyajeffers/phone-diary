@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.security.DatabaseKeyState
 import com.jeffers.phonediary.security.DatabaseKeyVault
 import net.zetetic.database.sqlcipher.SQLiteConnection
@@ -158,6 +159,7 @@ object DiaryDatabase {
         synchronized(lock) {
             runCatching { cached?.close() }
             cached = null
+            PolicyStore.invalidateCache()
         }
     }
 
@@ -187,6 +189,7 @@ object DiaryDatabase {
                 if (!file.delete() && file.exists()) Log.w(TAG, "could not delete ${file.name}")
             }
         DatabaseKeyVault.delete(appContext)
+        PolicyStore.invalidateCache()
         unavailable = false
     }
 

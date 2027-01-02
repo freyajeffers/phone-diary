@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Android accessibility guard policy and emergency-stop lookups now serve from in-memory snapshots instead of hitting SQLCipher and `emergency_stop_collection.jsonl` on every window switch and watchdog tick. `PolicyStore` caches a `PhoneDiaryDatabase`-scoped volatile `PolicySnapshot` invalidated synchronously on `save`, `clear`, `DiaryDatabase.close`, and `DiaryDatabase.wipe`; `EmergencyStopStore` and `CollectionGateStore` cache a stat-validated `StopVerdict` with dynamic `stoppedAt(nowMs)` expiry, synchronous invalidation on `append`, and fail-closed bypass on corrupt or unreadable files; `LimitsWatchdog.refresh`, `AppGuardService.trackablePane`, and `DeviceOwnerPackageController.reconcile`/`reapplyIfNeeded` hoist policy reads out of loops.
+
 ## [0.87.0] — 2027-01-02
 
 ### Added

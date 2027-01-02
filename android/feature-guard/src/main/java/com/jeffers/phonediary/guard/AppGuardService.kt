@@ -107,17 +107,29 @@ class AppGuardService : AccessibilityService() {
      * on `usage` is what let a paused or bedtime-bound phone run a second app in the other
      * half of a split screen with no limit at all.
      */
-    private val trackablePane: (String) -> Boolean = { pkg ->
-        PaneScope.watch(
-            packageName = pkg,
-            managed = policy.rules().keys,
-            exempt = exemptPackages,
-            pauseCoversUnmanaged =
-                homeResolved &&
-                    pauses.activeDeadline() != null &&
-                    policy.pauseScope() == PauseScope.ALL,
-        )
-    }
+    private val trackablePane: (String) -> Boolean
+        get() {
+            var resolved = false
+            var managed: Set<String> = emptySet()
+            var pauseCoversUnmanaged = false
+            return { pkg ->
+                if (!resolved) {
+                    val snapshot = policy.snapshot()
+                    managed = snapshot.rules.keys
+                    pauseCoversUnmanaged =
+                        homeResolved &&
+                        pauses.activeDeadline() != null &&
+                        snapshot.pauseScope == PauseScope.ALL
+                    resolved = true
+                }
+                PaneScope.watch(
+                    packageName = pkg,
+                    managed = managed,
+                    exempt = exemptPackages,
+                    pauseCoversUnmanaged = pauseCoversUnmanaged,
+                )
+            }
+        }
 
     /**
      * Swallows one app's relaunch burst, per app.
@@ -754,9 +766,8 @@ class AppGuardService : AccessibilityService() {
      * signed body; the place and any one-tap override come from local state.
      */
     private fun dayBedtime(now: ZonedDateTime): ManagedDevicePolicy.DailyWindow? {
-        val model =
-            runCatching { policy.load()?.let { stored -> ManagedDevicePolicy.fromBody(stored.body) } }.getOrNull()
-                ?: return policy.bedtimeWindow()
+        val snapshot = policy.snapshot()
+        val model = snapshot.managedPolicy ?: return snapshot.bedtimeWindow
         val state = ProfileState(this)
         return DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate())).bedtime
     }

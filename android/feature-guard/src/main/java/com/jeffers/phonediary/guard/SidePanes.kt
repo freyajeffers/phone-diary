@@ -57,7 +57,15 @@ class SidePanes(
         // disappear is credited for its last interval.
         panes.values.forEach { window -> onAccrue(window.packageName, window, false) }
 
-        val visible = onScreen().filter { it != focused && eligible(it) }
+        val onScreenWindows = onScreen()
+        if (onScreenWindows.isEmpty() && panes.isEmpty()) return
+
+        val visible =
+            if (onScreenWindows.isEmpty()) {
+                emptyList()
+            } else {
+                onScreenWindows.filter { it != focused && eligible(it) }
+            }
         val keep = visible.toSet()
 
         visible.forEach { pkg ->

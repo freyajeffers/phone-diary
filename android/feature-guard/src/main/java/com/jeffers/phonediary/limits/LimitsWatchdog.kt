@@ -12,8 +12,8 @@ import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
-import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PauseScope
+import com.jeffers.phonediary.data.PolicySnapshot
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.DeviceOwner
 import com.jeffers.phonediary.ui.R
@@ -40,26 +40,7 @@ object LimitsWatchdog {
         )
     }
 
-    fun paused(context: Context): Boolean {
-        val policy = currentPolicy(context)
-        val hasLimits = PolicyStore(context).rules().values.any { it != Int.MAX_VALUE }
-        val resolver = context.contentResolver
-        return pausedFrom(
-            guardNeeded =
-                GuardAccess.guardNeeded(
-                    hasLimits = hasLimits,
-                    bedtime = policy?.bedtime != null,
-                    focus = policy?.focusLockTask == true || policy?.focusSchedule != null,
-                    pauseScopeAll = PolicyStore(context).pauseScope() == PauseScope.ALL,
-                ),
-            services =
-                Settings.Secure.getString(
-                    resolver,
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                ),
-            master = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0),
-        )
-    }
+    fun paused(context: Context): Boolean = pausedFromSnapshot(context, PolicyStore(context).snapshot())
 
     /**
      * The decision, without Android around it.
@@ -84,21 +65,8 @@ object LimitsWatchdog {
      * is a receipt that names the toggle (R10-ADV1-03).
      */
     fun revocations(context: Context): List<GuardAccess.Access> {
-        val policy = currentPolicy(context)
-        val required = runCatching { PolicyStore(context).requiredCategories() }.getOrDefault(emptySet())
-        val resolver = context.contentResolver
-        val accessibilityOn =
-            AccessibilityState.isOn(
-                Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
-                Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0),
-            )
-        return GuardAccess.revocations(
-            accessibilityOn = accessibilityOn,
-            notificationAccessOn = GuardAccess.notificationAccessOn(context),
-            usageAccessOn = GuardAccess.usageAccessOn(context),
-            needsNotificationAccess = required.any { it.startsWith("notification") },
-            needsUsageAccess = "usage" in required || policy?.quarantine?.enabled != false,
-        )
+        val snapshot = PolicyStore(context).snapshot()
+        return revocationsFromSnapshot(context, snapshot)
     }
 
     fun accessibilitySettingsAction(): String = Settings.ACTION_ACCESSIBILITY_SETTINGS
@@ -125,17 +93,18 @@ object LimitsWatchdog {
     }
 
     fun refresh(context: Context) {
+        val snapshot = PolicyStore(context).snapshot()
+        val initialOff = pausedFromSnapshot(context, snapshot)
         // A Device Owner may put the switch back; a normal install may only report. The
         // attempt happens before the notice, so a phone that re-arms itself does not flash
         // "paused" on the way to being fine.
-        DeviceOwner.rearmIfNeeded(context, guardOn = !paused(context))
-
-        val off = paused(context)
+        val rearmed = DeviceOwner.rearmIfNeeded(context, guardOn = !initialOff)
+        val off = if (rearmed) pausedFromSnapshot(context, snapshot) else initialOff
         recordTransition(context, off)
         // The two accesses that go quiet rather than showing a block screen. Recorded once per
         // change, not once per refresh, so the diary gets one entry per revocation instead of a
         // line every fifteen minutes.
-        recordRevocations(context)
+        recordRevocations(context, snapshot)
         if (!off) {
             clear(context)
             return
@@ -221,8 +190,11 @@ object LimitsWatchdog {
      * notification access is turned off and back on must produce a second entry, and a phone
      * that is simply still off must not produce one every fifteen minutes.
      */
-    private fun recordRevocations(context: Context) {
-        val revoked = revocations(context).filter { it != GuardAccess.Access.ACCESSIBILITY }
+    private fun recordRevocations(
+        context: Context,
+        snapshot: PolicySnapshot,
+    ) {
+        val revoked = revocationsFromSnapshot(context, snapshot).filter { it != GuardAccess.Access.ACCESSIBILITY }
         val fingerprint = revoked.joinToString(",") { it.capability }
         val prefs = context.getSharedPreferences("limits_watch", Context.MODE_PRIVATE)
         if (prefs.getString(KEY_REVOKED, null) == fingerprint) return
@@ -258,12 +230,53 @@ object LimitsWatchdog {
 }
 
 /**
- * The policy this phone is running, or null when it has none it can read.
+ * Evaluates [LimitsWatchdog.paused] from a single [PolicySnapshot].
  *
  * File-level rather than a member so the watchdog keeps its budget of members for the work it
- * does; this is a two-line read of somebody else's store, not a decision of its own.
+ * does.
  */
-private fun currentPolicy(context: Context): ManagedDevicePolicy? =
-    runCatching {
-        PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body) }
-    }.getOrNull()
+private fun pausedFromSnapshot(
+    context: Context,
+    snapshot: PolicySnapshot,
+): Boolean {
+    val policy = snapshot.managedPolicy
+    val hasLimits = snapshot.rules.values.any { it != Int.MAX_VALUE }
+    val resolver = context.contentResolver
+    return LimitsWatchdog.pausedFrom(
+        guardNeeded =
+            GuardAccess.guardNeeded(
+                hasLimits = hasLimits,
+                bedtime = policy?.bedtime != null,
+                focus = policy?.focusLockTask == true || policy?.focusSchedule != null,
+                pauseScopeAll = snapshot.pauseScope == PauseScope.ALL,
+            ),
+        services =
+            Settings.Secure.getString(
+                resolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ),
+        master = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0),
+    )
+}
+
+/** Evaluates [LimitsWatchdog.revocations] from a single [PolicySnapshot]. */
+private fun revocationsFromSnapshot(
+    context: Context,
+    snapshot: PolicySnapshot,
+): List<GuardAccess.Access> {
+    val policy = snapshot.managedPolicy
+    val required = snapshot.requiredCategories
+    val resolver = context.contentResolver
+    val accessibilityOn =
+        AccessibilityState.isOn(
+            Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+            Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0),
+        )
+    return GuardAccess.revocations(
+        accessibilityOn = accessibilityOn,
+        notificationAccessOn = GuardAccess.notificationAccessOn(context),
+        usageAccessOn = GuardAccess.usageAccessOn(context),
+        needsNotificationAccess = required.any { it.startsWith("notification") },
+        needsUsageAccess = "usage" in required || policy?.quarantine?.enabled != false,
+    )
+}

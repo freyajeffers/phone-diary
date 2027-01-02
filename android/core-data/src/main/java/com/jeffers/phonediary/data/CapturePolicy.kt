@@ -68,12 +68,16 @@ data class CapturePolicy(
          */
         fun fromPolicyBody(body: String?): CapturePolicy {
             if (body.isNullOrBlank()) return DEFAULT
+            val root = runCatching { Json.parseToJsonElement(body) }.getOrNull() ?: return DEFAULT
+            return fromElement(root)
+        }
 
+        internal fun fromElement(root: kotlinx.serialization.json.JsonElement?): CapturePolicy {
             val capture =
                 runCatching {
-                    Json
-                        .parseToJsonElement(body)
-                        .jsonObject["rules"]
+                    root
+                        ?.jsonObject
+                        ?.get("rules")
                         ?.jsonObject
                         ?.get("capture")
                         ?.jsonObject
