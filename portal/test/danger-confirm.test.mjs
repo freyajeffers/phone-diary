@@ -47,6 +47,27 @@ test("the danger-confirm asset is browser JavaScript", () => {
   assert.equal(dangerConfirmationScript(), '<script src="/assets/danger-confirm.js" defer></script>');
 });
 
+test("Reset and Remove render without SSR disabled so both forms work without JavaScript", () => {
+  const window = new Window({ url: "http://localhost/f/f1/devices/d1" });
+  window.document.body.innerHTML = devicePage(base());
+
+  for (const [id, inputId] of [
+    ["remove-phone", "remove-confirm"],
+    ["start-over", "reset-confirm"],
+  ]) {
+    const disclosure = window.document.getElementById(id);
+    const form = disclosure.querySelector("form");
+    const input = window.document.getElementById(inputId);
+    const button = form.querySelector("button[type=submit]");
+    assert.ok(form && input && button, `${id} renders form, input, and submit button`);
+    assert.equal(button.hasAttribute("disabled"), false, `${id} submit button omits SSR disabled`);
+    assert.equal(button.disabled, false, `${id} submit button is enabled without JavaScript`);
+    assert.equal(input.hasAttribute("required"), true, `${id} input retains native required`);
+    assert.equal(input.getAttribute("data-danger-confirm-input"), "");
+    assert.equal(input.getAttribute("data-confirmation-value"), "Freya phone");
+  }
+});
+
 test("Reset and Remove render as sibling disclosures with disabled nickname gates", () => {
   const window = mount();
   const zone = window.document.querySelector("#danger-zone");

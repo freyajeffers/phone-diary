@@ -115,7 +115,7 @@ export function resetSection(device, csrf, familyId) {
     <input type="hidden" name="kind" value="reset_device">
     <label for="reset-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
     <input id="reset-confirm" name="confirm" data-danger-confirm-input data-confirmation-value="${escapeHtml(word)}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-    <button type="submit" data-danger-confirm-submit disabled>${t("body.w11b.device-danger.3")}</button>
+    <button type="submit" data-danger-confirm-submit>${t("body.w11b.device-danger.3")}</button>
   </form>
 </details>`;
 }
@@ -155,7 +155,7 @@ export function removeSection({ csrf, familyId, device }) {
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <label for="remove-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
     <input id="remove-confirm" name="confirm" data-danger-confirm-input data-confirmation-value="${escapeHtml(word)}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-    <button type="submit" data-danger-confirm-submit disabled>Remove this phone</button>
+    <button type="submit" data-danger-confirm-submit>Remove this phone</button>
   </form>
 </details>`;
 }
