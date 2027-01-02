@@ -245,6 +245,8 @@ class PhoneDiaryComponentsTest {
         )
         assertTrue("the bar is the Material 3 one", row.contains("LinearProgressIndicator("))
         assertTrue("the bar is 8dp thick", row.contains("height(PdComponentMetrics.BarHeight)"))
+        assertTrue("the bar track carries a hairline outline border", row.contains("width = PhoneDiarySpacing.Hairline"))
+        assertTrue("the bar track border uses outline", row.contains("color = MaterialTheme.colorScheme.outline"))
         assertTrue("the caps are round", row.contains("StrokeCap.Round"))
         assertTrue(
             "the numbers are tabular so a countdown does not move the sentence",

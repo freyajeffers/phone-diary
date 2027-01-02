@@ -161,6 +161,38 @@ class PhoneDiaryThemeTest {
     }
 
     @Test
+    fun `outlineVariant and secondaryContainer clear 3 to 1 against surfaces in all five modes`() {
+        val boundaryPairs =
+            listOf(
+                Pairing("outlineVariant on surfaceBright", { it.outlineVariant }, { it.surfaceBright }, AA_NON_TEXT),
+                Pairing("outlineVariant on surface", { it.outlineVariant }, { it.surface }, AA_NON_TEXT),
+                Pairing("outlineVariant on background", { it.outlineVariant }, { it.background }, AA_NON_TEXT),
+                Pairing(
+                    "secondaryContainer on surfaceBright",
+                    { it.secondaryContainer },
+                    { it.surfaceBright },
+                    AA_NON_TEXT,
+                ),
+                Pairing("secondaryContainer on surface", { it.secondaryContainer }, { it.surface }, AA_NON_TEXT),
+                Pairing(
+                    "secondaryContainer on background",
+                    { it.secondaryContainer },
+                    { it.background },
+                    AA_NON_TEXT,
+                ),
+            )
+        modes().forEach { (name, scheme) ->
+            boundaryPairs.forEach { pair ->
+                val ratio = contrast(pair.foreground(scheme), pair.background(scheme))
+                assertTrue(
+                    "$name: ${pair.label} measured ${ratioText(ratio)}:1, below ${pair.floor}:1",
+                    ratio + EPSILON >= pair.floor,
+                )
+            }
+        }
+    }
+
+    @Test
     fun `the extended roles are measured too`() {
         modes().forEach { (name, scheme) ->
             val extended = phoneDiaryExtendedColors(modeNamed(name))
@@ -444,7 +476,7 @@ class PhoneDiaryThemeTest {
     private fun luminance(color: Color): Double {
         fun linear(channel: Float): Double {
             val value = channel.toDouble()
-            return if (value <= 0.03928) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
+            return if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
         }
         return 0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue)
     }
