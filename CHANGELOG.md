@@ -13,6 +13,10 @@
   link, `managedDevicePolicyFromEditorFields` merges scoped `section` submissions without
   clobbering other tabs, and `/policy/advanced` plus legacy combined POSTs remain
   supported.
+### Added
+
+- Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
+
 ## [0.89.0] — 2027-01-02
 
 ## [0.88.0] — 2027-01-02
