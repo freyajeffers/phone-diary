@@ -16,6 +16,7 @@
   (`device_owner.quarantine.enabled`) to `false` on `autonomous` while keeping it `true` on
   `balanced` and `guided`, with plain-text change descriptions and preserved `quarantine.approved`
   entries (`portal/src/lib/trust-presets.js`).
+
 ## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
