@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Fixed
+
+- Call-log collection now shows the phone's actual Android access state and keeps the child's
+  collection choice separate from the `READ_CALL_LOG` prompt; retry and unavailable-device
+  paths fail closed without crashing. `PermissionCards` and `ConsentAccessSection` use the
+  established activity-result launchers, with unit/source-contract coverage for consent gating,
+  denial retry and telephony-unavailable devices.
+
 ## [0.86.0] — 2027-01-02
 
 ## [0.85.0] — 2027-01-02
