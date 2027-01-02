@@ -1637,6 +1637,52 @@ export const RENDERS = [
     ),
   },
   {
+    source: "privacyPage",
+    name: "privacy notice (en)",
+    html: runWithLocale("en", () =>
+      views.layout({
+        title: "Privacy",
+        current: "privacy",
+        body: views.privacyPage({ signedIn: false }),
+      }),
+    ),
+  },
+  {
+    source: null,
+    name: "privacy notice (es)",
+    html: runWithLocale("es", () =>
+      views.layout({
+        title: "Privacidad",
+        email,
+        current: "privacy",
+        body: views.privacyPage({ signedIn: true }),
+      }),
+    ),
+  },
+  {
+    source: "securityPage",
+    name: "security protections and honest limits (en)",
+    html: runWithLocale("en", () =>
+      views.layout({
+        title: "Security",
+        current: "security",
+        body: views.securityPage({ signedIn: false }),
+      }),
+    ),
+  },
+  {
+    source: null,
+    name: "security protections and honest limits (es)",
+    html: runWithLocale("es", () =>
+      views.layout({
+        title: "Seguridad",
+        email,
+        current: "security",
+        body: views.securityPage({ signedIn: true }),
+      }),
+    ),
+  },
+  {
     name: "docs-index",
     source: "docsIndexPage",
     html: views.layout({

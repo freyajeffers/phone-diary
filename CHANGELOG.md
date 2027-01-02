@@ -29,6 +29,7 @@
 
 ### Added
 
+- First-party localized Privacy and Security hub in both the web portal (`GET /privacy`, `GET /security`, linked from the shared footer, sign-in, and account pages) and offline in the Android About tab (`PrivacySecurityCard` beside `LicenceCard`, reading local `en`/`es` string resources into a scrollable tabbed dialog).
 - The onboarding accessibility primitives ship previews — the card, the summary and a
   collection row in light, dark and at 200% type — and a summary block can announce
   itself when its sentence changes. The announcement is opt-in, so standing copy is never

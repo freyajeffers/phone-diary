@@ -173,7 +173,10 @@ ${noindex
   </span>
 </header>
 <main id="main-content">${body}</main>
-<footer>${t("shell.footer")} · <a href="/docs">${t("shell.nav.docs")}</a> · <a href="/docs/changelogs">${t("docs.navChangelogs")}</a> · <a href="https://github.com/freyajeffers/phone-diary" rel="noopener noreferrer">GitHub</a></footer>
+<footer>
+  <p>${t("shell.footer")}</p>
+  <nav class="footer-links" aria-label="${t("shell.nav.trust")}"><a href="/privacy" ${current === "privacy" ? 'aria-current="page"' : ""}>${t("shell.nav.privacy")}</a> · <a href="/security" ${current === "security" ? 'aria-current="page"' : ""}>${t("shell.nav.security")}</a> · <a href="/docs" ${current === "docs" ? 'aria-current="page"' : ""}>${t("shell.nav.docs")}</a> · <a href="/docs/changelogs">${t("docs.navChangelogs")}</a> · <a href="https://github.com/freyajeffers/phone-diary" rel="noopener noreferrer">GitHub</a></nav>
+</footer>
 ${scripts}
 </body>
 </html>`;

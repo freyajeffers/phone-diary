@@ -3,11 +3,13 @@
 
 import { publicBaseUrl } from "../auth.js";
 import { config } from "../env.js";
+import { t } from "../i18n/index.js";
 import { LOCALE_COOKIE, USER_LOCALES, matchLocale } from "../i18n/locale.js";
 import { healthDetailAllowed, publicHealth } from "../lib/http-security.js";
 import { metrics, readBackupStatus, readOpsStatus } from "../lib/metrics.js";
 import { themeBackTarget } from "../lib/portal-controls.js";
-import { DEMO, devicePage, layout, statsPage } from "../views.js";
+import { readSessionCookie, sessionExpired } from "../session.js";
+import { DEMO, devicePage, layout, privacyPage, securityPage, statsPage } from "../views.js";
 import { THEMES, html } from "./page-frame.js";
 import { setCookie } from "hono/cookie";
 
@@ -195,6 +197,46 @@ ${statsPage({ device: DEMO.device, stats: {
         daily: DEMO.days, mix: DEMO.mix, top_apps: DEMO.top_apps, health: DEMO.health,
         timezone: DEMO.device.timezone,
       }, family: DEMO.family, email: "", days: 5, demo: true, screenTime: DEMO.screenTime })}`,
+    }),
+  );
+}
+
+/**
+ * Reads an active session's email from the cookie without requiring a backend round-trip,
+ * so public pages (/privacy, /security) stay fast and work for both signed-out visitors
+ * and signed-in parents.
+ * @param {import("hono").Context} c
+ */
+function optionalSessionEmail(c) {
+  const session = readSessionCookie(c.req.raw);
+  if (!session || sessionExpired(session)) return "";
+  return session.email ?? "";
+}
+
+/** @param {import("hono").Context} c */
+export function getPrivacy(c) {
+  const email = optionalSessionEmail(c);
+  return html(
+    c,
+    layout({
+      title: t("privacy.title"),
+      email,
+      current: "privacy",
+      body: privacyPage({ signedIn: Boolean(email) }),
+    }),
+  );
+}
+
+/** @param {import("hono").Context} c */
+export function getSecurity(c) {
+  const email = optionalSessionEmail(c);
+  return html(
+    c,
+    layout({
+      title: t("security.title"),
+      email,
+      current: "security",
+      body: securityPage({ signedIn: Boolean(email) }),
     }),
   );
 }

@@ -319,7 +319,8 @@ class ComposeSemanticsContractTest {
                 "DeviceOwnerStatusScreen(",
                 "UserSpaceAdminSection(",
                 "ConsentAccessSection(",
-                // About: the attribution.
+                // About: privacy, security, honest limits, and third-party attribution.
+                "PrivacySecurityCard(",
                 "LicenceCard(",
             )
         val sources = files.associateWith { file -> sourceOf("screens/$file") }

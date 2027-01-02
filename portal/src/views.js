@@ -50,5 +50,6 @@ export { trustLevelSection } from "./views/trust-presets.js";
 export { reportsPage, requestsPage } from "./views/pages-reports.js";
 export { diaryPage, statsPage } from "./views/pages-stats.js";
 export { homeAnswer, homePanel, invitePanel, pairingPanel } from "./views/pairing.js";
+export { privacyPage, securityPage } from "./views/pages-trust.js";
 export { provisionPage } from "./views/provisioning.js";
 export { docsChangelogsPage, docsGettingStartedPage, docsIndexPage, docsPrivacyPage, docsProvisioningPage } from "./views/pages-docs.js";
