@@ -8,6 +8,9 @@
   notices on `Home`, open-source licences sit under `About & Licences` in `Settings`, and the
   F-Droid self-update banner now scrolls inside the page with verification digests collapsed
   behind a `Verification details` toggle.
+### Added
+
+- Android SMS consent now exposes separate, persisted controls for envelope/thread metadata and more-sensitive message body content. The metadata disclosure names sender/recipient, timestamps, normalized addresses and thread IDs; the body disclosure is explicit about message words.
 
 ## [0.89.0] — 2027-01-02
 
