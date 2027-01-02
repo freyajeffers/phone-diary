@@ -35,17 +35,23 @@ test("family navigation marks exactly its active destination and omits the attri
     requests: `/f/${family.id}/requests`,
     household: `/f/${family.id}/household`,
     reports: `/f/${family.id}/reports`,
+    integrity: `/f/${family.id}/audit`,
   };
 
   for (const [key, href] of Object.entries(destinations)) {
-    const entries = links(navBody(layout({ title: "Family", familyId: family.id, current: key, body: "" }), "Family navigation"));
-    const marked = current(entries);
-    assert.equal(marked.length, 1, `${key} should have one current link`);
-    assert.equal(marked[0].href, href, `${key} should mark its own link`);
-    assert.ok(
-      entries.filter((entry) => entry.href !== href).every((entry) => !/\baria-current=/.test(entry.attrs)),
-      `${key} should leave inactive links unmarked`,
-    );
+    const html = layout({ title: "Family", familyId: family.id, current: key, body: "" });
+    const navs = [...html.matchAll(/<nav[^>]*aria-label="Family navigation"[^>]*>([\s\S]*?)<\/nav>/g)].map((m) => m[1]);
+    assert.equal(navs.length, 2, `${key} should render both mobile drawer and desktop bar navigation`);
+    for (const body of navs) {
+      const entries = links(body);
+      const marked = current(entries);
+      assert.equal(marked.length, 1, `${key} should have one current link`);
+      assert.equal(marked[0].href, href, `${key} should mark its own link`);
+      assert.ok(
+        entries.filter((entry) => entry.href !== href).every((entry) => !/\baria-current=/.test(entry.attrs)),
+        `${key} should leave inactive links unmarked`,
+      );
+    }
   }
 });
 

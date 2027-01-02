@@ -86,6 +86,7 @@ test("a viewer reads the household and is offered nothing that writes", () => {
   assert.doesNotMatch(html, /household\/members/, "no member action at all");
   assert.doesNotMatch(html, /household\/children"/, "no create-child form");
   assert.match(html, /Only an owner can change these/);
+  assert.match(html, /href="\/f\/fam1\/custody\/keys"/, "viewers can open the read-only custody keys page");
   // The limit summary is the one thing the tier is for, so it is still there.
   assert.match(html, /com.example.chat/);
   assert.match(html, /30 minutes/, "the binding limit is shown in minutes, not seconds");

@@ -128,11 +128,14 @@ import {
   STATIC_ICONS,
   getDangerConfirmJs,
   getDeviceRefreshJs,
+  getOfflineVerifier,
   getRecoveryCountdownJs,
   getSessionConfirmJs,
   getPortalControlsJs,
   getPortalCosignJs,
   getStandaloneVerifier,
+  getVerifyCss,
+  getVerifyJs,
   getFavicon,
   getManifest,
   getPortalAuthJs,
@@ -236,6 +239,9 @@ app.post("/account/passkeys/registration/verify", postPasskeyRegistrationVerify)
 // the two routes above proceed in a latched household (`lib/step-up.js`).
 app.post("/account/passkeys/step-up", postPasskeyStepUp);
 app.get("/verify.html", getStandaloneVerifier);
+app.get("/verify-offline.html", getOfflineVerifier);
+app.get("/assets/verify.css", getVerifyCss);
+app.get("/assets/verify.js", getVerifyJs);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/portal-cosign.js", getPortalCosignJs);
 app.get("/assets/danger-confirm.js", getDangerConfirmJs);

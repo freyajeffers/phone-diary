@@ -18,16 +18,87 @@ export const SUPABASE_UMD = readFileSync(
 );
 
 // The zero-install standalone verifier (W12-02G) is the one shipped file in
-// `tools/verify-standalone/verify.html`. Serving those exact bytes — not a copy — means the
-// page a parent downloads from the portal is the page the tests drive, and its strict CSP
-// (inline script/style by hash only) is sent as the response header too, replacing the
-// portal's own header for this one document.
-const STANDALONE_VERIFIER = readFileSync(
+// `tools/verify-standalone/verify.html`. Serving those exact bytes at `/verify-offline.html`
+// gives parents a single self-contained file for offline disk use, while deriving the hosted
+// `/verify.html`, `/assets/verify.css`, and `/assets/verify.js` directly from it keeps both
+// surfaces in exact lockstep under the portal's uniform default `Content-Security-Policy`.
+export const STANDALONE_VERIFIER = readFileSync(
   new URL("../../../tools/verify-standalone/verify.html", import.meta.url),
   "utf8",
 );
-const STANDALONE_CSP =
-  (STANDALONE_VERIFIER.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/) ?? [null, ""])[1];
+
+const STANDALONE_CSP_META = /<meta http-equiv="Content-Security-Policy" content="[^"]+">\r?\n?/;
+const OFFLINE_DROP_NOTE =
+  '<p class="meta">Nothing leaves this page. Opening this file from a folder is enough.</p>';
+const HOSTED_DROP_NOTE =
+  '<p class="meta">Nothing leaves this page. Want a single file you can open from a local folder with no server? ' +
+  '<a href="/verify-offline.html" download="verify.html">Download the offline verifier</a>.</p>';
+
+/**
+ * Find the exact slice between a literal opening and closing tag using string search
+ * rather than an HTML-matching regular expression.
+ *
+ * @param {string} html
+ * @param {string} openTag
+ * @param {string} closeTag
+ * @returns {{ start: number, end: number, content: string } | null}
+ */
+function findTagBlock(html, openTag, closeTag) {
+  const start = html.indexOf(openTag);
+  if (start === -1) return null;
+  const contentStart = start + openTag.length;
+  const closeStart = html.indexOf(closeTag, contentStart);
+  if (closeStart === -1) return null;
+  return {
+    start,
+    end: closeStart + closeTag.length,
+    content: html.slice(contentStart, closeStart),
+  };
+}
+
+/**
+ * Derive the hosted verifier HTML, stylesheet, and script from the single-file offline
+ * verifier so verification logic cannot drift between the two surfaces.
+ *
+ * @param {string} standaloneHtml
+ * @returns {{ html: string, css: string, js: string }}
+ */
+export function buildHostedVerifier(standaloneHtml) {
+  if (!STANDALONE_CSP_META.test(standaloneHtml)) {
+    throw new Error("tools/verify-standalone/verify.html has no inline CSP meta tag");
+  }
+
+  let html = standaloneHtml.replace(STANDALONE_CSP_META, "");
+
+  const styleBlock = findTagBlock(html, "<style>", "</style>");
+  if (!styleBlock) throw new Error("tools/verify-standalone/verify.html has no inline <style> block");
+  html =
+    html.slice(0, styleBlock.start) +
+    '<link rel="stylesheet" href="/assets/verify.css">' +
+    html.slice(styleBlock.end);
+
+  const scriptBlock = findTagBlock(html, "<script>", "</script>");
+  if (!scriptBlock) throw new Error("tools/verify-standalone/verify.html has no inline <script> block");
+  html =
+    html.slice(0, scriptBlock.start) +
+    '<script src="/assets/verify.js"></script>' +
+    html.slice(scriptBlock.end);
+
+  if (html.includes(OFFLINE_DROP_NOTE)) {
+    html = html.replace(OFFLINE_DROP_NOTE, HOSTED_DROP_NOTE);
+  }
+
+  return {
+    html,
+    css: styleBlock.content,
+    js: scriptBlock.content,
+  };
+}
+
+const HOSTED_VERIFIER = buildHostedVerifier(STANDALONE_VERIFIER);
+export const HOSTED_VERIFIER_HTML = HOSTED_VERIFIER.html;
+export const VERIFY_CSS = HOSTED_VERIFIER.css;
+export const VERIFY_JS = HOSTED_VERIFIER.js;
 
 /** @param {string} name */
 export const publicFile = (name) => readFileSync(new URL(`../../public/${name}`, import.meta.url));
@@ -189,10 +260,31 @@ export function getSupabaseJs(c) {
   });
 }
 
-/** The standalone browser verifier, byte-identical to `tools/verify-standalone/verify.html`. */
+/** The hosted browser verifier, loading same-origin `/assets/verify.css` and `/assets/verify.js` under the default CSP. */
 export function getStandaloneVerifier(c) {
   c.header("content-type", "text/html; charset=utf-8");
-  c.header("content-security-policy", STANDALONE_CSP);
+  c.header("cache-control", "no-store");
+  return c.body(HOSTED_VERIFIER_HTML);
+}
+
+/** Stylesheet extracted from `tools/verify-standalone/verify.html` for the hosted verifier. */
+export function getVerifyCss(c) {
+  c.header("content-type", "text/css; charset=utf-8");
+  c.header("cache-control", "no-cache");
+  return c.body(VERIFY_CSS);
+}
+
+/** Script extracted from `tools/verify-standalone/verify.html` for the hosted verifier. */
+export function getVerifyJs(c) {
+  c.header("content-type", "text/javascript; charset=utf-8");
+  c.header("cache-control", "no-store");
+  return c.body(VERIFY_JS);
+}
+
+/** The single-file offline verifier, byte-identical to `tools/verify-standalone/verify.html`. */
+export function getOfflineVerifier(c) {
+  c.header("content-type", "text/html; charset=utf-8");
+  c.header("content-disposition", 'attachment; filename="verify.html"');
   c.header("cache-control", "no-store");
   return c.body(STANDALONE_VERIFIER);
 }

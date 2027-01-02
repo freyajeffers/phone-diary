@@ -214,10 +214,17 @@ ${sensitiveReadsSection(bundle)}
 <h2>${t("audit.check.heading")}</h2>
 <ol>
   <li><a href="/f/${escapeHtml(familyId)}/audit/verify-bundle">${t("audit.devices.downloadLink")}</a> — ${t("audit.check.step1")}</li>
-  <li>${t("audit.check.step2")}<pre class="command" tabindex="0"><code>${escapeHtml("node tools/verify-family-chain.mjs bundle.json")}</code></pre>${t("audit.check.step2After")}</li>
-  <li>${t("audit.check.standalone")} <a href="/verify.html">/verify.html</a></li>
-  <li>${t("audit.check.step3")}</li>
+  <li><a href="/verify.html">${t("audit.check.browserLink")}</a> — ${t("audit.check.browserStep")}</li>
+  <li>${t("audit.check.browserSummary")}</li>
 </ol>
+<p class="meta"><a href="/verify-offline.html" download="verify.html">${t("audit.check.offlineLink")}</a> — ${t("audit.check.offlineHint")}</p>
+<details>
+  <summary>${t("audit.check.cliSummary")}</summary>
+  <p>${t("audit.check.step2")}</p>
+  <pre class="command" tabindex="0"><code>${escapeHtml("node tools/verify-family-chain.mjs bundle.json")}</code></pre>
+  <p>${t("audit.check.step2After")}</p>
+  <p>${t("audit.check.step3")}</p>
+</details>
 
 <div class="notice">
   <p><strong>${t("audit.limits.heading")}.</strong> ${t("audit.limits.body")}</p>

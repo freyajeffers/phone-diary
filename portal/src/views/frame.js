@@ -78,6 +78,7 @@ export function layout({
          <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>${t("shell.nav.requests")}${requestsBadge(pendingAsksCount)}</a>
          <a href="/f/${familyId}/household" ${current === "household" ? 'aria-current="page"' : ""}>${t("shell.nav.household")}</a>
          <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>${t("shell.nav.reports")}</a>
+         <a href="/f/${familyId}/audit" ${current === "integrity" ? 'aria-current="page"' : ""}>${t("shell.nav.audit")}</a>
          <a href="/account">${t("shell.nav.accountPage")}</a>
          <a href="/docs" ${current === "docs" ? 'aria-current="page"' : ""}>${t("shell.nav.docs")}</a>
        `
