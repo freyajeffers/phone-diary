@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+### Added
+
+- Household invitations now live on the Household page (for owners and parents) with role
+  selection (`parent` or `viewer`), an optional invitee email, and a CSP-compliant Copy
+  button for the one-time invite link (`PORTAL_INVITE_COPY_JS`).
+- Parents can export a device's current policy as JSON (`GET /f/:familyId/devices/:deviceId/policy/export`)
+  from the Policy and Advanced collection pages, and load a `.json` file into the Advanced
+  raw policy editor (`PORTAL_POLICY_IMPORT_JS`) so imports flow through the existing
+  validation, safety linter, signing, optimistic lock, and split-custody co-sign flow.
+
+### Fixed
+
+- The self-row link on the Household page (`member.is_self`) now points to `/account`
+  instead of `/sign-out`.
+
 ## [0.88.0] — 2027-01-02
 
 ## [0.87.0] — 2027-01-02
@@ -9,11 +24,10 @@
 - The Android call-history consent card now explains why access may be requested, the call-log metadata collected after opt-in, and how to opt in or opt out; the disclosure is available in English and Spanish.
 - `ConsentPreferences.CATEGORY_CALL_LOG` is now the shared category key used by the permission plan and consent section, with tests covering default-off state, restart persistence, revocation, localized copy, and the existing category UI contract.
 - Robolectric call-log integration tests cover policy, consent, and `READ_CALL_LOG` gating; crisis-number filtering; composite watermark persistence and idempotence; consent revocation; and emergency-stop rejection against a Room-backed queue.
+
 ### Fixed
 
 - Android communication observers now reconcile the call-log observer with `READ_CALL_LOG` on each guard lifecycle tick, remove it after permission revocation, and always stop its worker thread during teardown without duplicating registrations.
-### Fixed
-
 - Call-log collection now shows the phone's actual Android access state and keeps the child's
   collection choice separate from the `READ_CALL_LOG` prompt; retry and unavailable-device
   paths fail closed without crashing. `PermissionCards` and `ConsentAccessSection` use the

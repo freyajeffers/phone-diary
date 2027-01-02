@@ -109,11 +109,19 @@ export async function postInvite(c) {
   const client = c.get("client");
   /** @type {any} */
   const family = c.get("family");
-  const back = `/f/${family.id}`;
+  const back = `/f/${family.id}/household`;
+
+  const rawRole = String(formValue(c, "role") ?? "").trim();
+  const role = rawRole === "" ? "parent" : rawRole;
+  if (role !== "parent" && role !== "viewer") {
+    return c.redirect(`${back}?notice=invite-failed`, 303);
+  }
+  const email = String(formValue(c, "email") ?? "").trim();
 
   const { data, error } = await client.rpc("rpc_create_invite_v1", {
     p_family: family.id,
-    p_role: "parent",
+    p_role: role,
+    p_email: email,
   });
 
   if (error || !data?.token) {

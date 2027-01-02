@@ -668,3 +668,107 @@ export const PORTAL_COUNTDOWN_JS = `
   });
 })();
 `;
+
+/**
+ * One-click copy for the one-time invite link on `/household`.
+ *
+ * Strictly an enhancement under `script-src 'self'`: without scripts the invite URL is
+ * rendered inside `<code class="invite">` and can be selected and copied manually.
+ */
+export const PORTAL_INVITE_COPY_JS = `
+(() => {
+  const button = document.querySelector("[data-copy-invite]");
+  if (!button) return;
+  const panel = button.closest("#invite") || document;
+  const code = panel.querySelector("code.invite");
+  const status = panel.querySelector("[data-copy-status]");
+  const say = (message) => {
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = message;
+  };
+  button.addEventListener("click", async () => {
+    const text = (code && code.textContent ? code.textContent : "").trim();
+    if (!text) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        say("Invite link copied.");
+        return;
+      }
+    } catch (_) {
+      // Fall through to selection-based copy (e.g. non-HTTPS self-hosted LAN origin).
+    }
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.className = "sr-only";
+      document.body.appendChild(area);
+      area.select();
+      const ok = typeof document.execCommand === "function" && document.execCommand("copy");
+      area.remove();
+      if (ok) {
+        say("Invite link copied.");
+        return;
+      }
+    } catch (_) {
+      // Fall through to manual copy hint.
+    }
+    say("Copy failed. Select the invite link above and copy it manually.");
+  });
+})();
+`;
+
+/**
+ * Client-side JSON policy file import and raw-mode helper for `/policy/advanced`.
+ *
+ * Strictly an enhancement under `script-src 'self'`: reads a chosen `.json` file into the
+ * existing `raw_body` textarea and flips the hidden `mode` input to `"raw"` whenever
+ * `raw_body` contains text, so all imported documents flow through `postPolicy`'s existing
+ * raw-mode validation, safety linter, signing, optimistic lock, and split-custody co-sign.
+ */
+export const PORTAL_POLICY_IMPORT_JS = `
+(() => {
+  const textarea = document.querySelector('textarea[name="raw_body"]');
+  if (!textarea) return;
+  const form = textarea.form || textarea.closest("form");
+  const modeInput = form ? form.querySelector('input[name="mode"]') : null;
+  const fileInput = document.querySelector("[data-policy-import-file]");
+  const status = document.querySelector("[data-policy-import-status]");
+
+  const say = (message) => {
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = message;
+  };
+
+  const syncMode = () => {
+    if (!modeInput) return;
+    modeInput.value = textarea.value.trim().length > 0 ? "raw" : "editor";
+  };
+
+  textarea.addEventListener("input", syncMode);
+  if (form) form.addEventListener("submit", syncMode);
+  syncMode();
+
+  if (fileInput) {
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        textarea.value = JSON.stringify(parsed, null, 2);
+        syncMode();
+        const details = textarea.closest("details");
+        if (details) details.open = true;
+        say("Loaded " + file.name + ". Review and press Publish.");
+      } catch (_) {
+        say("That file is not valid JSON.");
+      }
+    });
+  }
+})();
+`;
+

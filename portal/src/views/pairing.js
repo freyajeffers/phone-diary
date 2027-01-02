@@ -110,7 +110,11 @@ export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error =
   <h2>${t("body.w11b.pairing.4")}</h2>
   ${failure}
   <p>${t("body.w11b.pairing.5")}</p>
-  <p><code class="invite">${escapeHtml(link)}</code></p>
+  <div class="row">
+    <code class="invite">${escapeHtml(link)}</code>
+    <button type="button" class="secondary" data-copy-invite>Copy</button>
+  </div>
+  <p class="meta" data-copy-status data-enhance-only role="status" aria-live="polite" hidden></p>
   <p class="meta">It works once and expires ${expires}.</p>
 </section>`;
   }
@@ -118,8 +122,17 @@ export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error =
   <summary>${t("body.w11b.pairing.6")}</summary>
   ${failure}
   <p>${t("body.w11b.pairing.7")}</p>
-  <form method="post" action="/f/${escapeHtml(familyId)}/invite">
+  <form method="post" action="/f/${escapeHtml(familyId)}/invite" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <label class="block" for="invite-role"><span>Role</span>
+      <select id="invite-role" name="role">
+        <option value="parent" selected>Parent</option>
+        <option value="viewer">Viewer</option>
+      </select>
+    </label>
+    <label class="block" for="invite-email"><span>Email (optional)</span>
+      <input id="invite-email" name="email" type="email" autocomplete="email" placeholder="optional">
+    </label>
     <button type="submit">${t("body.w11b.pairing.8")}</button>
   </form>
 </details>`;

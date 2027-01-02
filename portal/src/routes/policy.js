@@ -48,13 +48,49 @@ import {
   coSignPage,
   errorPage,
   formErrorSentence,
+  policyImportScript,
   policyMergePage,
   policyPage,
 } from "../views.js";
+import { policyBody } from "../views/policy-fields.js";
 import { deviceInFamily } from "./device.js";
 import { formValue, stableStringify } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
+
+/**
+ * Read-only JSON export of a device's latest policy revision body so a parent can import
+ * those rules onto another device without retyping them.
+ *
+ * @param {any} c
+ */
+export async function getPolicyExport(c) {
+  const client = c.get("client");
+  const family = c.get("family");
+  const device = await getDevice(client, c.req.param("deviceId"));
+
+  if (!device || device.family_id !== family.id) {
+    return c.json({ error: "NOT_FOUND" }, 404);
+  }
+
+  const revision = await latestRevision(client, device.id);
+  const body = revision?.body ?? policyBody(null);
+  const slug =
+    String(device.nickname ?? "device")
+      .normalize("NFKD")
+      .replace(/[^A-Za-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .toLowerCase()
+      .slice(0, 40) || "device";
+  const revSuffix = Number.isInteger(revision?.revision) ? `-r${revision.revision}` : "";
+  const filename = `phone-diary-policy-${slug}${revSuffix}.json`;
+
+  c.header("Content-Type", "application/json; charset=utf-8");
+  c.header("Content-Disposition", `attachment; filename="${filename}"`);
+  c.header("Cache-Control", "private, no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  return c.body(`${JSON.stringify(body, null, 2)}\n`);
+}
 
 // ---------------------------------------------------------------------------
 // Policy
@@ -137,6 +173,7 @@ export async function postPolicyPreset(c) {
       title: "Policy",
       email: session.email,
       familyId: family.id,
+      scripts: policyImportScript(),
       body: advancedPolicyPage({
         device,
         policy,
@@ -178,6 +215,7 @@ export async function getPolicyAdvanced(c) {
       title: `Advanced · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
+      scripts: policyImportScript(),
       body: advancedPolicyPage({
         device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ack,
         error: c.req.query("error") === "invalid" ? "The server rejected that managed-device policy. Check the package names, DNS hostname, account addresses, and required fields." : formErrorSentence(c.req.query("error")),
@@ -247,7 +285,13 @@ export async function postPolicy(c) {
       : policyPage({ ...shared, installedApps, usageOnlyApps: usedPackages });
     return html(
       c,
-      familyLayout(c, { title: "Policy", email: session.email, familyId: family.id, body }),
+      familyLayout(c, {
+        title: "Policy",
+        email: session.email,
+        familyId: family.id,
+        scripts: advanced ? policyImportScript() : "",
+        body,
+      }),
       opts.status ?? 400,
     );
   };

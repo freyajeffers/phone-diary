@@ -305,7 +305,7 @@ function answerTarget(familyId, field, referer, baseUrl) {
  * @param {RegExpExecArray} match
  */
 function familyTarget([, familyId, rest = ""]) {
-  const household = /^household(?:\/|$)/.test(rest);
+  const household = /^(?:household(?:\/|$)|invite$)/.test(rest);
   if (household) return { path: `/f/${familyId}/household`, code: SESSION_EXPIRED };
   // The family pause's two forms live on the Release 0.3 page. The overview draws a copy of
   // the start form too, but the page that explains why a refusal happened is the one with
@@ -315,7 +315,7 @@ function familyTarget([, familyId, rest = ""]) {
   // stale token belongs back on the key registry rather than on the overview.
   if (/^custody(?:\/|$)/.test(rest)) return { path: `/f/${familyId}/custody/keys`, code: SESSION_EXPIRED };
   if (/^alerts\/[^/]+\/ack$/.test(rest)) return { path: `/f/${familyId}/reports`, code: "alert-expired" };
-  // invite, home, home/clear, delete, pairing-code, and anything else at family level: the
+  // home, home/clear, delete, pairing-code, and anything else at family level: the
   // overview is the page that draws those forms.
   return { path: `/f/${familyId}`, code: SESSION_EXPIRED };
 }

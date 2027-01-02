@@ -67,14 +67,14 @@ export function restoreCodePath(familyId, deviceId) {
 }
 
 /**
- * An invite cookie path: the family overview that renders the link.
+ * An invite cookie path: the household page that renders the link.
  *
  * @param {string} familyId
  * @returns {string}
  */
 export function inviteCreatedPath(familyId) {
   const family = String(familyId ?? "");
-  return PATH_SEGMENT_SHAPE.test(family) ? `/f/${family}` : "";
+  return PATH_SEGMENT_SHAPE.test(family) ? `/f/${family}/household` : "";
 }
 
 /**
@@ -84,8 +84,8 @@ export function inviteCreatedPath(familyId) {
  * @returns {string}
  */
 export function inviteAcceptedTarget(familyId) {
-  const path = inviteCreatedPath(familyId);
-  return path ? `${path}?notice=joined` : "/";
+  const family = String(familyId ?? "");
+  return PATH_SEGMENT_SHAPE.test(family) ? `/f/${family}?notice=joined` : "/";
 }
 
 /**

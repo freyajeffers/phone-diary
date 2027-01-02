@@ -1,7 +1,14 @@
 // @ts-check
 // The stylesheet, icons, manifest and the two vendored scripts.
 
-import { PORTAL_AUTH_JS, PORTAL_COSIGN_JS, PORTAL_COUNTDOWN_JS, PORTAL_REFRESH_JS } from "../assets.js";
+import {
+  PORTAL_AUTH_JS,
+  PORTAL_COSIGN_JS,
+  PORTAL_COUNTDOWN_JS,
+  PORTAL_INVITE_COPY_JS,
+  PORTAL_POLICY_IMPORT_JS,
+  PORTAL_REFRESH_JS,
+} from "../assets.js";
 import { DANGER_CONFIRM_JS } from "../assets/danger-confirm.js";
 import { SESSION_CONFIRM_JS } from "../assets/session-confirm.js";
 import { SNAPSHOT_MODAL_JS } from "../assets/snapshot-modal.js";
@@ -57,6 +64,8 @@ const PORTAL_AUTH_JS_ETAG = computeEtag(PORTAL_AUTH_JS);
 const PORTAL_COSIGN_JS_ETAG = computeEtag(PORTAL_COSIGN_JS);
 const PORTAL_REFRESH_JS_ETAG = computeEtag(PORTAL_REFRESH_JS);
 const PORTAL_COUNTDOWN_JS_ETAG = computeEtag(PORTAL_COUNTDOWN_JS);
+const PORTAL_INVITE_COPY_JS_ETAG = computeEtag(PORTAL_INVITE_COPY_JS);
+const PORTAL_POLICY_IMPORT_JS_ETAG = computeEtag(PORTAL_POLICY_IMPORT_JS);
 const SNAPSHOT_MODAL_JS_ETAG = computeEtag(SNAPSHOT_MODAL_JS);
 const PORTAL_CONTROLS_JS_ETAG = computeEtag(PORTAL_CONTROLS_JS);
 const SUPABASE_UMD_ETAG = computeEtag(SUPABASE_UMD);
@@ -161,6 +170,24 @@ export function getRecoveryCountdownJs(c) {
     contentType: "text/javascript; charset=utf-8",
     cacheControl: "no-cache",
     etag: PORTAL_COUNTDOWN_JS_ETAG,
+  });
+}
+
+/** @param {any} c */
+export function getInviteCopyJs(c) {
+  return sendCachedAsset(c, PORTAL_INVITE_COPY_JS, {
+    contentType: "text/javascript; charset=utf-8",
+    cacheControl: "no-cache",
+    etag: PORTAL_INVITE_COPY_JS_ETAG,
+  });
+}
+
+/** @param {any} c */
+export function getPolicyImportJs(c) {
+  return sendCachedAsset(c, PORTAL_POLICY_IMPORT_JS, {
+    contentType: "text/javascript; charset=utf-8",
+    cacheControl: "no-cache",
+    etag: PORTAL_POLICY_IMPORT_JS_ETAG,
   });
 }
 
