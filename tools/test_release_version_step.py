@@ -50,7 +50,13 @@ def env_from(path: Path) -> dict[str, str]:
 
 
 class VersionCodeStepTest(unittest.TestCase):
-    def run_step(self, index_codes: list[int], asset_codes: list[int], today: str) -> dict[str, str]:
+    def execute_step(
+        self,
+        index_codes: list[int],
+        asset_codes: list[int],
+        today: str,
+        override: str = "",
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
         script = step_script("Next versionCode from the published F-Droid index")
         with tempfile.TemporaryDirectory() as tmp:
             tmpdir = Path(tmp)
@@ -84,6 +90,7 @@ class VersionCodeStepTest(unittest.TestCase):
                 # The step curls the index and the releases; serve them from disk instead.
                 "PD_FDROID_REPO_URL": "file://" + str(tmpdir),
                 "GITHUB_TOKEN": "unused",
+                "PD_VERSION_CODE_INPUT": override,
                 "PATH": f"{ROOT / 'tools'}:{os.environ.get('PATH', '')}",
                 "PD_BUILD_TIMEZONE": "UTC",
             }
@@ -121,8 +128,26 @@ class VersionCodeStepTest(unittest.TestCase):
                 text=True,
                 cwd=ROOT,
             )
-            self.assertEqual(result.returncode, 0, f"step failed:\n{result.stdout}\n{result.stderr}")
-            return env_from(env_file)
+            return result, env_file.read_text(encoding="utf-8")
+
+    def run_step(
+        self,
+        index_codes: list[int],
+        asset_codes: list[int],
+        today: str,
+        override: str = "",
+    ) -> dict[str, str]:
+        result, env_text = self.execute_step(index_codes, asset_codes, today, override=override)
+        self.assertEqual(result.returncode, 0, f"step failed:\n{result.stdout}\n{result.stderr}")
+        # Self-tests (unittest) write their summary to stderr; the allocator itself must
+        # emit no argparse usage, error messages, or warnings on stderr.
+        self.assertNotIn("usage:", result.stderr.lower(), f"unexpected usage on stderr:\n{result.stderr}")
+        self.assertNotIn("error:", result.stderr.lower(), f"unexpected error on stderr:\n{result.stderr}")
+        values: dict[str, str] = {}
+        for line in env_text.splitlines():
+            key, _, value = line.partition("=")
+            values[key] = value
+        return values
 
     def test_the_date_is_today_not_the_published_maximums_day(self) -> None:
         # The real shape: the previous day filled its counter.
@@ -133,6 +158,8 @@ class VersionCodeStepTest(unittest.TestCase):
         )
         self.assertEqual("20261223", values["PD_VERSION_DATE"])
         self.assertEqual("2026122301", values["PD_NEXT_VERSION_CODE"])
+        self.assertEqual("2026122208", values["PD_PUBLISHED_VERSION_CODE"])
+        self.assertEqual("2026122301", values["PD_VERSION_CODE"])
 
     def test_the_counter_continues_within_a_day(self) -> None:
         values = self.run_step(
@@ -141,6 +168,7 @@ class VersionCodeStepTest(unittest.TestCase):
             today="20261223",
         )
         self.assertEqual("2026122302", values["PD_NEXT_VERSION_CODE"])
+        self.assertEqual("2026122302", values["PD_VERSION_CODE"])
 
     def test_a_code_already_on_github_is_skipped(self) -> None:
         # The index is behind: 2026122302 has an APK, the index only knows 2026122301.
@@ -149,7 +177,42 @@ class VersionCodeStepTest(unittest.TestCase):
             asset_codes=[2026122301, 2026122302],
             today="20261223",
         )
+        self.assertEqual("2026122302", values["PD_PUBLISHED_VERSION_CODE"])
         self.assertEqual("2026122303", values["PD_NEXT_VERSION_CODE"])
+        self.assertEqual("2026122303", values["PD_VERSION_CODE"])
+
+    def test_valid_override_is_written_to_github_env(self) -> None:
+        values = self.run_step(
+            index_codes=[2026122301],
+            asset_codes=[2026122301, 2026122302],
+            today="20261223",
+            override="2026122310",
+        )
+        self.assertEqual("2026122302", values["PD_PUBLISHED_VERSION_CODE"])
+        self.assertEqual("2026122303", values["PD_NEXT_VERSION_CODE"])
+        self.assertEqual("2026122310", values["PD_VERSION_CODE"])
+
+    def test_multiline_override_is_rejected_without_writing_github_env(self) -> None:
+        result, env_text = self.execute_step(
+            index_codes=[2026122301],
+            asset_codes=[2026122301, 2026122302],
+            today="20261223",
+            override="2026122310\nPD_INJECTED=evil",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(env_text, "")
+        self.assertIn("error:", result.stderr.lower())
+
+    def test_non_monotonic_override_is_rejected_without_writing_github_env(self) -> None:
+        result, env_text = self.execute_step(
+            index_codes=[2026122301],
+            asset_codes=[2026122301, 2026122302],
+            today="20261223",
+            override="2026122302",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(env_text, "")
+        self.assertIn("error:", result.stderr.lower())
 
 
 if __name__ == "__main__":

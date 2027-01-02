@@ -663,35 +663,38 @@ if allocator_step is None:
 allocator_text = "\n".join(allocator_step)
 if "github-releases.json" not in allocator_text:
     raise SystemExit("the versionCode allocator must read the GitHub release assets as a monotonic source")
-match = re.search(r'pattern = re\.compile\((r"[^"]*")\)', allocator_text)
-if match is None:
-    raise SystemExit("the versionCode allocator must match APK asset names")
-try:
-    asset_pattern = ast.literal_eval(match.group(1))
-except (SyntaxError, ValueError) as exc:
-    raise SystemExit(f"the versionCode asset pattern is not a literal: {exc}") from exc
-if not re.fullmatch(asset_pattern, "com.jeffers.phonediary_2026122201.apk"):
+if re.search(r"\beval\b", allocator_text):
+    raise SystemExit("the versionCode allocator step must not use eval")
+if re.search(r">>\s*\"?\$GITHUB_ENV\"?", allocator_text):
+    raise SystemExit("the versionCode allocator step must not append to GITHUB_ENV from shell")
+if allocator_text.count("tools/fdroid_next_version_code.py") != 1:
+    raise SystemExit("the versionCode allocator step must invoke tools/fdroid_next_version_code.py exactly once")
+for required_flag in ("--index", "--github-releases", "--override", "--github-env"):
+    if required_flag not in allocator_text:
+        raise SystemExit(f"the versionCode allocator step must pass {required_flag} to tools/fdroid_next_version_code.py")
+
+sys.path.insert(0, str(ROOT / "tools"))
+import fdroid_next_version_code as version_allocator  # noqa: E402
+
+asset_pattern = version_allocator.asset_name_pattern("com.jeffers.phonediary")
+if not asset_pattern.fullmatch("com.jeffers.phonediary_2026122201.apk"):
     raise SystemExit(
-        f"the versionCode asset pattern {asset_pattern!r} does not match "
+        f"the versionCode asset pattern {asset_pattern.pattern!r} does not match "
         "com.jeffers.phonediary_2026122201.apk, so GitHub releases would never be seen"
     )
-# The allocator starts from the reader's code (today's date, day counter) and clamps
-# up inside the loop, so the published maximum only has to keep it monotonic. The
-# guard checks that clamp: a candidate at or below the published maximum is raised
-# to exactly one above it, or a release could reuse a code.
-if not re.search(
-    r'if \[ "\$CANDIDATE" -le "\$PD_PUBLISHED_VERSION_CODE" \]; then\s*\n\s*CANDIDATE=\$\(\(PD_PUBLISHED_VERSION_CODE \+ 1\)\)',
-    allocator_text,
-):
-    raise SystemExit("the versionCode allocator must keep its candidate above the published maximum")
-# The candidate loop must test the code against the asset listing the Python
-# half writes, not grep the raw response: the API returns compact JSON
-# ('"name":"x"'), so a probe written for '"name": "x"' matched nothing and the
-# skip silently never fired even after the regex was fixed.
-if 'grep -Fxq "${CANDIDATE}" "$RUNNER_TEMP/github-asset-codes.txt"' not in allocator_text:
-    raise SystemExit("the versionCode allocator must skip codes listed as GitHub release assets")
-if "github-asset-codes.txt" not in allocator_text.split("grep -Fxq", 1)[0]:
-    raise SystemExit("the versionCode allocator must write the asset listing it tests against")
+# Verify the unified Python allocator clamps candidates above the combined published
+# maximum and skips codes already present as GitHub release assets.
+gh_codes = version_allocator.github_release_codes(
+    [{"assets": [{"name": "com.jeffers.phonediary_2026122201.apk"}]}],
+    "com.jeffers.phonediary",
+)
+if gh_codes != [2026122201]:
+    raise SystemExit(f"github_release_codes did not extract expected APK code: {gh_codes!r}")
+clamped_code, _ = version_allocator.next_code([2026121621, *gh_codes], "20261222")
+if clamped_code <= 2026122201:
+    raise SystemExit(
+        f"the versionCode allocator failed to advance past GitHub release asset 2026122201 (got {clamped_code})"
+    )
 
 # --- CI test-discovery parity gate ------------------------------------------------------
 #
