@@ -4,8 +4,8 @@
 /** Part of the portal stylesheet. Assembled in order by sheet.js. */
 export const LAYOUT_CSS = `
 @layer layout {
-  /* The header is the page's frame, and the containing block for the phone menu that drops
-     out of it: an absolutely positioned drawer measures itself against this bar. */
+  /* The header is the page's frame; flex-wrap lets the open phone menu wrap onto its own
+     full-width row in normal document flow so it pushes <main> down instead of covering it. */
   header.bar { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap;
     position: relative;
     padding: .85rem 1.25rem; border-bottom: 1px solid var(--card-edge); background: var(--card); }

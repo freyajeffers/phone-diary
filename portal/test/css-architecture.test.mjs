@@ -235,9 +235,13 @@ test("a phone can open the menu without a script and without a 28px target", () 
   // The target: 44px is the floor the rest of the portal already uses for a thumb.
   assert.match(narrow, /header\.bar \.nav-drawer > summary \{[\s\S]*?min-height: 44px/);
   assert.match(narrow, /header\.bar \.nav-drawer nav a \{[\s\S]*?min-height: 44px/);
-  // Open, the panel drops out of the bar instead of pushing the page down.
-  assert.match(narrow, /header\.bar \.nav-drawer nav \{[\s\S]*?position: absolute/);
-  assert.match(narrow, /header\.bar \.nav-drawer nav \{[\s\S]*?background: var\(--card\)/);
+  // Open, the panel renders in normal flow so it pushes <main> down instead of obscuring
+  // focused controls (WCAG 2.2 SC 2.4.11).
+  assert.match(narrow, /header\.bar \.nav-drawer\[open\] \{[\s\S]*?flex-basis: 100%/);
+  const drawerNav = block(narrow, "header.bar .nav-drawer nav {").body;
+  assert.doesNotMatch(drawerNav, /position:\s*(absolute|fixed)/);
+  assert.match(drawerNav, /width:\s*100%/);
+  assert.match(drawerNav, /background: var\(--card\)/);
   // The marker is drawn by the stylesheet on the summary, so no image and no element.
   assert.match(narrow, /header\.bar \.nav-drawer > summary::after \{ content: "▾"/);
   assert.match(narrow, /header\.bar \.nav-drawer\[open\] > summary::after \{ content: "▴"/);

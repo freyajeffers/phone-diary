@@ -216,6 +216,78 @@ test("the diary search row for a call and a text names them and links where they
   await page.close();
 });
 
+test("opening the mobile nav drawer does not obscure focused subnav links at 375x667", async () => {
+  // WCAG 2.2 SC 2.4.11 (Focus Not Obscured — Minimum): the zero-JS <details> drawer stays
+  // open when keyboard focus tabs into <main>, so the panel must sit in normal document
+  // flow above <main> rather than floating over .subnav links.
+  const index = RENDERS.findIndex((render) => render.name === "device");
+  assert.ok(index >= 0, "the device render is missing");
+  const page = await open(index, { width: 375, height: 667 });
+
+  await page.click("header.bar .nav-drawer > summary");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+
+  const state = await page.evaluate(() => {
+    const drawer = document.querySelector("header.bar .nav-drawer");
+    const nav = document.querySelector("header.bar .nav-drawer nav");
+    const subnavLinks = document.querySelectorAll(".subnav a");
+    return {
+      open: Boolean(drawer && drawer.hasAttribute("open")),
+      navPosition: nav ? getComputedStyle(nav).position : "",
+      subnavCount: subnavLinks.length,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    };
+  });
+  assert.equal(state.open, true, "clicking the drawer summary must open .nav-drawer");
+  assert.equal(state.navPosition, "static", "the open drawer panel must stay in normal flow");
+  assert.ok(state.subnavCount > 0, "the device render must have .subnav links");
+  assert.ok(
+    state.scrollWidth <= state.clientWidth + 1,
+    `open mobile drawer overflows horizontally (${state.scrollWidth}px in ${state.clientWidth}px)`,
+  );
+
+  // Tab from the open drawer's <summary> through the header and across every .subnav link.
+  /** @type {Set<string>} */
+  const visited = new Set();
+  for (let step = 0; step < 60 && visited.size < state.subnavCount; step += 1) {
+    await page.keyboard.press("Tab");
+    const check = await page.evaluate(() => {
+      const active = document.activeElement;
+      if (!active || !active.matches(".subnav a")) return null;
+      const nav = document.querySelector("header.bar .nav-drawer nav");
+      if (!nav) throw new Error("missing header.bar .nav-drawer nav");
+      const linkRect = active.getBoundingClientRect();
+      const navRect = nav.getBoundingClientRect();
+      const intersects =
+        linkRect.left < navRect.right &&
+        linkRect.right > navRect.left &&
+        linkRect.top < navRect.bottom &&
+        linkRect.bottom > navRect.top;
+      return {
+        href: active.getAttribute("href") ?? "",
+        text: active.textContent?.trim() ?? "",
+        intersects,
+        linkTop: Math.round(linkRect.top),
+        navBottom: Math.round(navRect.bottom),
+      };
+    });
+    if (!check) continue;
+    visited.add(`${check.href}|${check.text}`);
+    assert.equal(
+      check.intersects,
+      false,
+      `focused .subnav link "${check.text}" (top=${check.linkTop}) intersects open .nav-drawer nav (bottom=${check.navBottom})`,
+    );
+  }
+  assert.equal(
+    visited.size,
+    state.subnavCount,
+    `expected keyboard Tab to reach all ${state.subnavCount} .subnav links, reached ${visited.size}`,
+  );
+  await page.close();
+});
+
 test("table-card pages stack at phone widths and keep native tables on desktop", async () => {
   const names = ["policy", "device", "sessions", "requests", "reports"];
   const viewports = [

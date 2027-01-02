@@ -42,6 +42,7 @@
 
 ### Fixed
 
+- Opening the mobile navigation menu on narrow or zoomed screens no longer covers page links when moving focus with a keyboard. `header.bar .nav-drawer nav` now renders in normal document flow inside `header.bar` (`flex-basis: 100%` on `.nav-drawer[open]`, `width: 100%` on `nav`) instead of `position: absolute` at `z-index: 3`, satisfying WCAG 2.2 SC 2.4.11 (Focus Not Obscured — Minimum) without adding JavaScript.
 - Restoring from a backup now defaults to keeping existing data; a merge preserves
   preferences and extra files already on the phone rather than overwriting them, and the
   choice exposes its on/off state to TalkBack. Destructive export and clear actions sit
