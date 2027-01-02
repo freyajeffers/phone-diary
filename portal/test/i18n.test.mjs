@@ -254,6 +254,38 @@ test("the disclosure-copy check can fail (negative control)", () => {
   assert.doesNotMatch(translateFor("en", "shell.skip"), /shared storage/);
 });
 
+test("trust disclosures and sign-in magic-link guidance are localized and accurate in en and es", () => {
+  const forbidden = /passkey step-up|key retirement|GET invite|Supabase sends no link/i;
+  const keys = [
+    "trust.sessions.summary",
+    "trust.sessions.cookie",
+    "trust.sessions.timeouts",
+    "trust.sessions.rls",
+    "trust.sensitive.summary",
+    "trust.sensitive.plaintext",
+    "trust.sensitive.audit",
+    "trust.retention.summary",
+    "trust.retention.snapshotExpiry",
+    "signIn.googleEmailLinkNote",
+    "account.emailLink.direct",
+    "account.emailLink.google",
+  ];
+  for (const locale of ["en", "es"]) {
+    for (const key of keys) {
+      const text = translateFor(locale, key, { email: "parent@example.com" });
+      assert.ok(text && !text.startsWith("⟦"), `${locale}:${key} must translate`);
+      assert.doesNotMatch(text, forbidden, `${locale}:${key} must not contain unverified or outdated claims`);
+    }
+    assert.match(translateFor(locale, "trust.sessions.cookie"), /AES-256-GCM/);
+    assert.match(translateFor(locale, "trust.sessions.cookie"), /__Host-/);
+    assert.match(translateFor(locale, "trust.sessions.timeouts"), /30/);
+    assert.match(translateFor(locale, "trust.sessions.timeouts"), /12/);
+    assert.match(translateFor(locale, "trust.sensitive.plaintext"), /Postgres/);
+    assert.match(translateFor(locale, "trust.sensitive.audit"), /READ_SENSITIVE_DATA/);
+    assert.match(translateFor(locale, "trust.retention.snapshotExpiry"), /72/);
+  }
+});
+
 test("pseudo catalogs are generated per locale, not shared", () => {
   assert.notDeepEqual(catalogFor("en-XA"), catalogFor("ar-XB"));
   assert.deepEqual(catalogFor("en"), en);

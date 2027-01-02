@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { accountPage, formErrorSentence, sessionsPage } from "../src/views.js";
+import { runWithLocale } from "../src/i18n/index.js";
+import { accountPage, formErrorSentence, sessionsPage, signInPage } from "../src/views.js";
 
 /**
  * The markup contract for a status badge: tone class, shape attribute, label, and the
@@ -173,4 +174,42 @@ test("a refusal to end one browser says nothing changed", () => {
   assert.match(html, /<div class="notice bad" role="alert">That browser could not be signed out just now\./);
   assert.match(formErrorSentence("session-missing"), /not signed in any more/);
   assert.equal(formErrorSentence("somebody-elses-words"), "");
+});
+
+test("sessions page renders a collapsed trust disclosure covering cookie sealing, timeouts, and RLS", () => {
+  const html = sessionsPage({
+    csrf: "csrf",
+    email: "parent@example.com",
+    currentSessionId: CURRENT,
+    currentUserAgent: CHROMIUM,
+    sessions: [],
+  });
+  const disclosure = html.match(/<details class="trust-note">([\s\S]*?)<\/details>/)?.[0] ?? "";
+  assert.ok(disclosure, "expected a collapsed-by-default <details class=\"trust-note\"> on /account/sessions");
+  assert.doesNotMatch(disclosure, /<details[^>]*\bopen\b/);
+  assert.match(disclosure, /<summary>How your browser sessions are protected<\/summary>/);
+  assert.match(disclosure, /AES-256-GCM/);
+  assert.match(disclosure, /__Host-/);
+  assert.match(disclosure, /30 minutes/);
+  assert.match(disclosure, /12 hours/);
+  assert.match(disclosure, /Row Level Security/);
+  assert.match(disclosure, /no service-role key/);
+  assert.doesNotMatch(disclosure, /passkey step-up|key retirement|GET invite/i);
+});
+
+test("sign-in and account pages agree on Google accounts and email magic links in English and Spanish", () => {
+  for (const [locale, expectedSignIn, expectedAccount] of [
+    ["en", /also signs you into that same account/i, /also signs you in, to this same account/i],
+    ["es", /también inicia sesión en esa misma cuenta/i, /también inicia sesión en esta misma cuenta/i],
+  ]) {
+    const signInHtml = runWithLocale(locale, () => signInPage({ csrf: "csrf", emailSignIn: true }));
+    const accountHtml = runWithLocale(locale, () =>
+      accountPage({ email: "parent@example.com", providers: ["google"], hasEmailIdentity: false }),
+    );
+    const magicLinkForm = signInHtml.match(/<form[^>]*action="\/auth\/magic-link"[\s\S]*?<\/form>/)?.[0] ?? "";
+    assert.match(magicLinkForm, expectedSignIn, `${locale} /sign-in must state magic links work for Google accounts`);
+    assert.match(accountHtml, expectedAccount, `${locale} /account must state magic links work for Google accounts`);
+    assert.doesNotMatch(magicLinkForm, /Supabase sends no link|GoTrue|Supabase/i);
+    assert.doesNotMatch(accountHtml, /GoTrue|Supabase/i);
+  }
 });

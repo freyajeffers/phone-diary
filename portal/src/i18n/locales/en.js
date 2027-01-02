@@ -1000,4 +1000,32 @@ export default {
   "docs.clFdroidEmpty": "No F-Droid release entries were found for this repository.",
   "docs.clNoNotes": "No release notes provided for this build.",
   "docs.clVersionCode": "Version code {code}",
+
+  // ---------------------------------------------------------------------------
+  // Progressive disclosure trust callouts and sign-in/account copy alignment
+  // ---------------------------------------------------------------------------
+  "trust.sessions.summary": "How your browser sessions are protected",
+  "trust.sessions.cookie":
+    "Session cookies are encrypted with AES-256-GCM and bound to the __Host- cookie name on HTTPS deployments.",
+  "trust.sessions.timeouts":
+    "Server-side sessions expire automatically after 30 minutes of inactivity or 12 hours total.",
+  "trust.sessions.rls":
+    "Every portal request runs under per-user Row Level Security using your signed-in session, with no service-role key.",
+
+  "trust.sensitive.summary": "Storage privacy & audit log",
+  "trust.sensitive.plaintext":
+    "Server-stored records (diary entries, call logs, SMS threads, and screen snapshots) are stored in plaintext in Postgres and are not end-to-end encrypted, unlike passphrase-encrypted offline bundles.",
+  "trust.sensitive.audit":
+    "Opening this view writes a READ_SENSITIVE_DATA entry to the family audit log, which is visible to the child.",
+
+  "trust.retention.summary": "Storage privacy & snapshot expiry",
+  "trust.retention.snapshotExpiry":
+    "Screen snapshots expire after 72 hours by default (capped at 7 days or the device's retention window), unlike general event retention of 1 to 90 days.",
+
+  "signIn.googleEmailLinkNote":
+    "Signed up with Google? An email link sent to the same address also signs you into that same account when the portal's mail service is configured — there is nothing to set up.",
+  "account.emailLink.direct":
+    "A link sent to {email} signs you in. It needs the portal's mail service; the sign-in page says whether that is working.",
+  "account.emailLink.google":
+    "A link sent to {email} also signs you in, to this same account — there is nothing to set up. It needs the portal's mail service; the sign-in page says whether that is working.",
 };

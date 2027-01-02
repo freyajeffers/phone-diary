@@ -7,7 +7,7 @@ import { absoluteTime, escapeHtml, relativeTime } from "../lib/format.js";
 import { statusBadge } from "./badges.js";
 import { badNotice, noticeSentence } from "./copy.js";
 import { accountSubNav } from "./frame.js";
-import { jsonBlock, timeElement } from "./primitives.js";
+import { jsonBlock, timeElement, trustDisclosure } from "./primitives.js";
 
 /**
  * The account page: which ways in this person has, and the one fact about the browser she
@@ -59,11 +59,11 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
   ${method(`Passkey${passkeys === 1 ? "" : "s"}`, passkeys > 0 ? "connected" : "none yet")}
 </ul>
 
-<p class="meta">${hasEmailIdentity
-    ? `A link sent to ${escapeHtml(email)} signs you in.`
-    : `A link sent to ${escapeHtml(email)} also signs you in, to this same account — GoTrue
-       matches on the address, so there is nothing to set up. It needs the portal's mail
-       service; the sign-in page says whether that is working.`}</p>
+<p class="meta">${escapeHtml(
+    hasEmailIdentity
+      ? t("account.emailLink.direct", { email })
+      : t("account.emailLink.google", { email }),
+  )}</p>
 
 <h2>Passkeys</h2>
 <p><a href="/account/passkeys">Manage passkeys</a></p>
@@ -275,7 +275,15 @@ ${
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <button type="submit" class="secondary">${t("body.w11b.pages-account.15")}</button>
 </form>
-<p class="meta">Signed in as ${escapeHtml(email)}.</p>`;
+<p class="meta">Signed in as ${escapeHtml(email)}.</p>
+${trustDisclosure({
+  summary: t("trust.sessions.summary"),
+  items: [
+    t("trust.sessions.cookie"),
+    t("trust.sessions.timeouts"),
+    t("trust.sessions.rls"),
+  ],
+})}`;
 }
 
 /** @param {string} userAgent */

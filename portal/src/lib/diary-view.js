@@ -20,7 +20,7 @@
 
 import { accessibleDuration, absoluteTime, escapeHtml, relativeTime } from "./format.js";
 import { resolveEventType } from "./search.js";
-import { timeElement } from "../views/primitives.js";
+import { timeElement, trustDisclosure } from "../views/primitives.js";
 import { t } from "../i18n/index.js";
 import { renderScreenPreviewSvg } from "./screen-preview-svg.js";
 import { emptyState } from "./empty-state.js";
@@ -775,7 +775,15 @@ export function screenSnapshotContent({ device, snapshot, snapshotHref, mode = "
       <summary>${escapeHtml(copy.layout)}</summary>
       <pre class="pre"><code>${escapeHtml(detailsJson)}</code></pre>
     </details>
-  </section>`;
+  </section>
+  ${trustDisclosure({
+    summary: t("trust.retention.summary"),
+    items: [
+      t("trust.sensitive.plaintext"),
+      t("trust.retention.snapshotExpiry"),
+      t("trust.sensitive.audit"),
+    ],
+  })}`;
 }
 
 /**

@@ -20,6 +20,7 @@ import { escapeHtml, relativeTime } from "../lib/format.js";
 import { packageDisplayLabel } from "../lib/usage.js";
 import { demoNavigation, deviceNavigation } from "./frame.js";
 import { appBudgets } from "./policy-fields.js";
+import { trustDisclosure } from "./primitives.js";
 
 /**
  * One phone's figures, in the order a parent asks the questions: is it working, how much
@@ -224,6 +225,15 @@ ${dayNavigation({ action: diaryPath, day, type, q: search?.q ?? "", timeZone })}
         nextLabel: "Older entries",
       });
 
+  const disclosure = trustDisclosure({
+    summary: t("trust.sensitive.summary"),
+    items: [
+      t("trust.sensitive.plaintext"),
+      t("trust.retention.snapshotExpiry"),
+      t("trust.sensitive.audit"),
+    ],
+  });
+
   if (!entries || entries.length === 0) {
     // A page past the end is not an empty diary: saying "no entries yet" there
     // would tell a parent her child's phone had recorded nothing, which is a
@@ -242,6 +252,7 @@ ${searchHtml}
 ${chips}
 ${notice}
 ${entriesPager}
+${disclosure}
 ${snapshotModal()}`;
   }
 
@@ -296,5 +307,6 @@ ${chips}
 <p class="lede">${t("body.w11b.pages-stats.13")}</p>
 <div class="cards">${rows}</div>
 ${entriesPager}
+${disclosure}
 ${snapshotModal()}`;
 }
