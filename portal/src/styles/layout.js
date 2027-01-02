@@ -19,7 +19,12 @@ export const LAYOUT_CSS = `
        22px tall. The box is the target, so the link gets the height and the gap stays as it
        is — the row does not grow, only the thing a thumb lands on does. */
     display: inline-flex; align-items: center; min-height: 1.5rem; }
-  header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
+  /* Desktop bar links carry a transparent 2px bottom border so the active state's weight and
+     rule do not shift the row or leak into the mobile drawer's vertical list. */
+  header.bar > nav a { border-bottom: 2px solid transparent; }
+  header.bar nav a:hover { color: var(--fg); }
+  header.bar > nav a[aria-current="page"] { color: var(--fg); font-weight: 600;
+    border-bottom: 2px solid currentColor; }
   header.bar .who { margin-inline-start: auto; color: var(--muted); font-size: .85rem; }
   /* The language switcher is a toolbar control, like the theme links: one word of label,
      a select the width of the longest language name, and a button that names the action.

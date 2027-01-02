@@ -247,7 +247,9 @@ test("an absent, empty or unknown type leaves the response unfiltered", async ()
 
     // The timeline is the whole seed, and no chip claims to be active.
     assert.equal(timelineTypes(body).length, SEED.length, `${query}: every seed row is drawn`);
-    assert.doesNotMatch(body, /aria-current="true"/);
+    const typeChips = body.match(/<ul class="type-chips"[^>]*>[\s\S]*?<\/ul>/)?.[0] ?? "";
+    assert.ok(typeChips, `${query}: the type-chips list renders`);
+    assert.doesNotMatch(typeChips, /aria-current="true"/);
     assert.doesNotMatch(body, /Clear filter/);
   }
 });
@@ -306,7 +308,8 @@ test("a hostile type token renders the unfiltered diary, not an error and not it
   assert.equal(response.status, 200);
   assert.doesNotMatch(body, /<script>alert/);
   assert.doesNotMatch(body, /&lt;script&gt;alert/);
-  assert.doesNotMatch(body, /aria-current="true"/);
-  // The row is still there, offering every word.
-  assert.match(body, /<ul class="type-chips" aria-label="Filter by event type">/);
+  // The row is still there, offering every word, with no chip active.
+  const typeChips = body.match(/<ul class="type-chips" aria-label="Filter by event type">[\s\S]*?<\/ul>/)?.[0] ?? "";
+  assert.ok(typeChips, "the type-chips row renders");
+  assert.doesNotMatch(typeChips, /aria-current="true"/);
 });

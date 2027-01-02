@@ -49,7 +49,7 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 
 /**
  * @param {{title: string, body: string, email?: string, familyId?: string, current?: string,
- *   scripts?: string, noindex?: boolean, pendingAsksCount?: number}} opts
+ *   scripts?: string, noindex?: boolean, pendingAsksCount?: number, theme?: string}} opts
  */
 export function layout({
   title,
@@ -60,7 +60,12 @@ export function layout({
   scripts = "",
   noindex = false,
   pendingAsksCount = 0,
+  theme = "",
 }) {
+  /** @param {string} name */
+  function themeAttr(name) {
+    return theme === name ? ' data-active="true" aria-current="true"' : "";
+  }
   const locale = currentLocale();
   const dir = currentDirection(locale);
   // A single-link Account nav is still a nav: the page it points at says so while it is
@@ -161,12 +166,12 @@ ${noindex
     <details class="picker-menu theme-picker">
       <summary aria-label="${t("shell.themeGroup")}">${t("shell.themeGroup")}</summary>
       <div class="picker-list">
-        <a href="/theme?set=system">${t("shell.theme.auto")}</a>
-        <a href="/theme?set=light">${t("shell.theme.light")}</a>
-        <a href="/theme?set=dark">${t("shell.theme.dark")}</a>
-        <a href="/theme?set=oled">${t("shell.theme.oled")}</a>
-        <a href="/theme?set=hc-light">${t("shell.theme.hcLight")}</a>
-        <a href="/theme?set=hc-dark">${t("shell.theme.hcDark")}</a>
+        <a href="/theme?set=system"${themeAttr("system")}>${t("shell.theme.auto")}</a>
+        <a href="/theme?set=light"${themeAttr("light")}>${t("shell.theme.light")}</a>
+        <a href="/theme?set=dark"${themeAttr("dark")}>${t("shell.theme.dark")}</a>
+        <a href="/theme?set=oled"${themeAttr("oled")}>${t("shell.theme.oled")}</a>
+        <a href="/theme?set=hc-light"${themeAttr("hc-light")}>${t("shell.theme.hcLight")}</a>
+        <a href="/theme?set=hc-dark"${themeAttr("hc-dark")}>${t("shell.theme.hcDark")}</a>
       </div>
     </details>
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> ${SIGN_OUT_SLOT}` : ""}

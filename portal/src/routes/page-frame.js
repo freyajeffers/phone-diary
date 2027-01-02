@@ -8,16 +8,24 @@ import { ensureCsrf } from "./session-cookie.js";
 
 /** @param {any} c */
 export function html(c, body, status = 200) {
-  const theme = c.get("theme") ?? "system";
+  const chosen = c.get("theme");
+  const theme = THEMES.has(chosen) ? chosen : "system";
   // Painted here rather than passed to every layout() call: there are two dozen of
   // them, and one that forgot would be a page that ignores the setting.
-  const painted =
+  const themed =
     theme === "system"
       ? body
       : body.replace(
           /<html\b([^>]*)>/,
           (/** @type {string} */ _whole, /** @type {string} */ attrs) => `<html${attrs} class="theme-${theme}">`,
         );
+  // Expose the active theme link in .theme-picker programmatically and visually, including
+  // the default `system` theme, while clearing any pre-existing marker on other links.
+  const painted = themed.replace(
+    /<a href="\/theme\?set=([a-z-]+)"(?:\s+(?:data-active="true"|aria-current="true"))*>/g,
+    (/** @type {string} */ _whole, /** @type {string} */ name) =>
+      `<a href="/theme?set=${name}"${name === theme ? ' data-active="true" aria-current="true"' : ""}>`,
+  );
   // Same reason, for the sign-out form: layout() cannot mint a token, and every one of
   // those layout() calls would have to pass one. A replacement function, not a string,
   // so a token containing "$" can never be read as a substitution pattern.
@@ -25,11 +33,7 @@ export function html(c, body, status = 200) {
     painted.includes(SIGN_OUT_SLOT)
       ? painted.replace(SIGN_OUT_SLOT, () => signOutForm(ensureCsrf(c)))
       : painted;
-  const withSelectedTheme = signed.replace(
-    new RegExp(`(<a href="/theme\\?set=${theme}")>`),
-    '$1 data-active="true">',
-  );
-  return c.html(withSelectedTheme, status);
+  return c.html(signed, status);
 }
 
 /**
